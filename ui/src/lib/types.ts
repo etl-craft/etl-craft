@@ -246,12 +246,26 @@ export interface Dependency {
   reason: string;
 }
 
+export interface GateWait {
+  task_id: number | null;
+  first_check_at: string;
+  next_check_at: string | null;
+  looks: number;
+  wait_until: string | null;
+  wait_kind: "DEPENDENCY" | "EVENT" | "PIPELINE_RUN";
+}
+
 export interface Explanation {
   task?: TaskRunView | null;
+  pipeline?: { paused: { paused_at: string; paused_by: string; reason: string } | null };
   run_condition: string;
   condition_met: boolean | null;
   dependencies: Dependency[];
   retry_at: string | null;
+  state?: string;
+  next_action?: string;
+  gate_waits?: GateWait[];
+  standing_pause?: { paused_at: string; actor: string; reason: string; outcome: string; expires_at: string | null } | null;
 }
 
 export interface ItemRecord {
@@ -533,6 +547,26 @@ export interface AgentRow {
   free_cpu: number;
   free_memory_mb: number;
   pending_commands: { command?: string }[];
+  used: Record<string, number>;
+  free: Record<string, number>;
+  running: AgentAttempt[];
+}
+
+/** A claimed or running attempt on an agent; names are absent where the reader cannot see its pipeline. */
+export interface AgentAttempt {
+  attempt_id: number;
+  status: string;
+  slot_kind: string;
+  started_at: string | null;
+  pid: number | null;
+  project_code: string | null;
+  pipeline_code: string | null;
+  pipeline_run_id: number | null;
+  task_code: string | null;
+  attempt_number: number | null;
+  sampled: boolean;
+  rss_bytes: number | null;
+  cpu_cores: number | null;
 }
 
 export interface PoolCapacity {
@@ -547,6 +581,7 @@ export interface PoolCapacity {
 export interface AgentsView {
   agents: AgentRow[];
   pools: PoolCapacity[];
+  deployment: "LAPTOP" | "CONTROLLER" | "CONTROLLER_AGENTS" | null;
 }
 
 export interface PersonalSettings {

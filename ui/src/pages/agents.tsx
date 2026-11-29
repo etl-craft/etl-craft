@@ -8,7 +8,11 @@ import { RowActions, type RowAction } from "@/components/row-actions";
 import { DataTable } from "@/components/data-table";
 import { StatusBadge } from "@/components/status";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { memory } from "@/components/attempt-triage";
 import { getJson } from "@/lib/api";
+import { words } from "@/lib/labels";
+import { attemptPath } from "@/lib/routes";
+import { Link } from "react-router-dom";
 import type { AgentRow, AgentsView } from "@/lib/types";
 import { useDocumentTitle } from "@/title";
 
@@ -63,6 +67,9 @@ export function Agents() {
       <PageHeader title="Agents" subtitle="Worker processes that claim tasks, by pool" />
       {list.isError ? <Notice>{(list.error as Error).message}</Notice> : null}
       {list.isPending ? <Loading what="agents" /> : null}
+      {list.data?.deployment && list.data.deployment !== "CONTROLLER_AGENTS" ? <Notice info>
+        This deployment ({words(list.data.deployment)}) runs tasks on the controller&apos;s host and does not use agents. See <Link className="text-accent hover:underline" to="/system">System health</Link> for its capacity.
+      </Notice> : null}
       <Card>
         <CardHeader>
           <CardTitle>Registered agents · {rows.length}</CardTitle>
@@ -85,9 +92,27 @@ export function Agents() {
           <Fact inline label="Last heartbeat"><When iso={agent.heartbeat_at} /></Fact>
           <Fact inline label="Free CPU / memory">{`${agent.free_cpu.toFixed(1)} / ${agent.free_memory_mb} MB`}</Fact>
         </FactList>
+        <FactList inline>
+          {Object.entries(agent.free).map(([kind, free]) => <Fact inline key={kind} label={`${words(kind)} slots`}>{free} free · {agent.used[kind] ?? 0} used</Fact>)}
+        </FactList>
         <section aria-label="Running attempts" className="grid gap-1">
-          <h3 className="font-medium">Running attempts · {agent.attempts.length}</h3>
-          {agent.attempts.length ? <ul className="m-0 flex list-none flex-wrap gap-2 p-0">{agent.attempts.map((id) => <li key={id} className="num">Attempt {id}</li>)}</ul> : <p className="m-0 text-muted">None: this agent is not running any attempt.</p>}
+          <h3 className="font-medium">Running attempts · {agent.running.length}</h3>
+          {agent.running.length ? <ul className="m-0 grid list-none gap-2 p-0">{agent.running.map((attempt) => <li key={attempt.attempt_id} className="grid gap-0.5">
+            <span className="flex flex-wrap items-center gap-2">
+              <StatusBadge quiet status={attempt.status} />
+              {attempt.project_code && attempt.pipeline_code && attempt.pipeline_run_id !== null && attempt.task_code
+                ? <Link className="font-medium text-accent hover:underline" to={attemptPath(attempt.project_code, attempt.pipeline_code, attempt.pipeline_run_id, attempt.task_code, attempt.attempt_id)}>
+                  {attempt.pipeline_code} #{attempt.pipeline_run_id} · {attempt.task_code} · try {attempt.attempt_number}
+                </Link>
+                : <span>Attempt {attempt.attempt_id} <span className="text-muted">in a pipeline you cannot view</span></span>}
+              <span className="text-xs text-muted">{words(attempt.slot_kind)}{attempt.pid !== null ? ` · PID ${attempt.pid}` : ""}</span>
+            </span>
+            <span className="text-xs text-muted">
+              {attempt.started_at ? <>Started <When iso={attempt.started_at} /> · </> : null}
+              {!attempt.sampled ? "Not sampled" : attempt.rss_bytes === null ? "No sample yet"
+                : <>{memory(attempt.rss_bytes)}{attempt.cpu_cores !== null ? ` · ${attempt.cpu_cores.toFixed(2)} CPU` : ""} · sampled <When iso={agent.heartbeat_at} /></>}
+            </span>
+          </li>)}</ul> : <p className="m-0 text-muted">None: this agent is not running any attempt.</p>}
         </section>
         <section aria-label="Pending commands" className="grid gap-1">
           <h3 className="font-medium">Pending commands · {agent.pending_commands.length}</h3>

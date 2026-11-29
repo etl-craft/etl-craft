@@ -19,6 +19,7 @@ from pathlib import Path
 from etl_craft import __version__
 from etl_craft.agent.client import AgentClient
 from etl_craft.agent.renewal import renewal_marker
+from etl_craft.agent.samples import SampledChild, sample
 from etl_craft.agent.task_store import RemoteTaskStore
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import project_config
@@ -111,6 +112,7 @@ class RunningTask:
     trigger: bool = False
     decoded: bool = False
     started_reported: bool = False
+    child: SampledChild | None = None
 
     def lease(self, deadline: float) -> None:
         """Publish a conservative monotonic deadline before the task's existing one expires."""
@@ -394,6 +396,8 @@ class AgentLoop:
             ),
         )
         task.started_reported = True
+        if birth is not None:
+            task.child = SampledChild(task.attempt_id, pid, birth)
 
     def _heartbeats(self) -> None:
         while not self.closed.is_set():
@@ -418,6 +422,7 @@ class AgentLoop:
         tasks = self.snapshot()
         started = time.monotonic()
         measured = report(self.options.ceilings, self.options.declared)
+        measured = replace(measured, samples=sample([t.child for t in tasks if t.child]))
         reply = self.client.call(
             ActionName.AGENT_RENEW,
             AgentRenew(

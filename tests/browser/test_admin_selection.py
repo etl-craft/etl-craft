@@ -4,7 +4,7 @@ import json
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
-from test_react_ui import open_page, sign_in
+from test_react_ui import open_page, shoot, sign_in
 
 from etl_craft.core.enums import ActionName
 from fixtures.actions import act
@@ -22,6 +22,40 @@ AGENT = {
     "free_cpu": 2.5,
     "free_memory_mb": 1024,
     "pending_commands": [{"command": "DRAIN"}],
+    "used": {"python": 0, "warehouse": 2},
+    "free": {"python": 2, "warehouse": 0},
+    "running": [
+        {
+            "attempt_id": 41,
+            "status": "RUNNING",
+            "slot_kind": "warehouse",
+            "started_at": "2026-11-29T00:00:00Z",
+            "pid": 4242,
+            "project_code": "default",
+            "pipeline_code": "ORDERS",
+            "pipeline_run_id": 42,
+            "task_code": "LOAD",
+            "attempt_number": 2,
+            "sampled": True,
+            "rss_bytes": 220 * 1024 * 1024,
+            "cpu_cores": 0.5,
+        },
+        {
+            "attempt_id": 42,
+            "status": "CLAIMED",
+            "slot_kind": "warehouse",
+            "started_at": None,
+            "pid": None,
+            "project_code": None,
+            "pipeline_code": None,
+            "pipeline_run_id": None,
+            "task_code": None,
+            "attempt_number": None,
+            "sampled": True,
+            "rss_bytes": None,
+            "cpu_cores": None,
+        },
+    ],
 }
 
 
@@ -61,7 +95,7 @@ def test_a_selected_agent_shows_its_work_below_the_agents(site):
     _, url = site
     with sync_playwright() as pw:
         browser, page, problems = open_page(pw, viewport={"width": 1440, "height": 900})
-        body = json.dumps({"agents": [AGENT], "pools": []})
+        body = json.dumps({"agents": [AGENT], "pools": [], "deployment": "CONTROLLER_AGENTS"})
         page.route(
             "**/api/v1/agents",
             lambda route: route.fulfill(status=200, content_type="application/json", body=body),
@@ -70,7 +104,13 @@ def test_a_selected_agent_shows_its_work_below_the_agents(site):
         details = page.get_by_role("region", name="Agent 7")
         expect(details).to_contain_text("agent-host")
         expect(details.get_by_role("heading", name="Running attempts · 2")).to_be_visible()
-        expect(details.get_by_text("Attempt 41", exact=True)).to_be_visible()
+        expect(details.get_by_role("link", name="ORDERS #42 · LOAD · try 2")).to_have_attribute(
+            "href", "/ui/projects/default/runs/ORDERS/42/tasks/LOAD/attempts/41"
+        )
+        expect(details).to_contain_text("220 MiB · 0.50 CPU · sampled")
+        expect(details).to_contain_text("in a pipeline you cannot view")
+        expect(details).to_contain_text("No sample yet")
+        shoot(page, "agent-selected-1440")
         expect(details.get_by_role("heading", name="Pending commands · 1")).to_be_visible()
         row = page.get_by_role("table", name="Agents").get_by_role("row").filter(has_text="etl")
         expect(row).to_have_attribute("aria-current", "true")

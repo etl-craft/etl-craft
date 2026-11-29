@@ -15,7 +15,7 @@ from sqlalchemy.engine import Connection, Row
 from etl_craft import __version__
 from etl_craft.core.agent_resources import AgentResources, capacity
 from etl_craft.core.compatibility import require_peer_version
-from etl_craft.core.enums import AgentStatus, ApiRole, DeploymentProfile, SlotKind
+from etl_craft.core.enums import AgentStatus, ApiRole, AttemptStatus, DeploymentProfile, SlotKind
 from etl_craft.core.errors import (
     PermissionDeniedError,
     RunRefusedError,
@@ -40,6 +40,7 @@ from etl_craft.services.operations.agent_models import (
     AgentTask,
 )
 from etl_craft.services.operations.context import OperationContext
+from etl_craft.services.operations.permissions import condition_visibility
 from etl_craft.services.operations.requests import NoInput
 from etl_craft.services.operations.serialization import encode, from_json
 
@@ -65,6 +66,57 @@ class AgentView:
     free_memory_mb: int
     attempts: tuple[int, ...]
     pending_commands: tuple[dict[str, object], ...]
+    running: tuple[AgentAttemptView, ...] = ()
+
+
+@dataclass(frozen=True)
+class AgentAttemptView:
+    """A claimed or running attempt on an agent, named only where the reader sees its pipeline.
+
+    ``sampled`` is false where the agent's platform takes no live samples; a sampled agent
+    without a value for this attempt has not seen its process at a heartbeat yet.
+    """
+
+    attempt_id: int
+    status: AttemptStatus
+    slot_kind: SlotKind
+    started_at: datetime | None
+    pid: int | None
+    project_code: str | None
+    pipeline_code: str | None
+    pipeline_run_id: int | None
+    task_code: str | None
+    attempt_number: int | None
+    sampled: bool
+    rss_bytes: int | None = None
+    cpu_cores: float | None = None
+
+
+def _running(
+    attempt: Row[tuple[object, ...]],
+    resources: AgentResources,
+    visible: frozenset[int] | None,
+) -> AgentAttemptView:
+    samples = {s.attempt_id: s for s in resources.samples or ()}
+    found = samples.get(int(attempt.attempt_id))
+    if found is not None and found.pid != attempt.pid:
+        found = None
+    shown = visible is None or int(attempt.pipeline_id) in visible
+    return AgentAttemptView(
+        int(attempt.attempt_id),
+        AttemptStatus(attempt.status),
+        SlotKind(attempt.slot_kind),
+        None if attempt.started_at is None else as_utc(attempt.started_at),
+        None if attempt.pid is None else int(attempt.pid),
+        str(attempt.project_code) if shown else None,
+        str(attempt.pipeline_code) if shown else None,
+        int(attempt.pipeline_run_id) if shown else None,
+        str(attempt.task_code) if shown else None,
+        int(attempt.attempt_number) if shown else None,
+        resources.samples is not None,
+        None if found is None else found.rss_bytes,
+        None if found is None else found.cpu_cores,
+    )
 
 
 @dataclass(frozen=True)
@@ -88,6 +140,7 @@ class AgentsView:
     SCHEMA: ClassVar[str] = "etl-craft/agents/1"
     agents: tuple[AgentView, ...]
     pools: tuple[PoolCapacity, ...] = ()
+    deployment: DeploymentProfile | None = None
 
 
 def check_agent(ctx: OperationContext, request: AgentRequest) -> int:
@@ -124,6 +177,13 @@ def resource_parameters(report: AgentResources) -> dict[str, object]:
         )
     ):
         raise UsageError("agent resources: slot ceilings must be nonnegative; fix the agent flags")
+    if any(
+        sample.rss_bytes < 0 or not (sample.cpu_cores is None or 0 <= sample.cpu_cores < math.inf)
+        for sample in report.samples or ()
+    ):
+        raise UsageError(
+            "agent resources: expected nonnegative child memory and CPU samples; restart the agent"
+        )
     expected = size_agent(report.allocation, report.ceilings)
     if report.sizing != expected:
         raise UsageError("agent resources: sizing differs from shared discovery; restart the agent")
@@ -324,6 +384,7 @@ def list_agents(ctx: OperationContext, request: NoInput) -> AgentsView:
     """Read measured resources and live ownership using the same service for every interface."""
     result = []
     with ctx.engine.connect() as conn:
+        visible = None if ctx.role == ApiRole.ADMIN else frozenset(condition_visibility(conn, ctx))
         for row in registered_agents(conn):
             resources = from_json(AgentResources, json.loads(row.resource_report))
             attempts = tuple(
@@ -377,11 +438,21 @@ def list_agents(ctx: OperationContext, request: NoInput) -> AgentsView:
                     free_memory_mb,
                     tuple(int(a.attempt_id) for a in attempts),
                     commands,
+                    tuple(
+                        _running(a, resources, visible)
+                        for a in attempts
+                        if a.status in (AttemptStatus.CLAIMED, AttemptStatus.RUNNING)
+                    ),
                 )
             )
+    return AgentsView(tuple(result), _pools(result), ctx.config.deployment)
+
+
+def _pools(agents: list[AgentView]) -> tuple[PoolCapacity, ...]:
+    """Total each pool's agents for visibility; admission still fits one allocation."""
     pools = []
-    for pool in sorted({agent.pool for agent in result}):
-        members = [agent for agent in result if agent.pool == pool]
+    for pool in sorted({agent.pool for agent in agents}):
+        members = [agent for agent in agents if agent.pool == pool]
         pools.append(
             PoolCapacity(
                 pool,
@@ -394,7 +465,7 @@ def list_agents(ctx: OperationContext, request: NoInput) -> AgentsView:
                 sum(a.free_memory_mb for a in members),
             )
         )
-    return AgentsView(tuple(result), tuple(pools))
+    return tuple(pools)
 
 
 def attempt_context(ctx: OperationContext, request: object) -> OperationContext:

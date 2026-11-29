@@ -74,6 +74,10 @@ heartbeats and reconciles expired attempts as `LOST` before retrying.
 
 The agents service supplies registry status, slot usage and free capacity, running attempts,
 resource evidence and pending commands to `agents`, `doctor`, `status` and the API.
+On Linux, each heartbeat also carries each child's resident memory and average CPU since the
+previous heartbeat, sampled only while the child's PID and process start match those the
+agent reported when it started; `agents` returns them under each attempt in `running`, with
+`sampled` false on other platforms.
 
 ## Locks and warehouse statements
 
