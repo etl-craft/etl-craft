@@ -114,10 +114,14 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
   React.useEffect(() => {
     if (follow && box.current && !filtered) box.current.scrollTop = box.current.scrollHeight;
   }, [follow, log.data, filtered]);
+  // A chosen try or failure brings its log into view once, with or without a recorded error position.
+  const revealed = React.useRef(false);
   React.useEffect(() => {
-    if (!focusAt || !log.isSuccess || !scrollTo(focusAt.offset)) return;
-    if (jump || linkedCursor(id)) box.current?.focus();
-    else if (revealError) box.current?.scrollIntoView({ block: "nearest" });
+    if (!log.isSuccess) return;
+    if (focusAt && !scrollTo(focusAt.offset)) return;
+    if (focusAt && (jump || linkedCursor(id))) box.current?.focus();
+    else if (revealError && !revealed.current) box.current?.scrollIntoView({ block: "nearest" });
+    revealed.current = true;
   }, [focusAt, log.isSuccess, scrollTo, jump, revealError, id]);
   const errorLabel = filtered && recorded ? "Clear filters and go to first error" : "First error";
   const firstEvent = events[0];
