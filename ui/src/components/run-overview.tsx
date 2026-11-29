@@ -10,7 +10,7 @@ import { AppLink as Link } from "@/components/navigation";
 import { Fact, FactList, Loading, Notice, ParamList, SelectField } from "@/components/common";
 import { Disclosure, DisclosureSummary, DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, DropdownTrigger } from "@/components/dropdown";
 import { ActionButton } from "@/components/action-button";
-import { AttemptDetails, AttemptLog, LIVE } from "@/components/attempt-details";
+import { AttemptDetails, AttemptLog, LIVE, type LogJump } from "@/components/attempt-details";
 import { useToast } from "@/components/toast";
 import { controlAnswers, DANGER, EFFECT, label as actionLabel, ScopeControls } from "@/components/scope-controls";
 import { isFailure, slaVerdict, StatusBadge, solidClass, taskStatus } from "@/components/status";
@@ -103,7 +103,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
     }
   }, []);
   const [rejectAttempt, setRejectAttempt] = React.useState<number>();
-  const [jump, setJump] = React.useState<{ attempt: number; line: number | "timings"; click: number } | null>(null);
+  const [jump, setJump] = React.useState<{ attempt: number; to: LogJump; click: number } | null>(null);
   const runId = run.pipeline_run_id;
   const now = useNow();
   const explanation = useQuery({
@@ -118,21 +118,19 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
   const start = attempt?.started_at ?? cell?.start_date;
   const end = attempt ? attempt.ended_at : cell?.end_date;
   const selectedTab = taskTabs.some(item => item.id === tab) ? tab : "logs";
-  function showLog(line: number | "timings") {
+  function showLog(to: LogJump) {
     if (!attempt) return;
-    setJump(previous => ({ attempt: attempt.attempt_id, line, click: (previous?.click ?? 0) + 1 }));
+    setJump(previous => ({ attempt: attempt.attempt_id, to, click: (previous?.click ?? 0) + 1 }));
     if (selectedTab !== "logs") onTab("logs");
   }
   const logJump = jump && jump.attempt === attempt?.attempt_id ? jump : undefined;
-  const anchor = attempt?.first_error;
-  const firstLine = anchor?.state === "LIVE" || anchor?.state === "ARCHIVED" ? anchor.line : null;
   const status = attempt?.status ?? taskStatus(summary?.status ?? cell?.status ?? null, run);
   // The shown try's evidence sits beside the logs, so the log keeps its height; closing it gives the log the width
   // until another try is chosen.
   const [hidden, setHidden] = React.useState<number | null>(null);
   const aside = attempt !== undefined && hidden !== attempt.attempt_id;
   const evidence = attempt ? <>
-    <FailureSummary attempt={attempt} onLine={showLog} />
+    <FailureSummary attempt={attempt} onLine={(at) => showLog({ at })} />
     <AttemptStatistics attempt={attempt} metrics={summary?.success_cohort?.metrics} now={now}
       onRejects={attempt === latest && !LIVE.has(attempt.status) ? () => setRejectAttempt(attempt.attempt_id) : undefined}
       onTimings={handler === "SQL" || handler === "SQL_SCRIPT" ? () => showLog("timings") : undefined} />
@@ -163,8 +161,8 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
     {explanation.isError ? <Notice>{explanation.error.message}</Notice> : null}
     {explanation.isPending ? <Loading what="selected task" /> : null}
     {explanation.isSuccess && tryNumber !== null && !attempt ? <Notice>Try {tryNumber} is not recorded for {task} in run #{runId}.</Notice> : null}
-    {selectedTab === "logs" && attempt ? (attempt.log_path || firstLine !== null || LIVE.has(attempt.status)
-      ? <AttemptLog key={`${attempt.attempt_id}:${logJump?.click ?? 0}`} code={code} attempt={attempt} open embedded jumpToError={firstError || isFailure(attempt.status)} firstLine={firstLine} revealError={firstError || tryNumber !== null} jump={logJump} />
+    {selectedTab === "logs" && attempt ? (attempt.log_path || attempt.first_error?.state === "LIVE" || attempt.first_error?.state === "ARCHIVED" || LIVE.has(attempt.status)
+      ? <AttemptLog key={`${attempt.attempt_id}:${logJump?.click ?? 0}`} code={code} attempt={attempt} open embedded jumpToError={firstError || isFailure(attempt.status)} revealError={firstError || tryNumber !== null} jump={logJump?.to} />
       : <p className="m-0 text-sm text-muted">No log was recorded for this attempt.</p>) : null}
     {selectedTab === "logs" && explanation.isSuccess && !attempt && tryNumber === null ? <p className="text-sm text-muted">This task has no stored attempt log yet.</p> : null}
     {selectedTab === "source" ? <TaskSource code={code} pipeline={pipeline} runId={runId} task={task} attemptId={attempt?.attempt_id} /> : null}

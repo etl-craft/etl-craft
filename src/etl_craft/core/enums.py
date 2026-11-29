@@ -295,6 +295,7 @@ class ActionName(StrEnum):
     AUDIT = "audit"
     ATTEMPT = "attempt"
     LOGS = "logs"
+    LOG_EVENTS = "log events"
     RUN_LOG = "run log"
     RUN_ZIP = "run zip"
     INSIGHTS = "insights"

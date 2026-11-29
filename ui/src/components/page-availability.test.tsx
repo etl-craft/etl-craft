@@ -141,8 +141,8 @@ it("uses the exact log availability reason before offering a read", () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["whoami", null], { name: "reader", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
   const reason = "attempt_id=7: log pending upload; wait for the agent";
-  client.setQueryData(["action-availability", "default", undefined, { attempt_id: 7 }], { actions: [{ endpoint: "/api/v1/attempts/{attempt_id}/log", method: "GET", available: false, reason }] });
-  render(<QueryClientProvider client={client}><AttemptLog code="default" attempt={{ attempt_id: 7, status: "SUCCESS" }} /></QueryClientProvider>);
+  client.setQueryData(["action-availability", "default", undefined, { attempt_id: 7 }], { actions: [{ endpoint: "/api/v1/attempts/{attempt_id}/log/events", method: "GET", available: true, reason: "" }, { endpoint: "/api/v1/attempts/{attempt_id}/log", method: "GET", available: false, reason }] });
+  render(<QueryClientProvider client={client}><AttemptLog code="default" attempt={{ attempt_id: 7, attempt_number: 1, status: "SUCCESS" }} /></QueryClientProvider>);
   expect(screen.getByRole("button", { name: "Show log" })).toHaveAccessibleDescription(reason);
   expect(screen.getByRole("button", { name: "Show log" })).toHaveAttribute("aria-disabled", "true");
   client.clear();

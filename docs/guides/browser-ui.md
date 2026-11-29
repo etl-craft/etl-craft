@@ -291,10 +291,18 @@ The list, pipeline and run pages refresh themselves every 10 to 30 seconds while
 as you, and stop refreshing in a background tab.
 
 Each attempt in a task's panel opens the attempt's page: status, owner, host and process, exit
-code, times, rows, the error with its failure class, and the log. The log shows its last
-256 KiB (the download has all of it) and, while the attempt is queued or running, follows new
-lines every 2 seconds; clear **Follow the end** to stop scrolling. **Download log** saves the
-same bytes as `etl-craft logs --attempt-id ID` and
+code, times, rows, the error with its failure class, and the log. The log is read as events,
+200 at a time: a log record with the lines that continue it (a traceback, indented lines), or
+any other line, such as script output, with severity Unknown. It opens at its end, or at the
+recorded first error of a failed attempt, and **Load earlier** and **Load more** page from
+there. While the attempt is queued or running the end refreshes every 3 seconds; clear
+**Follow** to stop scrolling. **Find in log**, **Level** and **Step timings** (lines that end
+with their elapsed seconds) search the whole log from its start on the server; a search that
+reads far without a match offers **Load more** to keep going. **First error** opens the error
+recorded for the attempt; when a filter would hide it, the button reads **Clear filters and
+go to first error**. A line number links to that line. An expired log says when retention
+removed it, and a log that cannot be read names the attempt and offers **Retry**. **Download
+log** saves the same bytes as `etl-craft logs --attempt-id ID` and
 `GET /api/v1/projects/{project}/attempts/{attempt_id}/log`.
 
 A run's **Run log** view is the pipeline run log: one line per recorded event of the run, in

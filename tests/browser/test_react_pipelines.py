@@ -1117,7 +1117,10 @@ def test_run_page_shows_retry_error_and_events(site, scheme, width):
         log = attempt_log_path(ctx.config, "ORDERS", run, "LOAD", 1, project_id=1)
         log.parent.mkdir(parents=True)
         log.write_text(
-            "INFO connecting to warehouse\nERROR connection refused\n" + "INFO cleanup\n" * 430,
+            "2026-11-29 10:00:00,000 INFO etl_craft.x: connecting to warehouse\n"
+            "2026-11-29 10:00:01,000 ERROR etl_craft.x: connection refused\n"
+            + "2026-11-29 10:00:02,000 INFO etl_craft.x: cleanup\n"
+            * 430,
             encoding="utf-8",
         )
         attempt(conn, summary, fail="connection refused", log_path=str(log))
@@ -1149,7 +1152,13 @@ def test_run_page_shows_retry_error_and_events(site, scheme, width):
         shoot(page, f"run-graph-{scheme}-{width}")
         failures.get_by_role("button", name="Show task LOAD").click()
         log_view = page.get_by_label("Attempt log", exact=True)
-        expect(log_view.get_by_text("ERROR connection refused", exact=True)).to_be_visible()
+        refused = log_view.get_by_text("connection refused", exact=False)
+        # No error position was recorded: the log opens at its end, and First error filters.
+        expect(page.get_by_text("Showing lines 233\u2013432", exact=True)).to_be_visible()
+        expect(refused).to_have_count(0)
+        page.get_by_role("button", name="First error", exact=True).click()
+        expect(refused).to_be_visible()
+        expect(page.get_by_role("combobox", name="Level", exact=True)).to_have_value("ERROR")
         shoot(page, f"run-failed-log-{scheme}-{width}")
         page.get_by_role("tab", name="List", exact=True).click()
         page.get_by_role("button", name="Task status", exact=True).click()

@@ -30,3 +30,22 @@ class RunLogCode(StrEnum):
     SLA_BREACHED = "SLA_BREACHED"
     SLA_MET = "SLA_MET"
     RUN_ENDED = "RUN_ENDED"
+
+
+class LogSeverity(StrEnum):
+    """The severity of one attempt log event; ``UNKNOWN`` for lines no log record wrote."""
+
+    ERROR = "ERROR"
+    WARNING = "WARNING"
+    INFO = "INFO"
+    DEBUG = "DEBUG"
+    UNKNOWN = "UNKNOWN"
+
+
+class LogWindow(StrEnum):
+    """Where a page of attempt log events sits relative to its cursor."""
+
+    AFTER = "AFTER"
+    BEFORE = "BEFORE"
+    AROUND = "AROUND"
+    TAIL = "TAIL"

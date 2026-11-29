@@ -6,6 +6,16 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Attempt logs read as events, 200 at a time: each log record with its traceback or
+  indented lines, and any other line (script output, older formats) as severity Unknown. The
+  log opens at its end, or at the recorded first error when the attempt failed; **Load
+  earlier** and **Load more** page from there. **Find in log**, **Level** and **Step timings**
+  search the whole log from its start on the server. **First error** opens the recorded error
+  and says when it clears a filter to do so. An expired log says when it expired, and a log
+  that cannot be read says so with **Retry**. `GET
+  /api/v1/projects/{project}/attempts/{attempt_id}/log/events` serves the pages (`log events`
+  action, held by CAN_VIEW); custom roles that list `logs` need `log events` to page events.
+
 - Agents, Groups and Roles show the selected record below their list, kept in the address: an
   agent's running attempts and pending commands with its controls, a group's members with
   **Remove**, a role's commands. The group table counts members instead of listing them, and the

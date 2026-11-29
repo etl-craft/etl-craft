@@ -33,7 +33,7 @@ it.each([
   const link = screen.queryByRole("button", { name: /Go to line 4/ });
   if (state === "ARCHIVED") {
     fireEvent.click(link!);
-    expect(jump).toHaveBeenCalledWith(4);
+    expect(jump).toHaveBeenCalledWith({ offset: 10, line: 4 });
   } else expect(link).toBeNull();
 });
 

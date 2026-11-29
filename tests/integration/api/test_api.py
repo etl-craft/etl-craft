@@ -17,9 +17,12 @@ from etl_craft.core.text import sha256_hex
 from etl_craft.engine import transitions
 from etl_craft.services.operations import OperationContext, to_json, tokens
 from etl_craft.services.operations.actions import ACTIONS, action_path, invoke
+from etl_craft.services.operations.log_events import LogEventsView
 from etl_craft.services.operations.requests import (
     AttemptId,
     HistoryInput,
+    LogEventsInput,
+    LogInput,
     PipelineInput,
     RunId,
     RunSelection,
@@ -404,6 +407,86 @@ def test_log_streaming_offsets_and_path_boundaries(api, tmp_path):
     path.unlink()
     path.symlink_to(outside)
     assert client.get(url, headers=headers(creds["viewer"])).status_code == 404
+
+
+EVENT_LOG = (
+    b"2026-11-29 10:00:00,000 INFO etl_craft.handlers.sql.session [task=T]: read source\n"
+    b"printed by the script\n"
+    b"2026-11-29 10:00:01,000 ERROR etl_craft.handlers.task_log [task=T]: task failed\n"
+    b"Traceback (most recent call last):\n"
+    b'  File "load.py", line 3, in load\n'
+    b"KeyError: 'id'\n"
+    b"2026-11-29 10:00:02,000 INFO etl_craft.handlers.sql.session [task=T]: merge (0.47s)\n"
+)
+
+
+def test_log_events_page_filter_and_jump_without_extra_statements(api):
+    ctx, client, creds, run, attempt = api
+    with ctx.engine.begin() as conn:
+        project_id = conn.execute(
+            text("SELECT PROJECT_ID AS project_id FROM CFG_PROJECTS WHERE PROJECT_CODE='default'")
+        ).scalar_one()
+    path = ctx.config.log_dir / f"project-{project_id}" / "P" / f"run-{run}" / "T.attempt-1.log"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(EVENT_LOG)
+    with ctx.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE AUD_TASK_ATTEMPTS SET LOG_PATH=:path WHERE ATTEMPT_ID=:id"),
+            {"path": str(path), "id": attempt},
+        )
+    url = f"/api/v1/projects/default/attempts/{attempt}/log/events"
+    h = headers(creds["viewer"])
+    assert client.get(url).status_code == 401
+    tail = client.get(url, headers=h).json()
+    assert tail["schema"] == "etl-craft/log-events/1"
+    assert [(e["line"], e["severity"], e["lines"]) for e in tail["events"]] == [
+        (1, "INFO", 1),
+        (2, "UNKNOWN", 1),
+        (3, "ERROR", 4),
+        (7, "INFO", 1),
+    ]
+    assert tail["events"][2]["text"].endswith("KeyError: 'id'")
+    assert tail["end"] == {"offset": len(EVENT_LOG), "line": 8}
+    assert tail["earlier"] is None and tail["later"] is None
+    error = tail["events"][2]
+    errors = client.get(url + "?window=AFTER&severity=ERROR&severity=UNKNOWN", headers=h).json()
+    assert [e["line"] for e in errors["events"]] == [2, 3]
+    assert [e["line"] for e in client.get(url + "?timed=true&window=AFTER", headers=h).json()[
+        "events"
+    ]] == [7]  # fmt: skip
+    assert [e["line"] for e in client.get(url + "?find=KEYERROR", headers=h).json()["events"]] == [
+        3
+    ]
+    around = client.get(
+        url + f"?window=AROUND&offset={error['offset']}&line=3&severity=ERROR", headers=h
+    ).json()
+    assert [e["line"] for e in around["events"]] == [3]
+    before = client.get(url + f"?window=BEFORE&offset={error['offset']}&line=3", headers=h).json()
+    assert [e["line"] for e in before["events"]] == [1, 2]
+    assert before["later"] == {"offset": error["offset"], "line": 3}
+    beyond = client.get(url + f"?window=AROUND&offset={len(EVENT_LOG) + 9}&line=9", headers=h)
+    assert beyond.status_code == 400 and "past the end of the log" in beyond.json()["message"]
+    assert client.get(url + "?severity=LOUD", headers=h).status_code == 400
+
+    def count(name, request):
+        statements = []
+        listener = lambda *_args: statements.append(1)  # noqa: E731
+        event.listen(ctx.engine, "before_cursor_execute", listener)
+        result = invoke(ctx, name, request)
+        if not isinstance(result, LogEventsView):
+            b"".join(result)
+        event.remove(ctx.engine, "before_cursor_execute", listener)
+        return len(statements)
+
+    raw = count(ActionName.LOGS, LogInput(attempt_id=attempt))
+    assert count(ActionName.LOG_EVENTS, LogEventsInput(attempt_id=attempt)) == raw
+    with ctx.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE AUD_TASK_ATTEMPTS SET LOG_REMOVED_AT=:at WHERE ATTEMPT_ID=:id"),
+            {"at": datetime(2026, 11, 20, tzinfo=UTC), "id": attempt},
+        )
+    expired = client.get(url, headers=h).json()
+    assert expired["events"] == [] and expired["expired_on"] == "2026-11-20"
 
 
 def test_run_history_cursor_is_bounded_and_exact(api):

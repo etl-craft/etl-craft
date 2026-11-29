@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from sqlalchemy import Boolean, bindparam
@@ -18,6 +18,7 @@ from etl_craft.core.time import as_utc
 from etl_craft.engine.connection import read_snapshot
 from etl_craft.engine.logs import (
     LIVE_ATTEMPTS,
+    LogAttempt,
     read_log_attempt,
     shared_log,
 )
@@ -450,19 +451,35 @@ def get_attempt(ctx: OperationContext, request: AttemptId) -> AttemptView:
 
 def attempt_log(ctx: OperationContext, request: LogInput) -> Iterator[bytes]:
     """Stream a stored attempt's canonical log in bounded chunks from a byte offset."""
-    attempt_id = request.attempt_id
+    opened = open_log(ctx, request.attempt_id, request.offset)
+    if opened.removed_at is not None:
+        return iter([f"removed by retention on {opened.removed_at}\n".encode()])
+    return opened.chunks
+
+
+@dataclass(frozen=True)
+class OpenedLog:
+    """An attempt's log stream, or when retention removed it (then ``chunks`` is empty)."""
+
+    row: LogAttempt
+    removed_at: object
+    chunks: Iterator[bytes]
+
+
+def open_log(ctx: OperationContext, attempt_id: int, offset: int) -> OpenedLog:
+    """Open an attempt's stored, uploaded or local log from a byte offset."""
     with ctx.engine.connect() as conn:
         row = read_log_attempt(conn, attempt_id)
         if row is None:
             raise ResourceNotFoundError(f"attempt_id={attempt_id}: attempt does not exist")
         if row.log_removed_at is not None:
-            return iter([f"removed by retention on {row.log_removed_at}\n".encode()])
+            return OpenedLog(row, row.log_removed_at, iter(()))
         shared = conn.execute(
             statement(conn, "agent_chunk_last"), {"attempt_id": attempt_id}
         ).first()
     if row.log_path is None:
         if shared is not None and shared.byte_offset + shared.byte_length > 0:
-            return shared_log(ctx.engine, attempt_id, request.offset)
+            return OpenedLog(row, None, shared_log(ctx.engine, attempt_id, offset))
         if shared is None and row.status not in LIVE_ATTEMPTS:
             raise ResourceNotFoundError(
                 f"attempt_id={attempt_id}: no stored log or uploaded chunks; expected a recorded "
@@ -472,7 +489,7 @@ def attempt_log(ctx: OperationContext, request: LogInput) -> Iterator[bytes]:
             f"attempt_id={attempt_id}: log pending upload; expected acknowledged log bytes; "
             "wait for the agent or controller to publish the log"
         )
-    source = canonical_log(ctx, row, request.offset)
+    source = canonical_log(ctx, row, offset)
     try:
         first = next(source, None)
     except (ConfigurationError, ResourceNotFoundError):
@@ -481,7 +498,7 @@ def attempt_log(ctx: OperationContext, request: LogInput) -> Iterator[bytes]:
                 statement(conn, "retention_log_removed"), {"attempt_id": attempt_id}
             ).scalar_one_or_none()
         if removed is not None:
-            return iter([f"removed by retention on {removed}\n".encode()])
+            return OpenedLog(row, removed, iter(()))
         raise
 
     def chunks() -> Iterator[bytes]:
@@ -492,4 +509,4 @@ def attempt_log(ctx: OperationContext, request: LogInput) -> Iterator[bytes]:
         finally:
             source.close()
 
-    return chunks()
+    return OpenedLog(row, None, chunks())
