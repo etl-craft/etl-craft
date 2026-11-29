@@ -25,7 +25,7 @@ const TASK_STATES = [...RUN_STATES, "NOT_STARTED"];
 const RUN_COUNTS = [1, 5, 10, 25, 50];
 import { PauseState } from "@/components/pipeline-parts";
 import { RunGraph } from "@/components/lazy-run-graph";
-import { DEFAULT_RUNS, GRID_COLUMNS, MIN_TASKS, RunGrid } from "@/components/run-grid";
+import { DEFAULT_RUNS, RunGrid } from "@/components/run-grid";
 import { PipelineReparse, ReparseMenuItem } from "@/components/pipeline-reparse";
 import { TaskDefinitionPanel } from "@/components/task-definition-panel";
 import { RunOverview } from "@/components/run-overview";
@@ -33,7 +33,7 @@ import { RunTimeline } from "@/components/run-timeline";
 import { RunsPanel } from "@/components/runs-panel";
 import { useRuns } from "@/components/runs-table";
 import { Tabs } from "@/components/tabs";
-import { SplitPane } from "@/components/split-pane";
+import { Workspace } from "@/components/workspace";
 import { Card } from "@/components/ui/card";
 import { autoStarts } from "@/lib/auto-starts";
 import { unavailableAction, useActionAvailability, useAutoStarts, useProjectInfo, useRunReference } from "@/hooks";
@@ -150,6 +150,13 @@ export function PipelineDetail() {
     enabled: view === "gantt" && chosen !== undefined,
     refetchInterval: (query) => (query.state.data?.status === "IN-PROGRESS" ? 5_000 : false),
   });
+  const deep = inSelection || task !== null;
+  /** One level up: the chosen try, then the task, then the run. */
+  const up = () => {
+    if (params.has("try") && task) choose("try", null);
+    else if (task && inSelection) select(selected, undefined);
+    else clearSelection();
+  };
   const clearSelection = () => {
     const next = new URLSearchParams(params);
     for (const key of ["run", "task", "try", "instance", "tab"]) next.delete(key);
@@ -293,19 +300,29 @@ export function PipelineDetail() {
           <Loading what="pipeline" />
         )}
       </PageHeader>
-      <SplitPane
-        // The graph keeps its own wider split; the grid and Gantt give most of the width to the details.
-        key={view === "graph" ? "graph" : "grid"}
-        id={view === "graph" ? "pipeline-graph" : "pipeline-grid"}
-        initial={view === "graph" ? 0.7 : 0.3}
-        minimumLeft={view === "graph" ? 0 : MIN_TASKS + 6 + GRID_COLUMNS.id.minimum + 24}
-        // On a narrow screen the selected run's details come before the grid of every run.
-        narrowFirst={inSelection ? "right" : "left"}
-        className="lg:min-h-0 lg:flex-1"
-        left={
+      <Workspace
+        id="pipeline"
+        level={task && inSelection ? "task" : inSelection ? "run" : task ? "definition" : "pipeline"}
+        initial={task && inSelection ? 0.45 : 0.62}
+        deep={deep}
+        onUp={deep ? up : undefined}
+        upLabel={params.has("try") && task ? `Back to ${task}` : task && inSelection ? `Back to run #${selected}` : `Back to ${pipeline}`}
+        trail={deep ? (
+          <nav aria-label="Selection" className="flex flex-wrap items-center gap-1 text-sm">
+            <Button size="sm" variant="ghost" onClick={clearSelection}>{pipeline}</Button>
+            {inSelection ? <>
+              <span aria-hidden className="text-muted">›</span>
+              {task ? <Button size="sm" variant="ghost" onClick={() => select(selected, undefined)}>Run #{selected}</Button> : <span aria-current="page" className="px-2 font-medium">Run #{selected}</span>}
+              <Button asChild size="sm" variant="ghost"><AppLink to={runPath(code, pipeline, selected, task ?? undefined)}>Open run</AppLink></Button>
+            </> : null}
+            {task ? <><span aria-hidden className="text-muted">›</span><span aria-current="page" className="break-all px-2 font-medium">{task}</span></> : null}
+          </nav>
+        ) : <Tabs tabs={tabs} value={tab} onChange={(id) => choose("tab", id)} />}
+        main={
         <Card className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
-          <div className="grid gap-1.5 border-b border-border px-3 py-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* One wrapping row: at full width the view, filters, paging and options share a line. */}
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
+            <div className="contents">
               <Segmented label="Run view" value={view} options={[{ id: "grid", label: "Grid" }, ...(chosen !== undefined ? [{ id: "gantt", label: "Gantt" }] : []), { id: "graph", label: "Graph" }]} onSelect={(id) => choose("view", id === "grid" ? null : id)} />
               {view === "graph" ? (
               <Segmented
@@ -315,7 +332,7 @@ export function PipelineDetail() {
                 onSelect={(id) => choose("flow", flow === id ? null : id.toLowerCase())}
               />
               ) : (
-                <DropdownMenu>
+                <span className="order-last"><DropdownMenu>
                   <DropdownTrigger asChild>
                     <Button size="sm" variant="outline">
                       Options
@@ -336,11 +353,11 @@ export function PipelineDetail() {
                     <DropdownSeparator />
                     <ReparseMenuItem code={code} pipeline={pipeline} onSelect={() => setReparseOpen(true)} />
                   </DropdownContent>
-                </DropdownMenu>
+                </DropdownMenu></span>
               )}
             </div>
             {view !== "graph" ? (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="contents">
                 <ChecklistFilter label="Tasks" noun="tasks" one="task" known={allTasks} selected={pickedTasks} onChange={(next) => choose("tasks", next.join(",") || null)} />
                 <ChecklistFilter label={`Task status${statusRun === undefined ? "" : ` in #${statusRun}`}`} noun="statuses" one="status" known={TASK_STATES} selected={taskStates}
                   name={(state) => statusMeta(state).label} onChange={(next) => choose("task_status", next.join(",") || null)} />
@@ -393,24 +410,9 @@ export function PipelineDetail() {
             )}
           </div>
         </Card>
-        }
-        right={
-        <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {inSelection ? (
-            <nav aria-label="Selection" className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-2 text-sm">
-              <Button size="sm" variant="ghost" onClick={clearSelection}>{pipeline}</Button>
-              <span aria-hidden className="text-muted">›</span>
-              {task ? <Button size="sm" variant="ghost" onClick={() => select(selected, undefined)}>Run #{selected}</Button> : <span aria-current="page" className="px-2 font-medium">Run #{selected}</span>}
-              <Button asChild size="sm" variant="ghost"><AppLink to={runPath(code, pipeline, selected, task ?? undefined)}>Open run</AppLink></Button>
-              {task ? <><span aria-hidden className="text-muted">›</span><span aria-current="page" className="break-all px-2 font-medium">{task}</span></> : null}
-            </nav>
-          ) : (
-            <div className="px-3">
-              <Tabs tabs={tabs} value={tab} onChange={(id) => choose("tab", id)} />
-            </div>
-          )}
-          <div role="tabpanel" id="tabpanel" data-scroll-area aria-labelledby={inSelection ? undefined : `tab-${tab}`} aria-label={inSelection ? (task ? `Task ${task}` : `Run #${selected}`) : undefined} className="min-h-0 flex-1 overflow-auto p-4">
-            {inSelection ? null : <h2 className="sr-only">{tabs.find(item=>item.id===tab)?.label}</h2>}
+        }>
+          <div role={deep ? undefined : "tabpanel"} id="tabpanel" aria-labelledby={deep ? undefined : `tab-${tab}`}>
+            {deep ? null : <h2 className="sr-only">{tabs.find(item=>item.id===tab)?.label}</h2>}
             {inSelection ? (
               <RunOverview code={code} pipeline={pipeline} runId={selected} task={task}
                 taskOrder={taskOrder} cells={cells} tab={params.get("instance") ?? ""}
@@ -472,9 +474,7 @@ export function PipelineDetail() {
               <OverviewTab code={code} pipeline={p} runs={runs} />
             )}
           </div>
-        </Card>
-        }
-      />
+      </Workspace>
     </div>
   );
 }

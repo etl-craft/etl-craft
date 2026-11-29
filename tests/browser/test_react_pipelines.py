@@ -979,7 +979,7 @@ def test_workspace_order_breakpoint_and_run_selection_round_trip(scene, width):
             """stacked => {
                 const panes = document.querySelectorAll('[data-pane]');
                 const [left, right] = [...panes].map(el => el.getBoundingClientRect());
-                return stacked ? right.top >= left.bottom - 1 : right.left >= left.right;
+                return right.top >= left.bottom - 1;
             }""",
             arg=width < 1024,
         )
@@ -987,12 +987,10 @@ def test_workspace_order_breakpoint_and_run_selection_round_trip(scene, width):
         left, right = panes.evaluate_all(
             "panes=>panes.map(element=>element.getBoundingClientRect().toJSON())"
         )
-        if width < 1024:
-            assert right["y"] >= left["y"] + left["height"] - 1
-            expect(page.get_by_role("separator", name="Resize the panes")).to_be_hidden()
-        else:
-            assert right["x"] >= left["x"] + left["width"]
-            expect(page.get_by_role("separator", name="Resize the panes")).to_be_visible()
+        # The details sit below the full-width grid; only a wide screen offers the divider.
+        assert right["y"] >= left["y"] + left["height"] - 1
+        divider = page.get_by_role("separator", name="Resize the panes")
+        expect(divider).to_be_hidden() if width < 1024 else expect(divider).to_be_visible()
         run = ids[0]
         page.goto(url + f"/ui/projects/default/runs/OPS/{run}?task=LOAD&view=graph")
         expect(page.get_by_label("Task LOAD", exact=True)).to_be_visible()

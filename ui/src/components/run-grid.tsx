@@ -11,8 +11,6 @@ import type { Graph, GridCell, RunView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const DEFAULT_RUNS = 10;
-export const MIN_TASKS = 126;
-export const GRID_COLUMNS = { id: { width: 18, minimum: 18 }, time: { width: 18, minimum: 18 } };
 
 export function RunGrid({ code, pipeline, graph, tasks, runs, cells, extra, selected, task, onSelect, bars = true }: {
   code: string; pipeline: string; graph: Graph; tasks: string[]; runs: RunView[]; cells: GridCell[];
@@ -25,11 +23,15 @@ export function RunGrid({ code, pipeline, graph, tasks, runs, cells, extra, sele
   useLayoutEffect(() => {
     const area = scroll.current;
     if (!area) return;
-    const end = () => { area.scrollLeft = area.scrollWidth; };
+    // The newest runs stay in view as the grid resizes, unless someone scrolled back to older ones.
+    let pinned = true;
+    const follow = () => { pinned = area.scrollLeft + area.clientWidth >= area.scrollWidth - 1; };
+    const end = () => { if (pinned) area.scrollLeft = area.scrollWidth; };
     end();
+    area.addEventListener("scroll", follow, { passive: true });
     const observer = new ResizeObserver(end);
     observer.observe(area);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); area.removeEventListener("scroll", follow); };
   }, [runs.length]);
   const now = useNow();
   const timezone = useTimezone();

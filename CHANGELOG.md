@@ -6,6 +6,12 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Pipeline and run pages give the grid, graph or Gantt the full width and open the selection
+  below it: the pipeline's tabs, a selected run, or a task in a run with its try's evidence
+  beside the logs. A run's task instances show a task summary with **Open task**. The details
+  expand over the view, collapse to their header and step up with **Esc**; each level remembers
+  its height. The grid keeps its scroll position while the details change.
+
 - Pipelines opens a project monitor: active runs, pipelines whose newest run failed, and
   schedules that will not start.
   Its Pipeline list groups scheduled work, pauses and uploads. Run history includes the

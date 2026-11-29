@@ -276,6 +276,7 @@ main a[href]::after, .hit-target::after, .checkbox-target::after {
 }
 .checkbox-target input { position: relative; z-index: 1; }
 .pane-divider::before { content: ""; position: absolute; inset: 0 -6px; }
+.pane-divider[aria-orientation="horizontal"]::before { inset: -6px 0; }
 
 /* The narrow edge bands leave the surrounding canvas available for panning. */
 .react-flow__node-mapping .react-flow__resize-control.line:is(.left,.right) { width: var(--resize-hit,4px); top: calc(var(--resize-hit,4px) / 2); height: calc(100% - var(--resize-hit,4px)); }

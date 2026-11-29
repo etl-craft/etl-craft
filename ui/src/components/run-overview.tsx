@@ -5,7 +5,7 @@ import { TaskDefinitionPanel } from "@/components/task-definition-panel";
 import { copyRunLabel } from "@/components/run-label";
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Copy, Download, LifeBuoy } from "lucide-react";
+import { ChevronDown, ChevronLeft, Copy, Download, LifeBuoy, X } from "lucide-react";
 import { AppLink as Link } from "@/components/navigation";
 import { Fact, FactList, Loading, Notice, ParamList, SelectField } from "@/components/common";
 import { Disclosure, DisclosureSummary, DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, DropdownTrigger } from "@/components/dropdown";
@@ -127,14 +127,26 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
   const anchor = attempt?.first_error;
   const firstLine = anchor?.state === "LIVE" || anchor?.state === "ARCHIVED" ? anchor.line : null;
   const status = attempt?.status ?? taskStatus(summary?.status ?? cell?.status ?? null, run);
-  return <section ref={panel} aria-label={`Task ${task}`} className="grid scroll-mt-14 gap-3">
+  // The shown try's evidence sits beside the logs, so the log keeps its height; closing it gives the log the width
+  // until another try is chosen.
+  const [hidden, setHidden] = React.useState<number | null>(null);
+  const aside = attempt !== undefined && hidden !== attempt.attempt_id;
+  const evidence = attempt ? <>
+    <FailureSummary attempt={attempt} onLine={showLog} />
+    <AttemptStatistics attempt={attempt} metrics={summary?.success_cohort?.metrics} now={now}
+      onRejects={attempt === latest && !LIVE.has(attempt.status) ? () => setRejectAttempt(attempt.attempt_id) : undefined}
+      onTimings={handler === "SQL" || handler === "SQL_SCRIPT" ? () => showLog("timings") : undefined} />
+    {rejectAttempt === attempt.attempt_id && attempt === latest ? <RejectBreakdown code={code} run={run} task={task} close={() => setRejectAttempt(undefined)} /> : null}
+  </> : null;
+  return <section ref={panel} aria-label={`Task ${task}`} className={aside ? "grid scroll-mt-14 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,40%)]" : "grid scroll-mt-14"}>
+    <div className="grid min-w-0 content-start gap-3">
     <div className="flex flex-wrap items-center gap-2">
       <h2 className="break-all text-lg font-semibold">{task}</h2>
       <StatusBadge status={status} />
       <span className="text-xs text-muted">Run #{runId}</span>
       {handler ? <span className="text-xs text-muted">{handlerLabel(handler)}</span> : null}
       <Link className="text-xs text-accent hover:underline" to={catalogPath(code, "tasks", `${pipeline}.${task}`, "mapping")}>Open in catalog</Link>
-      {attempt && attempt.attempt_number > 1 ? <span className="text-xs">Try {attempt.attempt_number}</span> : null}
+      {attempt && attempt.attempt_number > 1 && !aside ? <span className="text-xs">Try {attempt.attempt_number}</span> : null}
     </div>
     <FactList inline>
       {start ? <Fact inline label="Started"><When iso={start} now={!end ? Math.max(now, Date.parse(start)) : now} /></Fact> : null}
@@ -145,13 +157,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
       <option value="">Latest ({latest?.attempt_number})</option>
       {attempts.filter(item => item !== latest).map(item => <option key={item.attempt_id} value={item.attempt_number}>{item.attempt_number}</option>)}
     </SelectField> : null}
-    {attempt ? <>
-      <FailureSummary attempt={attempt} onLine={showLog} />
-      <AttemptStatistics attempt={attempt} metrics={summary?.success_cohort?.metrics} now={now}
-        onRejects={attempt === latest && !LIVE.has(attempt.status) ? () => setRejectAttempt(attempt.attempt_id) : undefined}
-        onTimings={handler === "SQL" || handler === "SQL_SCRIPT" ? () => showLog("timings") : undefined} />
-    </> : null}
-    {attempt && rejectAttempt === attempt.attempt_id && attempt === latest ? <RejectBreakdown code={code} run={run} task={task} close={() => setRejectAttempt(undefined)} /> : null}
+    {attempt && !aside ? <Button size="sm" variant="outline" className="justify-self-start" onClick={() => setHidden(null)}>Show try {attempt.attempt_number} evidence</Button> : null}
     <Tabs tabs={taskTabs} value={selectedTab} onChange={onTab} panelId="task-instance-tab" />
     <div role="tabpanel" id="task-instance-tab" aria-labelledby={`tab-${selectedTab}`} className="grid gap-3">
     {explanation.isError ? <Notice>{explanation.error.message}</Notice> : null}
@@ -163,7 +169,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
     {selectedTab === "logs" && explanation.isSuccess && !attempt && tryNumber === null ? <p className="text-sm text-muted">This task has no stored attempt log yet.</p> : null}
     {selectedTab === "source" ? <TaskSource code={code} pipeline={pipeline} runId={runId} task={task} attemptId={attempt?.attempt_id} /> : null}
     {selectedTab === "details" ? <>
-      {attempt ? <AttemptDetails code={code} attempt={attempt} hideLog /> : null}
+      {attempt && !aside ? <AttemptDetails code={code} attempt={attempt} hideLog /> : null}
       <ScopeControls code={code} pipeline={pipeline} runId={runId} task={task} />
       {handler === "PYTHON" ? <Link to={itemsPath(code, pipeline, runId, task)} className="text-accent hover:underline">Items</Link> : null}
       {explanation.data && summary && summary.status !== "SUCCESS" ? <Why explanation={explanation.data} /> : null}
@@ -174,11 +180,21 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
     </> : null}
     {selectedTab === "attempts" ? <ul className="grid gap-1">
       {attempts.map(item => <li key={item.attempt_id} className="flex items-center gap-2">
-        <Button variant="ghost" size="sm" onClick={() => onTry(item === latest ? null : item.attempt_number)}>Try {item.attempt_number}</Button>
+        <Button variant="ghost" size="sm" aria-pressed={aside && item === attempt} onClick={() => onTry(item.attempt_number)}>Try {item.attempt_number}</Button>
         <StatusBadge status={item.status} />
       </li>)}
     </ul> : null}
     </div>
+    </div>
+    {aside ? <aside aria-label={`Try ${attempt.attempt_number} of ${task}`} className="grid min-w-0 content-start gap-3 max-lg:order-first max-lg:border-b max-lg:border-border max-lg:pb-4 lg:sticky lg:top-0 lg:self-start lg:border-l lg:border-border lg:pl-4">
+      <div className="flex items-center gap-2">
+        <h3 className="text-sm font-semibold">Try {attempt.attempt_number}</h3>
+        <StatusBadge status={attempt.status} />
+        <Button size="icon" variant="ghost" className="ml-auto" aria-label={`Close try ${attempt.attempt_number}`} onClick={() => setHidden(attempt.attempt_id)}><X className="size-4" aria-hidden /></Button>
+      </div>
+      {evidence}
+      <AttemptDetails code={code} attempt={attempt} hideLog />
+    </aside> : null}
   </section>;
 }
 
@@ -303,6 +319,8 @@ export function RunOverview({ code, pipeline, runId, task, taskOrder, cells, tab
 }) {
   const toast = useToast();
   const now = useNow();
+  // A task chosen from the instances shows its summary beside them; Open task makes it the selection.
+  const [peek, setPeek] = React.useState<string | null>(null);
   const live = (status?: string) => (status === "IN-PROGRESS" ? 5_000 : false);
   const run = useQuery({
     queryKey: ["run", code, runId],
@@ -326,7 +344,9 @@ export function RunOverview({ code, pipeline, runId, task, taskOrder, cells, tab
   const active = runTabs.some(item => item.id === tab) ? tab : "instances";
   const duration = (cell?: GridCell) => cell?.start_date ? Math.max(0, (cell.end_date ? Date.parse(cell.end_date) : now) - Date.parse(cell.start_date)) : 0;
   const max = Math.max(1, ...Array.from(byCell.values(), duration));
-  return <div className="grid gap-3">
+  return <div className={peek ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,40%)]" : "grid"}
+    onKeyDown={event => { if (peek && event.key === "Escape") { event.preventDefault(); setPeek(null); } }}>
+    <div className="grid min-w-0 content-start gap-3">
     <div className="flex flex-wrap items-center gap-2">
       <h2 aria-label="Run identifier" title={r.run_label} className="text-base font-semibold">Run #{runId}</h2>
       <StatusBadge status={r.status} />
@@ -351,7 +371,7 @@ export function RunOverview({ code, pipeline, runId, task, taskOrder, cells, tab
           const cell = byCell.get(name);
           const status = taskStatus(step?.status ?? cell?.status ?? null, r);
           return <tr key={name}>
-            <Td><button type="button" className="break-all text-left font-medium text-accent hover:underline" onClick={() => onTask(name)}>{name}</button>{step?.parameters?.FAIL_PIPELINE_IF_FAILED?.toUpperCase() === "N" ? <> <OptionalTask /></> : null}</Td>
+            <Td><button type="button" aria-pressed={peek === name} className="break-all text-left font-medium text-accent hover:underline" onClick={() => setPeek(name)}>{name}</button>{step?.parameters?.FAIL_PIPELINE_IF_FAILED?.toUpperCase() === "N" ? <> <OptionalTask /></> : null}</Td>
             <Td data-label="Status"><StatusBadge quiet status={status} />{step?.status === "SKIPPED" ? <SkipReason code={code} pipeline={pipeline} runId={runId} task={name} /> : null}</Td>
             <Td data-label="Try">{cell?.attempt_count || ""}</Td><Td data-label="Started">{cell?.start_date ? <When iso={cell.start_date} /> : null}</Td>
             <Td data-label="Duration">{cell?.start_date ? <><span className="num">{formatDuration(cell.start_date, cell.end_date, now)}</span><span aria-hidden className={`block h-1 rounded ${solidClass(status)}`} style={{ width: `${Math.max(4, duration(cell) / max * 100)}%` }} /></> : null}</Td>
@@ -361,7 +381,40 @@ export function RunOverview({ code, pipeline, runId, task, taskOrder, cells, tab
       </Table>
     </> : null}
     </div>
+    </div>
+    {peek ? <TaskPeek code={code} pipeline={pipeline} run={r} task={peek} onOpen={() => onTask(peek)} onClose={() => setPeek(null)} /> : null}
   </div>;
+}
+
+/** A task of the run at a glance, beside the run's instances: enough to decide whether to open it. */
+function TaskPeek({ code, pipeline, run, task, onOpen, onClose }: { code: string; pipeline: string; run: RunView; task: string; onOpen: () => void; onClose: () => void }) {
+  const now = useNow();
+  const runId = run.pipeline_run_id;
+  const explanation = useQuery({
+    queryKey: ["explain", code, pipeline, runId, task, run.end_date],
+    queryFn: () => getJson<Explanation>(`${project(code)}/explanations`, { pipeline_code: pipeline, run_id: runId, task_code: task }),
+    refetchInterval: run.status === "IN-PROGRESS" ? 3_000 : false,
+  });
+  const summary = explanation.data?.task;
+  const latest = summary?.attempts.at(-1);
+  return <aside aria-label={`Task ${task} summary`} className="grid min-w-0 content-start gap-3 self-start max-lg:order-first max-lg:border-b max-lg:border-border max-lg:pb-4 lg:sticky lg:top-0 lg:border-l lg:border-border lg:pl-4">
+    <div className="flex flex-wrap items-center gap-2">
+      <Button size="sm" variant="ghost" className="lg:hidden" onClick={onClose}><ChevronLeft className="size-4" aria-hidden />Back to run #{runId}</Button>
+      <h3 className="break-all text-sm font-semibold">{task}</h3>
+      <StatusBadge status={latest?.status ?? taskStatus(summary?.status ?? null, run)} />
+      <Button size="icon" variant="ghost" className="ml-auto max-lg:hidden" aria-label={`Close ${task}`} onClick={onClose}><X className="size-4" aria-hidden /></Button>
+    </div>
+    {explanation.isError ? <Notice>{explanation.error.message}</Notice> : explanation.isPending ? <Loading what="task" /> : <>
+      <FactList inline>
+        <Fact inline label="Tries">{summary?.attempts.length ?? 0}</Fact>
+        {latest?.started_at ? <Fact inline label="Started"><When iso={latest.started_at} /></Fact> : null}
+        {latest?.started_at ? <Fact inline label="Duration">{formatDuration(latest.started_at, latest.ended_at ?? null, now)}</Fact> : null}
+      </FactList>
+      {latest ? <FailureSummary attempt={latest} compact /> : <p className="m-0 text-sm text-muted">This task has not started in run #{runId}.</p>}
+      {explanation.data && summary && summary.status !== "SUCCESS" ? <Why explanation={explanation.data} /> : null}
+    </>}
+    <Button className="justify-self-start" onClick={onOpen}>Open task</Button>
+  </aside>;
 }
 
 function alertCondition(event: string | undefined): string {
