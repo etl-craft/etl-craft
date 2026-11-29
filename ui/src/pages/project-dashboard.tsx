@@ -4,6 +4,7 @@ import { Disclosure, DisclosureSummary } from "@/components/dropdown";
 import { useQuery } from "@tanstack/react-query";
 import { When } from "@/components/when";
 import * as React from "react";
+import { MonitorStrip } from "@/components/monitor-strip";
 import { createColumnHelper } from "@tanstack/react-table";
 import { Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { AppLink as Link } from "@/components/navigation";
@@ -191,6 +192,7 @@ export function ProjectDashboard() {
           </div>
         }
       />
+      <MonitorStrip code={code} />
       {found.isError ? <Notice>{(found.error as Error).message}</Notice> : null}
       {found.isPending ? <Loading what="the dashboard" /> : null}
       {d && total ? (

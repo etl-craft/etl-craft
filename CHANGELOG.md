@@ -6,6 +6,14 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Monitor counts failing, late, waiting and running work in this project or across every
+  project you can view, with environment badges, a window of 24 hours to 7 days, 15-second
+  refresh that keeps the last rows when a refresh fails, and a selected row below the list.
+  A scheduled row lists the schedule's next occurrences with calendar skips, pause and start
+  condition. Home starts with the same four counts, linked to Monitor. `GET
+  /api/v1/projects/{project}/schedule-preview` serves the occurrences (`schedule preview`
+  action, held by CAN_VIEW).
+
 - `GET /api/v1/monitor` reads the Operations Monitor across the projects you can see: pipelines
   whose latest whole run failed in the window, late work, waiting runs and running runs, each
   counted once, with exact counts and 50-row pages. Late work includes scheduled starts that

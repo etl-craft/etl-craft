@@ -1,4 +1,4 @@
-import { ArrowRightLeft, Ban, Check, Circle, CircleDashed, CircleStop, Clock, ClockAlert, LoaderCircle, Lock, Minus, TimerOff, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { ArrowRightLeft, Ban, CalendarX, Check, Circle, CircleDashed, CircleStop, Clock, ClockAlert, LoaderCircle, Lock, Minus, TimerOff, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Tone = "ok" | "bad" | "run" | "warn" | "idle";
@@ -60,6 +60,13 @@ const META: Record<string, Meta> = {
   LOCKED: { label: "Locked", icon: Lock, tone: "bad" },
   REVOKED: { label: "Revoked", icon: Minus, tone: "idle" },
   ENDED: { label: "Ended", icon: Minus, tone: "idle" },
+  // Operations Monitor reasons.
+  MISSED_START: { label: "Missed start", icon: CalendarX, tone: "warn" },
+  QUEUED_LATE: { label: "Queued late", icon: ClockAlert, tone: "warn" },
+  SLA_OVERDUE: { label: "SLA overdue", icon: ClockAlert, tone: "warn" },
+  SLA_BREACHED: { label: "SLA breached", icon: ClockAlert, tone: "warn" },
+  COVERAGE_UNAVAILABLE: { label: "Coverage unavailable", icon: TriangleAlert, tone: "warn" },
+  WAITING: { label: "Waiting", icon: Clock, tone: "idle" },
   // Recorded gate, event and child-run waits.
   OPEN: { label: "Waiting", icon: Clock, tone: "idle" },
   SATISFIED: { label: "Satisfied", icon: Check, tone: "ok" },
