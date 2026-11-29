@@ -1,5 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { GridTaskDetails } from "@/components/grid-task-details";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { statusEntries, useLegend } from "@/components/legend";
 import { AppLink as Link } from "@/components/navigation";
 import { StatusMark, solidClass, statusMeta } from "@/components/status";
@@ -7,17 +6,19 @@ import { useNow } from "@/components/when";
 import { useTimezone } from "@/hooks";
 import { formatDuration, formatSeconds, formatTime } from "@/lib/format";
 import { runPath } from "@/lib/routes";
-import type { Graph, GridCell, RunView } from "@/lib/types";
+import type { GridCell, RunView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const DEFAULT_RUNS = 10;
 
-export function RunGrid({ code, pipeline, graph, tasks, runs, cells, extra, selected, task, onSelect, bars = true }: {
-  code: string; pipeline: string; graph: Graph; tasks: string[]; runs: RunView[]; cells: GridCell[];
+/** The selected run's column and the selected task's row are tinted; a task in a run is where they cross. */
+const picked = "bg-[color-mix(in_oklab,var(--accent)_16%,var(--surface))]";
+
+export function RunGrid({ code, pipeline, tasks, runs, cells, extra, selected, task, onSelect, onTask, bars = true }: {
+  code: string; pipeline: string; tasks: string[]; runs: RunView[]; cells: GridCell[];
   extra?: RunView; selected?: number; task?: string | null;
-  onSelect: (runId: number, taskCode?: string) => void; bars?: boolean;
+  onSelect: (runId: number, taskCode?: string) => void; onTask: (taskCode: string) => void; bars?: boolean;
 }) {
-  const [definition, setDefinition] = useState<string | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const legend = useLegend(statusEntries([...runs.map(run => run.status), ...cells.map(cell => cell.status)]));
   useLayoutEffect(() => {
@@ -58,7 +59,7 @@ export function RunGrid({ code, pipeline, graph, tasks, runs, cells, extra, sele
             {shown.map((run, index) => {
               const id = run.pipeline_run_id;
               const title = [`#${id}`, run.run_label, run.start_date && formatTime(run.start_date, timezone), formatDuration(run.start_date, run.end_date, now)].filter(Boolean).join(" · ");
-              return <th scope="col" key={id} className="w-[18px] min-w-[18px] p-0 align-bottom">
+              return <th scope="col" key={id} className={cn("w-[18px] min-w-[18px] p-0 align-bottom", id === selected && picked)}>
                 <Link to={runPath(code, pipeline, id)} title={title} aria-label={`Run ${title}`}
                   aria-current={id === selected && !task ? "true" : undefined}
                   onClick={(event) => {
@@ -78,15 +79,15 @@ export function RunGrid({ code, pipeline, graph, tasks, runs, cells, extra, sele
           </tr>
         </thead>
         <tbody>
-          {tasks.map((name) => <tr key={name} className="h-5">
-            <th scope="row" title={name} className="sticky left-0 z-10 h-5 max-w-44 truncate border-t border-border bg-surface px-2 text-left font-medium">
+          {tasks.map((name) => <tr key={name} className={cn("h-5", name === task && picked)}>
+            <th scope="row" title={name} className={cn("sticky left-0 z-10 h-5 max-w-44 truncate border-t border-border px-2 text-left font-medium", name === task ? picked : "bg-surface")}>
               <button type="button" className="block w-full truncate text-left hover:underline"
-                aria-label={`Task definition for ${name}`} onClick={() => setDefinition(name)}>{name}</button>
+                aria-pressed={name === task} aria-label={`Task ${name} across runs`} onClick={() => onTask(name)}>{name}</button>
             </th>
             {shown.map(({ pipeline_run_id: id }) => {
               const cell = byRun.get(JSON.stringify([id, name]));
               const active = id === selected && name === task;
-              return <td key={id} className="h-5 w-[18px] p-0 text-center">
+              return <td key={id} className={cn("h-5 w-[18px] p-0 text-center", id === selected && picked)}>
                 <button type="button" aria-pressed={active} title={cell ? statusMeta(cell.status).label : "Not started"}
                   aria-label={`${name} in run ${id}: ${cell ? statusMeta(cell.status).label.toLowerCase() : "not started"}`}
                   className={cn("mx-auto flex size-[18px] cursor-pointer items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-accent", active && "outline-2 -outline-offset-2 outline-accent")}
@@ -100,7 +101,6 @@ export function RunGrid({ code, pipeline, graph, tasks, runs, cells, extra, sele
       </table>
       {shown.length === 0 ? <p className="p-2 text-sm text-muted">No runs yet.</p> : null}
       </div>
-      <GridTaskDetails code={code} pipeline={pipeline} task={definition} graph={graph} onClose={() => setDefinition(null)} />
     </div>
   );
 }

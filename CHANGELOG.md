@@ -10,7 +10,9 @@ All notable changes are recorded here. The format follows
   below it: the pipeline's tabs, a selected run, or a task in a run with its try's evidence
   beside the logs. A run's task instances show a task summary with **Open task**. The details
   expand over the view, collapse to their header and step up with **Esc**; each level remembers
-  its height. The grid keeps its scroll position while the details change.
+  its height. The grid keeps its scroll position while the details change. A selected run tints
+  its grid column and a selected task its row; a task's name opens its definition and history
+  below the grid instead of a dialog.
 
 - Pipelines opens a project monitor: active runs, pipelines whose newest run failed, and
   schedules that will not start.

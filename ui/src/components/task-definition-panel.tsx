@@ -3,7 +3,7 @@ import { RunLabel } from "@/components/run-label";
 import { useQuery } from "@tanstack/react-query";
 import { When } from "@/components/when";
 import { createColumnHelper } from "@tanstack/react-table";
-import { EmptyState, Breadcrumbs, Fact, FactList, Loading, Notice, PageHeader, ParamList } from "@/components/common";
+import { EmptyState, Fact, FactList, Loading, Notice, PageHeader, ParamList } from "@/components/common";
 import { CsvButton } from "@/components/csv-button";
 import { DataTable } from "@/components/data-table";
 import { OffsetCard } from "@/components/offset-card";
@@ -13,7 +13,8 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { getJson, project } from "@/lib/api";
 import { formatDuration, formatSeconds } from "@/lib/format";
 import { handlerLabel } from "@/lib/labels";
-import { pipelinePath, pipelinesPath, runPath } from "@/lib/routes";
+import { AppLink } from "@/components/navigation";
+import { runPath, taskPath } from "@/lib/routes";
 import type { Pipeline, TaskDefinition, TaskHistory, TaskOffset, TaskRunView } from "@/lib/types";
 
 const RUNS = 50;
@@ -21,7 +22,7 @@ const columns = createColumnHelper<TaskRunView>();
 const n = (value: number | null) => (value === null ? <span className="text-muted">—</span> : value.toLocaleString("en-GB"));
 const seconds = (run: TaskRunView) => (run.start_date && run.end_date ? (new Date(run.end_date).getTime() - new Date(run.start_date).getTime()) / 1000 : null);
 
-export function TaskDefinitionPanel({ code, pipeline, task }: { code: string; pipeline: string; task: string }) {
+export function TaskDefinitionPanel({ code, pipeline, task, upstream }: { code: string; pipeline: string; task: string; /** The tasks it waits for in this pipeline, when known. */ upstream?: string[] }) {
   const params = { pipeline_code: pipeline, task_code: task };
   const def = useQuery({ queryKey: ["task", code, pipeline, task], queryFn: () => getJson<TaskDefinition>(`${project(code)}/task`, params) });
   const offset = useQuery({ queryKey: ["offset", code, pipeline, task], queryFn: () => getJson<TaskOffset>(`${project(code)}/offset`, params) });
@@ -33,14 +34,6 @@ export function TaskDefinitionPanel({ code, pipeline, task }: { code: string; pi
   const paused = pipe.data?.task_pauses.find((p) => p.task_code === task);
   return (
     <div className="grid grid-cols-1 gap-5">
-      <Breadcrumbs
-        trail={[
-          { label: "Pipelines", to: pipelinesPath(code) },
-          { label: pipeline, to: pipelinePath(code, pipeline) },
-          { label: "Tasks", to: pipelinePath(code, pipeline, "tasks") },
-          { label: task },
-        ]}
-      />
       <PageHeader
         title={task}
         status={paused ? <span className="text-idle">Paused by {paused.actor}: {paused.reason}</span> : null}
@@ -96,6 +89,7 @@ export function TaskDefinitionPanel({ code, pipeline, task }: { code: string; pi
             <>
               <FactList className="lg:grid-cols-4">
                 <Fact label="Handler">{handlerLabel(def.data.handler)}</Fact>
+                {upstream ? <Fact label="Waits for" valueClassName="min-w-0 break-words">{upstream.length ? upstream.map(name => <AppLink key={name} className="mr-2 text-accent hover:underline" to={taskPath(code, pipeline, name)}>{name}</AppLink>) : "No upstream tasks"}</Fact> : null}
                 {def.data.merge_key.length ? <Fact label="Merge key">{def.data.merge_key.join(", ")}</Fact> : null}
                 {def.data.merge_columns.length ? <Fact label="Compared columns"><span className="break-words">{def.data.merge_columns.join(", ")}</span></Fact> : null}
               </FactList>

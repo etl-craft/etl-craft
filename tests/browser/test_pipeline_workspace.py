@@ -299,6 +299,19 @@ def test_details_below_the_grid_step_up_expand_and_keep_the_grid_in_place(worksp
         expect(page).to_have_url(re.compile(rf"run={done}&task=setup_02$"))
         expect(details.get_by_role("heading", name="setup_02", exact=True)).to_be_visible()
         assert area.evaluate("(a) => [a.scrollTop, a.scrollLeft]") == place
+        # The selected task's row and run's column are tinted; other cells are not.
+        tint = grid.evaluate(
+            """(table, [task, other, run]) => {
+              const cell = (name, id) => [...table.querySelectorAll('td button')].find(
+                (b) => b.getAttribute('aria-label').startsWith(`${name} in run ${id}:`)
+              ).parentElement;
+              const bg = (element) => getComputedStyle(element).backgroundColor;
+              const row = (name) => [...table.tBodies[0].rows].find(r => r.cells[0].title === name);
+              return [bg(row(task)), bg(cell(other, run)), bg(row(other))];
+            }""",
+            ["setup_02", "setup_03", done],
+        )
+        assert tint[0] == tint[1] != tint[2], tint
         # Expanding covers the grid; Escape restores it, its position and the focus.
         expand = details.get_by_role("button", name="Expand the details")
         expand.click()

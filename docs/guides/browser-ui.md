@@ -222,9 +222,10 @@ focus or tap a disabled control to read the server's reason, such as STRICT gove
 or missing project management permission. **Rebuild catalog** is on the Catalog page.
 
 A pipeline's **Runs** tab keeps its run identifiers, outcomes, durations and filters; the
-workspace grid compares the same runs by task. Select a task name in the grid to inspect its
-handler and declared upstream tasks, including before the pipeline has run. The dialog links
-to the task's history, definition and complete parameters. Pipeline settings, including restart
+workspace grid compares the same runs by task. Select a run's bar to tint its column, a task's
+name to tint its row, or a cell to select that task in that run, where the two cross. A task's
+name opens it across runs below the grid, including before the pipeline has run: its handler,
+the tasks it waits for, its history, definition and complete parameters. Pipeline settings, including restart
 behaviour and task count, stay in the header facts; its description lives in the catalog.
 Overview keeps window summaries and links to run history instead of repeating recent-run lists.
 The former Tasks and Details tab addresses open Overview and preserve a selected run and task.
@@ -395,8 +396,8 @@ etl-craft announce end --announcement-id 3 --reason "upgrade finished"
 
 ## Tasks and uploads
 
-Select a task name in the pipeline grid, then follow **Task history, definition and parameters**
-(or find the task with search) to open its page: its last
+Select a task name in the pipeline grid (or find the task with search) to open it below the
+grid: its last
 runs with the rows read, inserted, updated, deleted and rejected, how long each took and rows
 per second, and the success count. An ingestion Python task shows its stored **Offset** and a
 watermarked SQL task its **Watermark**; operators can reset it, and the next run starts from

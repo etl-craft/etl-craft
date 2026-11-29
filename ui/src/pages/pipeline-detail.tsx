@@ -151,6 +151,13 @@ export function PipelineDetail() {
     refetchInterval: (query) => (query.state.data?.status === "IN-PROGRESS" ? 5_000 : false),
   });
   const deep = inSelection || task !== null;
+  /** A task name selects the task across runs: its definition and history, without a run. */
+  const selectRow = (taskCode: string) => {
+    const next = new URLSearchParams(params);
+    for (const key of ["run", "try", "instance", "tab"]) next.delete(key);
+    next.set("task", taskCode);
+    setParams(next, { replace: true });
+  };
   /** One level up: the chosen try, then the task, then the run. */
   const up = () => {
     if (params.has("try") && task) choose("try", null);
@@ -379,7 +386,7 @@ export function PipelineDetail() {
               </section>
             ) : view !== "graph" ? (
               readError ? <Notice>{readError.message}</Notice> : list.runs.isPending ? <Loading what="run history" className="p-3" /> :
-              <RunGrid code={code} pipeline={pipeline} graph={graph.data} tasks={taskOrder} runs={gridRuns} cells={cells} extra={outside ? extraRun ?? undefined : undefined} selected={chosen} task={task} onSelect={select} bars={!hideBars} />
+              <RunGrid code={code} pipeline={pipeline} tasks={taskOrder} runs={gridRuns} cells={cells} extra={outside ? extraRun ?? undefined : undefined} selected={chosen} task={task} onSelect={select} onTask={selectRow} bars={!hideBars} />
             ) : (
               <div className="absolute inset-0 flex flex-col">
               {selectedRun ? (
@@ -461,7 +468,7 @@ export function PipelineDetail() {
                 }
               />
             ) : task && chosen === undefined ? (
-              <TaskDefinitionPanel code={code} pipeline={pipeline} task={task} />
+              <TaskDefinitionPanel code={code} pipeline={pipeline} task={task} upstream={graph.data?.depends_on[task]?.map(([name]) => name)} />
             ) : !p || !graph.isSuccess ? (
               <Loading what="pipeline" />
 

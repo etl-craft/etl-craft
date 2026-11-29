@@ -404,13 +404,11 @@ def test_a_pipeline_keeps_task_definitions_and_catalog_links_in_the_grid(scene):
             "aria-selected", "true"
         )
         expect(page.get_by_text("Failed runs", exact=True)).to_be_visible()
-        page.get_by_role("button", name="Task definition for EXTRACT", exact=True).click()
-        dialog = page.get_by_role("dialog", name="Task definition · EXTRACT")
-        expect(dialog.get_by_text("Handler", exact=True)).to_be_visible()
-        expect(
-            dialog.get_by_role("link", name="Task history, definition and parameters")
-        ).to_have_attribute("href", "/ui/projects/default/pipelines/OPS/tasks/EXTRACT")
-        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Task EXTRACT across runs", exact=True).click()
+        details = page.get_by_role("region", name="Details", exact=True)
+        expect(details.get_by_text("Handler", exact=True)).to_be_visible()
+        expect(details.get_by_role("table", name="Task runs")).to_be_visible()
+        details.get_by_role("button", name="Close the selection").click()
         expect(
             page.get_by_role("link", name="About this pipeline in the catalog")
         ).to_have_attribute("href", "/ui/projects/default/catalog/pipelines/OPS")
