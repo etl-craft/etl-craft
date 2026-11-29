@@ -126,9 +126,27 @@ Use the header's project switcher for **All projects**. Home contains Overview, 
 Catalog health, Pipeline health, Data, Quality and Failures. The old Insights address
 opens Home with its filters.
 
-**Pipelines → Monitor** shows what needs attention now in the selected project: queued and
-running runs, pipelines whose newest run failed (a failure a later run replaced is left to Run
-history), and how many scheduled pipelines will not start, linked to Scheduled for the reason. **Pipeline list** has one **Show** control for All pipelines,
+**Pipelines → Monitor** shows what needs attention now, in this project or, with **All
+projects**, in every project you can view, each row with its environment. **Failing**, **Late**,
+**Waiting** and **Running** count every row you can see; each run or pipeline is counted once,
+in the first that applies:
+
+- **Failing:** the pipeline's latest whole run failed in the window (a later successful
+  task-only run does not hide it).
+- **Late:** a scheduled start that never happened (**Missed start**, with how many), a
+  scheduled run still queued after its start time (**Queued late**), a run past its SLA, or a
+  schedule whose calendar is missing or inactive (**Coverage unavailable**).
+- **Waiting:** a run waiting to be admitted, or whose tasks wait for capacity or a gate.
+- **Running:** everything else in flight.
+
+**Window** chooses how far back failures, SLA breaches and missed starts reach (24 hours, 3 or 7
+days). The page refreshes every 15 seconds; when a refresh fails it keeps the last rows and says
+when they were read. Select a pipeline to see the row below the list with **Open run**; a
+scheduled row also lists the schedule's next ten occurrences in its own time zone, each with
+its run date and any calendar skip, and says when the pipeline is paused or has a start
+condition. In this project the notice of scheduled pipelines that will not start stays, linked
+to Scheduled for the reason. Home starts with the same four counts for its project, each
+linking to Monitor filtered to it. **Pipeline list** has one **Show** control for All pipelines,
 Scheduled, Paused and Uploads; each view keeps its own address. The first three views share the name/description search and tag filters.
 **Run history** offers List and Calendar. Maintenance opens System health and also links
 to Agents and the current project's maintenance actions. Controls follow existing grants.

@@ -767,3 +767,38 @@ export interface AlertDelivery {
   error_class: string | null;
   created_at: string;
 }
+
+export type MonitorBucket = "FAILING" | "LATE" | "WAITING" | "RUNNING";
+
+/** One Monitor row: a run, or a pipeline whose scheduled starts never happened. */
+export interface MonitorRow {
+  bucket: MonitorBucket;
+  facet: string;
+  project_code: string;
+  environment_type: string;
+  pipeline_code: string;
+  since: string;
+  pipeline_run_id: number | null;
+  run_status: string | null;
+  due_at: string | null;
+  occurrences: number | null;
+  detail: string | null;
+}
+
+export interface MonitorView {
+  as_of: string;
+  counts: Record<MonitorBucket, number>;
+  rows: MonitorRow[];
+  coverage: { window_start: string; missed_starts_from: string; complete: boolean };
+  cursor: string | null;
+}
+
+export interface SchedulePreview {
+  pipeline_code: string;
+  run_schedule: string | null;
+  timezone: string | null;
+  paused: { paused_at: string; paused_by: string; reason: string } | null;
+  start_condition: string | null;
+  occurrences: { at: string; local: string; run_date: string; skipped: string | null }[];
+  problem: string | null;
+}

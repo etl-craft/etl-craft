@@ -236,6 +236,7 @@ class ActionName(StrEnum):
     AGENT_CONTROL = "agent control"
     AGENTS = "agents"
     MONITOR = "monitor"
+    SCHEDULE_PREVIEW = "schedule preview"
     ITEMS = "items"
     ITEM_CONTROL = "item control"
 

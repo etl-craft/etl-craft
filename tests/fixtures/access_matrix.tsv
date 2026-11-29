@@ -1572,6 +1572,28 @@ run zip	rehash_action	P1	allow
 run zip	rehash_action	P2	allow
 run zip	agent	P1	deny
 run zip	agent	P2	deny
+schedule preview	admin	P1	allow
+schedule preview	admin	P2	allow
+schedule preview	developer	P1	allow
+schedule preview	developer	P2	allow
+schedule preview	operator	P1	allow
+schedule preview	operator	P2	allow
+schedule preview	viewer	P1	allow
+schedule preview	viewer	P2	allow
+schedule preview	view_p1	P1	allow
+schedule preview	view_p1	P2	allow
+schedule preview	upload_t1	P1	allow
+schedule preview	upload_t1	P2	allow
+schedule preview	run_p1	P1	allow
+schedule preview	run_p1	P2	allow
+schedule preview	manage_sales	P1	allow
+schedule preview	manage_sales	P2	allow
+schedule preview	runner_role	P1	allow
+schedule preview	runner_role	P2	allow
+schedule preview	rehash_action	P1	allow
+schedule preview	rehash_action	P2	allow
+schedule preview	agent	P1	deny
+schedule preview	agent	P2	deny
 search	admin	-	allow
 search	developer	-	allow
 search	operator	-	allow

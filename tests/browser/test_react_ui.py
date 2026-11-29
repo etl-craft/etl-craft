@@ -204,8 +204,11 @@ def test_home_runs_and_run_detail_lead_to_a_confirmed_recovery(scene):
         expect(page.get_by_role("heading", name="Home", exact=True)).to_be_visible()
         page.get_by_role("navigation", name="Main").get_by_role("link", name="Pipelines").click()
         expect(page.get_by_role("heading", name="Monitor")).to_be_visible()
-        failing = page.get_by_role("table", name="Newest run failed")
+        failing = page.get_by_role("table", name="Monitor")
         expect(failing.get_by_role("link", name=f"#{bad}", exact=True)).to_be_visible()
+        expect(failing.get_by_role("row").filter(has_text=f"#{bad}")).to_contain_text(
+            "The latest whole run failed"
+        )
         page.get_by_role("link", name="Run history", exact=True).click()
         expect(page.get_by_role("heading", name="Run history")).to_be_visible()
         page.goto(f"{url}/ui/projects/default/pipelines/OPS?run={bad}")

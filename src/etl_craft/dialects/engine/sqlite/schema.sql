@@ -1997,6 +1997,7 @@ SELECT r.ROLE_ID, v.column1 FROM CFG_ROLES r, (VALUES
     ('reject breakdown'),
     ('run log'),
     ('run zip'),
+    ('schedule preview'),
     ('search'),
     ('status'),
     ('steps'),

@@ -213,7 +213,7 @@ item's text, or work done early under another item.
 | S7.AY ROW_IDs derived from the task run | Done | #470 | `ROW_ID = TASK_RUN_ID × 2^32 + n` on every warehouse; `AUD_TARGET_ROW_IDS`, the reservation report and ROW_ID generators are gone |
 | S7.AZ Re-parse, not refresh | Done | #472 | `pipelines re-parse`, `lineage --re-parse`, re-parse routes, actions, UI labels, Engine DB names and docs; "refresh" means data only |
 | S7.BA Run conditions on task and pipeline rows | In progress | [#474](https://github.com/etl-craft/etl-craft/pull/474), [#475](https://github.com/etl-craft/etl-craft/pull/475) | S7.BA.2 and S7.BA.3 done. Tasks declare run conditions and pipelines declare start conditions. Support Insights remains a follow-up. |
-| S7.BB Run monitoring | In progress | #480, #481, #483, #488, #489, #491 | S7.BB.2a through S7.BB.6a done. The Monitor feed counts failing, late, waiting and running work across projects, missed starts included. S7.BB.6b (Monitor and Home UI) next. |
+| S7.BB Run monitoring | Done | #480, #481, #483, #488, #489, #491, #492 | Attempt evidence, triage and statistics, log events, waits and agents, and the cross-project Monitor with missed starts, schedule previews and the Home strip. |
 | S7.BC Incident handoff | Planned | | Recovery guidance, alert identity and existing support evidence from the run |
 | S7.BD Bounded catalog lineage lookup | Planned | | Bounded definition and history reads at 5,000 pipelines and 50,000 tasks per project |
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
@@ -328,6 +328,16 @@ item's text, or work done early under another item.
   5,000 scheduled pipelines with 5,000 active runs: first page 16 KiB; warm p95 246 ms (admin,
   4 statements) and 286 ms (viewer, 5 statements). Project history at 100,000 runs: sparse,
   empty-match, deep keyset and first pages under 300 ms warm p95 and 20 KiB for both.
+- **S7.BB.6b Choices that differ from the item text.** Monitor stays under Pipelines with a
+  This project / All projects scope; the earlier notice of schedules that will not start and
+  the recent-runs strip remain in project scope. A schedule preview lists ten occurrences from
+  the controller's own cursor; a missed-start row in the browser check is a real queued-late
+  run, since database triggers stamp `UPDATED_DATE` and a real missed start needs elapsed time
+  (the integration tests cover missed starts).
+- **S7.BB.6b Acceptance availability.** SQLite and PostgreSQL covered preview agreement with
+  controller catch-up across a DST gap and holidays under SKIP and NEXT_BUSINESS_DAY. Chromium
+  covered Monitor, the evidence panel and the Home strip at 1440 and 390 px in light and dark.
+  Owner visual approval is required on the PR.
 
 #### Before the 0.9.0 release PR
 
