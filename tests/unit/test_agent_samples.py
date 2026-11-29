@@ -24,8 +24,9 @@ def child():
         process.wait()
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="live samples are Linux-only")
-def test_a_child_is_sampled_with_interval_cpu_from_its_second_heartbeat(child):
+def test_a_child_is_sampled_with_interval_cpu_from_its_second_heartbeat(monkeypatch, child):
+    # Live samples are offered on Linux; the mechanism itself runs on every supported host.
+    monkeypatch.setattr(samples.sys, "platform", "linux")
     pid, birth = child
     tracked = SampledChild(7, pid, birth)
     [first] = sample([tracked])
@@ -35,8 +36,8 @@ def test_a_child_is_sampled_with_interval_cpu_from_its_second_heartbeat(child):
     assert second.cpu_cores is not None and second.cpu_cores >= 0
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="live samples are Linux-only")
-def test_a_reused_pid_or_a_gone_child_is_not_sampled(child):
+def test_a_reused_pid_or_a_gone_child_is_not_sampled(monkeypatch, child):
+    monkeypatch.setattr(samples.sys, "platform", "linux")
     pid, birth = child
     assert sample([SampledChild(7, pid, birth + "-other")]) == ()
     assert sample([SampledChild(8, 2**22 + 7, birth)]) == ()
