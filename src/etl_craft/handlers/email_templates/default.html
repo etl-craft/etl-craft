@@ -16,12 +16,15 @@
 <tr><th scope="row">Started</th><td>{{ run.start or 'Not recorded' }}</td></tr>
 <tr><th scope="row">Ended</th><td>{{ run.end or 'Still running' }}</td></tr>
 <tr><th scope="row">Duration</th><td>{{ run.duration }}</td></tr>
+{% if statistics %}<tr><th scope="row">Tasks</th><td>{{ statistics.tasks.succeeded }} succeeded, {{ statistics.tasks.failed }} failed, {{ statistics.tasks.skipped }} skipped</td></tr>
+<tr><th scope="row">Rows</th><td>read {{ statistics.rows.read if statistics.rows.read is not none else 'not recorded' }}, written {{ statistics.rows.written if statistics.rows.written is not none else 'not recorded' }}, rejected {{ statistics.rows.rejected if statistics.rows.rejected is not none else 'not recorded' }}</td></tr>{% endif %}
 </table>
 {% if sla %}<p style="border-left:4px solid #b42318;padding:12px;background:#fef3f2">{{ sla.message }}</p>{% endif %}
 {% for error in errors %}<pre style="font:12px/1.6 Consolas,monospace;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;padding:16px;background:#fef3f2;border:1px solid #fecdca">{{ error }}</pre>{% endfor %}
-{% if watched_tasks %}<h2 style="font-size:18px">Tasks in this run</h2>
-<table width="100%" cellpadding="8" cellspacing="0" style="border-collapse:collapse;font-size:13px;text-align:left"><tr style="background:#f2f4f7"><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Attempts</th></tr>
-{% for row in watched_tasks %}<tr><td style="border-bottom:1px solid #eaecf0">{{ row.code }}</td><td style="border-bottom:1px solid #eaecf0;color:{{ row.color }}">{{ row.symbol }} {{ row.status }}</td><td style="border-bottom:1px solid #eaecf0">{{ row.attempts }}</td></tr>{% endfor %}</table>{% endif %}
+{% if tasks %}<h2 style="font-size:18px">Tasks in this run</h2>
+<table width="100%" cellpadding="6" cellspacing="0" style="border-collapse:collapse;table-layout:fixed;font-size:13px;text-align:left"><tr style="background:#f2f4f7"><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Rows</th></tr>
+{% for row in tasks %}<tr><td style="border-bottom:1px solid #eaecf0;overflow-wrap:anywhere;vertical-align:top">{{ row.code }}</td><td style="border-bottom:1px solid #eaecf0;overflow-wrap:anywhere;vertical-align:top;color:{{ row.color }}">{{ row.symbol }} {{ row.status }}<br><span style="color:#475467">{{ row.attempts }} {{ 'try' if row.attempts == 1 else 'tries' }}</span></td><td style="border-bottom:1px solid #eaecf0;overflow-wrap:anywhere;vertical-align:top">{{ row.duration }}</td><td style="border-bottom:1px solid #eaecf0;overflow-wrap:anywhere;vertical-align:top">written {{ row.rows_written if row.rows_written is not none else '—' }}<br>rejected {{ row.rows_rejected if row.rows_rejected is not none else '—' }}</td></tr>{% endfor %}</table>
+{% if tasks_more %}<p style="font-size:13px;color:#475467">and {{ tasks_more }} more {{ 'task' if tasks_more == 1 else 'tasks' }}</p>{% endif %}{% endif %}
 {% for entry in pipelines %}<h2 style="font-size:18px">{{ entry.code }} — {{ entry.status }}</h2><p style="font-size:13px">Run {{ entry.run_id }} · {{ entry.start or 'Not recorded' }} — {{ entry.end or 'Still running' }}</p>
 {% for row in entry.tasks %}<p style="font-size:13px;color:{{ row.color }}">{{ row.symbol }} {{ row.code }}: {{ row.status }}</p>{% if row.error %}<pre style="white-space:pre-wrap;word-break:break-word;font:12px/1.6 Consolas,monospace">{{ row.error }}</pre>{% endif %}{% endfor %}{% endfor %}
 </td></tr>

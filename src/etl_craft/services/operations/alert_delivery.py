@@ -36,13 +36,15 @@ from etl_craft.core.errors import (
 )
 from etl_craft.core.redaction import mask, registering
 from etl_craft.core.task_secrets import read
+from etl_craft.core.time import as_utc
 from etl_craft.engine.alert_channels import AlertChannel
 from etl_craft.engine.alert_deliveries import AlertEvent, DeliveryAttempt, append, event
 from etl_craft.engine.alerts import read_alert
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.pipelines import selected_project
-from etl_craft.handlers.alert_message import Message, compose, run_status
-from etl_craft.handlers.email_context import email_context
+from etl_craft.engine.repository.runs import fetch_task_statuses_for_run
+from etl_craft.handlers.alert_message import Message, RunFigures, compose, figures, run_status
+from etl_craft.handlers.email_context import appearance, email_context
 from etl_craft.handlers.email_templates import render
 from etl_craft.handlers.mail import parse_recipients, safe_subject, send_email
 from etl_craft.handlers.registry import HandlerResult, TaskContext
@@ -184,6 +186,10 @@ def deliver(ctx: OperationContext, task: TaskContext) -> HandlerResult:
         previous = conn.execute(
             statement(conn, "alert_delivery_attempts"), {"run_id": task.pipeline_run_id}
         ).all()
+        with selected_project(ctx.project_id):
+            statuses = fetch_task_statuses_for_run(conn, row.pipeline_id, row.run_id)
+    start, end = (None if v is None else as_utc(v) for v in (row.start_date, row.end_date))
+    run = figures(statuses, start, end, datetime.now(UTC))
     if any(item.status == AlertStatus.SENT for item in previous):
         return HandlerResult(variables={"ALERT_SENT": True})
     configured = AlertChannel(**channel._mapping)
@@ -198,27 +204,33 @@ def deliver(ctx: OperationContext, task: TaskContext) -> HandlerResult:
             "pipeline_code": row.pipeline_code,
             "task_code": task.task_code,
             "error_message": row.error_message or "",
+            **run.tokens(),
         },
     )
     if configured.kind == AlertKind.EMAIL:
-        sender = Sender(_email(ctx, task, configured, source, row, message), "a relay acceptance")
+        email = _email(ctx, task, configured, Outgoing(source, row, message, run))
+        sender = Sender(email, "a relay acceptance")
         return _attempts(Delivery(ctx, task, source, configured.channel_name, sender), previous)
     url, key = credentials(ctx, task, configured)
     with registering(url, key), acting_as(ctx.actor), selected_project(ctx.project_id):
-        body = _https_body(ctx, task, configured.kind, source, row, message)
+        body = _https_body(ctx, task, configured.kind, Outgoing(source, row, message, run))
         sender = Sender(lambda: _post_signed(url, key, body), "an HTTPS 2xx response")
         return _attempts(Delivery(ctx, task, source, configured.channel_name, sender), previous)
 
 
-def _https_body(
-    ctx: OperationContext,
-    task: TaskContext,
-    kind: AlertKind,
-    source: AlertEvent,
-    row: Row[Any],
-    message: Message,
-) -> bytes:
+@dataclass(frozen=True)
+class Outgoing:
+    """What one alert says: its event, the source run's row, the message and the run's figures."""
+
+    source: AlertEvent
+    row: Row[Any]
+    message: Message
+    run: RunFigures
+
+
+def _https_body(ctx: OperationContext, task: TaskContext, kind: AlertKind, out: Outgoing) -> bytes:
     """Return the exact bytes a webhook or Slack receiver is sent, with secrets masked."""
+    source, row, message, run = out.source, out.row, out.message, out.run
     if kind == AlertKind.SLACK:
         payload: object = {
             "text": mask(f"{message.subject}\n{message.body}"),
@@ -242,6 +254,9 @@ def _https_body(
                 },
                 "status": row.status,
                 "error": row.error_message,
+                "statistics": run.document(),
+                "tasks": list(run.tasks),
+                "tasks_more": run.tasks_more,
                 "links": {
                     "run": f"/ui/projects/{ctx.project}/runs/{row.pipeline_code}/{row.run_id}"
                 },
@@ -251,14 +266,10 @@ def _https_body(
 
 
 def _email(
-    ctx: OperationContext,
-    task: TaskContext,
-    channel: AlertChannel,
-    source: AlertEvent,
-    row: Row[Any],
-    message: Message,
+    ctx: OperationContext, task: TaskContext, channel: AlertChannel, out: Outgoing
 ) -> Callable[[], tuple[int | None, AlertErrorClass | None]]:
     """Render the whole email before the first attempt; each attempt only hands it to the relay."""
+    source, row, message, run = out.source, out.row, out.message, out.run
     if ctx.config.email is None:
         raise ConfigurationError(
             f"channel {channel.channel_name}: kind=EMAIL, but craft-connector.yml has no "
@@ -288,6 +299,9 @@ def _email(
         },
         recipients=recipients,
         recipient_reason=f"channel {channel.channel_name}",
+        statistics=run.document(),
+        tasks=[{**entry, **appearance(str(entry["status"]))} for entry in run.tasks],
+        tasks_more=run.tasks_more,
     )
     html = render(ctx.config, task.task_params.get("EMAIL_TEMPLATE"), data)
     text = render(ctx.config, task.task_params.get("EMAIL_TEMPLATE_TEXT"), data, text=True)

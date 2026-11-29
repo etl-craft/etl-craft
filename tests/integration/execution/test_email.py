@@ -2,6 +2,7 @@
 
 import html
 import json
+import re
 import socket
 import sys
 import urllib.parse
@@ -135,6 +136,11 @@ def test_an_alert_emails_the_channel_recipients_with_a_digest(mailpit, failed):
     # The digest: P's latest run with its tasks, and a row for the unknown code.
     assert "P — " in body and "3 rows had no key</pre>" in body
     assert "NOPE — UNKNOWN</h2>" in body
+    # The run's figures: task outcomes, rows with unrecorded counts named, and a task table.
+    assert re.search(r"Tasks</th><td>\d+ succeeded, \d+ failed, \d+ skipped</td>", body)
+    assert re.search(r"Rows</th><td>read [^,]+, written [^,]+, rejected [^<]+</td>", body)
+    assert '<th scope="col">Rows</th>' in body and re.search(r"\d+ tr(y|ies)<", body)
+    assert "Rows: read" in message["Text"] and "tries" in message["Text"]
     assert recorded(failed[0]) == ["ADMITTED", "STARTED", "SENT"]
     assert deliver(failed, config).variables == {"ALERT_SENT": True}
     assert recorded(failed[0]) == ["ADMITTED", "STARTED", "SENT"]

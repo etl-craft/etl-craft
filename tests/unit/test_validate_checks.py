@@ -42,7 +42,9 @@ def test_alert_settings_are_checked_against_the_channel_kind():
         {"ALERT_BODY": "$$x", "EMAIL_TEMPLATE": "email_templates/a.html"}, AlertKind.WEBHOOK
     ) == [
         "ALERT_BODY uses unknown token(s) $$x; the tokens are $$trigger, $$status, $$pipeline_id, "
-        "$$pipeline_run_id, $$task_run_id, $$pipeline_code, $$task_code, $$error_message",
+        "$$pipeline_run_id, $$task_run_id, $$pipeline_code, $$task_code, $$error_message, "
+        "$$duration, $$tasks_succeeded, $$tasks_failed, $$tasks_skipped, $$rows_read, "
+        "$$rows_written, $$rows_rejected",
         "EMAIL_TEMPLATE applies to EMAIL channels only; this task's channel is WEBHOOK; remove "
         "EMAIL_TEMPLATE or select an EMAIL channel",
     ]
@@ -58,10 +60,20 @@ def test_an_alert_message_fills_its_tokens_or_the_built_in_wording():
         "pipeline_code": "SALES",
         "task_code": "notify",
         "error_message": "load: boom",
+        "duration": "2m 05s",
+        "tasks_succeeded": "3",
+        "tasks_failed": "1",
+        "tasks_skipped": "0",
+        "rows_read": "1,200",
+        "rows_written": "not recorded",
+        "rows_rejected": "0",
     }
     built_in = compose({}, values)
     assert built_in.subject == "SALES: FAILURE · run 41"
-    assert built_in.body.endswith("\nload: boom")
+    assert built_in.body == (
+        "Run 41 of SALES ended the event FAILURE (FAILED).\n2m 05s · tasks: 3 succeeded, 1 failed, "
+        "0 skipped · rows read 1,200, written not recorded, rejected 0\nload: boom"
+    )
     own = compose({"ALERT_SUBJECT": "$$pipeline_code\n$$status", "ALERT_BODY": "$$trigger"}, values)
     assert (own.subject, own.body) == ("SALES FAILED", "FAILURE")
 

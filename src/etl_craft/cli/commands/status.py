@@ -13,8 +13,9 @@ from etl_craft.cli.commands.common import (
     request_from,
 )
 from etl_craft.cli.output import Output
-from etl_craft.cli.rendering import duration, hours
+from etl_craft.cli.rendering import hours
 from etl_craft.core.enums import ActionName
+from etl_craft.core.time import duration_text as duration
 from etl_craft.services.operations.requests import RunFilter
 from etl_craft.services.operations.status import StatusListView, StatusView
 
