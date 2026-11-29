@@ -404,13 +404,11 @@ def test_a_pipeline_keeps_task_definitions_and_catalog_links_in_the_grid(scene):
             "aria-selected", "true"
         )
         expect(page.get_by_text("Failed runs", exact=True)).to_be_visible()
-        page.get_by_role("button", name="Task definition for EXTRACT", exact=True).click()
-        dialog = page.get_by_role("dialog", name="Task definition · EXTRACT")
-        expect(dialog.get_by_text("Handler", exact=True)).to_be_visible()
-        expect(
-            dialog.get_by_role("link", name="Task history, definition and parameters")
-        ).to_have_attribute("href", "/ui/projects/default/pipelines/OPS/tasks/EXTRACT")
-        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Task EXTRACT across runs", exact=True).click()
+        details = page.get_by_role("region", name="Details", exact=True)
+        expect(details.get_by_text("Handler", exact=True)).to_be_visible()
+        expect(details.get_by_role("table", name="Task runs")).to_be_visible()
+        details.get_by_role("button", name="Close the selection").click()
         expect(
             page.get_by_role("link", name="About this pipeline in the catalog")
         ).to_have_attribute("href", "/ui/projects/default/catalog/pipelines/OPS")
@@ -979,7 +977,7 @@ def test_workspace_order_breakpoint_and_run_selection_round_trip(scene, width):
             """stacked => {
                 const panes = document.querySelectorAll('[data-pane]');
                 const [left, right] = [...panes].map(el => el.getBoundingClientRect());
-                return stacked ? right.top >= left.bottom - 1 : right.left >= left.right;
+                return right.top >= left.bottom - 1;
             }""",
             arg=width < 1024,
         )
@@ -987,12 +985,10 @@ def test_workspace_order_breakpoint_and_run_selection_round_trip(scene, width):
         left, right = panes.evaluate_all(
             "panes=>panes.map(element=>element.getBoundingClientRect().toJSON())"
         )
-        if width < 1024:
-            assert right["y"] >= left["y"] + left["height"] - 1
-            expect(page.get_by_role("separator", name="Resize the panes")).to_be_hidden()
-        else:
-            assert right["x"] >= left["x"] + left["width"]
-            expect(page.get_by_role("separator", name="Resize the panes")).to_be_visible()
+        # The details sit below the full-width grid; only a wide screen offers the divider.
+        assert right["y"] >= left["y"] + left["height"] - 1
+        divider = page.get_by_role("separator", name="Resize the panes")
+        expect(divider).to_be_hidden() if width < 1024 else expect(divider).to_be_visible()
         run = ids[0]
         page.goto(url + f"/ui/projects/default/runs/OPS/{run}?task=LOAD&view=graph")
         expect(page.get_by_label("Task LOAD", exact=True)).to_be_visible()

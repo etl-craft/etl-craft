@@ -17,6 +17,7 @@ import { RunTimeline } from "@/components/run-timeline";
 import { StatusBadge, isFailure, statusMeta, taskStatus } from "@/components/status";
 import { ChecklistFilter } from "@/components/tag-filter";
 import { Tabs } from "@/components/tabs";
+import { Workspace } from "@/components/workspace";
 import { Button } from "@/components/ui/button";
 import { When, useNow } from "@/components/when";
 import { useProjectInfo } from "@/hooks";
@@ -122,7 +123,8 @@ export function RunPage() {
   const optional = steps.data?.steps.filter(step => step.parameters?.FAIL_PIPELINE_IF_FAILED?.toUpperCase() === "N").map(step => step.task_code);
   const blocked = blockedTasks(status.data, order);
   const error = steps.error ?? status.error;
-  return <div className="grid min-w-0 content-start gap-4">
+  const up = () => (params.has("try") ? change("try", null) : selectTask(null));
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
     <Breadcrumbs separator="›" trail={[{ label: pipeline, to: pipelineRunPath(code, pipeline, data.pipeline_run_id) }, { label: `Run #${id}` }]} />
     <PageHeader compact title={<span title={data.run_label}>Run #{id}</span>}
       status={<>
@@ -137,23 +139,13 @@ export function RunPage() {
       </div>}>
       <RunFacts run={data} />
     </PageHeader>
-    {failures.length ? <section aria-label={failureTitle} className={`grid gap-2 rounded-md border p-3 ${tolerated ? "border-warn bg-warn-bg" : "border-bad bg-surface"}`}>
-      <h2 className={`text-sm font-semibold ${tolerated ? "text-warn" : "text-bad"}`}>{failureTitle}</h2>
-      <ul className="grid gap-2">
-        {failures.map((item) => {
-          const failed = item.attempts.findLast((attempt) => isFailure(attempt.status));
-          return <li key={item.task_code} className="flex flex-wrap items-center gap-2 text-sm">
-            <strong>{item.task_code}</strong>
-            {failed ? <span>Try {failed.attempt_number} of {failed === item.attempts.at(-1) ? failed.attempt_number : item.attempts.at(-1)?.attempt_number}</span> : null}
-            {failed ? <FailureSummary attempt={failed} compact /> : null}
-            <span className="min-w-0 break-words">{(failed?.error_message ?? item.error_message)?.split("\n")[0]}</span>
-            <Button size="sm" onClick={() => selectTask(item.task_code, true, failed === item.attempts.at(-1) ? undefined : failed?.attempt_number)} aria-label={`Show task ${item.task_code}`}>Show task</Button>
-          </li>;
-        })}
-      </ul>
-    </section> : null}
-    <div className={task ? "grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,37%)]" : "grid min-w-0 gap-4"}>
-      <section className="grid min-w-0 content-start gap-3">
+    <Workspace id="run" level={task ? "task" : "run"} initial={task ? 0.45 : 0.62} deep={task !== null} onUp={task ? up : undefined}
+      upLabel={params.has("try") && task ? `Back to ${task}` : `Back to run #${id}`}
+      trail={<nav aria-label="Selection" className="flex flex-wrap items-center gap-1 text-sm">
+        {task ? <Button size="sm" variant="ghost" onClick={() => selectTask(null)}>Run #{id}</Button> : <span aria-current="page" className="px-2 font-medium">Run #{id}</span>}
+        {task ? <><span aria-hidden className="text-muted">›</span><span aria-current="page" className="break-all px-2 font-medium">{task}</span></> : null}
+      </nav>}
+      main={<section aria-label="Run views" data-scroll-area className="grid min-h-0 min-w-0 flex-1 content-start gap-3 overflow-auto">
         <Tabs tabs={views} value={view} onChange={(value) => change("view", value)} panelId="run-view" />
         <div id="run-view" role="tabpanel" aria-labelledby={`tab-${view}`} className="grid min-w-0 gap-3">
           {view !== "statistics" && error ? <Notice>{error.message}</Notice> : null}
@@ -171,14 +163,29 @@ export function RunPage() {
           {view === "events" ? <RunEvents code={code} run={data} /> : null}
           {view === "statistics" ? <RunStatistics code={code} run={data} stats={stats} onTask={selectTask} /> : null}
         </div>
-      </section>
-      {task ? <aside className="grid min-w-0 content-start gap-2 rounded-md border border-border bg-surface p-3 max-lg:order-first">
-        <Button className="justify-self-end" size="sm" onClick={() => selectTask(null)}>Close task</Button>
-        <TaskDetails key={`${id}:${task}`} code={code} pipeline={pipeline} run={data} task={task} handler={byStep.get(task)?.handler ?? stats.data?.tasks.find(row => row.task_code === task)?.handler}
+      </section>}>
+      {task ? <TaskDetails key={`${id}:${task}`} code={code} pipeline={pipeline} run={data} task={task} handler={byStep.get(task)?.handler ?? stats.data?.tasks.find(row => row.task_code === task)?.handler}
           tab={params.get("taskTab") ?? "logs"} tryNumber={params.has("try") ? Number(params.get("try")) : null}
           firstError={params.has("error")} onTab={(value) => change("taskTab", value)} onTry={(value) => change("try", value === null ? null : String(value))} />
-      </aside> : null}
-    </div>
+      : <div className="grid gap-3">
+        {failures.length ? <section aria-label={failureTitle} className={`grid gap-2 rounded-md border p-3 ${tolerated ? "border-warn bg-warn-bg" : "border-bad bg-surface"}`}>
+          <h2 className={`text-sm font-semibold ${tolerated ? "text-warn" : "text-bad"}`}>{failureTitle}</h2>
+          <ul className="grid gap-2">
+            {failures.map((item) => {
+              const failed = item.attempts.findLast((attempt) => isFailure(attempt.status));
+              return <li key={item.task_code} className="flex flex-wrap items-center gap-2 text-sm">
+                <strong>{item.task_code}</strong>
+                {failed ? <span>Try {failed.attempt_number} of {failed === item.attempts.at(-1) ? failed.attempt_number : item.attempts.at(-1)?.attempt_number}</span> : null}
+                {failed ? <FailureSummary attempt={failed} compact /> : null}
+                <span className="min-w-0 break-words">{(failed?.error_message ?? item.error_message)?.split("\n")[0]}</span>
+                <Button size="sm" onClick={() => selectTask(item.task_code, true, failed === item.attempts.at(-1) ? undefined : failed?.attempt_number)} aria-label={`Show task ${item.task_code}`}>Show task</Button>
+              </li>;
+            })}
+          </ul>
+        </section> : null}
+        {failures.length ? null : <p className="m-0 text-sm text-muted">{data.end_date ? "No task failed in this run." : "No task has failed so far."} Select a task in a view above to see its logs.</p>}
+      </div>}
+    </Workspace>
   </div>;
 }
 

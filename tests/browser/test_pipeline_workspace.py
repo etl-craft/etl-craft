@@ -145,7 +145,9 @@ def test_grid_order_alignment_and_exact_selection(workspace, scheme, width):
         page.reload()
         expect(page.get_by_role("combobox", name="Try")).to_have_value("1")
         expect(
-            page.get_by_role("region", name="Task b").get_by_text("Failed", exact=True)
+            page.get_by_role("complementary", name="Try 1 of b")
+            .get_by_text("Failed", exact=True)
+            .first
         ).to_be_visible()
         expect(page.get_by_text("ERROR first warehouse refusal")).to_be_in_viewport()
         shoot(page, f"si-setup-failed-{scheme}-{width}")
@@ -276,4 +278,75 @@ def test_successful_run_shows_its_tolerated_failure(site, scheme, width):
             graph.get_by_title("Failure of this task does not fail the pipeline run")
         ).to_be_visible()
         shoot(page, f"tolerated-failure-{scheme}-{width}")
+        browser.close()
+
+
+def test_details_below_the_grid_step_up_expand_and_keep_the_grid_in_place(workspace):
+    url, _, _, failed, _, _ = workspace
+    done = failed - 1  # every task ran once and succeeded
+    base = "/ui/projects/default/pipelines/SI_SETUP"
+    with sync_playwright() as pw:
+        browser, page, problems = open_page(pw, viewport={"width": 1440, "height": 800})
+        sign_in(page, url, base)
+        grid = page.get_by_role("table", name="Run grid")
+        details = page.get_by_role("region", name="Details", exact=True)
+        # With nothing selected the details show the pipeline's own tabs.
+        expect(details.get_by_role("tab", name="Overview")).to_be_visible()
+        area = grid.locator("xpath=..")
+        area.evaluate("(a) => { a.scrollTop = 60; }")  # rows a to c scroll out of view
+        place = area.evaluate("(a) => [a.scrollTop, a.scrollLeft]")
+        grid.get_by_role("button", name=re.compile(rf"^setup_02 in run {done}:")).click()
+        expect(page).to_have_url(re.compile(rf"run={done}&task=setup_02$"))
+        expect(details.get_by_role("heading", name="setup_02", exact=True)).to_be_visible()
+        assert area.evaluate("(a) => [a.scrollTop, a.scrollLeft]") == place
+        # The selected task's row and run's column are tinted; other cells are not.
+        tint = grid.evaluate(
+            """(table, [task, other, run]) => {
+              const cell = (name, id) => [...table.querySelectorAll('td button')].find(
+                (b) => b.getAttribute('aria-label').startsWith(`${name} in run ${id}:`)
+              ).parentElement;
+              const bg = (element) => getComputedStyle(element).backgroundColor;
+              const row = (name) => [...table.tBodies[0].rows].find(r => r.cells[0].title === name);
+              return [bg(row(task)), bg(cell(other, run)), bg(row(other))];
+            }""",
+            ["setup_02", "setup_03", done],
+        )
+        assert tint[0] == tint[1] != tint[2], tint
+        # Expanding covers the grid; Escape restores it, its position and the focus.
+        expand = details.get_by_role("button", name="Expand the details")
+        expand.click()
+        expect(grid).not_to_be_visible()
+        assert details.bounding_box()["height"] > 450  # the details take the grid's height
+        page.keyboard.press("Escape")
+        expect(grid).to_be_visible()
+        expect(expand).to_be_focused()
+        assert area.evaluate("(a) => [a.scrollTop, a.scrollLeft]") == place
+        # A chosen try opens beside the task; Escape steps up one level at a time.
+        area.evaluate("(a) => { a.scrollTop = 0; }")
+        grid.get_by_role("button", name=re.compile(rf"^b in run {failed}:")).click()
+        expect(details.get_by_role("heading", name="b", exact=True)).to_be_visible()
+        details.get_by_role("tab", name="Attempts").click()
+        details.get_by_role("button", name="Try 1", exact=True).click()
+        attempt_pane = details.get_by_role("complementary", name="Try 1 of b")
+        expect(attempt_pane.get_by_text("Failed", exact=True).first).to_be_visible()
+        attempt_pane.get_by_role("heading", name="Try 1").click()
+        page.keyboard.press("Escape")
+        expect(attempt_pane).to_have_count(0)
+        expect(page).to_have_url(re.compile(rf"run={failed}&task=b$"))
+        details.get_by_role("tab", name="Logs").focus()
+        page.keyboard.press("Escape")
+        expect(page).to_have_url(re.compile(rf"run={failed}$"))
+        expect(details.get_by_role("table", name="Task instances")).to_be_visible()
+        details.get_by_role("tab", name="Task instances").focus()
+        page.keyboard.press("Escape")
+        expect(page).to_have_url(re.compile(rf"{base}$"))
+        # Collapsing returns the height and is remembered; a new selection opens the details.
+        details.get_by_role("button", name="Collapse the details").click()
+        expect(details.get_by_role("tab", name="Overview")).to_be_visible()
+        expect(details.get_by_role("tabpanel")).not_to_be_visible()
+        page.reload()
+        expect(details.get_by_role("button", name="Show the details")).to_be_visible()
+        grid.get_by_role("button", name=re.compile(rf"^setup_03 in run {done}:")).click()
+        expect(details.get_by_role("heading", name="setup_03", exact=True)).to_be_visible()
+        assert not problems
         browser.close()

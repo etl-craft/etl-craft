@@ -147,9 +147,15 @@ failed tasks, Graph, List, Gantt and Events. Select a task to open its log and t
 Choose **Recover failed tasks**, **Recover from a task** or **Rerun the whole run** in **Recover**.
 Enter a reason and ask for a preview. The dialog lists tasks that will run, tasks that will skip,
 and tasks whose dependencies resolve during execution. Confirm to record the actual request.
-Desktop panes scroll independently
-within the window; below 1024 pixels they stack. A selected run's panel comes first on a narrow
-screen. Overview links to the catalog for pipeline and task descriptions, keeping one documentation
+The grid, graph or Gantt takes the full width, and what you select opens **below** it:
+the pipeline's own tabs when nothing is selected, a run when you select its bar, a task in a
+run when you select its cell. Selecting a task in a run's **Task instances** shows its summary on
+the right with **Open task**; an open task shows its try's failure summary and statistics on the
+right of its logs (choose another try under **Attempts** or **Try**, or close the pane to widen the
+log). The breadcrumb above the details steps back up, and so does **Esc**, one level at a time.
+**Expand** gives the details the grid's height and **Esc** restores the grid where it was;
+**Collapse** shrinks them to their header, which is remembered. Each level remembers its own
+height. Below 1024 pixels the panes stack with the selection first and a **Back** button. Overview links to the catalog for pipeline and task descriptions, keeping one documentation
 source.
 
 On phones, Home's time presets, custom date range and pipeline filter use the same control
@@ -216,9 +222,10 @@ focus or tap a disabled control to read the server's reason, such as STRICT gove
 or missing project management permission. **Rebuild catalog** is on the Catalog page.
 
 A pipeline's **Runs** tab keeps its run identifiers, outcomes, durations and filters; the
-workspace grid compares the same runs by task. Select a task name in the grid to inspect its
-handler and declared upstream tasks, including before the pipeline has run. The dialog links
-to the task's history, definition and complete parameters. Pipeline settings, including restart
+workspace grid compares the same runs by task. Select a run's bar to tint its column, a task's
+name to tint its row, or a cell to select that task in that run, where the two cross. A task's
+name opens it across runs below the grid, including before the pipeline has run: its handler,
+the tasks it waits for, its history, definition and complete parameters. Pipeline settings, including restart
 behaviour and task count, stay in the header facts; its description lives in the catalog.
 Overview keeps window summaries and links to run history instead of repeating recent-run lists.
 The former Tasks and Details tab addresses open Overview and preserve a selected run and task.
@@ -236,11 +243,11 @@ scheduled pipelines. Paused keeps the mode, drained runs, actor, time, reason an
 with the same Resume and Replace pause controls. Paused tasks show their required outcome and
 can be resumed individually. Selected-pipeline bulk controls retain their separate scope.
 
-The pipeline grid has one adjustable divider beside the details panel. Task names automatically
-expand to the longest complete name as the grid widens, taking space from older runs first.
-When the latest run would otherwise be hidden, names narrow instead. Once names fit, extra
-space shows more runs. The task-name boundary is not adjustable. Drag the grid divider or
-focus it and use Left/Right; Home or double-click restores the default pane width.
+The divider between the grid and the details adjusts their heights: drag it, or focus it and
+use Up/Down; Home or double-click restores the default. Task names expand to the longest
+complete name, taking space from older runs first; when the latest run would otherwise be
+hidden, names narrow instead. The grid keeps its scroll position while the details change; it
+follows the newest run only while you have not scrolled back to older ones.
 
 Automatic graph fits and **Fit view** share a readable minimum zoom (0.7 in filled panes).
 Large graphs remain reachable by dragging to pan; manual zoom controls still work. Wide panes
@@ -258,8 +265,9 @@ coloured by its status. Waits are patterns, never solid bars. An open wait runs 
 fades at its end; a wait that stopped with its run says so. Every bar is a button: tab to it or
 select it to read its times, deadline and outcome below the chart. The timeline uses only
 recorded rows, never today's dependency configuration or gaps between timestamps.
-Select a task in the graph or the table to open its panel (status, rows, rejects, attempts and
-what it waits for); the page address keeps the selection, so a link or Back returns to it.
+Select a task in the graph or the table to open it below the view (status, rows, rejects,
+attempts and what it waits for); with no task selected the details list the run's failed tasks.
+The page address keeps the selection, so a link or Back returns to it.
 Actions act on the selection only: the whole run, or the selected task in it. Each action comes
 from the `capabilities` read: an unavailable one is disabled and says why. Choosing one opens a
 confirmation with the exact scope, its data effect and whether successful work is kept; the
@@ -388,8 +396,8 @@ etl-craft announce end --announcement-id 3 --reason "upgrade finished"
 
 ## Tasks and uploads
 
-Select a task name in the pipeline grid, then follow **Task history, definition and parameters**
-(or find the task with search) to open its page: its last
+Select a task name in the pipeline grid (or find the task with search) to open it below the
+grid: its last
 runs with the rows read, inserted, updated, deleted and rejected, how long each took and rows
 per second, and the success count. An ingestion Python task shows its stored **Offset** and a
 watermarked SQL task its **Watermark**; operators can reset it, and the next run starts from
@@ -465,8 +473,8 @@ never applies lockout counters; wrong passwords and non-admins are refused and a
 
 ## Audit presentation
 
-The run grid orders runs from oldest to newest, with the newest on the right and initially visible. Its single outer divider remains
-adjustable; names size automatically to the longest name and narrow only to preserve the newest
+The run grid orders runs from oldest to newest, with the newest on the right and initially visible. The divider below it
+adjusts the details' height; names size automatically to the longest name and narrow only to preserve the newest
 run. Recorded skipped tasks name their failed upstream in the task list, and active-run graphs
 refresh recorded task statuses and shared colours while the run is still in progress.
 Sparse rankings and duration series show numbers rather than tiny charts. Catalog gaps name the

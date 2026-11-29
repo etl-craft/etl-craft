@@ -218,7 +218,7 @@ item's text, or work done early under another item.
 | S7.BD Bounded catalog lineage lookup | Planned | | Bounded definition and history reads at 5,000 pipelines and 50,000 tasks per project |
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
 | S7.BF Scoped catalog reads | Planned | | Before 0.9.0, after S7.BD. Persisted slices with grant-filtered search and cross-pipeline lineage |
-| S7.BG Operator workspaces | In progress | #485 | S7.BG.1 navigation and lists. S7.BG.2 operational panes next. |
+| S7.BG Operator workspaces | In progress | #485, #486 | S7.BG.1 navigation and lists. S7.BG.2 operational panes. S7.BG.3 remaining pages next. |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -236,6 +236,14 @@ item's text, or work done early under another item.
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
 
 ### Handover notes
+
+- **S7.BG.2 choices that differ from the item text.** The owner chose PowerCenter-style
+  levels: the lower pane follows the grid selection (pipeline, run bar, task cell) and the
+  lower-right pane follows the selection inside it (a run's task summary, a task's try
+  evidence). An open task shows its latest try's evidence on the right by default, so the log
+  is not pushed below the fold. Below 1024 pixels the panes stack with the selection first and
+  a Back button instead of hiding the view: a run's Gantt needs the run selected. The header
+  stays as it is (owner: not useful once someone is in the details).
 
 - **S7.BG.1 choices.** Keep the existing project page addresses as shareable local views.
   The scoped Scheduled bookmark opens the history calendar. Project Monitor uses the

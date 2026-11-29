@@ -40,3 +40,18 @@ describe("the split pane", () => {
     expect(width()).toBe(40);
   });
 });
+
+describe("the stacked split pane", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it("moves its divider with the up and down keys and says it is horizontal", () => {
+    render(<SplitPane vertical id="stacked" initial={0.6} left={<p>Top</p>} right={<p>Bottom</p>} />);
+    const divider = screen.getByRole("separator");
+    expect(divider).toHaveAttribute("aria-orientation", "horizontal");
+    fireEvent.keyDown(divider, { key: "ArrowDown" });
+    expect(width()).toBe(62);
+    fireEvent.keyDown(divider, { key: "ArrowUp" });
+    fireEvent.keyDown(divider, { key: "ArrowUp" });
+    expect(width()).toBe(58);
+  });
+});
