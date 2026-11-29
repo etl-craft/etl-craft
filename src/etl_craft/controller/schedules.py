@@ -22,6 +22,7 @@ from etl_craft.engine.repository.pipelines import selected_project
 from etl_craft.engine.run_creation import RunCreation, create
 from etl_craft.engine.schedule_ticks import cursor as schedule_cursor
 from etl_craft.engine.schedule_ticks import schedule as pipeline_schedule
+from etl_craft.engine.schedule_ticks import schedule_key
 from etl_craft.services.operations import OperationContext
 
 logger = logging.getLogger("etl_craft.controller.schedules")
@@ -126,7 +127,7 @@ def _create_tick(engine: Engine, pipeline_id: int, tick: Tick, reason: str | Non
         except RunRefusedError as error:
             logger.info("%s", error)
             return
-        key = "schedule:" + tick.instant.isoformat()
+        key = schedule_key(tick.instant)
         existing = conn.execute(
             statement(conn, "scheduled_tick_exists"),
             {"pipeline_id": pipeline_id, "run_key": key},

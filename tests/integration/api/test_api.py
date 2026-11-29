@@ -489,6 +489,24 @@ def test_log_events_page_filter_and_jump_without_extra_statements(api):
     assert expired["events"] == [] and expired["expired_on"] == "2026-11-20"
 
 
+def test_monitor_serves_counts_and_pages_to_every_human_role(api):
+    _ctx, client, creds, run, _attempt = api
+    assert client.get("/api/v1/monitor").status_code == 401
+    for role in ROLES:
+        body = client.get("/api/v1/monitor", headers=headers(creds[role])).json()
+        assert body["schema"] == "etl-craft/monitor/1"
+        assert set(body["counts"]) == {"FAILING", "LATE", "WAITING", "RUNNING"}
+        assert any(row["pipeline_run_id"] == run for row in body["rows"])
+    h = headers(creds["viewer"])
+    late = client.get("/api/v1/monitor?bucket=LATE&window_hours=1", headers=h).json()
+    assert all(row["bucket"] == "LATE" for row in late["rows"])
+    refused = client.get("/api/v1/monitor?window_hours=200", headers=h)
+    assert refused.status_code == 400 and "expected 1 to 168" in refused.json()["message"]
+    stale = client.get("/api/v1/monitor?cursor=bm90LWEtY3Vyc29y", headers=h)
+    assert stale.status_code == 400
+    assert stale.json()["message"] == "Filters changed. Start again from the first page."
+
+
 def test_run_history_cursor_is_bounded_and_exact(api):
     ctx, client, creds, run, _attempt = api
     with ctx.engine.begin() as conn:

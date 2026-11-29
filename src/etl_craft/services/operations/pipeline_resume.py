@@ -14,7 +14,7 @@ from etl_craft.engine.repository import pauses
 from etl_craft.engine.repository.intervention_rows import record_intervention
 from etl_craft.engine.repository.pipelines import resolve_pipeline_id
 from etl_craft.engine.run_creation import RunCreation, create
-from etl_craft.engine.schedule_ticks import cursor, schedule
+from etl_craft.engine.schedule_ticks import cursor, schedule, schedule_key
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.requests import ControlRequest
 
@@ -36,7 +36,7 @@ def resume(ctx: OperationContext, request: ControlRequest) -> str:
         elif request.then == ResumeChoice.CATCH_UP:
             assert zone is not None
             for tick in ticks:
-                key = "schedule:" + tick.isoformat()
+                key = schedule_key(tick)
                 found = conn.execute(
                     statement(conn, "scheduled_tick_exists"),
                     {"pipeline_id": pipeline_id, "run_key": key},

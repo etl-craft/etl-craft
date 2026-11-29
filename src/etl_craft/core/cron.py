@@ -177,10 +177,12 @@ def matches_day(expr: str, day: date) -> bool:
     return day.month in months and ((dom or dow) if day_or else (dom and dow))
 
 
-def day_ticks(expr: str, day: date, zone: ZoneInfo) -> list[datetime]:
+@lru_cache(maxsize=8192)
+def day_ticks(expr: str, day: date, zone: ZoneInfo) -> tuple[datetime, ...]:
     """Return the schedule's UTC instants on the wall-clock ``day``, in order.
 
-    A wall minute missing in a timezone gap fires at the next valid minute.
+    A wall minute missing in a timezone gap fires at the next valid minute. Cached: every
+    schedule sharing an expression and zone reads the same day.
     """
     (minutes, hours, _, _, _), _ = parse(expr)
     ticks = []
@@ -192,4 +194,4 @@ def day_ticks(expr: str, day: date, zone: ZoneInfo) -> list[datetime]:
                 wall += timedelta(minutes=1)
                 candidate = wall.replace(tzinfo=zone, fold=0).astimezone(UTC)
             ticks.append(candidate)
-    return ticks
+    return tuple(ticks)

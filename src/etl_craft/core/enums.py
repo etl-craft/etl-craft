@@ -235,6 +235,7 @@ class ActionName(StrEnum):
     UPLOAD_PIPELINES = "upload pipelines"
     AGENT_CONTROL = "agent control"
     AGENTS = "agents"
+    MONITOR = "monitor"
     ITEMS = "items"
     ITEM_CONTROL = "item control"
 

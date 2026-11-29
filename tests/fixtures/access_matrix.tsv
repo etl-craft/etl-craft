@@ -1066,6 +1066,17 @@ migrate	manage_sales	-	allow
 migrate	runner_role	-	deny
 migrate	rehash_action	-	deny
 migrate	agent	-	deny
+monitor	admin	-	allow
+monitor	developer	-	allow
+monitor	operator	-	allow
+monitor	viewer	-	allow
+monitor	view_p1	-	allow
+monitor	upload_t1	-	allow
+monitor	run_p1	-	allow
+monitor	manage_sales	-	allow
+monitor	runner_role	-	allow
+monitor	rehash_action	-	allow
+monitor	agent	-	deny
 offset	admin	P1	allow
 offset	admin	P2	allow
 offset	developer	P1	allow

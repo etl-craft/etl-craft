@@ -213,7 +213,7 @@ item's text, or work done early under another item.
 | S7.AY ROW_IDs derived from the task run | Done | #470 | `ROW_ID = TASK_RUN_ID × 2^32 + n` on every warehouse; `AUD_TARGET_ROW_IDS`, the reservation report and ROW_ID generators are gone |
 | S7.AZ Re-parse, not refresh | Done | #472 | `pipelines re-parse`, `lineage --re-parse`, re-parse routes, actions, UI labels, Engine DB names and docs; "refresh" means data only |
 | S7.BA Run conditions on task and pipeline rows | In progress | [#474](https://github.com/etl-craft/etl-craft/pull/474), [#475](https://github.com/etl-craft/etl-craft/pull/475) | S7.BA.2 and S7.BA.3 done. Tasks declare run conditions and pipelines declare start conditions. Support Insights remains a follow-up. |
-| S7.BB Run monitoring | In progress | #480, #481, #483, #488, #489 | S7.BB.2a through S7.BB.5 done. Tasks explain recorded waits; Agents link running attempts with Linux live samples. S7.BB.6 next. |
+| S7.BB Run monitoring | In progress | #480, #481, #483, #488, #489, #491 | S7.BB.2a through S7.BB.6a done. The Monitor feed counts failing, late, waiting and running work across projects, missed starts included. S7.BB.6b (Monitor and Home UI) next. |
 | S7.BC Incident handoff | Planned | | Recovery guidance, alert identity and existing support evidence from the run |
 | S7.BD Bounded catalog lineage lookup | Planned | | Bounded definition and history reads at 5,000 pipelines and 50,000 tasks per project |
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
@@ -310,6 +310,24 @@ item's text, or work done early under another item.
 - **S7.BB.5 Acceptance availability.** SQLite covered the agents read, visibility and sample
   matching; a real Linux child covered sampling. Chromium covered Waiting at 1440 and 390 px in
   light and dark, and a selected agent at 1440 px. Owner visual approval is required on the PR.
+
+- **S7.BB.6 Choices that differ from the item text.** Two pull requests: S7.BB.6a is the
+  Monitor read and late accounting, S7.BB.6b the Monitor and Home pages with the schedule
+  preview. Failing means the pipeline's latest whole run failed in the window, so a later
+  successful task selection no longer hides it. Each run or pipeline is counted once, in the
+  first of Failing, Late, Waiting and Running. Missed starts are one row per pipeline with
+  the count and the first and latest due times. The evidence boundary is the later of the
+  schedule start, the latest resume and the definition's last change (`UPDATED_DATE`), so
+  ticks before an edit are not judged; calendar and pause history before that boundary is not
+  read. Grace uses the schedule's interval at its latest tick, calendar shifts included. The
+  read takes four data statements after scope resolution, not three (runs, schedules, calendars,
+  scheduled keys), fixed as projects grow. Visibility's effective-permission query now
+  aggregates each pipeline's bindings once; it was quadratic in pipelines.
+- **S7.BB.6a Acceptance availability.** SQLite and PostgreSQL covered missed starts through
+  controller catch-up, pauses, edits, calendars, SLA, visibility and paging. Local PostgreSQL at
+  5,000 scheduled pipelines with 5,000 active runs: first page 16 KiB; warm p95 246 ms (admin,
+  4 statements) and 286 ms (viewer, 5 statements). Project history at 100,000 runs: sparse,
+  empty-match, deep keyset and first pages under 300 ms warm p95 and 20 KiB for both.
 
 #### Before the 0.9.0 release PR
 

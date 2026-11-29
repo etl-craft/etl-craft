@@ -122,6 +122,7 @@ committed work; inspect its exact run before retrying.
 | GET, POST | `/tokens`; POST `/tokens/revoke` | Admin: list, create (`name`, `role`, optional `expires`), revoke (`token_id`) |
 | GET, POST | `/accounts`; POST `/accounts/role`, `/accounts/disable`, `/accounts/password` | Admin account administration |
 | GET | `/health`, `/whoami` | Health; the caller's account and role |
+| GET | `/monitor` | Optional `bucket` (`FAILING`, `LATE`, `WAITING`, `RUNNING`), `project_code`, `window_hours` (1 to 168, default 24), `cursor`: one page of 50 rows across the projects you can see, exact `counts` per bucket and the window `coverage`. Each run or pipeline is counted once, in the first bucket that applies |
 
 ### Sign-in routes
 

@@ -18,6 +18,11 @@ from etl_craft.engine.run_creation import RunCreation, create
 from etl_craft.engine.runlog import as_date
 
 
+def schedule_key(instant: datetime) -> str:
+    """Return the run key of the tick due at ``instant``: its UTC instant, which also sorts it."""
+    return "schedule:" + instant.astimezone(UTC).isoformat()
+
+
 def schedule(conn: Connection, row: RowMapping, zone: ZoneInfo) -> Schedule:
     """Return a ``controller_schedules`` row's schedule, with its calendar and policy."""
     calendar = (
@@ -31,6 +36,28 @@ def schedule(conn: Connection, row: RowMapping, zone: ZoneInfo) -> Schedule:
 
 def cursor(row: RowMapping, default_zone: str, now: datetime) -> tuple[ZoneInfo, datetime]:
     """Validate the persisted schedule boundary before finding its next tick."""
+    zone, cursor = start_boundary(row, default_zone, now)
+    key = row["last_run_key"]
+    if key is not None:
+        problem = (
+            f"{row['pipeline_code']}: scheduled RUN_KEY={key!r}; "
+            "expected schedule:<UTC ISO instant>; repair the historical key"
+        )
+        try:
+            previous = datetime.fromisoformat(key.removeprefix("schedule:"))
+        except ValueError as error:
+            raise MetadataError(problem) from error
+        if previous.utcoffset() != timedelta(0) or not key.startswith("schedule:"):
+            raise MetadataError(problem)
+        cursor = max(cursor, previous)
+    return zone, cursor
+
+
+def start_boundary(row: RowMapping, default_zone: str, now: datetime) -> tuple[ZoneInfo, datetime]:
+    """Return the schedule's zone and the instant its ticks start after, ignoring past runs.
+
+    That is its start date, else its creation, moved later by the latest resume.
+    """
     try:
         zone = timezone(
             row["schedule_timezone"] if row["schedule_timezone"] is not None else default_zone
@@ -49,19 +76,6 @@ def cursor(row: RowMapping, default_zone: str, now: datetime) -> tuple[ZoneInfo,
         ) from error
     if row.get("resumed_at") is not None:
         cursor = max(cursor, as_utc(row["resumed_at"]))
-    key = row["last_run_key"]
-    if key is not None:
-        problem = (
-            f"{row['pipeline_code']}: scheduled RUN_KEY={key!r}; "
-            "expected schedule:<UTC ISO instant>; repair the historical key"
-        )
-        try:
-            previous = datetime.fromisoformat(key.removeprefix("schedule:"))
-        except ValueError as error:
-            raise MetadataError(problem) from error
-        if previous.utcoffset() != timedelta(0) or not key.startswith("schedule:"):
-            raise MetadataError(problem)
-        cursor = max(cursor, previous)
     return zone, cursor
 
 
