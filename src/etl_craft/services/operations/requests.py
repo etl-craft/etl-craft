@@ -22,6 +22,7 @@ from etl_craft.core.enums import (
     RunStatus,
 )
 from etl_craft.core.enums_logs import LogSeverity, LogWindow
+from etl_craft.core.enums_monitor import MonitorBucket
 from etl_craft.core.errors import UsageError
 from etl_craft.core.governance import reason_text
 from etl_craft.core.tags import TAG_RULE, valid_tag
@@ -279,6 +280,30 @@ class LogInput(AttemptId):
             raise UsageError(
                 f"`offset` is {self.offset}; expected 0..{2**63 - 1} bytes; "
                 "give a nonnegative byte offset in that range"
+            )
+
+
+@dataclass(frozen=True, kw_only=True)
+class MonitorInput(Request):
+    """One page of the Operations Monitor across the projects the reader can see.
+
+    ``window_hours`` bounds ended failures, recorded SLA breaches and missed starts; active
+    runs are always included. ``cursor`` is the value a previous page returned.
+    """
+
+    bucket: MonitorBucket | None = None
+    project_code: str | None = None
+    window_hours: int = 24
+    cursor: str | None = None
+
+    def __post_init__(self) -> None:
+        """Bound the window before reading anything."""
+        optional_text("project_code", self.project_code)
+        optional_text("cursor", self.cursor)
+        if not 1 <= self.window_hours <= 168:
+            raise UsageError(
+                f"`window_hours` is {self.window_hours}; expected 1 to 168 (seven days); "
+                "choose a shorter window"
             )
 
 

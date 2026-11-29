@@ -348,6 +348,8 @@ CREATE INDEX ix_catalog_pipeline_runs ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID, PIP
 CREATE UNIQUE INDEX ux_pipeline_run_key ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID, RUN_KEY);
 CREATE INDEX ix_run_trigger_task ON AUD_PIPELINES_RUN_LOG (TRIGGERED_BY_TASK_RUN_ID);
 CREATE INDEX ix_pipeline_schedule_key ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID, RUN_KEY) WHERE TRIGGER_KIND = 'SCHEDULE';
+-- Scheduled keys sort by their UTC instant, byte-wise: Monitor reads a window across pipelines.
+CREATE INDEX ix_schedule_run_keys ON AUD_PIPELINES_RUN_LOG (RUN_KEY) WHERE TRIGGER_KIND = 'SCHEDULE';
 CREATE INDEX ix_pipeline_runs_pending ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID, PIPELINE_RUN_ID) WHERE STATUS IN ('QUEUED', 'IN-PROGRESS');
 CREATE INDEX ix_pipeline_runs_retention ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID, START_DATE);
 CREATE INDEX ix_metrics_runs ON AUD_PIPELINES_RUN_LOG (STATUS,PIPELINE_ID,PIPELINE_RUN_ID) WHERE STATUS IN ('QUEUED','IN-PROGRESS');
@@ -1984,6 +1986,7 @@ SELECT r.ROLE_ID, v.column1 FROM CFG_ROLES r, (VALUES
     ('lineage'),
     ('log events'),
     ('logs'),
+    ('monitor'),
     ('offset'),
     ('pipeline'),
     ('pipeline re-parse history'),

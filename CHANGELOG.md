@@ -6,6 +6,17 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- `GET /api/v1/monitor` reads the Operations Monitor across the projects you can see: pipelines
+  whose latest whole run failed in the window, late work, waiting runs and running runs, each
+  counted once, with exact counts and 50-row pages. Late work includes scheduled starts that
+  never happened (derived from the schedule, its calendar, pauses and the definition's last
+  change, with a grace of the lesser of five minutes and the schedule interval), scheduled runs
+  still queued after their grace, and runs past or over their SLA. A schedule whose calendar is
+  missing or inactive says "Schedule coverage unavailable". A successful single-task rerun no
+  longer hides a failed whole run.
+- Reads that resolve pipeline visibility for non-admin accounts are faster on large projects:
+  the effective permission of each pipeline is computed once instead of per pipeline.
+
 - A task that has not started shows **Waiting** in its panel: each recorded blocker (pipeline or
   task pause, retry delay, placement reason, gate or event wait) with since when, its next
   check and its deadline where recorded. A queued try without a recorded reason says

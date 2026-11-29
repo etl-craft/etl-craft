@@ -270,6 +270,8 @@ def bindings(sql, name=""):
         "item_latest": {"key": "one"},
         "item_insert": {"key": "one", "number": 1, "report_id": "plan-report"},
         "event_consumed_keys": {"keys": ["key_1", "key_2"]},
+        "monitor_runs": {"window_start": MOMENT},
+        "monitor_schedule_keys": {"first_key": "schedule:" + MOMENT.isoformat()},
     }.get(name, {})
     if name.startswith("protection_"):
         overrides |= {
@@ -497,6 +499,7 @@ FULL_READS = {
     ("catalog_lineage_cache", "cfg_pipelines"): "Builds complete active-pipeline lineage.",
     ("controller_active_runs", "cfg_pipelines"): "Finds active definitions for the working set.",
     ("controller_schedules", "cfg_pipelines"): "Checks the schedule of every active pipeline.",
+    ("monitor_runs", "cfg_pipelines"): "Names the pipeline of each active or recently ended run.",
     (
         "controller_restarts",
         "cfg_pipelines",
