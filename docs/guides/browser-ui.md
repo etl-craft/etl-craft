@@ -373,7 +373,10 @@ CLI results retain the handler codes.
 
 ## Administration
 
-**Admin** in the sidebar shows the platform controls and their availability.
+**Admin** in the sidebar shows the platform controls and their availability. Its sections are
+grouped as Identity and access, Platform and Governance; on a phone, **Section** picks one.
+Select a group to list its members (with **Remove**) below the groups, or a role to list its
+commands below the roles; the address keeps the selection.
 Its tabs list accounts, groups, API
 tokens, pipeline access (per project), projects, pools and announcements, and each form or row
 action posts the same request as the matching CLI command (`account`, `group`, `token`,
@@ -451,8 +454,10 @@ hours. Warehouse connections are checked by each task and by `etl-craft doctor` 
 The schema version shows its number; hover over it for the complete migration filename.
 
 **Agents** lists registered agents with their pool, version, heartbeat, running attempts and
-free capacity. Operators can **Drain** an agent (it finishes its tasks and claims no more),
-**Resume** it, or **Stop** it, the same requests as `etl-craft agent drain|resume|stop`.
+free capacity. Select an agent to see it below the list: its facts, the attempts it is running
+and the commands waiting for it. Operators can **Drain** an agent (it finishes its tasks and
+claims no more), **Resume** it, or **Stop** it, from its row or its details, the same requests
+as `etl-craft agent drain|resume|stop`.
 
 **Scheduled runs** lists a project's scheduled pipelines by their next run, and separately the
 scheduled pipelines that will not run, with the reason: paused (by whom and why) or a schedule

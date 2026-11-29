@@ -11,7 +11,8 @@ from test_react_ui import scene as scene
 pytestmark = pytest.mark.browser
 
 
-@pytest.mark.parametrize("destination", ["/ui/projects/default", "/ui/admin"])
+# Administration picks its section from a grouped list on a phone instead of scrolling tabs.
+@pytest.mark.parametrize("destination", ["/ui/projects/default"])
 def test_phone_tabs_use_arrow_keys_and_keep_a_scroll_cue_inside_the_gutter(site, destination):
     _, url = site
     with sync_playwright() as pw:

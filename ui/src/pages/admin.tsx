@@ -14,7 +14,14 @@ import { RolesTab } from "./admin/roles";
 import { PoolsTab, ProjectsTab } from "./admin/projects";
 import { TokensTab } from "./admin/tokens";
 
-const TABS = ["accounts", "groups", "roles", "tokens", "access", "alert-channels", "projects", "pools", "announcements", "erasure"];
+/** Admin sections in their groups; the tabs keep this order, and a phone picks from the groups. */
+const GROUPS: [string, string[]][] = [
+  ["Identity and access", ["accounts", "groups", "roles", "tokens", "access"]],
+  ["Platform", ["alert-channels", "projects", "pools", "announcements"]],
+  ["Governance", ["erasure"]],
+];
+const TABS = GROUPS.flatMap(([, tabs]) => tabs);
+const label = (tab: string) => (tab === "alert-channels" ? "Alert channels" : tab.charAt(0).toUpperCase() + tab.slice(1));
 
 export function Admin() {
   const [params] = useSearchParams();
@@ -27,7 +34,12 @@ export function Admin() {
   return (
     <div className="grid grid-cols-1 gap-5">
       <PageHeader title="Administration" subtitle="Accounts, access, projects and platform settings" />
-      <Tabs tabs={TABS.map((t) => ({ id: t, label: t === "alert-channels" ? "Alert channels" : t.charAt(0).toUpperCase() + t.slice(1) }))} value={tab} onChange={(t) => navigate(adminPath(t, project))} />
+      <div className="sm:hidden">
+        <SelectField label="Section" compact value={tab} onChange={(t) => navigate(adminPath(t, project))}>
+          {GROUPS.map(([group, tabs]) => <optgroup key={group} label={group}>{tabs.map((t) => <option key={t} value={t}>{label(t)}</option>)}</optgroup>)}
+        </SelectField>
+      </div>
+      <Tabs className="max-sm:hidden" tabs={TABS.map((t) => ({ id: t, label: label(t) }))} value={tab} onChange={(t) => navigate(adminPath(t, project))} />
       {tab === "access" || tab === "alert-channels" || tab === "erasure" ? (
         <SelectField label="Project" compact value={project} onChange={(p) => navigate(adminPath(tab, p))}>
           {codes.map((c) => (
