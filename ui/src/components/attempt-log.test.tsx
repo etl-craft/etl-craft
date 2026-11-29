@@ -1,40 +1,87 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AttemptLog } from "@/components/attempt-details";
+import type { AttemptError, LogEvent, LogEventsView } from "@/lib/types";
 
-const LOG = Array.from({ length: 500 }, (_, i) => `line ${i + 1} ${"x".repeat(200)}`).join("\n");
+const RAW = "whole raw log\n";
+const event = (line: number, severity: LogEvent["severity"], text: string, lines = 1): LogEvent => ({
+  offset: line * 100, line, lines, severity, time: null, logger: null, text, timed: false,
+});
+const view = (events: LogEvent[], more: Partial<LogEventsView> = {}): LogEventsView => ({
+  attempt_id: 7, attempt_number: 2, window: "TAIL", events, earlier: null, later: null, end: null, expired_on: null, ...more,
+});
+const calls: Record<string, unknown>[] = [];
+let answer: (params: Record<string, unknown>) => LogEventsView = () => view([]);
+const AVAILABLE = ["/log", "/log/events"].map((path) => ({ endpoint: `/api/v1/attempts/{attempt_id}${path}`, method: "GET", available: true, reason: "" }));
 
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
-  getText: () => Promise.resolve(LOG),
-  getJson: () => Promise.resolve({ actions: [{ endpoint: "/api/v1/attempts/{attempt_id}/log", method: "GET", available: true, reason: "" }] }),
+  getText: () => Promise.resolve(RAW),
+  getJson: (path: string, params: Record<string, unknown>) => {
+    if (!path.endsWith("/log/events")) return Promise.resolve({ actions: AVAILABLE });
+    calls.push(params);
+    return Promise.resolve(answer(params));
+  },
 }));
 
+beforeEach(() => { calls.length = 0; });
 afterEach(() => vi.restoreAllMocks());
 
 const REFUSED = "attempt 7: log not stored yet; retry after the upload finishes";
 
-function show(available = true) {
+function show({ available = true, firstError = null }: { available?: boolean; firstError?: AttemptError | null } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(["action-availability", "p", undefined, { attempt_id: 7 }], { actions: [{ endpoint: "/api/v1/attempts/{attempt_id}/log", method: "GET", available, reason: available ? "" : REFUSED }] });
+  client.setQueryData(["action-availability", "p", undefined, { attempt_id: 7 }], {
+    actions: available ? AVAILABLE : AVAILABLE.map((action) => ({ ...action, available: false, reason: REFUSED })),
+  });
   render(
     <QueryClientProvider client={client}>
-      <AttemptLog code="p" attempt={{ attempt_id: 7, status: "SUCCESS" }} open />
+      <AttemptLog code="p" attempt={{ attempt_id: 7, attempt_number: 2, status: "FAILED", first_error: firstError }} open jumpToError />
     </QueryClientProvider>,
   );
 }
 
+const ANCHOR: AttemptError = {
+  event: { sequence: 1, step: null, error_class: "HandlerError", exit_code: "HANDLER", failure_class: "PERMANENT" },
+  offset: 900, line: 9, state: "LIVE", text: "boom", message: null,
+};
+
 describe("AttemptLog", () => {
-  it("wraps long lines by default and lets the reader turn wrapping off", async () => {
+  it("opens the end of the log, wraps lines, and loads the earlier window on request", async () => {
+    answer = (params) => params.window === "BEFORE"
+      ? view([event(1, "INFO", "opening")], { earlier: null })
+      : view([event(5, "UNKNOWN", "printed"), event(6, "ERROR", "failed\nTraceback (most recent call last):", 2)], { earlier: { offset: 500, line: 5 } });
     show();
     const log = await screen.findByLabelText("Attempt log");
+    expect(calls[0]).toMatchObject({ window: "TAIL" });
     expect(log.className).toContain("whitespace-pre-wrap");
     fireEvent.click(screen.getByLabelText("Wrap lines"));
     expect(log.className).not.toContain("whitespace-pre-wrap");
+    expect(screen.getByText("Showing lines 5–7")).toBeInTheDocument();
+    expect(screen.getByText("failed").closest("[data-offset]")).toHaveClass("text-bad");
+    fireEvent.click(screen.getByRole("button", { name: "Load earlier" }));
+    await waitFor(() => expect(screen.getByText("Showing lines 1–7")).toBeInTheDocument());
+    expect(calls.at(-1)).toMatchObject({ window: "BEFORE", offset: 500, line: 5 });
   });
 
-  it("downloads the whole log, not only the lines shown", async () => {
+  it("filters from the start and clears the filter explicitly to open the recorded first error", async () => {
+    answer = (params) => params.window === "AROUND" ? view([event(9, "ERROR", "boom")]) : view([event(3, "WARNING", "careful")]);
+    show({ firstError: ANCHOR });
+    await screen.findByText("boom");
+    expect(calls[0]).toMatchObject({ window: "AROUND", offset: 900, line: 9 });
+    fireEvent.change(screen.getByLabelText("Level"), { target: { value: "WARNING" } });
+    await screen.findByText("careful");
+    expect(calls.at(-1)).toMatchObject({ window: "AFTER", offset: 0, severity: ["WARNING"] });
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters and go to first error" }));
+    await screen.findByText("boom");
+    expect(calls.at(-1)).toMatchObject({ window: "AROUND", offset: 900, line: 9 });
+    expect(calls.at(-1)?.severity).toBeUndefined();
+    expect(screen.getByLabelText("Level")).toHaveValue("");
+  });
+
+  it("downloads the whole raw log, not only the events shown", async () => {
+    answer = () => view([event(1, "INFO", "one")]);
     let blob: Blob | undefined;
     URL.createObjectURL = vi.fn((b: Blob | MediaSource) => {
       blob = b as Blob;
@@ -45,12 +92,20 @@ describe("AttemptLog", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: /Download log/ }));
     await waitFor(() => expect(blob).toBeDefined());
-    expect(await blob!.text()).toBe(LOG);
-    expect(screen.getByText(/Showing the last 400 of 500 lines/)).toBeInTheDocument();
+    expect(await blob!.text()).toBe(RAW);
+  });
+
+  it("says when the log expired instead of showing an empty log", async () => {
+    answer = () => view([], { expired_on: "2026-11-20" });
+    show();
+    expect(await screen.findByText("Attempt 2 log expired on 2026-11-20.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Attempt log")).toBeNull();
   });
 
   it("keeps an unavailable log's reason in a hover annotation, not on the page", async () => {
-    show(false);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["action-availability", "p", undefined, { attempt_id: 7 }], { actions: AVAILABLE.map((action) => ({ ...action, available: false, reason: REFUSED })) });
+    render(<QueryClientProvider client={client}><AttemptLog code="p" attempt={{ attempt_id: 7, attempt_number: 2, status: "SUCCESS" }} open /></QueryClientProvider>);
     const button = await screen.findByRole("button", { name: "Show log" });
     expect(button).toHaveAttribute("aria-disabled", "true");
     const note = document.getElementById(button.getAttribute("aria-describedby")!)!;
@@ -61,10 +116,13 @@ describe("AttemptLog", () => {
     expect(note).toBeVisible();
   });
 
-  it("searches every line of the log", async () => {
+  it("searches the whole log on the server and pages through matches", async () => {
+    answer = (params) => params.find ? view([event(12, "INFO", "line 12")], { later: { offset: 1300, line: 13 } }) : view([event(1, "INFO", "one")]);
     show();
-    await screen.findByLabelText("Attempt log");
-    fireEvent.change(screen.getByLabelText("Find in log"), { target: { value: "line 12 " } });
-    await waitFor(() => expect(screen.getByText(/of 500 lines/)).toBeTruthy());
+    await screen.findByText("one");
+    fireEvent.change(screen.getByLabelText("Find in log"), { target: { value: "line 12" } });
+    await screen.findByText("1+ matching events");
+    expect(calls.at(-1)).toMatchObject({ window: "AFTER", find: "line 12" });
+    expect(screen.getByRole("button", { name: "Load more" })).toBeInTheDocument();
   });
 });

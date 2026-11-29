@@ -14,6 +14,8 @@ EXPECTED = {
     enums_ui.TimeDisplay: {"relative", "absolute"},
     enums_ui.SearchKind: {"PIPELINE", "TASK", "TABLE", "RUN"},
     enums_ui.AnnouncementLevel: {"INFO", "WARNING", "CRITICAL"},
+    enums_logs.LogSeverity: {"ERROR", "WARNING", "INFO", "DEBUG", "UNKNOWN"},
+    enums_logs.LogWindow: {"AFTER", "BEFORE", "AROUND", "TAIL"},
     enums_logs.RunLogCode: {
         "RUN_STARTED",
         "TASK_QUEUED",

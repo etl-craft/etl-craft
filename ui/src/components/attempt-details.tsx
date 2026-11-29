@@ -1,6 +1,6 @@
 import { Disclosure, DisclosureSummary } from "@/components/dropdown";
 import { AttemptStatistics } from "@/components/attempt-triage";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { When, useNow } from "@/components/when";
 import { Download } from "lucide-react";
 import * as React from "react";
@@ -8,74 +8,126 @@ import { Fact, FactList, Loading, Notice, SelectField } from "@/components/commo
 import { StatusBadge } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { unavailableAction, useActionAvailability } from "@/hooks";
-import { ApiError, getText, project } from "@/lib/api";
+import { ApiError, getJson, getText, project } from "@/lib/api";
 import { downloadFile } from "@/lib/download";
 import { cn } from "@/lib/utils";
 import { words } from "@/lib/labels";
-import type { AttemptView } from "@/lib/types";
+import type { AttemptError, AttemptView, LogCursor, LogEventsView, LogSeverity } from "@/lib/types";
 
 const evidence = (kind: string | null, actor: string | null, reason: string | null) =>
   kind ? [words(kind), actor, reason].filter(Boolean).join(" · ") : null;
-const ERROR = /\b(ERROR|FATAL|CRITICAL|Traceback)\b/;
-const WARNING = /\bWARN(ING)?\b/;
 export const LIVE = new Set(["QUEUED", "CLAIMED", "RUNNING"]);
+const LEVELS: [string, string][] = [["", "All levels"], ["ERROR", "Errors"], ["WARNING", "Warnings"], ["INFO", "Info"], ["DEBUG", "Debug"], ["UNKNOWN", "Unknown"]];
+const SEVERITY_CLASS: Partial<Record<LogSeverity, string>> = { ERROR: "text-bad", WARNING: "text-warn" };
+type Window = Pick<LogEventsView, "window"> & LogCursor;
+const TAIL: Window = { window: "TAIL", offset: 0, line: 1 };
+/** Where a log opens instead of its end: a recorded position, or its step timings. */
+export type LogJump = { at: LogCursor } | "timings";
 
-/** An attempt's log, fetched on demand and kept fresh while the attempt is still running. */
-export function AttemptLog({ code, attempt, open = false, embedded = false, jumpToError = false, revealError = false, firstLine, jump }: { code: string; attempt: Pick<AttemptView, "attempt_id" | "status">; open?: boolean; embedded?: boolean; jumpToError?: boolean; revealError?: boolean; firstLine?: number | null; jump?: { line: number | "timings" } }) {
+/** A line link is the event's cursor, so opening it reads one window around that line. */
+function linkedCursor(attemptId: number): LogCursor | null {
+  const match = new RegExp(`^#attempt-${attemptId}-at-(\\d+)-(\\d+)$`).exec(window.location.hash);
+  return match ? { offset: Number(match[1]), line: Number(match[2]) } : null;
+}
+
+function recordedError(error: AttemptError | null | undefined): LogCursor | null {
+  const located = error && (error.state === "LIVE" || error.state === "ARCHIVED");
+  return located && error.offset != null && error.line != null ? { offset: error.offset, line: error.line } : null;
+}
+
+/**
+ * An attempt's log as events, one window at a time: its end by default, a recorded position when opened from one,
+ * and matching events from the start while a filter is set. Earlier and later windows load on request.
+ */
+export function AttemptLog({ code, attempt, open = false, embedded = false, jumpToError = false, revealError = false, jump }: {
+  code: string; attempt: Pick<AttemptView, "attempt_id" | "attempt_number" | "status"> & { first_error?: AttemptError | null };
+  open?: boolean; embedded?: boolean; jumpToError?: boolean; revealError?: boolean; jump?: LogJump;
+}) {
+  const id = attempt.attempt_id;
   const [shown, setShown] = React.useState(open);
-  const availability = useActionAvailability(code, undefined, true, { attempt_id: attempt.attempt_id });
-  const logReason = unavailableAction(availability, "/attempts/{attempt_id}/log", "GET");
+  const availability = useActionAvailability(code, undefined, true, { attempt_id: id });
+  const logReason = unavailableAction(availability, "/attempts/{attempt_id}/log/events", "GET") ?? unavailableAction(availability, "/attempts/{attempt_id}/log", "GET");
   const visible = shown && (!logReason || (embedded && availability.isSuccess));
-  const [wrap, setWrap] = React.useState(true);
-  const log = useQuery({
-    queryKey: ["log", code, attempt.attempt_id, attempt.status],
-    queryFn: () => getText(`${project(code)}/attempts/${attempt.attempt_id}/log`),
-    enabled: visible,
-    refetchInterval: LIVE.has(attempt.status) ? 3_000 : false,
-  });
-  const lines = log.data?.split("\n") ?? [];
-  const [find, setFind] = React.useState("");
+  const recorded = recordedError(attempt.first_error);
+  const opened = jump && jump !== "timings" ? jump.at : linkedCursor(id) ?? (jumpToError ? recorded : null);
+  const [start, setStart] = React.useState<Window>(opened ? { window: "AROUND", ...opened } : TAIL);
+  const [focusAt, setFocusAt] = React.useState<LogCursor | null>(opened);
   const [level, setLevel] = React.useState("");
+  const [timed, setTimed] = React.useState(jump === "timings");
+  const [find, setFind] = React.useState("");
+  const [needle, setNeedle] = React.useState("");
+  React.useEffect(() => {
+    const timer = setTimeout(() => setNeedle(find.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [find]);
+  const filtered = Boolean(level || needle || timed);
+  // A filter reads forward from the log's start; without one the log opens at its end or at the chosen position.
+  const first: Window = filtered && start.window === "TAIL" ? { window: "AFTER", offset: 0, line: 1 } : start;
+  const filters = { severity: level ? [level] : undefined, find: needle || undefined, timed: timed || undefined };
+  const live = LIVE.has(attempt.status);
+  const [follow, setFollow] = React.useState(!opened && live);
+  const [wrap, setWrap] = React.useState(true);
+  const log = useInfiniteQuery({
+    queryKey: ["log-events", code, id, attempt.status, first, filters],
+    queryFn: ({ pageParam }) => getJson<LogEventsView>(`${project(code)}/attempts/${id}/log/events`, { ...pageParam, ...filters }),
+    initialPageParam: first,
+    getNextPageParam: (page): Window | undefined => (page.later ? { window: "AFTER", ...page.later } : undefined),
+    getPreviousPageParam: (page): Window | undefined => (page.earlier ? { window: "BEFORE", ...page.earlier } : undefined),
+    enabled: visible,
+    refetchInterval: live && follow && !filtered ? 3_000 : false,
+  });
+  const pages = log.data?.pages ?? [];
+  const events = pages.flatMap((page) => page.events);
+  const expired = pages[0]?.expired_on;
   const [match, setMatch] = React.useState<number | null>(null);
-  const [follow, setFollow] = React.useState(!jump && LIVE.has(attempt.status));
   const box = React.useRef<HTMLPreElement>(null);
-  const needle = find.trim().toLowerCase();
-  const errorLine = lines.findIndex((line) => ERROR.test(line));
-  const lineId = (index: number) => `attempt-${attempt.attempt_id}-line-${index + 1}`;
-  const prefix = `#attempt-${attempt.attempt_id}-line-`;
-  const anchor = window.location.hash.startsWith(prefix) ? Number(window.location.hash.slice(prefix.length)) - 1 : -1;
-  const jumpIndex = jump?.line === "timings" ? lines.findIndex((line) => /\(\d+(?:\.\d+)?s\)\s*$/.test(line)) : jump ? jump.line - 1 : -1;
-  const requested = jumpIndex >= 0 && jumpIndex < lines.length ? jumpIndex : anchor >= 0 && anchor < lines.length ? anchor : jumpToError ? (firstLine == null ? errorLine : firstLine - 1) : -1;
-  const offset = requested >= 0 ? Math.max(0, requested - 100) : Math.max(0, lines.length - 400);
-  const entries = lines.map((line, index) => ({
-    line, index, level: ERROR.test(line) ? "error" : WARNING.test(line) ? "warning" : "other",
-  }));
-  const matching = needle || level ? entries.filter((entry) => (!level || entry.level === level) && entry.line.toLowerCase().includes(needle))
-    : entries.slice(offset, offset + 400);
-  const firstError = matching.find((entry) => entry.level === "error")?.index;
-  const jumpToLine = React.useCallback((index: number) => {
-    const logBox = box.current;
-    const line = logBox?.querySelector(`[data-line="${index}"]`);
-    if (!logBox || !line) return;
-    logBox.scrollTop += line.getBoundingClientRect().top - logBox.getBoundingClientRect().top - logBox.clientHeight / 2;
+  const scrollTo = React.useCallback((offset: number) => {
+    const node = box.current?.querySelector(`[data-offset="${offset}"]`);
+    if (!box.current || !node) return false;
+    box.current.scrollTop += node.getBoundingClientRect().top - box.current.getBoundingClientRect().top - box.current.clientHeight / 2;
+    return true;
   }, []);
+  function refilter(change: () => void) {
+    change();
+    setStart(TAIL);
+    setFocusAt(null);
+    setMatch(null);
+  }
+  function openFirstError() {
+    setFollow(false);
+    setMatch(null);
+    if (!recorded) {
+      refilter(() => { setLevel("ERROR"); setFind(""); setNeedle(""); setTimed(false); });
+      return;
+    }
+    setLevel(""); setFind(""); setNeedle(""); setTimed(false);
+    setStart({ window: "AROUND", ...recorded });
+    setFocusAt(recorded);
+  }
   function moveMatch(direction: number) {
-    const index = matching.findIndex((entry) => entry.index === match);
-    const next = matching.at((index < 0 ? direction > 0 ? 0 : -1 : index + direction + matching.length) % matching.length);
+    const index = events.findIndex((event) => event.offset === match);
+    const next = events.at((index < 0 ? (direction > 0 ? 0 : -1) : index + direction + events.length) % events.length);
     if (!next) return;
-    setMatch(next.index);
-    jumpToLine(next.index);
+    setMatch(next.offset);
+    scrollTo(next.offset);
   }
   React.useEffect(() => {
-    if (follow && box.current && !needle && !level) box.current.scrollTop = box.current.scrollHeight;
-  }, [follow, log.data, needle, level]);
+    if (follow && box.current && !filtered) box.current.scrollTop = box.current.scrollHeight;
+  }, [follow, log.data, filtered]);
+  // A chosen try or failure brings its log into view once, with or without a recorded error position.
+  const revealed = React.useRef(false);
   React.useEffect(() => {
-    if (requested >= 0 && !needle && !level) {
-      jumpToLine(requested);
-      if (jump) box.current?.focus();
-      else if (revealError) box.current?.scrollIntoView({ block: "nearest" });
-    }
-  }, [requested, needle, level, log.data, jumpToLine, jump, revealError]);
+    if (!log.isSuccess) return;
+    if (focusAt && !scrollTo(focusAt.offset)) return;
+    if (focusAt && (jump || linkedCursor(id))) box.current?.focus();
+    else if (revealError && !revealed.current) box.current?.scrollIntoView({ block: "nearest" });
+    revealed.current = true;
+  }, [focusAt, log.isSuccess, scrollTo, jump, revealError, id]);
+  const errorLabel = filtered && recorded ? "Clear filters and go to first error" : "First error";
+  const firstEvent = events[0];
+  const lastEvent = events.at(-1);
+  const range = firstEvent && lastEvent ? `lines ${firstEvent.line}–${lastEvent.line + lastEvent.lines - 1}` : "";
+  const scanned = pages.at(-1)?.later?.line;
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center gap-3">
@@ -84,46 +136,58 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
             {visible ? "Hide log" : "Show log"}
           </Button>
         )}
-        {visible && log.isSuccess ? (
+        {visible && log.isSuccess && !expired ? (
           <>
-            <input type="search" aria-label="Find in log" placeholder="Find in log" value={find} onChange={(event) => { setFind(event.target.value); setMatch(null); }} className="h-control w-44 rounded-md border border-border-strong bg-surface px-2 text-xs" />
+            <input type="search" aria-label="Find in log" placeholder="Find in log" value={find} onChange={(event) => { const value = event.target.value; refilter(() => setFind(value)); }} className="h-control w-44 rounded-md border border-border-strong bg-surface px-2 text-xs" />
             {needle ? <>
-              <span className="text-xs text-muted">{matching.length} of {lines.length} lines</span>
-              <Button size="sm" disabled={!matching.length} onClick={() => moveMatch(-1)}>Previous match</Button>
-              <Button size="sm" disabled={!matching.length} onClick={() => moveMatch(1)}>Next match</Button>
+              <span className="text-xs text-muted">{events.length}{log.hasNextPage ? "+" : ""} matching {events.length === 1 && !log.hasNextPage ? "event" : "events"}</span>
+              <Button size="sm" disabled={!events.length} onClick={() => moveMatch(-1)}>Previous match</Button>
+              <Button size="sm" disabled={!events.length} onClick={() => moveMatch(1)}>Next match</Button>
             </> : null}
-            <SelectField compact label="Level" value={level} onChange={(value) => { setLevel(value); setMatch(null); }}>
-              <option value="">All levels</option><option value="error">Errors</option>
-              <option value="warning">Warnings</option><option value="other">Other lines</option>
+            <SelectField compact label="Level" value={level} onChange={(value) => refilter(() => setLevel(value))}>
+              {LEVELS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </SelectField>
-            <Button size="sm" disabled={firstError === undefined} onClick={() => { if (firstError !== undefined) jumpToLine(firstError); }}>
-              First error
-            </Button>
-            <Button size="sm" onClick={() => downloadFile(`attempt-${attempt.attempt_id}.log`, log.data, "text/plain;charset=utf-8")}>
+            <label className="flex items-center gap-1.5 text-xs text-muted">
+              <input type="checkbox" checked={timed} onChange={(event) => { const value = event.target.checked; refilter(() => setTimed(value)); }} /> Step timings
+            </label>
+            <Button size="sm" disabled={!recorded && level === "ERROR" && !needle && !timed} onClick={openFirstError}>{errorLabel}</Button>
+            <Button size="sm" onClick={() => void getText(`${project(code)}/attempts/${id}/log`).then((text) => downloadFile(`attempt-${id}.log`, text, "text/plain;charset=utf-8"))}>
               <Download className="size-4" aria-hidden /> Download log
             </Button>
             <label className="flex items-center gap-1.5 text-xs text-muted">
               <input type="checkbox" checked={wrap} onChange={(event) => setWrap(event.target.checked)} /> Wrap lines
             </label>
-            <label className="flex items-center gap-1.5 text-xs text-muted">
+            {live ? <label className="flex items-center gap-1.5 text-xs text-muted">
               <input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} /> Follow
-            </label>
+            </label> : null}
           </>
         ) : null}
       </div>
       {visible && log.isPending ? <Loading what="log" /> : null}
-      {visible && log.isError ? LIVE.has(attempt.status) && log.error instanceof ApiError && log.error.status === 404 ? <p className="text-sm text-muted">Waiting for the first stored log.</p> : <Notice>{log.error.message}</Notice> : null}
-      {visible && log.isSuccess ? (
+      {visible && log.isError ? live && log.error instanceof ApiError && log.error.status === 404
+        ? <p className="text-sm text-muted">Waiting for the first stored log.</p>
+        : <div className="grid justify-items-start gap-2"><Notice>Attempt {attempt.attempt_number} log could not be read: {log.error.message}</Notice><Button size="sm" onClick={() => void log.refetch()}>Retry</Button></div> : null}
+      {visible && expired ? <p className="m-0 text-sm text-muted">Attempt {attempt.attempt_number} log expired on {expired}.</p> : null}
+      {visible && log.isSuccess && !expired ? (
         <>
-          {!needle && !level && lines.length > 400 ? <p className="m-0 text-xs text-muted">{requested >= 0 ? `Showing lines ${offset + 1}–${offset + matching.length} of ${lines.length} lines` : `Showing the last 400 of ${lines.length} lines`}; search or download the log for all of it.</p> : null}
-          <pre ref={box} tabIndex={0} aria-label="Attempt log" className={cn("m-0 rounded-sm border border-border bg-surface-2 p-3 font-mono text-xs leading-5", "max-h-96 overflow-auto", wrap && "whitespace-pre-wrap break-words")}>
-            {matching.map(({ line, index, level: severity }) => (
-              <span key={index} id={lineId(index)} data-line={index} className={cn("block", severity === "error" ? "text-bad" : severity === "warning" && "text-warn", match === index && "bg-surface")}>
-                <a className="mr-2 text-muted hover:underline" href={`#${lineId(index)}`} aria-label={`Line ${index + 1}`}>{index + 1}</a>
-                <span>{line || " "}</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            {log.hasPreviousPage ? <Button size="sm" disabled={log.isFetchingPreviousPage} onClick={() => void log.fetchPreviousPage()}>Load earlier</Button> : null}
+            <span>{!events.length ? (filtered ? (log.hasNextPage ? `No matching events through line ${scanned ? scanned - 1 : 1} yet.` : "No matching events.") : "The log is empty.")
+              : filtered ? `${events.length} matching ${events.length === 1 ? "event" : "events"}, ${range}` : `Showing ${range}`}</span>
+          </div>
+          {events.length ? <pre ref={box} tabIndex={0} aria-label="Attempt log" className={cn("m-0 rounded-sm border border-border bg-surface-2 p-3 font-mono text-xs leading-5", "max-h-96 overflow-auto", wrap && "whitespace-pre-wrap break-words")}>
+            {events.map((event) => (
+              <span key={event.offset} data-offset={event.offset} id={`attempt-${id}-line-${event.line}`} className={cn("block", SEVERITY_CLASS[event.severity], (match === event.offset || focusAt?.offset === event.offset) && "bg-surface")}>
+                {event.text.split("\n").map((text, index) => <span key={index} className="block">
+                  {index === 0
+                    ? <a className="mr-2 text-muted hover:underline" href={`#attempt-${id}-at-${event.offset}-${event.line}`} aria-label={`Line ${event.line}`}>{event.line}</a>
+                    : <span className="mr-2 text-muted" aria-hidden>{event.line + index}</span>}
+                  <span>{text || " "}</span>
+                </span>)}
               </span>
             ))}
-          </pre>
+          </pre> : null}
+          {log.hasNextPage ? <Button size="sm" className="w-fit" disabled={log.isFetchingNextPage} onClick={() => void log.fetchNextPage()}>Load more</Button> : null}
         </>
       ) : null}
     </div>

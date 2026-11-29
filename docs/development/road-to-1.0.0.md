@@ -213,7 +213,7 @@ item's text, or work done early under another item.
 | S7.AY ROW_IDs derived from the task run | Done | #470 | `ROW_ID = TASK_RUN_ID × 2^32 + n` on every warehouse; `AUD_TARGET_ROW_IDS`, the reservation report and ROW_ID generators are gone |
 | S7.AZ Re-parse, not refresh | Done | #472 | `pipelines re-parse`, `lineage --re-parse`, re-parse routes, actions, UI labels, Engine DB names and docs; "refresh" means data only |
 | S7.BA Run conditions on task and pipeline rows | In progress | [#474](https://github.com/etl-craft/etl-craft/pull/474), [#475](https://github.com/etl-craft/etl-craft/pull/475) | S7.BA.2 and S7.BA.3 done. Tasks declare run conditions and pipelines declare start conditions. Support Insights remains a follow-up. |
-| S7.BB Run monitoring | In progress | #480, #481, #483 | S7.BB.2a, S7.BB.2b and S7.BB.3 done. Run Statistics and the shared task panel show recorded evidence. S7.BB.4 next. |
+| S7.BB Run monitoring | In progress | #480, #481, #483, #488 | S7.BB.2a, S7.BB.2b, S7.BB.3 and S7.BB.4 done. Attempt logs page as typed events with server filters and the recorded first error. S7.BB.5 next. |
 | S7.BC Incident handoff | Planned | | Recovery guidance, alert identity and existing support evidence from the run |
 | S7.BD Bounded catalog lineage lookup | Planned | | Bounded definition and history reads at 5,000 pipelines and 50,000 tasks per project |
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
@@ -285,6 +285,18 @@ item's text, or work done early under another item.
 - **S7.BB.3 Acceptance availability.** SQLite and PostgreSQL covered the statement budget
   and pipeline permissions. DuckDB covered retained warehouse rejects. Chromium covered
   1440 and 390 px in light and dark. Owner visual approval is required on the PR.
+
+- **S7.BB.4 Choices that differ from the item text.** Events are the log records the task
+  process already writes (text or JSON), each with its continuation lines; no new event
+  codes were added, and the error event codes stay on the attempt's first/last anchors. A
+  window away from the log's start begins at its first record. The tail reads the whole
+  stream once to count lines, and a filtered page stops after 8 MiB with a cursor. The
+  selected stream is one attempt's log; the run log keeps its own view. **Step timings** is
+  a filter instead of a jump to the first timed line. Custom roles need `log events`
+  alongside `logs`.
+- **S7.BB.4 Acceptance availability.** SQLite and PostgreSQL covered the events read, its
+  statement count and the expired state. Chromium covered the task panel log at 1440 and
+  390 px in light and dark. Owner visual approval is required on the PR.
 
 #### Before the 0.9.0 release PR
 

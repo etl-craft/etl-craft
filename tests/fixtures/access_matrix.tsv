@@ -912,6 +912,28 @@ lineage re-parse	manage_sales	-	deny
 lineage re-parse	runner_role	-	deny
 lineage re-parse	rehash_action	-	deny
 lineage re-parse	agent	-	deny
+log events	admin	P1	allow
+log events	admin	P2	allow
+log events	developer	P1	allow
+log events	developer	P2	allow
+log events	operator	P1	allow
+log events	operator	P2	allow
+log events	viewer	P1	allow
+log events	viewer	P2	allow
+log events	view_p1	P1	allow
+log events	view_p1	P2	allow
+log events	upload_t1	P1	allow
+log events	upload_t1	P2	allow
+log events	run_p1	P1	allow
+log events	run_p1	P2	allow
+log events	manage_sales	P1	allow
+log events	manage_sales	P2	allow
+log events	runner_role	P1	allow
+log events	runner_role	P2	allow
+log events	rehash_action	P1	allow
+log events	rehash_action	P2	allow
+log events	agent	P1	deny
+log events	agent	P2	deny
 login	admin	-	allow
 login	developer	-	allow
 login	operator	-	allow

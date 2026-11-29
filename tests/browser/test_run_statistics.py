@@ -82,11 +82,20 @@ def _attempt(conn, ctx, run, task, code, number, status, duration):
     task_run = transitions.find_or_create_task_run(conn, task, run).task_run_id
     path = attempt_log_path(ctx.config, "TRIAGE", run, code, number, project_id=1)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    log = "2026-11-28T00:00:00Z INFO task: read source: 1200 row(s) (0.12s)\n"
+    context = f"[pipeline=TRIAGE task={code} attempt={number}]"
+    log = (
+        f"2026-11-28 00:00:00,000 INFO etl_craft.handlers.sql.session {context}: "
+        "read source: 1200 row(s) (0.12s)\n"
+    )
     if status == "FAILED":
         log += (
-            "2026-11-28T00:00:01Z ERROR task: [event 1] duplicate key value\n"
-            "2026-11-28T00:00:01Z ERROR task: [event 2] merge aborted\n"
+            f"2026-11-28 00:00:01,000 ERROR etl_craft.handlers.sql.session {context}: "
+            "[event 1] duplicate key value\n"
+            f"2026-11-28 00:00:01,000 ERROR etl_craft.handlers.task_log {context}: "
+            "[event 2] merge aborted\n"
+            "Traceback (most recent call last):\n"
+            '  File "merge.py", line 12, in merge\n'
+            "IntegrityError: duplicate key value violates unique constraint\n"
         )
     path.write_text(log)
     attempt = transitions.queue_attempt(conn, task_run, SYSTEM_ACTOR, log_path=str(path))
@@ -208,7 +217,11 @@ def test_task_triage_and_run_statistics(triage, scheme, width):
             if task == "RETRY":
                 expect(panel.get_by_text("Try 2", exact=True)).to_be_visible()
             expect(page.get_by_role("table", name="Run tasks")).to_be_visible()
-            expect(panel.locator("pre[aria-label='Attempt log']")).to_be_visible()
+            if task == "EXPIRED":
+                expired = panel.locator("p").filter(has_text="Attempt 1 log expired on")
+                expect(expired).to_be_visible()
+            else:
+                expect(panel.locator("pre[aria-label='Attempt log']")).to_be_visible()
             if width == 390:
                 panel.evaluate("(node) => node.scrollIntoView({block: 'start'})")
             shoot(page, f"task-{task.lower()}-{scheme}-{width}")

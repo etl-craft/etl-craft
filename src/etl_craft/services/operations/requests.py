@@ -21,6 +21,7 @@ from etl_craft.core.enums import (
     ResumeChoice,
     RunStatus,
 )
+from etl_craft.core.enums_logs import LogSeverity, LogWindow
 from etl_craft.core.errors import UsageError
 from etl_craft.core.governance import reason_text
 from etl_craft.core.tags import TAG_RULE, valid_tag
@@ -279,6 +280,36 @@ class LogInput(AttemptId):
                 f"`offset` is {self.offset}; expected 0..{2**63 - 1} bytes; "
                 "give a nonnegative byte offset in that range"
             )
+
+
+@dataclass(frozen=True, kw_only=True)
+class LogEventsInput(AttemptId):
+    """A page of an attempt's log events at a cursor: a line start's byte ``offset`` and ``line``.
+
+    ``AFTER`` reads forward from the cursor, ``BEFORE`` reads the events that end at it,
+    ``AROUND`` shows the event at the cursor with the events before it, and ``TAIL`` ignores
+    the cursor and reads the end of the log. ``severity``, ``find`` and ``timed`` (step lines
+    that end with their elapsed seconds) keep only matching events.
+    """
+
+    window: LogWindow = LogWindow.TAIL
+    offset: int = 0
+    line: int = 1
+    severity: tuple[LogSeverity, ...] = ()
+    find: str | None = None
+    timed: bool = False
+
+    def __post_init__(self) -> None:
+        """Refuse a cursor that cannot be a line start, and an oversized search."""
+        super().__post_init__()
+        if not 0 <= self.offset <= 2**63 - 1 or not 1 <= self.line <= 2**63 - 1:
+            raise UsageError(
+                f"`offset` {self.offset} and `line` {self.line}: expected a byte offset of "
+                "0 or more and a line of 1 or more; give the cursor a previous page returned"
+            )
+        optional_text("find", self.find)
+        if self.find is not None and len(self.find) > 200:
+            raise UsageError(f"`find` has {len(self.find)} characters; give at most 200")
 
 
 @dataclass(frozen=True, kw_only=True)

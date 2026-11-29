@@ -123,6 +123,27 @@ export interface AttemptError {
   message: string | null;
 }
 
+export interface LogCursor { offset: number; line: number }
+export type LogSeverity = "ERROR" | "WARNING" | "INFO" | "DEBUG" | "UNKNOWN";
+export interface LogEvent extends LogCursor {
+  lines: number;
+  severity: LogSeverity;
+  time: string | null;
+  logger: string | null;
+  text: string;
+  timed: boolean;
+}
+export interface LogEventsView {
+  attempt_id: number;
+  attempt_number: number;
+  window: "AFTER" | "BEFORE" | "AROUND" | "TAIL";
+  events: LogEvent[];
+  earlier: LogCursor | null;
+  later: LogCursor | null;
+  end: LogCursor | null;
+  expired_on: string | null;
+}
+
 export type MetricMedian = { median: number | null; sample_size: number };
 
 export interface AttemptView {

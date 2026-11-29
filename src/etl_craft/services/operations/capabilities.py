@@ -64,6 +64,7 @@ from etl_craft.services.operations.requests import (
     CapabilitiesInput,
     ControlRequest,
     LineageReparseInput,
+    LogEventsInput,
     LogInput,
     MarkRequest,
     NoInput,
@@ -610,6 +611,7 @@ def _definition_capabilities(
         selected[ActionName.RUN_ZIP] = selected[ActionName.RUN_LOG]
     if request.attempt_id is not None:
         selected[ActionName.LOGS] = LogInput(attempt_id=request.attempt_id)
+        selected[ActionName.LOG_EVENTS] = LogEventsInput(attempt_id=request.attempt_id)
     if request.preview_table is not None:
         selected[ActionName.TABLE_PREVIEW] = PreviewInput(table=request.preview_table)
     common = {

@@ -1982,6 +1982,7 @@ SELECT r.ROLE_ID, v.column1 FROM CFG_ROLES r, (VALUES
     ('insights'),
     ('items'),
     ('lineage'),
+    ('log events'),
     ('logs'),
     ('offset'),
     ('pipeline'),

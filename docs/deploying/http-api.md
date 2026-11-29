@@ -111,6 +111,7 @@ committed work; inspect its exact run before retrying.
 | GET | `/control-requests/{control_id}` | One control request and its acknowledgements |
 | GET | `/audit`, `/validation`, `/lineage`, `/catalog/gaps` | The `audit`, `validate`, `lineage` and catalog gap documents |
 | GET | `/runs/{run_id}`, `/attempts/{attempt_id}`, `/attempts/{attempt_id}/log?offset=0` | Exact run, attempt and log bytes |
+| GET | `/attempts/{attempt_id}/log/events` | Optional `window` (`TAIL` by default, `AFTER`, `BEFORE`, `AROUND`) with a cursor `offset` and `line`, `severity` (repeatable: `ERROR`, `WARNING`, `INFO`, `DEBUG`, `UNKNOWN`), `find` (1 to 200 characters) and `timed`: up to 200 log events, with `earlier`, `later` and `end` cursors and `expired_on` |
 | GET | `/run-log` | `pipeline_code`; `run_id` or `run_key`: the pipeline run log as text, one line per audited event |
 | GET | `/run-zip` | `pipeline_code`; `run_id` or `run_key`: a zip of the run log, each attempt's log, the status, history and explain documents and `manifest.json`, streamed as an attachment |
 | POST | `/runs` | A `RunRequest`: `pipeline_code` and `task_code`, `standalone`, `rerun`, `with_downstream`, `run_date`, `backfill_from`/`backfill_to`, `full_refresh` with `empty_targets`, `reason` |

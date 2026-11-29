@@ -2,7 +2,7 @@ import { useActionReason } from "@/components/action-reason";
 import { Table, Td, Th } from "@/components/ui/table";
 import { isFailure } from "@/components/status";
 import { formatSeconds } from "@/lib/format";
-import type { AttemptView, MetricMedian } from "@/lib/types";
+import type { AttemptView, LogCursor, MetricMedian } from "@/lib/types";
 
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
 export function compactCount(value: number): string {
@@ -75,7 +75,7 @@ export function AttemptStatistics({ attempt, metrics, now, onTimings, onRejects 
 type FailureAttempt = Pick<AttemptView, "attempt_number" | "status" | "failure_code" | "first_error" | "last_error" | "error_message"> & { exit_name?: string | null };
 
 export function FailureSummary({ attempt, onLine, compact = false }: {
-  attempt: FailureAttempt; onLine?: (line: number) => void; compact?: boolean;
+  attempt: FailureAttempt; onLine?: (at: LogCursor) => void; compact?: boolean;
 }) {
   if (!isFailure(attempt.status)) return null;
   const code = attempt.last_error?.event.exit_code ?? attempt.first_error?.event.exit_code ?? attempt.exit_name;
@@ -92,10 +92,11 @@ export function FailureSummary({ attempt, onLine, compact = false }: {
     { label: "Log", values: errors.map((error, index) => {
       if (!error) return `${index === 0 ? "First" : "Last"} error was not recorded for try ${attempt.attempt_number}.`;
       const line = error.state === "LIVE" || error.state === "ARCHIVED" ? error.line : null;
+      const at = line != null && error.offset != null ? { offset: error.offset, line } : null;
       return <>
         {error.state === "ARCHIVED" ? <span className="block">Archived log</span> : null}
         {error.message}
-        {line != null && onLine ? <button type="button" className="text-left text-accent hover:underline" aria-label={`Go to line ${line} for ${index === 0 ? "first" : "last"} error`} onClick={() => onLine(line)}>Go to line {line}</button> : null}
+        {at && onLine ? <button type="button" className="text-left text-accent hover:underline" aria-label={`Go to line ${at.line} for ${index === 0 ? "first" : "last"} error`} onClick={() => onLine(at)}>Go to line {at.line}</button> : null}
       </>;
     }) },
   ];
