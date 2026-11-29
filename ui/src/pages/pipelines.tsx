@@ -3,12 +3,12 @@ import {LegendView,statusEntries} from "@/components/legend";
 import { AutoStartNotice } from "@/components/auto-start-notice";
 import { RunLabel } from "@/components/run-label";
 import { When } from "@/components/when";
-import { TagFilter } from "@/components/tag-filter";
+import { usePipelineListFilters } from "@/components/pipeline-list-filters";
 import { useQuery } from "@tanstack/react-query";
 import { createColumnHelper } from "@tanstack/react-table";
 import { Pause, Play } from "lucide-react";
 import * as React from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { AppLink as Link } from "@/components/navigation";
 import { ActionButton } from "@/components/action-button";
 import { EmptyState, Loading, Notice, PageHeader } from "@/components/common";
@@ -34,15 +34,11 @@ export const describeOutcomes = (result: { outcomes: BulkOutcome[] }): string =>
 
 export function Pipelines() {
   const { project: code = "" } = useParams();
-  const [params, setParams] = useSearchParams();
-  const tags = params.getAll("tag");
-  const text = params.get("q") ?? "";
   const info = useProjectInfo(code);
   useDocumentTitle("Pipelines", code, info.project && { type: info.project.environment_type, name: info.project.environment_name });
   const list = useQuery({ queryKey: ["pipelines", code], queryFn: () => getJson<{ pipelines: Pipeline[] }>(`${project(code)}/pipelines`), refetchInterval: 15_000 });
   const all = React.useMemo(() => list.data?.pipelines ?? [], [list.data]);
-  const known = React.useMemo(() => [...new Set(all.flatMap((p) => p.tags))].sort(), [all]);
-  const shown = React.useMemo(() => all.filter((p) => tags.every((t) => p.tags.includes(t)) && (!text || `${p.pipeline_code} ${p.pipeline_name} ${p.description ?? ""}`.toLowerCase().includes(text.toLowerCase()))), [all, tags, text]);
+  const { shown, tags, controls, filterEmpty } = usePipelineListFilters(all);
   const [chosen, setChosen] = React.useState<ReadonlySet<string>>(new Set());
   const selected = shown.filter((p) => chosen.has(p.pipeline_code)).map((p) => p.pipeline_code);
   const batchCodes = React.useMemo(() => shown.map((p) => p.pipeline_code), [shown]);
@@ -60,19 +56,6 @@ export function Pipelines() {
     return selectedReasons.every(Boolean) ? selectedReasons[0] : undefined;
   };
 
-  const toggleTag = (tag: string) => {
-    const next = new URLSearchParams(window.location.search);
-    const now = next.getAll("tag");
-    next.delete("tag");
-    (now.includes(tag) ? now.filter((t) => t !== tag) : [...now, tag]).forEach((t) => next.append("tag", t));
-    setParams(next, { replace: true });
-  };
-  const find = (value: string) => {
-    const next = new URLSearchParams(window.location.search);
-    if (value) next.set("q", value);
-    else next.delete("q");
-    setParams(next, { replace: true });
-  };
   const bulk = (action: "PAUSE" | "RESUME", verb: string) => (
     <ActionButton<{ outcomes: BulkOutcome[] }>
       code={code}
@@ -148,8 +131,7 @@ export function Pipelines() {
       />
       <AutoStartNotice code={code} />
       <div className="flex flex-wrap items-center gap-3">
-        <input type="search" aria-label="Find a pipeline" value={text} onChange={(event) => find(event.target.value)} placeholder="Find by name or description" className="h-control w-72 rounded-md border border-border-strong bg-surface px-3 text-sm" />
-        <TagFilter known={known} selected={tags} onToggle={toggleTag} onClear={() => setParams(new URLSearchParams(), { replace: true })} />
+        {controls}
         <span className="text-xs text-muted">{shown.length} of {all.length} pipelines</span>
       </div>
       {list.isError ? <Notice>{(list.error as Error).message}</Notice> : null}
@@ -163,7 +145,7 @@ export function Pipelines() {
         <LegendView entries={statusEntries(shown.flatMap(pipeline=>pipeline.recent_runs.map(run=>run.status)))}><DataTable
           label="Pipelines"
           data={shown}
-          empty={list.isSuccess ? (tags.length ? <EmptyState title="No pipeline carries every selected tag." nextStep="Clear a tag to broaden the list." /> : <EmptyState title="This project has no active pipeline." nextStep="Add a pipeline in the project config files, apply them, then re-parse the pipeline definitions." />) : undefined}
+          empty={list.isSuccess ? (filterEmpty ?? <EmptyState title="This project has no active pipeline." nextStep="Add a pipeline in the project config files, apply them, then re-parse the pipeline definitions." />) : undefined}
           rowId={(p) => p.pipeline_code}
           selection={{
             ids: chosen,

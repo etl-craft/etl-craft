@@ -6,6 +6,12 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Pipelines opens a project monitor: active runs, pipelines whose newest run failed, and
+  schedules that will not start.
+  Its Pipeline list groups scheduled work, pauses and uploads. Run history includes the
+  historical calendar. Maintenance opens System health, and the header project switcher
+  includes All projects. Existing page and scoped calendar bookmarks still work.
+
 - The shared run and pipeline task panel shows typed failure evidence, exact error-line
   jumps, and recorded attempt statistics with recent success medians. The run's Statistics
   tab sorts and pages tasks, expands earlier tries, and opens the final try's retained reject

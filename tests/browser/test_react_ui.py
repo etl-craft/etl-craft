@@ -202,9 +202,12 @@ def test_home_runs_and_run_detail_lead_to_a_confirmed_recovery(scene):
         browser, page, problems = open_page(pw)
         sign_in(page, url)
         expect(page.get_by_role("heading", name="Home", exact=True)).to_be_visible()
-        page.get_by_role(
-            "link", name="Runs", exact=True
-        ).click()  # Operations, beside Held and paused
+        page.get_by_role("navigation", name="Main").get_by_role("link", name="Pipelines").click()
+        expect(page.get_by_role("heading", name="Monitor")).to_be_visible()
+        failing = page.get_by_role("table", name="Newest run failed")
+        expect(failing.get_by_role("link", name=f"#{bad}", exact=True)).to_be_visible()
+        page.get_by_role("link", name="Run history", exact=True).click()
+        expect(page.get_by_role("heading", name="Run history")).to_be_visible()
         page.goto(f"{url}/ui/projects/default/pipelines/OPS?run={bad}")
         expect(page.get_by_role("heading", name="OPS", exact=True, level=1)).to_be_visible()
         expect(
@@ -326,23 +329,23 @@ def test_the_navigation_collapses_to_icons_keeps_its_links_and_is_remembered(sce
         browser, page, problems = open_page(pw, viewport={"width": 1280, "height": 900})
         sign_in(page, url, "/ui/projects/default/runs")
         nav = page.get_by_role("navigation", name="Main")
-        runs = nav.get_by_role("link", name="Runs", exact=True)
+        runs = nav.get_by_role("link", name="Pipelines", exact=True)
         wide = runs.bounding_box()["width"]
-        expect(nav.get_by_text("Overview")).to_be_visible()
+        expect(nav.get_by_text("Pipelines", exact=True)).to_be_visible()
         # the column runs down to the footer bar, however short the page, and the footer to the edge
         side, footer = page.locator("aside").bounding_box(), page.locator("footer").bounding_box()
         assert abs(side["y"] + side["height"] - footer["y"]) <= 1
         assert footer["y"] + footer["height"] >= 899
         page.get_by_role("button", name="Collapse the navigation").click()
-        expect(nav.get_by_text("Overview")).to_have_count(0)
+        expect(runs).to_have_accessible_name("Pipelines")
         expect(page.locator("aside")).to_have_css("width", "56px")
         assert runs.bounding_box()["width"] < wide / 2
-        expect(runs).to_have_attribute("title", "Runs")
+        expect(runs).to_have_attribute("title", "Pipelines")
         assert runs.locator("svg").count() == 1
         page.reload()
         expect(page.get_by_role("button", name="Expand the navigation")).to_be_visible()
         page.get_by_role("button", name="Expand the navigation").click()
-        expect(nav.get_by_text("Overview")).to_be_visible()
+        expect(nav.get_by_text("Pipelines", exact=True)).to_be_visible()
         assert runs.locator("svg").count() == 1
         assert problems == []
         browser.close()

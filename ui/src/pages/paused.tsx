@@ -1,3 +1,4 @@
+import { usePipelineListFilters } from "@/components/pipeline-list-filters";
 import { useMemo } from "react";
 import { Navigate, useLocation, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -32,11 +33,12 @@ export function Paused() {
   const info = useProjectInfo(code);
   useDocumentTitle("Paused", code, info.project && { type: info.project.environment_type, name: info.project.environment_name });
   const list = useQuery({ queryKey: ["pipelines", code], queryFn: () => getJson<{ pipelines: Pipeline[] }>(`${project(code)}/pipelines`), refetchInterval: 15_000 });
-  const paused = useMemo(() => (list.data?.pipelines ?? []).filter(p => p.paused), [list.data]);
+  const { shown, controls, filterEmpty } = usePipelineListFilters(list.data?.pipelines ?? []);
+  const paused = useMemo(() => shown.filter(p => p.paused), [shown]);
   const codeKey = JSON.stringify(paused.map(p => p.pipeline_code));
   const batchCodes = useMemo<string[]>(() => JSON.parse(codeKey), [codeKey]);
   useActionAvailability(code, undefined, batchCodes.length > 0, { pipeline_codes: batchCodes });
-  const standing = (list.data?.pipelines ?? []).flatMap(p => p.task_pauses.map(t => ({ ...t, pipeline_code: p.pipeline_code })));
+  const standing = shown.flatMap(p => p.task_pauses.map(t => ({ ...t, pipeline_code: p.pipeline_code })));
   const pipelineColumns = useMemo(() => [
     pipelines.accessor("pipeline_code", { header: "Pipeline", cell: c => <Link to={pipelinePath(code,c.getValue())} className="font-medium text-accent hover:underline">{c.getValue()}</Link> }),
     pipelines.display({ id:"mode", header:"Active runs", cell:c=>c.row.original.paused?.active_runs }),
@@ -58,16 +60,17 @@ export function Paused() {
   ], [code]);
   return <div className="grid grid-cols-1 gap-5">
     <PageHeader title="Paused" subtitle="Pipeline pauses block new runs. DRAIN waits at task boundaries; FINISH lets admitted runs complete. Task pauses supply their recorded outcome before the task starts." />
+    {controls}
     {list.isError ? <Notice>{(list.error as Error).message}</Notice> : null}
     {list.isPending ? <Loading what="pauses" /> : null}
     <Card><CardHeader><CardTitle>Paused pipelines · {paused.length}</CardTitle></CardHeader>
       <DataTable find stacked label="Paused pipelines" data={paused}
-        empty={list.isSuccess ? <EmptyState title="No pipeline is paused." nextStep="Pause a pipeline from its header or Pipelines row." /> : undefined}
+        empty={list.isSuccess ? (filterEmpty ?? <EmptyState title="No pipeline is paused." nextStep="Pause a pipeline from its header or Pipelines row." />) : undefined}
         columns={pipelineColumns} />
     </Card>
     <Card><CardHeader><CardTitle>Paused tasks · {standing.length}</CardTitle></CardHeader>
       <DataTable find stacked label="Paused tasks" data={standing}
-        empty={list.isSuccess ? <EmptyState title="No task is paused." nextStep="Pause a task from its history or run details and choose an outcome." /> : undefined}
+        empty={list.isSuccess ? (filterEmpty ?? <EmptyState title="No task is paused." nextStep="Pause a task from its history or run details and choose an outcome." />) : undefined}
         columns={taskColumns} />
     </Card>
   </div>;

@@ -78,8 +78,8 @@ function Capacity() {
 const TABS = [
   { id: "overview", label: "Overview" },
   { id: "capacity", label: "Capacity" },
-  { id: "catalog", label: "Catalog" },
-  { id: "pipelines", label: "Pipelines" },
+  { id: "catalog", label: "Catalog health" },
+  { id: "pipelines", label: "Pipeline health" },
   { id: "data", label: "Data" },
   { id: "quality", label: "Quality" },
   { id: "failures", label: "Failures" },

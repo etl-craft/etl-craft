@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Highlight, Notice } from "@/components/common";
 import { hitLink } from "@/pages/search";
 import { getJson, project } from "@/lib/api";
-import { agentsPath, catalogPath, consolePath, pausedPath, maintenancePath, pipelinesPath, projectHomePath, runsPath, scheduledPath, searchPath, settingsPath, systemPath, uploadsPath } from "@/lib/routes";
+import { agentsPath, catalogPath, consolePath, pausedPath, maintenancePath, monitorPath, pipelinesPath, projectHomePath, runsPath, scheduledPath, searchPath, settingsPath, systemPath, uploadsPath } from "@/lib/routes";
 import type { SearchView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -22,14 +22,15 @@ const PER_GROUP = 4;
 /** Pages reachable by name from the search box, like a command palette's navigation entries. */
 const pagesOf = (code: string): { label: string; to: string }[] => [
   { label: "Home", to: projectHomePath(code) },
-  { label: "Pipelines", to: pipelinesPath(code) },
+  { label: "Pipelines", to: monitorPath(code) },
+  { label: "Pipeline list", to: pipelinesPath(code) },
   { label: "Catalog", to: catalogPath(code) },
   { label: "Runs", to: runsPath(code) },
   { label: "Scheduled runs", to: scheduledPath(code) },
   { label: "Paused", to: pausedPath(code) },
   { label: "Uploads", to: uploadsPath(code) },
   { label: "Console", to: consolePath(code) },
-  { label: "Maintenance", to: maintenancePath(code) },
+  { label: "Project maintenance", to: maintenancePath(code) },
   { label: "System health", to: systemPath },
   { label: "Agents", to: agentsPath },
   { label: "Settings", to: settingsPath },
@@ -54,7 +55,7 @@ export const SearchBox = React.forwardRef<HTMLInputElement, { code: string }>(fu
   // Matches for an earlier question are never offered: Enter would open a result for text no longer in the box.
   const current = typed === text.trim();
   const groups = (typed.length < 2 || !current ? [] : GROUPS).map(([kind, label]) => ({ label, hits: (found.data?.hits ?? []).filter((h) => h.kind === kind).slice(0, PER_GROUP) })).filter((g) => g.hits.length);
-  const pages = pagesOf(code).filter((p) => text.trim() === "" || p.label.toLowerCase().includes(text.trim().toLowerCase())).slice(0, text.trim() === "" ? 12 : 4);
+  const pages = pagesOf(code).filter((p) => text.trim() === "" || p.label.toLowerCase().includes(text.trim().toLowerCase())).slice(0, text.trim() === "" ? undefined : PER_GROUP);
   const flat: { key: string; label: string; detail: string; to: string }[] = [
     ...pages.map((p) => ({ key: `page:${p.label}`, label: p.label, detail: "Go to", to: p.to })),
     ...groups.flatMap((g) => g.hits).map((h) => ({ key: `${h.kind}:${h.label}:${h.run_id ?? ""}:${h.pipeline_code ?? ""}`, label: h.label, detail: searchDetail(h), to: hitLink(code, h).to })),

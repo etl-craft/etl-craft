@@ -26,6 +26,7 @@ import { AttemptRedirect, TaskRedirect } from "@/pages/run-redirect";
 import { Pipelines } from "@/pages/pipelines";
 import { Scheduled } from "@/pages/scheduled";
 import { Uploads } from "@/pages/uploads";
+import { Monitor } from "@/pages/monitor";
 import { Runs } from "@/pages/runs";
 import { applyDensity, applyTheme, initialTheme, storedDensity } from "@/lib/theme";
 import "@fontsource-variable/inter";
@@ -68,6 +69,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="projects/:project/scheduled" element={<Scheduled />} />
             <Route path="projects/:project/paused" element={<Paused />} />
             <Route path="projects/:project/held" element={<HeldRedirect />} />
+            <Route path="projects/:project/monitor" element={<Monitor />} />
             <Route path="projects/:project/runs" element={<Runs />} />
             <Route path="projects/:project/runs/:pipeline/:runId/tasks/:task/attempts/:attemptId" element={<AttemptRedirect />} />
             <Route path="projects/:project/runs/:pipeline/:runId/tasks/:task/items" element={<Items />} />

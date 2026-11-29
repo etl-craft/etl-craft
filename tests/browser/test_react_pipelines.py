@@ -83,6 +83,13 @@ def test_filter_by_tag_select_pause_and_export(scene):
         page.keyboard.press("Escape")
         expect(table.get_by_role("link", name="SALES")).to_have_count(0)
         assert "tag=team%3Aops" in page.url
+        views = page.get_by_role("group", name="Show", exact=True)
+        views.get_by_role("link", name="Scheduled").click()
+        expect(
+            page.get_by_role("table", name="Next runs").get_by_text("OPS", exact=True)
+        ).to_be_visible()
+        views.get_by_role("link", name="All pipelines").click()
+        expect(table.get_by_role("link", name="SALES")).to_have_count(0)
         page.reload()
         expect(
             page.get_by_role("group", name="Filter by tag").get_by_role(

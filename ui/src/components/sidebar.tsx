@@ -1,71 +1,8 @@
-import {
-  Activity,
-  BookOpen,
-  CalendarClock,
-  Cpu,
-  House,
-  LayoutList,
-  ListChecks,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PauseCircle,
-  ShieldCheck,
-  Wrench,
-  SquareTerminal,
-  Upload,
-  Workflow,
-  type LucideIcon,
-} from "lucide-react";
-import { AppNavLink as NavLink } from "@/components/navigation";
-import { adminPath, agentsPath, systemPath, catalogPath, consolePath, pausedPath, homePath, maintenancePath, pipelinesPath, projectHomePath, projectsPath, runsPath, scheduledPath, uploadsPath } from "@/lib/routes";
+import { BookOpen, House, PanelLeftClose, PanelLeftOpen, ShieldCheck, SquareTerminal, Workflow, Wrench, type LucideIcon } from "lucide-react";
+import { matchPath, useLocation } from "react-router-dom";
+import { AppLink } from "@/components/navigation";
+import { adminPath, agentsPath, catalogPath, consolePath, homePath, monitorPath, projectHomePath, projectsPath, systemPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
-
-interface Item {
-  label: string;
-  icon: LucideIcon;
-  to: string;
-}
-
-function sections(code: string | undefined): { title: string; items: Item[] }[] {
-  return [
-    {
-      title: "Overview",
-      items: [
-        { label: "Home", icon: House, to: code ? projectHomePath(code) : homePath },
-        ...(code
-          ? [
-              { label: "Pipelines", icon: Workflow, to: pipelinesPath(code) },
-              { label: "Catalog", icon: BookOpen, to: catalogPath(code) },
-            ]
-          : []),
-      ],
-    },
-    ...(code
-      ? [
-          {
-            title: "Operations",
-            items: [
-              { label: "Runs", icon: ListChecks, to: runsPath(code) },
-              { label: "Scheduled runs", icon: CalendarClock, to: scheduledPath(code) },
-              { label: "Paused", icon: PauseCircle, to: pausedPath(code) },
-              { label: "Uploads", icon: Upload, to: uploadsPath(code) },
-              { label: "Console", icon: SquareTerminal, to: consolePath(code) },
-              { label: "Maintenance", icon: Wrench, to: maintenancePath(code) },
-            ],
-          },
-        ]
-      : []),
-    {
-      title: "Platform",
-      items: [
-        { label: "Projects", icon: LayoutList, to: projectsPath },
-        { label: "System health", icon: Activity, to: systemPath },
-        { label: "Agents", icon: Cpu, to: agentsPath },
-        { label: "Administration", icon: ShieldCheck, to: adminPath() },
-      ],
-    },
-  ];
-}
 
 const row = (collapsed: boolean, active: boolean) =>
   cn(
@@ -84,31 +21,26 @@ export function Sidebar({
   collapsed: boolean;
   onToggle: () => void;
 }) {
+  const { pathname } = useLocation();
+  const section = matchPath("/projects/:project/:section/*", pathname)?.params.section;
+  const items: [string, LucideIcon, string, boolean][] = [
+    ["Home", House, code ? projectHomePath(code) : homePath, pathname === homePath || pathname === projectsPath || (!!code && pathname === projectHomePath(code))],
+  ];
+  if (code) items.push(
+    ["Pipelines", Workflow, monitorPath(code), ["monitor", "pipelines", "runs", "scheduled", "paused", "held", "uploads"].includes(section ?? "")],
+    ["Catalog", BookOpen, catalogPath(code), section === "catalog"],
+  );
+  items.push(["Maintenance", Wrench, systemPath, pathname === systemPath || pathname === agentsPath || section === "maintenance"]);
+  if (code) items.push(["Console", SquareTerminal, consolePath(code), section === "console"]);
+  items.push(["Admin", ShieldCheck, adminPath(), pathname === "/admin"]);
   return (
     <div className="flex h-full flex-col">
       <nav aria-label="Main" className="flex-1 overflow-y-auto py-2">
-        {sections(code).map((section) => (
-          <div key={section.title} className="mb-3 grid">
-            {collapsed ? (
-              <div className="mb-1 h-px bg-border" aria-hidden />
-            ) : (
-              <p className="px-4 pb-1 pt-2 text-xs font-medium text-muted">{section.title}</p>
-            )}
-            {section.items.map(({ label, icon: Icon, to }) => {
-              const content = (
-                <>
-                  <Icon aria-hidden className="size-4 shrink-0" />
-                  <span className={cn("truncate", collapsed && "sr-only")}>{label}</span>
-                </>
-              );
-              return (
-                <NavLink key={label} to={to} end={to === homePath || to === projectsPath || to === (code ? projectHomePath(code) : homePath)} title={collapsed ? label : undefined} className={({ isActive }) => row(collapsed, isActive)}>
-                  {content}
-                </NavLink>
-
-              );
-            })}
-          </div>
+        {items.map(([label, Icon, to, active]) => (
+          <AppLink key={label} to={to} aria-current={active ? "page" : undefined} title={collapsed ? label : undefined} className={row(collapsed, active)}>
+            <Icon aria-hidden className="size-4 shrink-0" />
+            <span className={cn("truncate", collapsed && "sr-only")}>{label}</span>
+          </AppLink>
         ))}
       </nav>
       <div className="border-t border-border py-1">

@@ -87,12 +87,12 @@ def test_page_navigation_focuses_content_but_workspace_selection_keeps_focus(sce
     with sync_playwright() as pw:
         browser, page, problems = open_page(pw)
         sign_in(page, url, "/ui/projects/default/pipelines")
-        link = page.get_by_role("navigation", name="Main").get_by_role(
-            "link", name="Runs", exact=True
+        link = page.get_by_role("navigation", name="Pipeline views").get_by_role(
+            "link", name="Run history", exact=True
         )
         link.focus()
         link.press("Enter")
-        expect(page.get_by_role("heading", name="Runs", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="Run history", exact=True)).to_be_visible()
         expect(page.get_by_role("main", name="Page content")).to_be_focused()
         page.get_by_role("link", name=f"#{bad}", exact=True).first.click()
         expect(page).to_have_url(re.compile(rf"/runs/OPS/{bad}$"))

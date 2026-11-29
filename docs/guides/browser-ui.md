@@ -121,14 +121,20 @@ etl-craft account unlock --name alice
 
 ## Home, About and catalog
 
-Navigation groups **Home, Pipelines and Catalog** under Overview; **Runs, Scheduled runs,
-Paused, Uploads, Console and Maintenance** under Operations; and **Projects, System
-health, Agents and Administration** under Platform. Maintenance and Administration appear
-only for administrators. The old project Insights address redirects to Home and retains filters.
-Home contains Overview, Capacity, Catalog, Pipelines, Data, Quality and Failures tabs.
+The sidebar opens **Home, Pipelines, Catalog, Maintenance, Console and Admin**.
+Use the header's project switcher for **All projects**. Home contains Overview, Capacity,
+Catalog health, Pipeline health, Data, Quality and Failures. The old Insights address
+opens Home with its filters.
 
-Pipelines is the operational list: description, schedule, dependency conditions, last run,
-recent success and tag filters live together. Pipeline list/detail JSON includes `depends_on`
+**Pipelines → Monitor** shows what needs attention now in the selected project: queued and
+running runs, pipelines whose newest run failed (a failure a later run replaced is left to Run
+history), and how many scheduled pipelines will not start, linked to Scheduled for the reason. **Pipeline list** has one **Show** control for All pipelines,
+Scheduled, Paused and Uploads; each view keeps its own address. The first three views share the name/description search and tag filters.
+**Run history** offers List and Calendar. Maintenance opens System health and also links
+to Agents and the current project's maintenance actions. Controls follow existing grants.
+
+Pipeline list shows description, schedule, dependency conditions, last run and recent success.
+Pipeline list/detail JSON includes `depends_on`
 as pairs of upstream pipeline names and recorded dependency types. Export CSV includes
 the dependency conditions and last-run IDs as well.
 
@@ -194,7 +200,7 @@ viewer sees no Data tab. It is a preview, not a query tool: it takes no SQL.
 
 ## Pipelines, runs and controls
 
-**Pipelines** in the sidebar lists the project's pipelines you may view: tags, schedule, the
+**Pipelines → Pipeline list** lists the project's pipelines you may view: tags, schedule, the
 next scheduled run (as the controller computes it, business calendars included; a schedule that
 cannot run, such as one naming an inactive calendar, shows why), the five newest runs as status
 marks, the latest run's SLA result, whether automatic runs are paused, and paused tasks. Select
@@ -217,7 +223,7 @@ behaviour and task count, stay in the header facts; its description lives in the
 Overview keeps window summaries and links to run history instead of repeating recent-run lists.
 The former Tasks and Details tab addresses open Overview and preserve a selected run and task.
 
-**Scheduled runs** also contains **Run history by day**, the historical calendar formerly on a
+**Run history → Calendar** contains **Run history by day**, the historical calendar formerly on a
 pipeline's Calendar tab. It includes manual runs, has a pipeline filter and can load earlier
 runs; its note states how many records are loaded. It is separate from the next scheduled-start
 list and is not a forecast. Old Calendar addresses open this view with the pipeline selected.
@@ -359,7 +365,7 @@ CLI results retain the handler codes.
 
 ## Administration
 
-**Administration** in the sidebar shows the platform controls and their availability.
+**Admin** in the sidebar shows the platform controls and their availability.
 Its tabs list accounts, groups, API
 tokens, pipeline access (per project), projects, pools and announcements, and each form or row
 action posts the same request as the matching CLI command (`account`, `group`, `token`,
@@ -428,7 +434,7 @@ the filters stay on the older-runs links. `etl-craft history --pipeline-code P -
 
 ## Operations
 
-**System health** in the sidebar shows whether a controller is running (no heartbeat in the
+**Maintenance → System health** shows whether a controller is running (no heartbeat in the
 last minute means schedules, retries and queued tasks are not starting), warns when
 controllers run another version than the server, gives the Engine DB schema version, and, when
 `Deployment.Profile` is `CONTROLLER_AGENTS`, the active agents and each pool's free capacity.
@@ -444,7 +450,7 @@ free capacity. Operators can **Drain** an agent (it finishes its tasks and claim
 scheduled pipelines that will not run, with the reason: paused (by whom and why) or a schedule
 with no next run.
 
-**Maintenance** (admins) previews each task before it runs: **Preview purge** lists the history
+**Maintenance → Project maintenance** previews each task before it runs: **Preview purge** lists the history
 rows that would be removed, **Preview SQL** shows the rehash or audit-column upgrade
 statements, and the second button runs the task after you confirm. **Clone now** copies the
 Engine DB tables into the warehouse when cloning is enabled.

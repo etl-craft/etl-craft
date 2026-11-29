@@ -66,9 +66,9 @@ def test_insights_summarises_runs_and_filters_through_the_address(scene):
         expect(page.get_by_role("region", name="Latest runs")).to_be_visible()
         shoot(page, "insights")
         tabs = [t.strip() for t in page.get_by_role("tab").all_inner_texts()]
-        assert tabs[:4] == ["Overview", "Capacity", "Catalog", "Pipelines"], tabs
+        assert tabs[:4] == ["Overview", "Capacity", "Catalog health", "Pipeline health"], tabs
         assert "Latest runs" not in tabs
-        page.get_by_role("tab", name="Pipelines").click()
+        page.get_by_role("tab", name="Pipeline health").click()
         pipelines = page.get_by_role("table", name="Pipelines")
         expect(pipelines.get_by_role("link", name="ORDERS")).to_be_visible()
         page.get_by_role("tab", name="Failures").click()
@@ -214,7 +214,8 @@ def test_platform_lists_the_projects_and_the_old_insights_address_opens_home(sce
     with sync_playwright() as pw:
         browser, page, problems = open_page(pw, viewport={"width": 1280, "height": 800})
         sign_in(page, url, "/ui/projects/default")
-        page.get_by_role("link", name="Projects", exact=True).click()
+        page.get_by_role("button", name="Switch project").click()
+        page.get_by_role("menuitem", name="All projects").click()
         expect(page.get_by_role("heading", name="Projects", exact=True)).to_be_visible()
         expect(page.get_by_role("link", name="default", exact=True)).to_be_visible()
         shoot(page, "projects")

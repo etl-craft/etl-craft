@@ -135,14 +135,14 @@ def test_old_calendar_address_leads_to_scoped_historical_days_on_scheduled_runs(
         browser, page, problems = open_page(pw, viewport={"width": width, "height": 1000})
         sign_in(page, url)
         page.goto(url + "/ui/projects/default/pipelines/OPS?tab=calendar")
-        page.wait_for_url(re.compile(r"/scheduled\?pipeline=OPS$"))
+        page.wait_for_url(re.compile(r"/runs\?pipeline=OPS&view=calendar$"))
         expect(page.get_by_role("heading", name="Run history by day", exact=True)).to_be_visible()
         expect(page.get_by_role("combobox", name="History pipeline", exact=True)).to_have_value(
             "OPS"
         )
         expect(page.get_by_text("1 run", exact=True)).to_be_visible()
         expect(page.get_by_role("tab", name="Calendar", exact=True)).to_have_count(0)
-        expect(page.get_by_role("table", name="Next runs", exact=True)).to_be_visible()
+        expect(page.get_by_role("table", name="Next runs", exact=True)).to_have_count(0)
         assert not problems
         browser.close()
 

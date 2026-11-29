@@ -39,7 +39,7 @@ import { autoStarts } from "@/lib/auto-starts";
 import { unavailableAction, useActionAvailability, useAutoStarts, useProjectInfo, useRunReference } from "@/hooks";
 import { describeCron, formatDuration } from "@/lib/format";
 import { ApiError, getJson, project } from "@/lib/api";
-import { pipelinesPath, projectHomePath, runPath, scheduledPath, taskPath } from "@/lib/routes";
+import { pipelinesPath, projectHomePath, runPath, scheduledPath, taskPath, uploadsPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import type { Graph, Pipeline, RunView, Steps } from "@/lib/types";
 import { useDocumentTitle } from "@/title";
@@ -212,6 +212,7 @@ export function PipelineDetail() {
         actions={
           p ? (
             <div className="flex flex-wrap items-start justify-end gap-2">
+              {p.starts_on_upload && <Button asChild size="sm"><AppLink to={uploadsPath(code, pipeline)}>Uploads</AppLink></Button>}
               <ActionButton<{ message?: string }>
                 code={code}
                 label="Run now"

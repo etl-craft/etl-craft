@@ -7,7 +7,7 @@ import { AppLink as Link } from "@/components/navigation";
 import { StatusMark } from "@/components/status";
 import { When } from "@/components/when";
 import { formatDuration, formatSeconds, percent, seconds } from "@/lib/format";
-import { pipelinePath, runPath, runsPath } from "@/lib/routes";
+import { monitorPath, pipelinePath, runPath, runsPath } from "@/lib/routes";
 import type { DayInsight, Insights, PipelineInsight, RunView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -71,7 +71,7 @@ function Attention({ code, d }: { code: string; d: Insights }) {
   const quiet = !failed.length && !d.total.sla_breached;
   return (
     <Tile aria-label="Needs attention" className="flex flex-col">
-      <TileTitle>Needs attention</TileTitle>
+      <TileTitle aside={<Link className="text-xs text-accent hover:underline" to={monitorPath(code)}>Open monitor</Link>}>Needs attention</TileTitle>
       {quiet ? (
         <EmptyState title="Nothing failed in this window" nextStep="Choose a wider time range to inspect earlier failures, or open Runs for all outcomes." />
       ) : (

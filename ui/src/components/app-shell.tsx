@@ -12,13 +12,14 @@ import { Logo } from "@/components/logo";
 import { LiveStatus } from "@/components/live-status";
 import { SessionGuard } from "@/components/session-guard";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
+import { WorkspaceNavigation } from "@/components/workspace-navigation";
 import { Sidebar } from "@/components/sidebar";
 import { Button } from "@/components/ui/button";
 import { useAbout, useActiveProject, useHealth, useIdentity } from "@/hooks";
 import { signOut } from "@/lib/api";
 import { rememberProject } from "@/lib/project-memory";
 import { rememberVisit } from "@/lib/recent";
-import { aboutPath, homePath, passwordPath, projectHomePath, settingsPath, searchPath } from "@/lib/routes";
+import { aboutPath, homePath, passwordPath, projectsPath, projectHomePath, settingsPath, searchPath } from "@/lib/routes";
 import { applyTheme, initialTheme, type Theme } from "@/lib/theme";
 import { isProduction } from "@/lib/environment";
 import { cn } from "@/lib/utils";
@@ -110,6 +111,8 @@ export function AppShell() {
               </button>
             </DropdownTrigger>
             <DropdownContent align="start">
+              <DropdownItem asChild><Link to={projectsPath}>All projects</Link></DropdownItem>
+              <DropdownSeparator />
               <DropdownLabel>Projects</DropdownLabel>
               {(health.data?.projects ?? []).map((p) => (
                 <DropdownItem key={p.project} asChild>
@@ -198,7 +201,7 @@ export function AppShell() {
                 Project {addressed} is not available: it is disabled, or this account cannot see it. Choose another project from the menu above.
               </Notice>
             ) : (
-              <LegendViewer value={identity.data?.name ?? "local"}><Outlet /></LegendViewer>
+              <LegendViewer value={identity.data?.name ?? "local"}><WorkspaceNavigation code={code} /><Outlet /></LegendViewer>
             )}
           </div>
         </main>
