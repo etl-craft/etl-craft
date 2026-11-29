@@ -2,6 +2,8 @@
 SELECT t.TASK_ID AS task_id, t.TASK_CODE AS task_code, t.HANDLER AS handler,
        COALESCE(l.STATUS, 'PENDING') AS status, l.ERROR_MESSAGE AS error_message,
        COALESCE(l.ATTEMPT_COUNT, 1) AS attempt_count,
+       l.START_DATE AS start_date, l.END_DATE AS end_date, l.SOURCE_COUNT AS source_count,
+       l.ROWS_WRITTEN AS rows_written, l.REJECT_COUNT AS reject_count,
        (SELECT CAST(i.ITEM_KEY AS bigint) FROM AUD_RUN_INTERVENTIONS i
         WHERE i.PIPELINE_RUN_ID=:pipeline_run_id AND i.TASK_ID=t.TASK_ID
         AND i.ACTION='PAUSE_APPLIED' AND i.TO_STATUS=l.STATUS AND l.ATTEMPT_COUNT=0 ORDER BY i.INTERVENTION_ID DESC LIMIT 1) AS standing_pause_id

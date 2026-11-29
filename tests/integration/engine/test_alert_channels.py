@@ -187,6 +187,37 @@ def test_delivery_signs_exact_bytes_and_never_records_secrets(alerts, monkeypatc
         assert value not in facts and value not in caplog.text
 
 
+def test_a_webhook_alert_carries_the_runs_figures_with_absent_and_zero_counts_apart(
+    alerts, monkeypatch
+):
+    import json
+
+    from etl_craft.services.operations import alert_delivery
+    from etl_craft.services.operations.alert_admission import admit_pending
+    from fixtures.metadata import task_run
+
+    ctx, _pipeline, source, task, _channel, data = alerts
+    with ctx.engine.begin() as conn:
+        task_run(conn, data, source, "FAILED", rows_written=0)
+        transitions.finalize_pipeline_run(conn, source, RunStatus.FAILED)
+    with acting_as(SYSTEM_ACTOR):
+        (run,) = admit_pending(ctx)
+        context = task_for(ctx, run, task)
+    sent = []
+    monkeypatch.setattr(
+        alert_delivery,
+        "post",
+        lambda url, body, headers: sent.append(json.loads(body)) or (204, None),
+    )
+    assert alert_delivery.deliver(ctx, context).variables["ALERT_SENT"] is True
+    [payload] = sent
+    assert payload["statistics"]["tasks"] == {"succeeded": 0, "failed": 1, "skipped": 0}
+    assert payload["statistics"]["rows"] == {"read": None, "written": 0, "rejected": None}
+    assert [entry["code"] for entry in payload["tasks"]] == ["load"]
+    assert payload["tasks_more"] == 0
+    assert "rows read not recorded, written 0, rejected not recorded" in payload["body"]
+
+
 def test_failed_delivery_uses_fixed_backoff_and_records_terminal_failure(alerts, monkeypatch):
     from etl_craft.core.errors import HandlerError
     from etl_craft.services.operations import alert_delivery

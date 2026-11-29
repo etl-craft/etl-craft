@@ -17,3 +17,17 @@ def elapsed_seconds(start: datetime | None, end: datetime | None) -> float | Non
     if start is None or end is None:
         return None
     return max((as_utc(end) - as_utc(start)).total_seconds(), 0.0)
+
+
+def duration_text(seconds: float | None) -> str:
+    """Render a measured duration without spurious precision; ``not recorded`` when absent."""
+    if seconds is None:
+        return "not recorded"
+    value = max(0, seconds)
+    if value < 60:
+        return f"{value:.1f}s" if value != round(value) else f"{value:.0f}s"
+    minutes, rest = divmod(round(value), 60)
+    if minutes < 60:
+        return f"{minutes}m {rest:02d}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes:02d}m"

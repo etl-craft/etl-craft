@@ -54,6 +54,9 @@ def email_context(state: AlertState, *, pipeline: str, status: str) -> dict[str,
         "task": None,
         "errors": [row.error_message for row in relevant if row.error_message],
         "watched_tasks": [task_row(row) for row in relevant],
+        "statistics": None,
+        "tasks": [],
+        "tasks_more": 0,
         "pipelines": [
             {
                 "code": row.pipeline_code,

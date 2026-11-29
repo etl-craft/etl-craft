@@ -207,6 +207,23 @@ def context_example() -> dict[str, object]:
         "task": {"code": "alert", "run_id": 2, "status": RunStatus.IN_PROGRESS, "attempt": 1},
         "errors": ["example error"],
         "watched_tasks": [task],
+        "statistics": {
+            "duration_seconds": 1.0,
+            "duration": "1s",
+            "tasks": {"succeeded": 0, "failed": 1, "skipped": 0},
+            "rows": {"read": 10, "written": None, "rejected": 0},
+        },
+        "tasks": [
+            {
+                **task,
+                "duration_seconds": 1.0,
+                "duration": "1s",
+                "rows_read": 10,
+                "rows_written": None,
+                "rows_rejected": 0,
+            }
+        ],
+        "tasks_more": 1,
         "pipelines": [
             {
                 "code": "load",

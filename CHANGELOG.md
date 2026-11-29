@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Alerts carry what the source run moved: `$$duration`, `$$tasks_succeeded`, `$$tasks_failed`,
+  `$$tasks_skipped`, `$$rows_read`, `$$rows_written` and `$$rows_rejected` in subjects and
+  bodies, a figures line in the built-in body, `statistics`, `tasks` and `tasks_more` in email
+  templates and webhook payloads, and Tasks and Rows lines with a task table in the built-in
+  email. A count no task recorded reads "not recorded" (null in JSON), never 0; at most 50
+  tasks are listed, failed and rejecting ones first, with the rest counted.
+
 - Monitor counts failing, late, waiting and running work in this project or across every
   project you can view, with environment badges, a window of 24 hours to 7 days, 15-second
   refresh that keeps the last rows when a refresh fails, and a selected row below the list.

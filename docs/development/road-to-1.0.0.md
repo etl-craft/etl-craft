@@ -220,7 +220,7 @@ item's text, or work done early under another item.
 | S7.BF Scoped catalog reads | Planned | | Before 0.9.0, after S7.BD. Persisted slices with grant-filtered search and cross-pipeline lineage |
 | S7.BG Operator workspaces | Done | #485, #486, #487 | Six destinations, Pipelines Monitor, PowerCenter-style selection panes and list/detail admin pages |
 | S7.BH Queue aging | Planned | | Long-waiting queued work is claimed ahead of newer higher-priority work; admission limits unchanged |
-| S7.BI Run statistics in alerts | Planned | | Alert subjects, bodies and templates carry the run's duration, task outcomes and row counts |
+| S7.BI Run statistics in alerts | Done | #493 | Alert tokens, the built-in body and email, templates and webhook payloads carry the run's duration, task outcomes and row counts |
 | S7.BJ Table and column documentation | Planned | | Documentation on table and column contracts; the catalog shows the live table's DDL |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
@@ -338,6 +338,13 @@ item's text, or work done early under another item.
   controller catch-up across a DST gap and holidays under SKIP and NEXT_BUSINESS_DAY. Chromium
   covered Monitor, the evidence panel and the Home strip at 1440 and 390 px in light and dark.
   Owner visual approval is required on the PR.
+- **S7.BI Choices that differ from the item text.** The figures come from the task-status read
+  delivery already makes for every alert, extended with times and counts, rather than the S7.BB.3
+  run statistics query; that query also reads the duration cohort, which alerts do not need.
+  `watched_tasks` stays in the email context for existing custom templates beside the new
+  `tasks`. The duration formatter moved to `core.time` so the CLI and alerts share it.
+- **S7.BI Acceptance availability.** SQLite and PostgreSQL covered webhook figures and the
+  delivered email through Mailpit; Chromium rendered the built-in email at 900 and 390 px.
 
 #### Before the 0.9.0 release PR
 

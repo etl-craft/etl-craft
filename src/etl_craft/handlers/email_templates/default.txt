@@ -6,10 +6,13 @@
 Started: {{ run.start }}
 Ended: {{ run.end }}
 Duration: {{ run.duration }}
-{% if sla %}{{ sla.message }}{% endif %}
+{% if statistics %}Tasks: {{ statistics.tasks.succeeded }} succeeded, {{ statistics.tasks.failed }} failed, {{ statistics.tasks.skipped }} skipped
+Rows: read {{ statistics.rows.read if statistics.rows.read is not none else 'not recorded' }}, written {{ statistics.rows.written if statistics.rows.written is not none else 'not recorded' }}, rejected {{ statistics.rows.rejected if statistics.rows.rejected is not none else 'not recorded' }}
+{% endif %}{% if sla %}{{ sla.message }}{% endif %}
 {% for error in errors %}{{ error }}
-{% endfor %}{% for row in watched_tasks %}{{ row.symbol }} {{ row.code }}: {{ row.status }} ({{ row.attempts }} attempts)
-{% endfor %}{% for entry in pipelines %}{{ entry.code }}: {{ entry.status }} (run {{ entry.run_id }})
+{% endfor %}{% for row in tasks %}{{ row.symbol }} {{ row.code }}: {{ row.status }} ({{ row.attempts }} tries, {{ row.duration }}, written {{ row.rows_written if row.rows_written is not none else 'not recorded' }}, rejected {{ row.rows_rejected if row.rows_rejected is not none else 'not recorded' }})
+{% endfor %}{% if tasks_more %}and {{ tasks_more }} more {{ 'task' if tasks_more == 1 else 'tasks' }}
+{% endif %}{% for entry in pipelines %}{{ entry.code }}: {{ entry.status }} (run {{ entry.run_id }})
 {% for row in entry.tasks %}{{ row.symbol }} {{ row.code }}: {{ row.status }} {{ row.error or '' }}
 {% endfor %}{% endfor %}
 etl-craft {{ version }} — sent to {{ recipients|join(', ') }} because {{ recipient_reason }}.

@@ -7,6 +7,7 @@ from datetime import datetime
 
 from sqlalchemy.engine import Connection
 
+from etl_craft.core.time import as_utc
 from etl_craft.engine.queries import statement
 
 PENDING = "PENDING"
@@ -24,6 +25,18 @@ class TaskStatus:
     error_message: str | None
     attempt_count: int
     standing_pause_id: int | None = None
+    start_date: datetime | None = None
+    end_date: datetime | None = None
+    source_count: int | None = None
+    rows_written: int | None = None
+    reject_count: int | None = None
+
+    def __post_init__(self) -> None:
+        """Normalize SQLite and PostgreSQL timestamps to aware UTC values."""
+        for name in ("start_date", "end_date"):
+            value = getattr(self, name)
+            if value is not None:
+                object.__setattr__(self, name, as_utc(value))
 
 
 def fetch_task_statuses_for_run(

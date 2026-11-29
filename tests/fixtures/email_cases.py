@@ -17,6 +17,12 @@ def email_case(outcome):
     data["run"]["end"] = None if outcome == "SLA" else "2026-01-01T00:00:01+00:00"
     data["body"] = "The customer-support delivery has been checked.\nReview the run facts below."
     data["watched_tasks"][0].update(status=status, **style)
+    data["tasks"][0].update(status=status, **style)
+    data["statistics"]["tasks"] = {
+        "succeeded": int(outcome == "SUCCESS"),
+        "failed": int(outcome == "FAILED"),
+        "skipped": 0,
+    }
     data["pipelines"][0].update(
         status=status, code="SI_CLIENT_ALPHA", start=data["run"]["start"], end=data["run"]["end"]
     )

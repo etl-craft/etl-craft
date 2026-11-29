@@ -89,10 +89,14 @@ Subjects and bodies may use these tokens:
 | `$$task_run_id` | this alert task's execution |
 | `$$pipeline_code`, `$$task_code` | the pipeline's and the alert task's codes |
 | `$$error_message` | the source run's error message, empty when it has none |
+| `$$duration` | how long the source run took, or has run so far, such as `2m 05s` |
+| `$$tasks_succeeded`, `$$tasks_failed`, `$$tasks_skipped` | the source run's non-alert tasks by outcome |
+| `$$rows_read`, `$$rows_written`, `$$rows_rejected` | the totals its tasks recorded, such as `1,200`; `not recorded` when no task recorded the count, never `0` |
 
 Any other `$$` token is refused. After substitution the subject collapses whitespace, removes
 other control characters and is limited to 200 characters, ending in `…` when shortened. Without
-`ALERT_BODY`, the built-in body adds the error message on its own line.
+`ALERT_BODY`, the built-in body is the event line, a figures line (duration, task outcomes and
+rows) and the error message on its own line.
 
 ## Delivery and recovery
 
@@ -174,6 +178,8 @@ optionally `EMAIL_TEMPLATE_TEXT`=`email_templates/team.txt`. Templates ship in t
 | `task` | the alert task's code, run_id, status and attempt |
 | `errors` | complete task error strings, not HTML |
 | `watched_tasks` | the source run's non-alert task rows: code, status, error, attempts, symbol, color |
+| `statistics` | the source run's `duration_seconds`, `duration`, `tasks` (`succeeded`, `failed`, `skipped`) and `rows` (`read`, `written`, `rejected`); a count no task recorded is null |
+| `tasks`, `tasks_more` | up to 50 non-alert tasks, failed first, then those that rejected rows: code, status, attempts, duration_seconds, duration, rows_read, rows_written, rows_rejected, error, symbol, color; and how many more there are |
 | `pipelines` | `EMAIL_PIPELINES` rows: code, run_id, status, start, end, tasks (same task-row shape) |
 | `sla` | null, or hours, elapsed_hours and message when the run passed its SLA |
 | `subject`, `body`, `body_lines` | the subject and body after `$$` substitution, and the body as lines |
@@ -189,7 +195,8 @@ attempt; nothing partial or substituted is ever sent.
 ## Webhook JSON and signature
 
 A `WEBHOOK` body has `schema: "etl-craft/alert/1"`, `event_id`, `trigger`, `subject`, `body`,
-`run`, `task`, `status`, `error` and `links`. Links are relative application addresses. Source
+`run`, `task`, `status`, `error`, `statistics`, `tasks`, `tasks_more` and `links`, with
+`statistics` and `tasks` shaped as in the email template context. Links are relative application addresses. Source
 status and error are read from the recorded history at delivery time.
 
 ```text
