@@ -6,6 +6,15 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A task that has not started shows **Waiting** in its panel: each recorded blocker (pipeline or
+  task pause, retry delay, placement reason, gate or event wait) with since when, its next
+  check and its deadline where recorded. A queued try without a recorded reason says
+  "Placement reason unavailable", and a queued try no longer asks for a log it cannot have.
+- Agents show each running attempt linked to its task and try (unless its pipeline is hidden
+  from you), its PID, and on Linux its live memory and CPU at the latest heartbeat; macOS says
+  **Not sampled**. `GET /api/v1/agents` adds `running` per agent and `deployment`, and the page
+  says first when a deployment runs tasks without agents.
+
 - Attempt logs read as events, 200 at a time: each log record with its traceback or
   indented lines, and any other line (script output, older formats) as severity Unknown. The
   log opens at its end, or at the recorded first error when the attempt failed; **Load

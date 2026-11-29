@@ -11,6 +11,7 @@ import { Fact, FactList, Loading, Notice, ParamList, SelectField } from "@/compo
 import { Disclosure, DisclosureSummary, DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, DropdownTrigger } from "@/components/dropdown";
 import { ActionButton } from "@/components/action-button";
 import { AttemptDetails, AttemptLog, LIVE, type LogJump } from "@/components/attempt-details";
+import { WaitingEvidence } from "@/components/waiting-evidence";
 import { useToast } from "@/components/toast";
 import { controlAnswers, DANGER, EFFECT, label as actionLabel, ScopeControls } from "@/components/scope-controls";
 import { isFailure, slaVerdict, StatusBadge, solidClass, taskStatus } from "@/components/status";
@@ -156,12 +157,14 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
       {attempts.filter(item => item !== latest).map(item => <option key={item.attempt_id} value={item.attempt_number}>{item.attempt_number}</option>)}
     </SelectField> : null}
     {attempt && !aside ? <Button size="sm" variant="outline" className="justify-self-start" onClick={() => setHidden(null)}>Show try {attempt.attempt_number} evidence</Button> : null}
+    {explanation.data ? <WaitingEvidence explanation={explanation.data} /> : null}
     <Tabs tabs={taskTabs} value={selectedTab} onChange={onTab} panelId="task-instance-tab" />
     <div role="tabpanel" id="task-instance-tab" aria-labelledby={`tab-${selectedTab}`} className="grid gap-3">
     {explanation.isError ? <Notice>{explanation.error.message}</Notice> : null}
     {explanation.isPending ? <Loading what="selected task" /> : null}
     {explanation.isSuccess && tryNumber !== null && !attempt ? <Notice>Try {tryNumber} is not recorded for {task} in run #{runId}.</Notice> : null}
-    {selectedTab === "logs" && attempt ? (attempt.log_path || attempt.first_error?.state === "LIVE" || attempt.first_error?.state === "ARCHIVED" || LIVE.has(attempt.status)
+    {selectedTab === "logs" && attempt?.status === "QUEUED" && !attempt.log_path ? <p className="m-0 text-sm text-muted">Try {attempt.attempt_number} has not started, so it has no log yet.</p>
+      : selectedTab === "logs" && attempt ? (attempt.log_path || attempt.first_error?.state === "LIVE" || attempt.first_error?.state === "ARCHIVED" || LIVE.has(attempt.status)
       ? <AttemptLog key={`${attempt.attempt_id}:${logJump?.click ?? 0}`} code={code} attempt={attempt} open embedded jumpToError={firstError || isFailure(attempt.status)} revealError={firstError || tryNumber !== null} jump={logJump?.to} />
       : <p className="m-0 text-sm text-muted">No log was recorded for this attempt.</p>) : null}
     {selectedTab === "logs" && explanation.isSuccess && !attempt && tryNumber === null ? <p className="text-sm text-muted">This task has no stored attempt log yet.</p> : null}

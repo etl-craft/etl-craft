@@ -152,7 +152,9 @@ the pipeline's own tabs when nothing is selected, a run when you select its bar,
 run when you select its cell. Selecting a task in a run's **Task instances** shows its summary on
 the right with **Open task**; an open task shows its try's failure summary and statistics on the
 right of its logs (choose another try under **Attempts** or **Try**, or close the pane to widen the
-log). The breadcrumb above the details steps back up, and so does **Esc**, one level at a time.
+log). A task that has not started shows **Waiting** above its tabs: each recorded blocker
+(a pipeline or task pause, a retry delay, the placement reason of a queued try, a gate or event
+wait) with since when, its next check and its deadline where recorded. The breadcrumb above the details steps back up, and so does **Esc**, one level at a time.
 **Expand** gives the details the grid's height and **Esc** restores the grid where it was;
 **Collapse** shrinks them to their header, which is remembered. Each level remembers its own
 height. Below 1024 pixels the panes stack with the selection first and a **Back** button. Overview links to the catalog for pipeline and task descriptions, keeping one documentation
@@ -462,8 +464,12 @@ hours. Warehouse connections are checked by each task and by `etl-craft doctor` 
 The schema version shows its number; hover over it for the complete migration filename.
 
 **Agents** lists registered agents with their pool, version, heartbeat, running attempts and
-free capacity. Select an agent to see it below the list: its facts, the attempts it is running
-and the commands waiting for it. Operators can **Drain** an agent (it finishes its tasks and
+free capacity. A deployment that runs tasks on the controller's host says so first, with a
+link to System health. Select an agent to see it below the list: its facts, its free and used
+slots by kind, the attempts it is running and the commands waiting for it. Each attempt links
+to its task and try, unless you cannot see its pipeline, and shows its process ID, start and,
+on Linux, its memory and average CPU at the latest heartbeat; macOS agents show **Not
+sampled**. A child's own memory and CPU are counted, not tools it detached from itself. Operators can **Drain** an agent (it finishes its tasks and
 claims no more), **Resume** it, or **Stop** it, from its row or its details, the same requests
 as `etl-craft agent drain|resume|stop`.
 

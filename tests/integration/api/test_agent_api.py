@@ -11,6 +11,7 @@ from etl_craft import __version__
 from etl_craft.api.app import create_app
 from etl_craft.config import ConnectionProfile
 from etl_craft.core.actor import SYSTEM_ACTOR
+from etl_craft.core.agent_resources import AttemptSample
 from etl_craft.core.enums import (
     ActionName,
     ApiRole,
@@ -3249,3 +3250,46 @@ def test_agent_claim_observes_pauses_created_after_queueing_without_taking_a_slo
                 ).scalar_one()
                 == 1
             )
+
+
+def test_agents_name_running_attempts_only_for_readers_who_see_their_pipeline(agent_scene):
+    db, client, _, human, agent_id, config = agent_scene
+    attempt = claim(agent_scene)
+    assert post(agent_scene, "report", attempt_id=attempt, operation="START", pid=123).status_code
+    sampled = AttemptSample(attempt, 123, 220 * 1024 * 1024, 0.5)
+    stranger = AttemptSample(attempt + 1, 77, 1, None)
+    measured = encode(replace(resources(), samples=(sampled, stranger)))
+    answer = post(agent_scene, "renew", attempts=[attempt], status="ACTIVE", resources=measured)
+    assert answer.status_code == 200, answer.text
+
+    def running(headers):
+        body = client.get("/api/v1/agents", headers=headers).json()
+        assert body["deployment"] == "CONTROLLER_AGENTS"
+        agent = next(a for a in body["agents"] if a["agent_id"] == agent_id)
+        return agent["running"]
+
+    [shown] = running(human)
+    assert shown["pipeline_code"] == "P" and shown["task_code"] == "T"
+    assert shown["project_code"] == "default" and shown["attempt_number"] == 1
+    assert (shown["pid"], shown["rss_bytes"], shown["cpu_cores"]) == (123, 220 * 1024 * 1024, 0.5)
+    assert shown["sampled"] is True
+    ctx = OperationContext(db.engine, config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
+    viewer = invoke(ctx, ActionName.TOKEN_CREATE, TokenCreate(name="reader", role=ApiRole.VIEWER))
+    with db.engine.begin() as conn:
+        conn.execute(text("UPDATE CFG_ACCESS_BINDINGS SET ACTIVE_FLAG='N'"))
+    [hidden] = running({"Authorization": f"Bearer {viewer.token}"})
+    assert hidden["attempt_id"] == attempt
+    assert {
+        hidden[k] for k in ("project_code", "pipeline_code", "pipeline_run_id", "task_code")
+    } == {None}
+    # A sample for another process is not this attempt's; an unsampled platform says so.
+    moved = encode(replace(resources(), samples=(replace(sampled, pid=999),)))
+    assert post(agent_scene, "renew", attempts=[attempt], status="ACTIVE", resources=moved)
+    [unmatched] = running(human)
+    assert unmatched["sampled"] is True and unmatched["rss_bytes"] is None
+    unsampled = encode(resources())
+    assert post(agent_scene, "renew", attempts=[attempt], status="ACTIVE", resources=unsampled)
+    assert running(human)[0]["sampled"] is False
+    negative = encode(replace(resources(), samples=(replace(sampled, rss_bytes=-1),)))
+    refused = post(agent_scene, "renew", attempts=[attempt], status="ACTIVE", resources=negative)
+    assert refused.status_code == 400 and "nonnegative child memory" in refused.text

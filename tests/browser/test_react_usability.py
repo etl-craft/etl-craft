@@ -67,6 +67,10 @@ def test_table_and_pane_resize_targets_work_away_from_the_exact_border(scene):
         page.goto(url + "/ui/projects/default/pipelines/OPS")
         divider = page.get_by_role("separator", name="Resize the panes", exact=True)
         expect(divider).to_be_visible()
+        # The grid and the details below it load after the divider; measure once they settle.
+        expect(page.get_by_role("table", name="Run grid", exact=True)).to_be_visible()
+        expect(page.get_by_role("region", name="Details", exact=True)).to_be_visible()
+        page.wait_for_load_state("networkidle")
         box = divider.bounding_box()
         before = divider.get_attribute("aria-valuenow")
         x, y = box["x"] + box["width"] / 2, box["y"] - 4

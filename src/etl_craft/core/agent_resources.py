@@ -23,6 +23,17 @@ from etl_craft.core.text import sha256_hex
 
 
 @dataclass(frozen=True)
+class AttemptSample:
+    """One running child's memory and CPU at a heartbeat, after its process identity matched."""
+
+    attempt_id: int
+    pid: int
+    rss_bytes: int
+    cpu_cores: float | None = None
+    """Average cores since the previous heartbeat; ``None`` on the first sample."""
+
+
+@dataclass(frozen=True)
 class AgentResources:
     """Measured allocation, ceilings and reserves, refreshed on the agent heartbeat."""
 
@@ -35,6 +46,8 @@ class AgentResources:
     pressure: dict[str, Measurement] = field(default_factory=dict)
     schema: str = SCHEMA
     capacity_source: CapacitySource = CapacitySource.MEASURED
+    samples: tuple[AttemptSample, ...] | None = None
+    """Live samples of the agent's children; ``None`` where the platform is not sampled."""
 
     def __post_init__(self) -> None:
         """Refuse an unrecognized resource report before registering capacity."""
