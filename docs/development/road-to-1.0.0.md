@@ -219,6 +219,9 @@ item's text, or work done early under another item.
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
 | S7.BF Scoped catalog reads | Planned | | Before 0.9.0, after S7.BD. Persisted slices with grant-filtered search and cross-pipeline lineage |
 | S7.BG Operator workspaces | Done | #485, #486, #487 | Six destinations, Pipelines Monitor, PowerCenter-style selection panes and list/detail admin pages |
+| S7.BH Queue aging | Planned | | Long-waiting queued work is claimed ahead of newer higher-priority work; admission limits unchanged |
+| S7.BI Run statistics in alerts | Planned | | Alert subjects, bodies and templates carry the run's duration, task outcomes and row counts |
+| S7.BJ Table and column documentation | Planned | | Documentation on table and column contracts; the catalog shows the live table's DDL |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -10656,6 +10659,105 @@ changelog, tests and screenshots. S7.BB retains ownership of new monitoring read
 - [ ] The owner approves each changed screen on its implementation PR at 1440 and 390 px
       in light and dark. Check usable grid and log height on a laptop.
 
+### S7.BH Queue aging
+
+Owner, 2026-11-29, from the PowerCenter load balancer's maximum dispatch wait time (behaviour
+reference only).
+
+**Problem.** Claims order queued attempts by `PRIORITY` and then by queue time. Sustained
+higher-priority work can hold a lower-priority attempt in the queue indefinitely, and nothing
+tells the operator that the order, not capacity, is why it waits.
+
+**Change.**
+
+- An attempt queued for longer than a fixed 30 minutes is aged: claims take aged attempts
+  before unaged ones, oldest first, then the existing priority and queue-time order. There is
+  no setting. The local runner and agent claims share the ordering.
+- Aging changes order only. Pool, project, pipeline, warehouse and resource admission still
+  decide eligibility, and an aged attempt that does not fit stays queued with its reason.
+- The task's Waiting panel and `explain` say when an attempt aged.
+- The claim keeps an indexed plan in both dialects; no new column or table.
+
+**Not in this item.** Per-pool or per-pipeline aging times, and preemption of running work.
+
+**Done when.**
+
+- [ ] Under a continuous stream of higher-priority attempts, a lower-priority attempt is
+      claimed within one claim cycle after aging, on SQLite and PostgreSQL, locally and by an agent.
+- [ ] Aging never admits work past a pool, project, pipeline, warehouse or resource limit.
+- [ ] `test_query_plans.py` shows the claim using its index with and without aged attempts.
+- [ ] Waiting and `explain` show the aging, with the time it applied.
+
+### S7.BI Run statistics in alerts
+
+Owner, 2026-11-29, from PowerCenter's post-session email variables (behaviour reference only).
+Moves the statistics part of "Alert variables" ahead of 0.9.0; the attached task log stays
+after 1.0.0.
+
+**Problem.** An alert names the run, its status and its error, but not what it moved. The
+on-call reader opens the UI to learn how long the run took, which tasks failed and how many
+rows were written or rejected.
+
+**Change.**
+
+- Tokens `$$duration`, `$$tasks_succeeded`, `$$tasks_failed`, `$$tasks_skipped`,
+  `$$rows_read`, `$$rows_written` and `$$rows_rejected` for subjects and bodies, read from
+  the source run's recorded evidence. Absent counts render as `not recorded`, never `0`.
+- Email templates receive `run.statistics` and `tasks`: each task's outcome, attempts,
+  duration and counts, failed and rejecting tasks first, at most 50 rows with the remainder
+  counted. The built-in body and HTML template show a compact summary; webhook and Slack
+  payloads carry the same fields.
+- One bounded read per delivered alert, reusing the S7.BB.3 run statistics query.
+
+**Not in this item.** Attaching task logs, per-task alert templates and new events.
+
+**Done when.**
+
+- [ ] `validate` accepts the new tokens and still refuses unknown ones.
+- [ ] Missing and zero counts render differently in subjects, bodies, templates and payloads.
+- [ ] A run with more than 50 tasks shows 50 rows and the count of the rest.
+- [ ] The built-in email is checked at 640 px and 390 px.
+
+### S7.BJ Table and column documentation
+
+Owner, 2026-11-29: a table's documentation is not a task's documentation. Teams declare every
+warehouse table in `tables.csv` and `columns.csv` and create it with `SETUP_TABLE`, so the
+contract is the one source of truth; any manual change comes afterwards and shows in the
+catalog.
+
+**Problem.** Only tasks carry `DOCUMENTATION`. A table that many tasks read or write has no
+description of its own, and its columns have none. The catalog compares declared and live
+columns but never shows the live table's definition, so a manual change after `SETUP_TABLE`
+is visible only as column findings.
+
+**Change.**
+
+- `CFG_TABLES.DOCUMENTATION` and `CFG_COLUMNS.DOCUMENTATION` (Markdown, the same limits as
+  task `DOCUMENTATION`), in `tables.csv` and `columns.csv`, with history and `deploy`. Column
+  rows keep their full contract; documentation does not relax `DATA_TYPE` or
+  `COLUMN_POSITION`. Edit both `schema.sql` files under the pre-0.9.0 rule.
+- Catalog table pages show the table's and each column's documentation. Where the contract
+  has none, a warehouse comment is shown, labelled as coming from the warehouse. `deploy`
+  never writes warehouse comments.
+- At catalog build the table page shows the live table's DDL, read through the warehouse
+  dialect: Snowflake `GET_DDL`, Databricks and Trino `SHOW CREATE TABLE`, DuckDB's stored
+  definition, and PostgreSQL rebuilt from its system catalog for the live table. Never
+  generated from the contract. A table that is not deployed or cannot be read says why.
+- Task pages keep task documentation only.
+
+**Not in this item.** Writing comments to the warehouse, documentation for tables outside the
+contract, and DDL history.
+
+**Done when.**
+
+- [ ] `deploy` and `validate` accept and version table and column documentation; a column
+      row without its contract is still refused with the existing message.
+- [ ] Catalog pages show contract documentation, fall back to labelled warehouse comments, and
+      show live DDL on every supported warehouse, including after a manual `ALTER`.
+- [ ] Each unavailable DDL state (not deployed, not readable, dialect error) names the table
+      and the remedy.
+- [ ] Snowflake and Databricks suites run once each for the DDL read (unavailability recorded).
+
 ### S7.AX Pipeline, run and task views
 
 Owner, 2026-11-25, from the Support Insights walkthrough: the pipeline page, the run tab and the
@@ -11454,7 +11556,12 @@ pipelines stay code. These come after 1.0.0, each designed when it is taken up:
 
 Other deferred work:
 
-- **Alert variables:** run and task statistics in alert templates, and the task log attached.
+- **Alert attachments:** the task log attached to alerts (run statistics move to S7.BI).
+- **Time-window Gantt across pipelines** (PowerCenter Workflow Monitor's Gantt view): one row
+  per pipeline over a chosen window, with grouping by agent. Owner, 2026-11-29: not needed
+  before 1.0.0; the Monitor list, each run's Gantt and run history answer the handoff questions.
+- **Column profiling** of a table in the catalog (row count, nulls, distinct, minimum and
+  maximum), on demand.
 - **Team metadata fields** on objects beyond tags.
 - **Operational follow-ups:** scoped cross-run event search, per-task drift, delivery escalation,
   and audit export.
@@ -11475,6 +11582,11 @@ Rejected:
 - General partitioning needs a measured workload and a recovery contract before reconsideration.
 - Code-level workflow composition would add a second authoring model alongside config rows.
 - Real-time message recovery would add a separate execution model alongside bounded ETL runs.
+- A cross-pipeline task list (Workflow Monitor's Task View) duplicates the Monitor and run views.
+- A wall-clock "start no earlier than" task time (Timer task) adds a scheduling path beside
+  schedules and conditions.
+- Fixed-width and other file formats belong to Python ingestion scripts, not the engine.
+- Mapping and pipeline wizards and scaffolding repeat the 2026-10-27 decision against `init`.
 - A task Summary tab or separate detail page duplicates the approved panel, which opens on Logs
   and shows the summary inline.
 
