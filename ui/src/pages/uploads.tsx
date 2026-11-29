@@ -5,6 +5,7 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { Upload } from "lucide-react";
 import * as React from "react";
 import { useParams, useSearchParams } from "react-router-dom";
+import { PipelineListViews } from "@/components/pipeline-list-filters";
 import { Field, Loading, Notice, PageHeader, SelectField, EmptyState } from "@/components/common";
 import { DataTable } from "@/components/data-table";
 import { StatusBadge } from "@/components/status";
@@ -75,6 +76,7 @@ export function Uploads() {
   return (
     <div className="grid grid-cols-1 gap-5">
       <PageHeader title="Uploads" />
+      <PipelineListViews />
       {eligible.isError ? <Notice>{(eligible.error as Error).message}</Notice> : null}
       {eligible.isPending ? <Loading what="your pipelines" /> : null}
           <Card>

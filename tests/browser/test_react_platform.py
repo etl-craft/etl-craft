@@ -183,7 +183,7 @@ def test_a_viewer_sees_why_administration_actions_are_unavailable(scene):
         expect(add_project).to_have_accessible_description(re.compile("admin role is required"))
         add_project.hover()
         expect(page.get_by_role("tooltip")).to_contain_text("admin role is required")
-        expect(page.get_by_role("link", name="Administration")).to_be_visible()
+        expect(page.get_by_role("link", name="Admin", exact=True)).to_be_visible()
         browser.close()
 
 
@@ -378,7 +378,9 @@ def test_a_session_that_ended_says_so_and_signing_in_returns_to_the_page(scene):
         with acting_as(Actor("owner", ActorKind.USER)), ctx.engine.begin() as conn:
             conn.execute(text("UPDATE CFG_API_TOKENS SET REVOKED_AT=CURRENT_TIMESTAMP"))
         with contextlib.suppress(PlaywrightTimeoutError):  # a refused refresh may cover the page
-            page.get_by_role("link", name="Runs", exact=True).click(timeout=2000)
+            page.get_by_role("navigation", name="Main").get_by_role("link", name="Pipelines").click(
+                timeout=2000
+            )
         dialog = page.get_by_role("dialog")
         expect(dialog.get_by_text("Your session has ended")).to_be_visible()
         assert "/signin" not in page.url  # nothing was thrown away

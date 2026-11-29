@@ -6,6 +6,7 @@ export const homePath = "/";
 export const projectsPath = "/projects";
 /** A project's own home: its status card, so Home never leaves the project. */
 export const projectHomePath = (project: string): string => `/projects/${enc(project)}`;
+export const monitorPath = (project: string): string => `/projects/${enc(project)}/monitor`;
 export const runsPath = (project: string, pipeline?: string): string =>
   `/projects/${enc(project)}/runs` + (pipeline ? `?pipeline=${enc(pipeline)}` : "");
 /** Open a run, optionally with its task panel selected. */

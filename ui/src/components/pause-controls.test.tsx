@@ -14,7 +14,7 @@ beforeAll(()=>{
   HTMLDialogElement.prototype.close=function(){this.removeAttribute("open");};
 });
 afterEach(()=>vi.mocked(postJson).mockReset());
-const pipeline={pipeline_code:"OPS",run_schedule:null,paused:null,task_pauses:[]} as unknown as Pipeline;
+const pipeline={pipeline_code:"OPS",pipeline_name:"OPS",tags:[],run_schedule:null,paused:null,task_pauses:[]} as unknown as Pipeline;
 async function show(task=false) {
  const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
  client.setQueryData(["action-availability","default","OPS",task ? {task_code:"load"} : undefined],{actions:[

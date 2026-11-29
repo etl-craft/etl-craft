@@ -218,7 +218,7 @@ item's text, or work done early under another item.
 | S7.BD Bounded catalog lineage lookup | Planned | | Bounded definition and history reads at 5,000 pipelines and 50,000 tasks per project |
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
 | S7.BF Scoped catalog reads | Planned | | Before 0.9.0, after S7.BD. Persisted slices with grant-filtered search and cross-pipeline lineage |
-| S7.BG Operator workspaces | Planned | | Six sidebar destinations, Pipelines as Monitor, and selection panes for operational investigation |
+| S7.BG Operator workspaces | In progress | #485 | S7.BG.1 navigation and lists. S7.BG.2 operational panes next. |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -236,6 +236,13 @@ item's text, or work done early under another item.
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
 
 ### Handover notes
+
+- **S7.BG.1 choices.** Keep the existing project page addresses as shareable local views.
+  The scoped Scheduled bookmark opens the history calendar. Project Monitor uses the
+  pipeline list's newest runs and the history status filter until S7.BB.6 supplies the
+  cross-project feed. Its newest run comes from the five recent runs, so a successful manual
+  task selection after a failed whole run hides that failure; S7.BB.6 reads the latest whole
+  run instead. Pipeline list views are one Show control rather than a second tab row (owner).
 
 - **S7.BG navigation decision.** The [operator workspaces plan](operator-workspaces.md)
   supersedes the sidebar grouping in S7.AS and the side-by-side operational task panel in

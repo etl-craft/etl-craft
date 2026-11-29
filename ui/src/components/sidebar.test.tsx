@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { Sidebar } from "@/components/sidebar";
@@ -12,41 +12,26 @@ function nav(code: string | undefined, at = "/") {
   );
 }
 
-const items = (section: string) => {
-  const heading = screen.getByText(section, { selector: "p" });
-  const links = within(heading.parentElement as HTMLElement).getAllByRole("link");
-  return links.map((link) => link.textContent);
-};
-
 describe("the navigation", () => {
-  it("groups a project's pages as Overview, Operations and Platform", () => {
-    nav("demo");
-    expect(items("Overview")).toEqual(["Home", "Pipelines", "Catalog"]);
-    expect(items("Operations")).toEqual(["Runs", "Scheduled runs", "Paused", "Uploads", "Console", "Maintenance"]);
-    expect(items("Platform")).toEqual(["Projects", "System health", "Agents", "Administration"]);
-    expect(screen.queryByText("Insights")).toBeNull();
-    expect(screen.queryByText("Project", { selector: "p" })).toBeNull();
+  it("opens Monitor from Pipelines and highlights it on run and task bookmarks", () => {
+    nav("demo", "/projects/demo/runs/ORDERS/42/tasks/load/items");
+    const links = screen.getAllByRole("link");
+    expect(links.map(link => link.textContent)).toEqual(["Home", "Pipelines", "Catalog", "Maintenance", "Console", "Admin"]);
+    expect(screen.getByRole("link", { name: "Pipelines" })).toHaveAttribute("href", "/projects/demo/monitor");
+    expect(links.filter(link => link.hasAttribute("aria-current"))).toEqual([links[1]]);
   });
 
-  it("leaves out the project's pages until a project is open", () => {
-    nav(undefined);
-    expect(items("Overview")).toEqual(["Home"]);
-    expect(screen.queryByText("Operations")).toBeNull();
-    expect(items("Platform")).toEqual(["Projects", "System health", "Agents", "Administration"]);
-  });
-});
-
-describe("the current page", () => {
-  it("marks Home, not Projects, on a project's own address", () => {
-    nav("demo", "/projects/demo");
-    expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("link", { name: "Projects" }).getAttribute("aria-current")).toBeNull();
+  it.each(["/projects", "/projects/demo"])("marks Home for %s", at => {
+    nav("demo", at);
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Pipelines" })).not.toHaveAttribute("aria-current");
   });
 
-  it("marks Projects on the list of projects", () => {
-    nav("demo", "/projects");
-    expect(screen.getByRole("link", { name: "Projects" }).getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBeNull();
+  it("keeps platform diagnostics reachable without a selected project", () => {
+    nav(undefined, "/agents");
+    expect(screen.getByRole("link", { name: "Maintenance" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Maintenance" })).toHaveAttribute("href", "/system");
+    expect(screen.queryByRole("link", { name: "Pipelines" })).toBeNull();
   });
 });
 
