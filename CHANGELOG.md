@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Agents, Groups and Roles show the selected record below their list, kept in the address: an
+  agent's running attempts and pending commands with its controls, a group's members with
+  **Remove**, a role's commands. The group table counts members instead of listing them, and the
+  role dialog is gone. On a phone, Administration picks its section from a grouped list.
+
 - Pipeline and run pages give the grid, graph or Gantt the full width and open the selection
   below it: the pipeline's tabs, a selected run, or a task in a run with its try's evidence
   beside the logs. A run's task instances show a task summary with **Open task**. The details

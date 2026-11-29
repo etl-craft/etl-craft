@@ -4,8 +4,8 @@ import { ActionButton } from "@/components/action-button";
 import { Field, inputClass, SelectField } from "@/components/common";
 import { DataTable } from "@/components/data-table";
 import { FormAction } from "@/components/form-action";
+import { SelectedRecord, useSelectedRecord } from "@/components/selected-record";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { unavailableAction, useActionAvailability } from "@/hooks";
 import type { Binding, RoleView } from "@/lib/types";
@@ -19,7 +19,7 @@ const bindingColumns = createColumnHelper<Binding>();
 export function RolesTab() {
   const list = useAdminList<{ roles: RoleView[] }>("/api/v1/roles");
   const roles = list.data?.roles ?? [];
-  const [selectedName, setSelectedName] = React.useState<string | null>(null);
+  const [selectedName, setSelectedName] = useSelectedRecord("role");
   const selected = roles.find((role) => role.name === selectedName);
   const custom = roles.filter((r) => !r.built_in && r.active_flag === "Y").map((r) => r.name);
   const columns = React.useMemo(() => [
@@ -46,7 +46,7 @@ export function RolesTab() {
                 );
               },
             }),
-  ], []);
+  ], [setSelectedName]);
   return (
     <div className="grid min-w-0 grid-cols-1 gap-5">
       <ListState query={list} what="roles" />
@@ -100,21 +100,18 @@ export function RolesTab() {
           nextStep="Create a role above, add its commands, then grant it on the Access tab or below."
           empty={list.isSuccess ? "No roles." : undefined}
           columns={columns}
+          highlight={(role) => role.name === selected?.name}
         />
       </Card>
-      <Dialog open={!!selected} onClose={() => setSelectedName(null)} labelledBy="role-details-title" className="max-h-[85dvh]">
-        {selected ? <div className="grid gap-3 p-4">
-          <div className="flex items-start justify-between gap-3">
-            <h2 id="role-details-title" className="min-w-0 break-all font-semibold">{selected.name}</h2>
-            <Button onClick={() => setSelectedName(null)}>Close</Button>
-          </div>
-          <p className="min-w-0 break-words text-sm text-muted">{selected.description || "No description."}</p>
-          <h3 className="text-sm font-medium">Commands · {selected.actions.length}</h3>
-          {selected.actions.length ? <ul tabIndex={0} className="grid max-h-[60dvh] gap-1 overflow-auto text-sm focus-visible:outline-2 focus-visible:outline-ring">
+      {selected ? <SelectedRecord title={`Role ${selected.name}`} onClose={() => setSelectedName(null)}>
+        <p className="m-0 min-w-0 break-words text-muted">{selected.description || "No description."}{selected.built_in ? " Built-in: its commands cannot change." : ""}</p>
+        <section aria-label="Commands" className="grid gap-1">
+          <h3 className="font-medium">Commands · {selected.actions.length}</h3>
+          {selected.actions.length ? <ul className="m-0 grid list-none gap-1 p-0 sm:grid-cols-2 lg:grid-cols-3">
             {selected.actions.map((action) => <li key={action} className="break-words"><code>{action}</code></li>)}
-          </ul> : <p className="text-sm text-muted">No commands yet.</p>}
-        </div> : null}
-      </Dialog>
+          </ul> : <p className="m-0 text-muted">No commands yet. Add one with Add command above.</p>}
+        </section>
+      </SelectedRecord> : null}
       <WideAccess />
       <AccessExplanation />
     </div>

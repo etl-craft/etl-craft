@@ -18,27 +18,29 @@ def test_administration_roles_create_bind_and_revoke(site, scheme, width):
             pw, color_scheme=scheme, viewport={"width": width, "height": 1000}
         )
         sign_in(page, url, "/ui/admin?tab=roles")
-        expect(page.get_by_role("tab", name="Roles", exact=True)).to_have_attribute(
-            "aria-selected", "true"
-        )
+        if width < 640:  # a phone picks the section from its groups
+            expect(page.get_by_role("combobox", name="Section")).to_have_value("roles")
+        else:
+            expect(page.get_by_role("tab", name="Roles", exact=True)).to_have_attribute(
+                "aria-selected", "true"
+            )
         table = page.get_by_role("table", name="Roles", exact=True)
-        expect(table.get_by_role("row").filter(has_text="CAN_MANAGE")).to_be_visible()
+        manage = table.get_by_role("row").filter(has_text="CAN_MANAGE")
+        expect(manage).to_be_visible()
+        # The selected role's commands open below the list, and the address keeps it.
         page.get_by_role("button", name="Describe role CAN_MANAGE", exact=True).click()
-        details = page.get_by_role("dialog")
+        details = page.get_by_role("region", name="Role CAN_MANAGE")
         expect(details.get_by_text("run", exact=True)).to_be_visible()
         expect(details.get_by_text("deploy", exact=True)).to_be_visible()
-        details.get_by_role("list").focus()
-        expect(details.get_by_role("list")).to_be_focused()
-        page.keyboard.press("Escape")
-        expect(details).not_to_be_visible()
-        describe = page.get_by_role("button", name="Describe role CAN_MANAGE", exact=True)
-        expect(describe).to_be_focused()
-        describe.click()
-        expect(details).to_have_css("opacity", "1")
         expect(details.get_by_role("list")).to_have_css("font-size", "14px")
+        expect(manage).to_have_attribute("aria-current", "true")
+        assert "role=CAN_MANAGE" in page.url
+        page.reload()
+        expect(details.get_by_text("deploy", exact=True)).to_be_visible()
         shoot(page, f"admin-role-commands-{scheme}-{width}")
-        details.get_by_role("button", name="Close", exact=True).click()
-        expect(details).not_to_be_visible()
+        details.get_by_role("button", name="Close Role CAN_MANAGE", exact=True).click()
+        expect(details).to_have_count(0)
+        assert "role=" not in page.url
         shoot(page, f"admin-roles-overview-{scheme}-{width}")
         page.get_by_role("button", name="Create role", exact=True).click()
         dialog = page.get_by_role("dialog")
