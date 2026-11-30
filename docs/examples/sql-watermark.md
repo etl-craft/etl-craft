@@ -1,7 +1,7 @@
 # SQL source watermark
 
 An external source exposes `source.events(event_id BIGINT, payload VARCHAR)`. Create a merge
-target with a SETUP_TABLE task first, then configure the SQL task with these rows in
+target with a SETUP_TABLE task first, from `event_id` and `payload` declared in `columns.csv`, then configure the SQL task with these rows in
 `CFG_TASK_PARAMETERS` (using the task's existing `TASK_ID`). Set its target in `tasks.csv`
 with `TARGET_SCHEMA_NAME=mart` and `TARGET_TABLE_NAME=events`, referencing the matching
 `tables.csv` row:

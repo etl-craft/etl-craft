@@ -10,7 +10,7 @@ from sqlglot import exp
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.targets import active_catalog
-from etl_craft.core.enums import Handler, RefreshType, SqlAction
+from etl_craft.core.enums import WITHOUT_SELECT, Handler, RefreshType, SqlAction
 from etl_craft.core.errors import MetadataError
 from etl_craft.core.text import is_safe_object_ref, qualify
 from etl_craft.engine.repository.source_columns import (
@@ -126,11 +126,25 @@ def same_type(declared: str, deployed: str, dialect: str | None) -> bool:
 
 
 def drift(
-    definitions: Iterable[SourceColumn], actual: Iterable[SourceColumn], dialect: str | None
+    definitions: Iterable[SourceColumn],
+    actual: Iterable[SourceColumn],
+    dialect: str | None,
+    *,
+    engine_written: bool = False,
 ) -> list[str]:
-    """Name every added, missing or differently typed column; missing tables are ignored."""
+    """Name every added, missing or differently typed column; missing tables are ignored.
+
+    On a table etl-craft writes (``engine_written``) the columns it adds itself are not drift:
+    the contract holds business columns only.
+    """
+    from etl_craft.handlers.sql.tables import ENGINE_COLUMNS
+
     expected = {column.column_name.lower(): column for column in definitions}
-    found = {column.column_name.lower(): column for column in actual}
+    found = {
+        column.column_name.lower(): column
+        for column in actual
+        if not (engine_written and column.column_name.lower() in ENGINE_COLUMNS)
+    }
     if not found:
         return []
     messages = [
@@ -167,7 +181,11 @@ def drift(
 
 
 def seed_sources(engine: Engine, config: ConnectorConfig) -> list[SourceColumn]:
-    """Seed external reads and script targets that exist; keep metadata for missing tables."""
+    """Seed external reads and script targets that exist; keep metadata for missing tables.
+
+    A ``SETUP_TABLE`` target that exists but has no contract gets its business columns, so a
+    team can adopt contract-built setups with one export; an existing contract is kept.
+    """
     from etl_craft.services.lineage import referenced_tables, table_name
 
     if config.warehouse is None:
@@ -177,13 +195,16 @@ def seed_sources(engine: Engine, config: ConnectorConfig) -> list[SourceColumn]:
     catalog = active_catalog(config)
     sources: set[str] = set()
     managed: set[str] = set()
+    setups: set[str] = set()
     with engine.connect() as conn:
         defined = fetch_source_columns(conn)
         for task in fetch_active_tasks(conn):
             params = fetch_task_parameters(conn, task.task_id)
             target = (params.get("TARGET_OBJECT") or "").strip()
             if task.handler == Handler.SQL:
-                if (params.get("SQL_ACTION") or "").upper() == SqlAction.DROP_TABLE:
+                if (params.get("SQL_ACTION") or "").upper() in WITHOUT_SELECT:
+                    if (params.get("SQL_ACTION") or "").upper() == SqlAction.SETUP_TABLE and target:
+                        setups.add(table_name(target.split("."), catalog))
                     continue
                 if target and (params.get("SQL_ACTION") or "").upper() != SqlAction.DELETE_ROWS:
                     managed.add(table_name(target.split("."), catalog))
@@ -195,7 +216,8 @@ def seed_sources(engine: Engine, config: ConnectorConfig) -> list[SourceColumn]:
                 sources.add(table_name(target.split("."), catalog))
     sources.update(table_name(column.table_name.split("."), catalog) for column in defined)
     seeded = list(defined)
-    tables = sources - managed
+    setups -= {table_name(column.table_name.split("."), catalog) for column in defined}
+    tables = (sources - managed) | setups
     if not tables:
         return seeded
     with (
@@ -204,6 +226,8 @@ def seed_sources(engine: Engine, config: ConnectorConfig) -> list[SourceColumn]:
     ):
         for table in sorted(tables):
             columns = warehouse_columns(conn, config, table)
+            if table in setups:
+                columns = _business(columns)
             if columns:
                 seeded = [
                     column
@@ -212,3 +236,30 @@ def seed_sources(engine: Engine, config: ConnectorConfig) -> list[SourceColumn]:
                 ]
                 seeded.extend(columns)
     return sorted(seeded, key=lambda column: (column.table_name, column.column_position))
+
+
+def _business(columns: list[SourceColumn]) -> list[SourceColumn]:
+    """Keep a set-up target's business columns, numbered from 1, for its new contract."""
+    from dataclasses import replace
+
+    from etl_craft.handlers.sql.tables import ENGINE_COLUMNS
+
+    kept = [column for column in columns if column.column_name.lower() not in ENGINE_COLUMNS]
+    return [replace(column, column_position=index) for index, column in enumerate(kept, 1)]
+
+
+def engine_written_tables(conn: Connection, catalog: str | None) -> set[str]:
+    """Return the tables active managed SQL tasks create or write, named as lineage names them."""
+    from etl_craft.services.lineage import table_name
+
+    written = set()
+    for task in fetch_active_tasks(conn):
+        params = fetch_task_parameters(conn, task.task_id)
+        target = (params.get("TARGET_OBJECT") or "").strip()
+        if (
+            task.handler == Handler.SQL
+            and target
+            and params.get("SQL_ACTION") != SqlAction.CREATE_VIEW
+        ):
+            written.add(table_name(target.split("."), catalog))
+    return written

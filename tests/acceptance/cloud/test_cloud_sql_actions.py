@@ -64,6 +64,14 @@ def close_world(w):
         w.engine_db.dispose()
 
 
+def cloud_storage(name, table_format):
+    """Iceberg tables on Snowflake go to the account's own external volume when one is set."""
+    volume = os.environ.get("ETL_CRAFT_TEST_SNOWFLAKE_EXTERNAL_VOLUME", "").strip()
+    if name == "Snowflake" and table_format == TableFormat.ICEBERG and volume:
+        return {"EXTERNAL_VOLUME": volume}
+    return {}
+
+
 def cloud_world(tmp_path, name, fields, table_format, schema, *, isolated=False):
     key = (name, table_format, schema)
     if _MODULE_WORLDS is not None and not isolated:
@@ -82,6 +90,7 @@ def cloud_world(tmp_path, name, fields, table_format, schema, *, isolated=False)
                 schema,
                 pipeline_id,
                 run_id,
+                storage=existing.storage,
             )
         tmp_path = folder / f"{name}-{table_format}"
     project = tmp_path / "etl-craft"
@@ -102,6 +111,7 @@ def cloud_world(tmp_path, name, fields, table_format, schema, *, isolated=False)
         schema,
         pipeline_id,
         run_id,
+        storage=cloud_storage(name, table_format),
     )
     if _MODULE_WORLDS is not None and not isolated:
         _MODULE_WORLDS[1][key] = world
@@ -449,6 +459,9 @@ def walk_table_format_checks(w):
                 if action.startswith("SCD")
                 else {}
             )
+            select = {"SELECT_QUERY": "SELECT id FROM nonexistent_source"}
+            if action == "SETUP_TABLE":
+                params, select = {"SETUP_FOR": "OVERWRITE_TABLE"}, {}
             with pytest.raises(
                 HandlerError, match=f"existing table format is {actual}.*resolves to {opposite}"
             ):
@@ -457,7 +470,7 @@ def walk_table_format_checks(w):
                     SQL_ACTION=action,
                     TARGET_OBJECT=target,
                     TABLE_FORMAT=opposite,
-                    SELECT_QUERY="SELECT id FROM nonexistent_source",
+                    **select,
                     **params,
                 )
         assert w.rows(f"SELECT * FROM {w.name(target)}") == before

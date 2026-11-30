@@ -12,7 +12,7 @@ from sqlalchemy.engine import Connection
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import sql_script
 from etl_craft.config.targets import parse_warehouse_url
-from etl_craft.core.enums import Handler, ScriptKind, SqlAction, YesNo
+from etl_craft.core.enums import WITHOUT_SELECT, Handler, ScriptKind, YesNo
 from etl_craft.core.enums_lineage import LineageState
 from etl_craft.core.errors import EtlCraftError, MetadataError
 from etl_craft.dialects.business_rules import expand_scope
@@ -37,10 +37,10 @@ def lineage(task: TaskAsset) -> dict[str, str | None]:
                 "state": LineageState.UNAVAILABLE,
                 "reason": "Inactive SQL task was not parsed; activate it and rebuild the catalog",
             }
-        if task.params.get("SQL_ACTION") and read_action(task.params) == SqlAction.DROP_TABLE:
+        if task.params.get("SQL_ACTION") and read_action(task.params) in WITHOUT_SELECT:
             return {
                 "state": LineageState.UNAVAILABLE,
-                "reason": "Drop table has no SELECT; lineage is not derived",
+                "reason": f"{read_action(task.params)} has no SELECT; lineage is not derived",
             }
         return {
             "state": LineageState.UNAVAILABLE if task.lineage["reason"] else LineageState.DERIVED,

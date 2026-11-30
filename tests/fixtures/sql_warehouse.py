@@ -56,6 +56,9 @@ class SqlWorld:
     pipeline_run_id: int
     refresh_type: str = "INCREMENTAL"
     tasks: dict[str, int] = field(default_factory=dict)
+    storage: dict[str, str] = field(default_factory=dict)
+    """Storage parameters every table-writing task gets unless it sets its own, such as a
+    customer EXTERNAL_VOLUME; each target then has its own BASE_LOCATION under the schema."""
 
     @property
     def project(self) -> Path:
@@ -98,6 +101,7 @@ class SqlWorld:
         """
         if "TARGET_OBJECT" in params and "." not in params["TARGET_OBJECT"]:
             params["TARGET_OBJECT"] = f"{self.schema}.{params['TARGET_OBJECT']}"
+        params = self._with_storage(params)
         stored_params = dict(params)
         if "TARGET_OBJECT" in stored_params:
             stored_params["TARGET_OBJECT"] = qualify(stored_params["TARGET_OBJECT"], self.catalog)
@@ -150,15 +154,61 @@ class SqlWorld:
         with selected_project(project_id):
             return sql.run(self.task(code, **params), self.engine_db)
 
+    def _with_storage(self, params: dict[str, str]) -> dict[str, str]:
+        unstored = {"CREATE_VIEW", "DROP_TABLE", "DELETE_ROWS"}
+        target = params.get("TARGET_OBJECT")
+        native = (params.get("TABLE_FORMAT") or "").upper() == "NATIVE"
+        if not self.storage or not target or native or params.get("SQL_ACTION") in unstored:
+            return params
+        if any(name in params for name in self.storage):
+            return params
+        place = {"BASE_LOCATION": f"etl_craft_tests/{self.schema}/{target.split('.')[-1]}"}
+        return {**self.storage, **place, **params}
+
     def setup(self, table: str, select: str, writer: str) -> HandlerResult:
-        """Create ``table`` from ``select`` with the audit columns ``writer`` needs."""
+        """Declare ``table``'s contract with ``select``'s columns, then create it with SETUP_TABLE.
+
+        The audit columns are those ``writer`` needs.
+        """
+        self.declare(table, select)
         return self.run(
-            f"setup_{table}",
-            SQL_ACTION="SETUP_TABLE",
-            TARGET_OBJECT=table,
-            SELECT_QUERY=select,
-            SETUP_FOR=writer,
+            f"setup_{table}", SQL_ACTION="SETUP_TABLE", TARGET_OBJECT=table, SETUP_FOR=writer
         )
+
+    def declare(self, table: str, select: str) -> None:
+        """Write ``table``'s columns.csv contract from the columns and types ``select`` returns.
+
+        A table that already has a contract keeps it.
+        """
+        from etl_craft.services.source_columns import warehouse_columns
+        from fixtures.metadata import add_source_column
+
+        target = qualify(table if "." in table else f"{self.schema}.{table}", self.catalog)
+        with self.engine_db.connect() as conn:
+            known = conn.execute(
+                text(
+                    "SELECT COUNT(*) FROM CFG_COLUMNS c JOIN CFG_TABLES t ON t.TABLE_ID=c.TABLE_ID "
+                    "WHERE lower(t.SCHEMA_NAME)=lower(:s) AND lower(t.TABLE_NAME)=lower(:t) "
+                    "AND c.ACTIVE_FLAG='Y'"
+                ),
+                {"s": target.split(".")[-2], "t": target.split(".")[-1]},
+            ).scalar_one()
+        if known:
+            return
+        shape = f"{target.split('.')[-1]}_contract_shape"
+        self.execute(f"CREATE TABLE {self.name(shape)} AS SELECT * FROM ({select}) s WHERE 1 = 0")
+        try:
+            with self.warehouse.connect() as conn:
+                columns = warehouse_columns(conn, self.config, f"{self.schema}.{shape}")
+        finally:
+            self.execute(f"DROP TABLE {self.name(shape)}")
+            # A pooled DuckDB connection would keep the file locked against task processes.
+            self.warehouse.dispose()
+        with self.engine_db.begin() as conn:
+            for column in columns:
+                add_source_column(
+                    conn, target, column.column_name, column.data_type, column.column_position
+                )
 
     def finish(self, code: str, status: str = "SUCCESS") -> None:
         """Record task ``code`` ended under the current run."""

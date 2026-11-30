@@ -33,6 +33,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import python_script
 from etl_craft.config.targets import active_catalog
+from etl_craft.core import enums
 from etl_craft.core.business_rules import RuleObservation
 from etl_craft.core.conditions import pipeline_edge_kind
 from etl_craft.core.enums import EdgeKind, GapState, Handler, ScriptKind, SqlAction, YesNo
@@ -304,7 +305,7 @@ class Catalog:
             for task in self.tasks.values()
             if task.row.handler == Handler.SQL
             and task.row.active_flag == YesNo.YES
-            and task.params.get("SQL_ACTION", "").upper() != SqlAction.DROP_TABLE
+            and task.params.get("SQL_ACTION", "").upper() not in enums.WITHOUT_SELECT
             and task.lineage["reason"] is not None
         ]
 

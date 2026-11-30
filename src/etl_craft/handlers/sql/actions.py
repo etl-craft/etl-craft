@@ -1,8 +1,9 @@
 """The nine SQL actions. Each wraps the task's SELECT in the writes it stands for.
 
 - ``CREATE_TABLE`` replaces the target from the staged SELECT with rollback or recovery.
-- ``SETUP_TABLE`` creates the target, empty, from the SELECT's shape plus the audit columns of
-  the action that writes it, when it does not exist yet; an existing target is left alone.
+- ``SETUP_TABLE`` creates the target, empty, from its ``columns.csv`` contract plus the audit
+  columns of the action that writes it, when it does not exist yet; an existing target is left
+  alone. It takes no SELECT.
 - ``OVERWRITE_TABLE`` replaces the rows with atomic publication or row recovery.
 - ``APPEND_TABLE`` inserts the SELECT's rows, without comparing the shapes.
 - ``SCD1_MERGE`` updates changed rows in place by merge key and inserts new keys.

@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from collections import namedtuple
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -85,7 +85,7 @@ SCENARIOS = (
     Scenario("create_view", {"SQL_ACTION": "CREATE_VIEW", "SELECT_QUERY": SELECT}, False),
     Scenario(
         "setup_table",
-        {"SQL_ACTION": "SETUP_TABLE", "SELECT_QUERY": SELECT, "SETUP_FOR": "SCD2_MERGE"},
+        {"SQL_ACTION": "SETUP_TABLE", "SETUP_FOR": "SCD2_MERGE"},
         False,
     ),
 )
@@ -244,6 +244,14 @@ class GoldenSession(Session):
 
 
 STATE = TaskState(offset=None, rules=(), peers=(), peer_statuses={}, merge_conflict=None)
+SETUP_STATE = replace(
+    STATE,
+    declared=(
+        ("id", "BIGINT", "N"),
+        ("name", "VARCHAR(20)", None),
+        ("amount", "DECIMAL(10,2)", None),
+    ),
+)
 DROP_STATE = TaskState(
     offset=None,
     rules=(),
@@ -292,7 +300,11 @@ def record(dialect: WarehouseDialect, scenario: Scenario, project: Path) -> list
             store=store,
             user="golden",
             now=NOW,
-            state=DROP_STATE if task.action == SqlAction.DROP_TABLE else STATE,
+            state=DROP_STATE
+            if task.action == SqlAction.DROP_TABLE
+            else SETUP_STATE
+            if task.action == SqlAction.SETUP_TABLE
+            else STATE,
         )
         _apply(session, action)
         session.sweep()

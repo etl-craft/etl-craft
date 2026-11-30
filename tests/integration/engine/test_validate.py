@@ -18,6 +18,7 @@ from fixtures.auth import service_token
 from fixtures.metadata import (
     add_dependency,
     add_pipeline,
+    add_source_column,
     add_table,
     add_task,
 )
@@ -89,21 +90,15 @@ def good_pipeline(conn, code="SALES"):
     ingest = add_task(
         conn, p, "ingest", "PYTHON", SCRIPT_FILE="python_scripts/load.py", INPUT_PARAMS='{"a": 1}'
     )
-    setup = add_task(
-        conn,
-        p,
-        "setup",
-        SQL_ACTION="SETUP_TABLE",
-        TARGET_OBJECT="sales.orders",
-        SCRIPT_FILE="sql_scripts/orders.sql",
-    )
+    setup = add_task(conn, p, "setup", SQL_ACTION="SETUP_TABLE", TARGET_OBJECT="sales.orders")
+    add_source_column(conn, "sales.orders", "id", "BIGINT", 1)
     load = add_task(
         conn,
         p,
         "load",
         SQL_ACTION="SCD1_MERGE",
         TARGET_OBJECT="sales.orders",
-        SELECT_QUERY="SELECT id, amount FROM staging.orders",
+        SCRIPT_FILE="sql_scripts/orders.sql",
         MERGE_KEY="id",
         MERGE_COMPARE_COLUMNS="amount",
         DOCUMENTATION="Merges orders.",
@@ -191,7 +186,6 @@ def test_task_definitions_are_checked_with_the_handlers_own_rules(project):
             "orphan_setup",
             SQL_ACTION="SETUP_TABLE",
             TARGET_OBJECT="s.w",
-            SELECT_QUERY="SELECT 1 AS a",
         )
         add_task(
             conn,
@@ -460,8 +454,8 @@ def test_target_formats_are_compared_across_pipelines_and_qualified_names(
             SQL_ACTION="SETUP_TABLE",
             SETUP_FOR="APPEND_TABLE",
             TARGET_OBJECT="sales.orders",
-            SELECT_QUERY="SELECT 1 AS id",
         )
+        add_source_column(conn, "sales.orders", "id", "BIGINT", 1)
         other = add_task(
             conn,
             q,
@@ -537,13 +531,13 @@ def test_managed_sql_parse_failure_is_an_error_naming_the_line_column_and_remedy
     )
     warnings = {where: message for where, status, message in found(report) if status is Status.WARN}
     errors = {where: message for where, status, message in found(report) if status is Status.FAIL}
-    assert errors["SALES.setup"].startswith(
+    assert errors["SALES.load"].startswith(
         "SCRIPT_FILE='sql_scripts/orders.sql': managed SELECT must parse as duckdb SQL; "
         "sqlglot: line 2, column "
     )
-    assert "fix the SQL" in errors["SALES.setup"]
-    assert "SQL_SCRIPT" in errors["SALES.setup"]
-    assert "SALES.setup" not in warnings
+    assert "fix the SQL" in errors["SALES.load"]
+    assert "SQL_SCRIPT" in errors["SALES.load"]
+    assert "SALES.load" not in warnings
     assert warnings["SALES.rules"].startswith(
         "business rule 'unfinished': sqlglot cannot read it as duckdb SQL (line 1, column "
     )

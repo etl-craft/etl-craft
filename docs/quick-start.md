@@ -111,15 +111,12 @@ etl-craft generate-docs
       <- pre_dm.interactions.rating  [copy]  (DEMO.fact)
         <- prs.alpha_interactions.rating  [copy]  (DEMO.interactions)
           <- lnd.client_alpha.rating  [CAST(a.rating AS INT)]  (SOURCE_A.parse)
-          <- lnd.client_alpha.rating  [CAST(a.rating AS INT)]  (SOURCE_A.setup_prs)
         <- prs.beta_interactions.rating  [copy]  (DEMO.interactions)
           <- lnd.client_beta.score  [CAST(b.score AS INT)]  (SOURCE_B.parse)
-          <- lnd.client_beta.score  [CAST(b.score AS INT)]  (SOURCE_B.setup_prs)
-      <- pre_dm.interactions.rating  [copy]  (DEMO.setup_fact)
     ```
 
-    Each table is written by two tasks: its `SETUP_TABLE` task creates it from the SELECT, and
-    the task after it fills it.
+    Each table has a `SETUP_TABLE` task that creates it from its columns in the project's
+    contract, and a task after it that fills it.
 
 - `generate-docs` writes the [catalog site](guides/catalog.md) to `catalog/`: open
   `catalog/index.html` for every pipeline's DAG, every table with its columns, lineage graphs,

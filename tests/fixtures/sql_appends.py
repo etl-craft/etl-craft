@@ -60,7 +60,7 @@ def create_target_without_task_run_id(w, target, loads=0):
             params={},
         )
         try:
-            stage = build_stage(session, "SELECT CAST(1 AS BIGINT) AS id", empty=True)
+            stage = build_stage(session, "SELECT CAST(1 AS BIGINT) AS id WHERE 1 = 0")
             create_target_shape(session, stage, ("CREATE_DATE",))
             if loads:
                 rows = " UNION ALL ".join(["SELECT CAST(1 AS BIGINT) AS id"] * loads)

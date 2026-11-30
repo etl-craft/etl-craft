@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from sqlglot.errors import SqlglotError
 
-from etl_craft.core.enums import GapAttribute, GapState, Handler, SqlAction, YesNo
+from etl_craft.core.enums import WITHOUT_SELECT, GapAttribute, GapState, Handler, SqlAction, YesNo
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.handlers.sql.spec import read_action
 from etl_craft.services.source_columns import same_type
@@ -193,7 +193,7 @@ def infers_output_columns(task: TaskAsset) -> bool:
         action = read_action(task.params)
     except SqlGuardError:
         return False
-    return action not in (SqlAction.DELETE_ROWS, SqlAction.DROP_TABLE)
+    return action not in (SqlAction.DELETE_ROWS, *WITHOUT_SELECT)
 
 
 def _column_records(catalog: Catalog, table: TableAsset, column: Column) -> list[GapRecord]:
@@ -328,7 +328,7 @@ def lineage_records(catalog: Catalog, table: TableAsset) -> list[GapRecord]:
         if (
             task.row.handler != Handler.SQL
             or task.row.active_flag == YesNo.NO
-            or (task.params.get("SQL_ACTION") and read_action(task.params) == SqlAction.DROP_TABLE)
+            or (task.params.get("SQL_ACTION") and read_action(task.params) in WITHOUT_SELECT)
         ):
             continue
         affected = (

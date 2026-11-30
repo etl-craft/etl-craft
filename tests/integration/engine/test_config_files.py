@@ -639,27 +639,32 @@ def test_table_and_column_documentation_deploys_with_history_and_keeps_the_contr
     edit(exported.config_dir / "columns.csv", lambda rows: [*rows, column])
     assert not sync(exported).failed
     with exported.engine.connect() as conn:
+        target = {"t": table["TABLE_NAME"], "s": table["SCHEMA_NAME"]}
+        where = "t.TABLE_NAME=:t AND t.SCHEMA_NAME=:s"
         assert (
             conn.execute(
-                text("SELECT DOCUMENTATION AS d FROM CFG_TABLES WHERE DOCUMENTATION IS NOT NULL")
+                text(f"SELECT t.DOCUMENTATION AS d FROM CFG_TABLES t WHERE {where}"), target
             ).scalar_one()
             == prose
         )
         assert (
             conn.execute(
                 text(
-                    "SELECT DOCUMENTATION AS d FROM AUD_CFG_COLUMNS_HISTORY "
-                    "WHERE CURRENT_FLAG='Y' AND DOCUMENTATION IS NOT NULL"
-                )
+                    "SELECT h.DOCUMENTATION AS d FROM AUD_CFG_COLUMNS_HISTORY h JOIN CFG_TABLES t "
+                    f"ON t.TABLE_ID=h.TABLE_ID WHERE h.CURRENT_FLAG='Y' AND {where} "
+                    "AND h.COLUMN_NAME='order_id'"
+                ),
+                target,
             ).scalar_one()
             == "Key"
         )
         assert (
             conn.execute(
                 text(
-                    "SELECT DOCUMENTATION AS d FROM AUD_CFG_TABLES_HISTORY "
-                    "WHERE CURRENT_FLAG='Y' AND DOCUMENTATION IS NOT NULL"
-                )
+                    "SELECT h.DOCUMENTATION AS d FROM AUD_CFG_TABLES_HISTORY h JOIN CFG_TABLES t "
+                    f"ON t.TABLE_ID=h.TABLE_ID WHERE h.CURRENT_FLAG='Y' AND {where}"
+                ),
+                target,
             ).scalar_one()
             == prose
         )

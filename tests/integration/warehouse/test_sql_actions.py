@@ -4,9 +4,11 @@ from dataclasses import replace
 from datetime import date
 
 import pytest
+from sqlalchemy import text
 
 from etl_craft.core.errors import HandlerError
 from etl_craft.handlers import sql
+from fixtures.metadata import add_source_column
 
 
 def sorted_rows(world, sql):
@@ -314,7 +316,8 @@ def test_drop_table_needs_this_pipelines_create_table_to_have_run(sql_world):
 def test_setup_table_takes_the_audit_columns_of_the_real_writer(sql_world):
     w = sql_world
     select = "SELECT 1 AS id, 'a' AS name, 'b' AS city"
-    setup = {"SQL_ACTION": "SETUP_TABLE", "TARGET_OBJECT": "customers", "SELECT_QUERY": select}
+    w.declare("customers", select)
+    setup = {"SQL_ACTION": "SETUP_TABLE", "TARGET_OBJECT": "customers"}
     with pytest.raises(HandlerError, match=r"no task in this pipeline writes .* set SETUP_FOR"):
         w.run("setup", **setup)
     w.task("writer", SQL_ACTION="SCD2_MERGE", SELECT_QUERY="SELECT 1 AS id", **SCD)
@@ -350,11 +353,8 @@ def test_setup_table_refuses_writers_that_need_different_audit_columns(sql_world
     w = sql_world
     w.task("merge", SQL_ACTION="SCD1_MERGE", SELECT_QUERY="SELECT 1 AS id", **SCD)
     w.task("append", SQL_ACTION="APPEND_TABLE", TARGET_OBJECT="customers", SELECT_QUERY="SELECT 1")
-    setup = {
-        "SQL_ACTION": "SETUP_TABLE",
-        "TARGET_OBJECT": "customers",
-        "SELECT_QUERY": "SELECT 1 AS id",
-    }
+    w.declare("customers", "SELECT 1 AS id")
+    setup = {"SQL_ACTION": "SETUP_TABLE", "TARGET_OBJECT": "customers"}
     with pytest.raises(HandlerError, match=r"merge \(SCD1_MERGE\), append \(APPEND_TABLE\)"):
         w.run("setup", **setup)
     with pytest.raises(HandlerError, match="SETUP_FOR=SCD1_MERGE, but tasks in this pipeline"):
@@ -421,13 +421,8 @@ def test_a_target_may_name_its_database(sql_world):
     w = sql_world
     target = w.name("named")
     select = "SELECT 1 AS id, CAST('a' AS VARCHAR(20)) AS name"
-    w.run(
-        "setup_named",
-        SQL_ACTION="SETUP_TABLE",
-        TARGET_OBJECT=target,
-        SELECT_QUERY=select,
-        SETUP_FOR="SCD1_MERGE",
-    )
+    w.declare(target, select)
+    w.run("setup_named", SQL_ACTION="SETUP_TABLE", TARGET_OBJECT=target, SETUP_FOR="SCD1_MERGE")
     result = w.run(
         "merge_named",
         SQL_ACTION="SCD1_MERGE",
@@ -474,11 +469,11 @@ def test_a_storage_location_is_used_where_it_applies_and_refused_elsewhere(sql_w
     ddl = w.rows(f"SHOW CREATE TABLE {w.name('located')}")[0][0]
     assert f"location = '{location}'" in ddl
     placed = {"EXTERNAL_LOCATION": f"s3://warehouse/custom/{w.schema}/placed"}
+    w.declare("placed", "SELECT 1 AS id")
     w.run(
         "setup_placed",
         SQL_ACTION="SETUP_TABLE",
         TARGET_OBJECT="placed",
-        SELECT_QUERY="SELECT 1 AS id",
         SETUP_FOR="OVERWRITE_TABLE",
         **placed,
     )
@@ -552,7 +547,6 @@ def test_a_null_merge_key_is_refused_before_the_target_changes(customers, action
     "action",
     [
         "CREATE_TABLE",
-        "SETUP_TABLE",
         "OVERWRITE_TABLE",
         "APPEND_TABLE",
         "SCD1_MERGE",
@@ -567,15 +561,12 @@ def test_a_select_returning_engine_columns_is_refused(sql_world, action):
     before = w.rows(f"SELECT COUNT(*) FROM {w.name('copy')}")
     params = {
         "CREATE_TABLE": {},
-        "SETUP_TABLE": {"SETUP_FOR": "SCD2_MERGE"},
         "OVERWRITE_TABLE": {},
         "APPEND_TABLE": {},
         "SCD1_MERGE": {"MERGE_KEY": "id", "MERGE_COMPARE_COLUMNS": "id"},
         "SCD2_MERGE": {"MERGE_KEY": "id", "MERGE_COMPARE_COLUMNS": "id"},
         "DELETE_ROWS": {"MERGE_KEY": "id"},
     }[action]
-    if action == "SETUP_TABLE":
-        w.execute(f"DROP TABLE {w.name('copy')}")
     with pytest.raises(
         HandlerError,
         match=r"(?i)returns pipeline_run_id, pipeline_id, task_run_id, row_id, which etl-craft",
@@ -587,9 +578,6 @@ def test_a_select_returning_engine_columns_is_refused(sql_world, action):
             SELECT_QUERY=f"SELECT * FROM {w.name('made')}",
             **params,
         )
-    if action == "SETUP_TABLE":
-        assert "copy" not in w.tables()
-        return
     assert w.rows(f"SELECT COUNT(*) FROM {w.name('copy')}") == before
     assert w.rows(f"SELECT id FROM {w.name('made')}") == [(1,)]
 
@@ -617,14 +605,9 @@ def test_a_column_name_that_needs_quoting_is_refused(sql_world):
 @pytest.mark.parametrize("ending", [";", " -- the last line is a comment", ";\n-- and a comment"])
 def test_a_select_may_end_in_a_semicolon_or_a_comment(sql_world, ending):
     w = sql_world
-    source = "SELECT 1 AS id, CAST('a' AS VARCHAR(10)) AS name" + ending
-    w.run(
-        "setup",
-        SQL_ACTION="SETUP_TABLE",
-        TARGET_OBJECT="ends",
-        SELECT_QUERY=source,
-        SETUP_FOR="OVERWRITE_TABLE",
-    )
+    shape = "SELECT 1 AS id, CAST('a' AS VARCHAR(10)) AS name"
+    source = shape + ending
+    w.setup("ends", shape, "OVERWRITE_TABLE")
     w.run("load", SQL_ACTION="OVERWRITE_TABLE", TARGET_OBJECT="ends", SELECT_QUERY=source)
     assert w.rows(f"SELECT id, name FROM {w.name('ends')}") == [(1, "a")]
 
@@ -817,14 +800,11 @@ def test_format_mismatch_fails_before_staging_or_mutating(sql_world, monkeypatch
         WarehouseDialect, "existing_table_format", lambda self, conn, target: opposite
     )
     params = {"MERGE_KEY": "id", "MERGE_COMPARE_COLUMNS": "id"} if action.startswith("SCD") else {}
+    select = {"SELECT_QUERY": "SELECT id FROM nonexistent_source"}
+    if action == "SETUP_TABLE":
+        params, select = {"SETUP_FOR": "OVERWRITE_TABLE"}, {}
     with pytest.raises(HandlerError, match=r"existing table format is .*set TABLE_FORMAT="):
-        w.run(
-            "conflict",
-            SQL_ACTION=action,
-            TARGET_OBJECT="format_guard",
-            SELECT_QUERY="SELECT id FROM nonexistent_source",
-            **params,
-        )
+        w.run("conflict", SQL_ACTION=action, TARGET_OBJECT="format_guard", **select, **params)
     assert w.rows(f"SELECT * FROM {w.name('format_guard')}") == before
     assert w.tables() == ["format_guard"]
 
@@ -866,3 +846,27 @@ def test_merge_setup_and_reload_never_store_the_locked_control(sql_world, kind):
     assert first.insert_count == 1
     assert second.insert_count == second.update_count == 0
     assert "locked" not in w.columns("control")
+
+
+def test_setup_table_builds_the_contract_and_refuses_what_cannot_build_it(sql_world):
+    w = sql_world
+    setup = {"SQL_ACTION": "SETUP_TABLE", "TARGET_OBJECT": "built", "SETUP_FOR": "APPEND_TABLE"}
+    with pytest.raises(HandlerError, match=r"has no active columns in columns\.csv"):
+        w.run("setup", **setup)
+    with pytest.raises(HandlerError, match=r"takes no SELECT, but SELECT_QUERY is set"):
+        w.run("setup", SELECT_QUERY="SELECT 1 AS id", **setup)
+    with w.engine_db.begin() as conn:
+        add_source_column(conn, f"{w.schema}.built", "created_by", "VARCHAR(64)", 3)
+    with pytest.raises(HandlerError, match=r"declares created_by .* adds itself"):
+        w.run("setup", **setup)
+    with w.engine_db.begin() as conn:
+        conn.execute(text("UPDATE CFG_COLUMNS SET ACTIVE_FLAG='N' WHERE COLUMN_NAME='created_by'"))
+        add_source_column(conn, f"{w.schema}.built", "amount", "DECIMAL(12,2)", 2)
+        add_source_column(conn, f"{w.schema}.built", "order_id", "BIGINT", 1)
+        conn.execute(text("UPDATE CFG_COLUMNS SET IS_NULLABLE='N' WHERE COLUMN_NAME='order_id'"))
+    assert "built" not in w.tables()
+    w.run("setup", **setup)
+    # Contract order and types first, then the engine's columns.
+    assert w.columns("built")[:3] == ["order_id", "amount", "pipeline_run_id"]
+    with pytest.raises(Exception, match=r"(?i)null"):
+        w.execute(f"INSERT INTO {w.name('built')} (order_id, amount) VALUES (NULL, 1.5)")

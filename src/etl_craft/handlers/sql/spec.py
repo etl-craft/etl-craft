@@ -6,8 +6,8 @@ remedy, so no action ever starts on a half-valid definition.
 - ``SQL_ACTION``: one of the nine actions.
 - ``TARGET_OBJECT``: ``schema.table``, in the active warehouse profile's database, or
   ``database.schema.table``.
-- ``SELECT_QUERY`` or ``SCRIPT_FILE`` (every action but ``DROP_TABLE``): the read-only
-  SELECT, inline or as a file under ``sql_scripts/``; exactly one of them.
+- ``SELECT_QUERY`` or ``SCRIPT_FILE`` (every action but ``DROP_TABLE`` and ``SETUP_TABLE``): the
+  read-only SELECT, inline or as a file under ``sql_scripts/``; exactly one of them.
 - ``PIPELINE_RUN_ID_SUBSTITUTION``: ``true`` replaces ``$$pipeline_run_id`` with the run id.
 - ``PIPELINE_RUN_ID_FILTER``: ``true`` replaces ``$$pipeline_run_id_filter`` with
   ``pipeline_run_id = <id>``, or ``1=1`` on a FULL refresh.
@@ -48,7 +48,7 @@ from sqlglot import exp
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import sql_script
-from etl_craft.core.enums import OffsetType, SqlAction
+from etl_craft.core.enums import WITHOUT_SELECT, OffsetType, SqlAction
 from etl_craft.core.errors import MetadataError, SqlGuardError
 from etl_craft.core.text import (
     LINEAGE_RUN_DATE,
@@ -146,7 +146,7 @@ class RejectLimit:
 class SqlTask:
     """A SQL task's checked definition.
 
-    ``select_sql`` is the SELECT with its tokens replaced, or ``None`` for ``DROP_TABLE``;
+    ``select_sql`` is the SELECT with its tokens replaced, or ``None`` for ``WITHOUT_SELECT``;
     ``source`` names where it came from, for messages.
     """
 
@@ -180,6 +180,21 @@ def read_sql_task(context: TaskContext, stored: StoredOffset | None = None) -> S
         raise
 
 
+def _refuse_select(params: Mapping[str, str], action: str) -> None:
+    """Refuse a SELECT on an action that takes none, naming the parameter to remove."""
+    names = ("SELECT_QUERY", "SCRIPT_FILE", "WATERMARK_SOURCE_PIPELINES")
+    if given := [name for name in names if params.get(name)]:
+        shape = (
+            "; it creates the table from the target's columns in columns.csv"
+            if action == SqlAction.SETUP_TABLE
+            else ""
+        )
+        raise SqlGuardError(
+            f"SQL_ACTION={action} takes no SELECT, but {given[0]} is set{shape}; remove "
+            f"{given[0]} from this task"
+        )
+
+
 def _read_sql_task(context: TaskContext, stored: StoredOffset | None = None) -> SqlTask:
     """Read and check the SQL task's parameters; ``SqlGuardError`` or ``MetadataError`` if wrong."""
     params = context.task_params
@@ -199,10 +214,8 @@ def _read_sql_task(context: TaskContext, stored: StoredOffset | None = None) -> 
         _refuse_view_storage(params)
 
     select_sql, source = None, "none"
-    if action == SqlAction.DROP_TABLE:
-        names = ("SELECT_QUERY", "SCRIPT_FILE", "WATERMARK_SOURCE_PIPELINES")
-        if given := [name for name in names if params.get(name)]:
-            raise SqlGuardError(f"SQL_ACTION=DROP_TABLE takes no SELECT, but {given[0]} is set")
+    if action in WITHOUT_SELECT:
+        _refuse_select(params, action)
     else:
         select_sql, source = resolve_select(
             context.config,
@@ -254,7 +267,7 @@ def _read_sql_task(context: TaskContext, stored: StoredOffset | None = None) -> 
         reject_limit=reject_limit,
         skip_rejects_over_limit=flags["SKIP_REJECTS_OVER_LIMIT"],
         watermark=watermark,
-        bounded=action != SqlAction.DROP_TABLE and bounded_definition(context.config, params),
+        bounded=action not in WITHOUT_SELECT and bounded_definition(context.config, params),
     )
 
 

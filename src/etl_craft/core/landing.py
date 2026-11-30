@@ -13,6 +13,9 @@ class LandingContract:
     columns: tuple[tuple[str, str], ...]
 
 
+DeclaredColumn = tuple[str, str, str | None]
+"""A contract column: its name, declared type and ``IS_NULLABLE`` (None when undeclared)."""
+
 current_item: ContextVar[tuple[int, str] | None] = ContextVar("landing_item", default=None)
 
 

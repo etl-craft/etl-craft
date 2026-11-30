@@ -57,7 +57,7 @@ Missing files and rows remain untouched. See the [multi-project layout and CI ex
 
 | Command | Does |
 |---|---|
-| `etl-craft config export` | writes the Engine DB's rows as config files: the starting point for a project whose pipelines are in the Engine DB already. It refuses to overwrite files there unless given `--force`. It also seeds [source definitions](lineage.md#source-definitions-and-stars) from existing warehouse tables. With `--as-of`, it writes the rows as they stood at a moment instead (see [Configuration as of a moment](#configuration-as-of-a-moment)) |
+| `etl-craft config export` | writes the Engine DB's rows as config files: the starting point for a project whose pipelines are in the Engine DB already. It refuses to overwrite files there unless given `--force`. It also seeds [source definitions](lineage.md#source-definitions-and-stars) from existing warehouse tables, and the business columns of each existing `SETUP_TABLE` target that has no contract yet. With `--as-of`, it writes the rows as they stood at a moment instead (see [Configuration as of a moment](#configuration-as-of-a-moment)) |
 | `etl-craft config plan` | shows what `deploy` would change and runs [`validate`](validating.md) on the result, then rolls it all back. Exits 1 when `validate` fails |
 | `etl-craft deploy` | makes the changes, in one transaction, unless `validate` fails the result: then it changes nothing and exits 1; then loads seeds and re-parses (see [Deploying](#deploying)) |
 

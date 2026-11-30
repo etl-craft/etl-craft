@@ -10,7 +10,8 @@ settings are rows in `CFG_TASK_PARAMETERS`.
 
 ## The SELECT
 
-Write the SELECT inline, or keep it in a file under the project's `sql_scripts/` folder:
+Write the SELECT inline, or keep it in a file under the project's `sql_scripts/` folder.
+`SETUP_TABLE` and `DROP_TABLE` take no SELECT and refuse one:
 
 | Parameter | Value |
 |---|---|
@@ -223,7 +224,7 @@ there is no catalog. A bare table name is refused. See [Configuration files](con
 | `SQL_ACTION` | What happens | Also needs |
 |---|---|---|
 | `CREATE_TABLE` | replaces the target with the SELECT's rows | — |
-| `SETUP_TABLE` | creates the target, empty, from the SELECT's shape plus the audit columns of the action that writes it, when it does not exist; an existing target is left as it is | `SETUP_FOR` when no task in the pipeline writes the target |
+| `SETUP_TABLE` | creates the target, empty, from its columns in `columns.csv` plus the audit columns of the action that writes it, when it does not exist; an existing target is left as it is | the target's columns in `columns.csv`; no SELECT; `SETUP_FOR` when no task in the pipeline writes the target |
 | `OVERWRITE_TABLE` | replaces the target's rows from the SELECT | an existing target |
 | `APPEND_TABLE` | replaces this task run's previous batch, then inserts the SELECT's rows, without comparing the shapes | an existing target |
 | `SCD1_MERGE` | updates changed rows in place, by merge key, and inserts new keys | an existing target, `MERGE_KEY`, `MERGE_COMPARE_COLUMNS` |
@@ -291,7 +292,16 @@ its writers, or create the table yourself with the columns below.
 `TARGET_OBJECT` that write rows to it. It fails when they write with actions that need different
 audit columns, such as an `SCD1_MERGE` and an `APPEND_TABLE` on one table, and when none writes
 it, as when another pipeline or a script fills the table: then set `SETUP_FOR` to the writing
-action. Its SELECT only gives the shape; `SELECT ... WHERE 1 = 0` is fine.
+action.
+
+`SETUP_TABLE` builds the table only from its contract, the target's active rows in
+`columns.csv`: in `COLUMN_POSITION` order, each with its `DATA_TYPE`, and `NOT NULL` where
+`IS_NULLABLE` is `N`. Then come `PIPELINE_RUN_ID`, the writing action's audit columns and
+`ROW_ID`, which etl-craft adds itself. It fails before any DDL, naming the target and the fix,
+when the target has no contract, or when the contract lists a column etl-craft adds (such as
+`PIPELINE_RUN_ID` or `CREATED_BY`); `etl-craft validate` reports both too. To adopt an existing
+table, `etl-craft config export` writes the business columns of each `SETUP_TABLE` target that
+exists and has no contract yet.
 
 `MERGE_KEY` and `MERGE_COMPARE_COLUMNS` are column lists separated by `|`, such as
 `customer_id|region`. Each list must name each column once: `customer_id|CUSTOMER_ID` is a

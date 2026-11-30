@@ -65,10 +65,10 @@
     },
     "SETUP_TABLE": {
       "engine_connections": 0,
-      "engine_statements": 5,
+      "engine_statements": 6,
       "engine_transactions": 5,
       "warehouse_connections": 1,
-      "warehouse_statements": 3
+      "warehouse_statements": 2
     }
   },
   "duckdb_iceberg": {
@@ -123,10 +123,10 @@
     },
     "SETUP_TABLE": {
       "engine_connections": 0,
-      "engine_statements": 5,
+      "engine_statements": 6,
       "engine_transactions": 5,
       "warehouse_connections": 1,
-      "warehouse_statements": 5
+      "warehouse_statements": 3
     }
   },
   "pipeline_capabilities": {
@@ -224,10 +224,10 @@
     },
     "SETUP_TABLE": {
       "engine_connections": 0,
-      "engine_statements": 5,
+      "engine_statements": 6,
       "engine_transactions": 5,
       "warehouse_connections": 1,
-      "warehouse_statements": 3
+      "warehouse_statements": 2
     }
   },
   "project_history": {
@@ -301,10 +301,10 @@
     },
     "SETUP_TABLE": {
       "engine_connections": 0,
-      "engine_statements": 5,
+      "engine_statements": 6,
       "engine_transactions": 5,
       "warehouse_connections": 1,
-      "warehouse_statements": 5
+      "warehouse_statements": 2
     }
   }
 }

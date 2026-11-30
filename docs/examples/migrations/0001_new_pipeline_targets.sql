@@ -10,6 +10,18 @@ WHERE NOT EXISTS (SELECT 1 FROM CFG_TABLES o WHERE o.PROJECT_ID = (SELECT PROJEC
     AND o.CATALOG_NAME IS NULL
     AND o.SCHEMA_NAME=v.SCHEMA_NAME AND o.TABLE_NAME=v.TABLE_NAME);
 
+-- The contract SETUP_TABLE creates sales.orders_uk from: its business columns in order, with
+-- their types, nullability and documentation. etl-craft adds the audit columns itself.
+INSERT INTO CFG_COLUMNS (TABLE_ID, COLUMN_NAME, DATA_TYPE, COLUMN_POSITION, IS_NULLABLE, DOCUMENTATION)
+SELECT t.TABLE_ID, v.column1, v.column2, v.column3, v.column4, v.column5
+FROM (VALUES
+    ('order_id', 'BIGINT', 1, 'N', 'The shop''s order number.'),
+    ('order_date', 'DATE', 2, 'N', NULL),
+    ('amount', 'DECIMAL(12,2)', 3, NULL, 'Order total, in the region''s currency.')
+) v
+LEFT JOIN CFG_TABLES t ON t.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
+    AND t.CATALOG_NAME IS NULL AND t.SCHEMA_NAME = 'sales' AND t.TABLE_NAME = 'orders_uk';
+
 -- A new pipeline, with rows in every table a pipeline uses. SALES_DAILY fetches the day's UK
 -- orders, loads and checks them, emails on-call when a step fails, and emails the team when it
 -- ends.
@@ -75,7 +87,6 @@ FROM (VALUES
     ('SALES_DAILY', 'fetch_orders', 'RETRY_DELAY_SECONDS', '300'),
     ('SALES_DAILY', 'fetch_orders', 'TASK_TIMEOUT_SECONDS', '1800'),
     ('SALES_DAILY', 'setup_orders', 'SQL_ACTION', 'SETUP_TABLE'),
-    ('SALES_DAILY', 'setup_orders', 'SCRIPT_FILE', 'sql_scripts/sales/orders_uk.sql'),
     ('SALES_DAILY', 'load_orders', 'SQL_ACTION', 'APPEND_TABLE'),
     ('SALES_DAILY', 'load_orders', 'SCRIPT_FILE', 'sql_scripts/sales/orders_uk.sql'),
     ('SALES_DAILY', 'load_orders', 'DOCUMENTATION', 'Appends the day''s orders to the region''s table.'),

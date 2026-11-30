@@ -31,7 +31,8 @@ def test_action_round_trip_budgets(sql_world):
 
     shape = "SELECT 1 AS id, CAST('a' AS VARCHAR(20)) AS name"
     assert run("create", "CREATE_TABLE", "created", SELECT_QUERY=shape).insert_count == 1
-    run("setup", "SETUP_TABLE", "merged", SELECT_QUERY=shape, SETUP_FOR="SCD1_MERGE")
+    w.declare("merged", shape)
+    run("setup", "SETUP_TABLE", "merged", SETUP_FOR="SCD1_MERGE")
     w.setup("replaced", shape, "OVERWRITE_TABLE")
     assert run("overwrite", "OVERWRITE_TABLE", "replaced", SELECT_QUERY=shape).insert_count == 1
     w.setup("appended", shape, "APPEND_TABLE")
@@ -177,12 +178,11 @@ def test_query_description_is_exact_or_defers_to_ctas(sql_world):
     w.execute(f"CREATE TABLE {source} (name VARCHAR(20) COLLATE {collation})")
     w.execute(f"INSERT INTO {source} VALUES ('Ann')")
     select = f"SELECT name FROM {source}"
-    for action in ("CREATE_TABLE", "SETUP_TABLE"):
+    # SETUP_TABLE builds from the contract's declared types, so only CREATE_TABLE carries a
+    # source column's collation.
+    for action in ("CREATE_TABLE",):
         target = action.lower()
-        options = {"SETUP_FOR": "APPEND_TABLE"} if action == "SETUP_TABLE" else {}
-        w.run(target, SQL_ACTION=action, TARGET_OBJECT=target, SELECT_QUERY=select, **options)
-        if action == "SETUP_TABLE":
-            w.execute(f"INSERT INTO {w.name(target)} (name, row_id) VALUES ('Ann', 1)")
+        w.run(target, SQL_ACTION=action, TARGET_OBJECT=target, SELECT_QUERY=select)
         with w.warehouse.connect() as conn:
             if w.kind == "postgres":
                 actual = conn.execute(
