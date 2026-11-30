@@ -98,7 +98,7 @@ own log under `logs/`.
 
 A failed run names its exact identity and the next commands on stderr:
 
-```text
+```console
 next: etl-craft status --pipeline-code DEMO --run-id 3 shows the failed task; etl-craft run --pipeline-code DEMO --run-id 3 --recover --dry-run --reason REASON previews its recovery
 ```
 
