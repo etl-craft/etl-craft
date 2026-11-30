@@ -96,7 +96,6 @@ def test_every_example_applies_in_order_and_validates(metadata_project):
         ("load_orders", "SCRIPT_FILE", "sql_scripts/sales/orders_eu.sql"),
         ("load_orders", "TARGET_OBJECT", "sales.orders_eu"),
         ("on_failure", "ALERT_CHANNEL", "sales_oncall"),
-        ("setup_orders", "SCRIPT_FILE", "sql_scripts/sales/orders_eu.sql"),
         ("setup_orders", "TARGET_OBJECT", "sales.orders_eu"),
     ]
     assert metadata_project.rows(

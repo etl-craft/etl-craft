@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 
-from etl_craft.core.enums import SqlAction
+from etl_craft.core.enums import SqlAction, YesNo
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.faults import fault_point
+from etl_craft.core.landing import DeclaredColumn
 from etl_craft.dialects.warehouse.row_ids import row_number
 from etl_craft.dialects.warehouse.uploads import writer_expression
 from etl_craft.engine.repository.tasks import TargetTask
@@ -16,10 +18,10 @@ from etl_craft.handlers.sql.replacement import cleanup, promote
 from etl_craft.handlers.sql.session import Session
 from etl_craft.handlers.sql.tables import (
     AUDIT_COLUMNS,
+    ENGINE_COLUMNS,
     audit_columns,
     check_column_names,
     create_declared_target,
-    create_target_shape,
     key_row_id,
     refuse_empty,
 )
@@ -96,30 +98,55 @@ def _publish_by_drop(session: Session, select_sql: str, existing: bool) -> None:
 
 
 def setup_table(session: Session, action: ActionContext) -> HandlerResult:
-    """Create the target, empty, when it does not exist; leave an existing one alone.
+    """Create the target, empty, from its contract when it does not exist; leave one that does.
 
-    Its columns are the SELECT's, then ``PIPELINE_RUN_ID``, the audit columns of the action
-    that writes it and ``ROW_ID``. That action is ``SETUP_FOR`` when set, else the one the
+    Its columns are the target's active ``columns.csv`` rows in ``COLUMN_POSITION`` order, with
+    their declared types and ``IS_NULLABLE``, then ``PIPELINE_RUN_ID``, the audit columns of the
+    action that writes it and ``ROW_ID``. That action is ``SETUP_FOR`` when set, else the one the
     pipeline's other tasks on the target write with.
     """
     if session.target_columns():
         logger.info("%s exists; SETUP_TABLE leaves it as it is", session.target)
         return HandlerResult(source_count=0, target_count=0, insert_count=0)
     assert action.state is not None
-    others = list(action.state.peers)
-    writer = writer_action(action.task.setup_for, others, action.task.target_object)
-    business = None if action.staged is not None else session.describe_select(action.select_sql)
-    if business is not None:
-        check_column_names(session, [name for name, _ in business])
-        create_declared_target(session, business, audit_columns(session, writer))
-    else:
-        stage = action.build_stage(session, empty=True)
-        create_target_shape(session, stage, audit_columns(session, writer))
-        session.drop(stage)
+    writer = writer_action(action.task.setup_for, list(action.state.peers), session.target)
+    business = contract_columns(session, action.state.declared)
+    create_declared_target(session, business, audit_columns(session, writer))
     if writer in {SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE}:
         session.publish_hash_version = 2
-    logger.info("created %s with the audit columns of %s", session.target, writer)
+    logger.info("created %s from its contract with the audit columns of %s", session.target, writer)
     return HandlerResult(source_count=0, target_count=0, insert_count=0)
+
+
+def contract_columns(
+    session: Session, declared: tuple[DeclaredColumn, ...]
+) -> list[tuple[str, str]]:
+    """Return the contract's business columns as (name, type), refusing what cannot be built."""
+    if problem := contract_problem(session.target, declared):
+        raise SqlGuardError(f"SETUP_TABLE {session.target}: {problem}")
+    check_column_names(session, [name for name, _, _ in declared], contract=True)
+    return [
+        (name, f"{kind} NOT NULL" if nullable == YesNo.NO else kind)
+        for name, kind, nullable in declared
+    ]
+
+
+def contract_problem(target: str, declared: Sequence[DeclaredColumn]) -> str | None:
+    """Say why ``declared`` cannot build ``target``, or None: none declared, or managed ones."""
+    if not declared:
+        return (
+            f"{target} has no active columns in columns.csv, and SETUP_TABLE creates tables only "
+            "from their contract; declare its columns in columns.csv (COLUMN_NAME, DATA_TYPE, "
+            "COLUMN_POSITION) and deploy"
+        )
+    managed = [name for name, _, _ in declared if name.lower() in ENGINE_COLUMNS]
+    if managed:
+        return (
+            f"columns.csv declares {', '.join(managed)} for {target}, which etl-craft adds itself "
+            "from the writing action (SETUP_FOR); remove those rows, the contract holds business "
+            "columns only"
+        )
+    return None
 
 
 def writer_action(setup_for: str | None, others: list[TargetTask], target: str) -> str:

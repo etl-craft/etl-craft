@@ -156,12 +156,9 @@ def test_ordinary_upload_rows_retain_ids_and_stamp_declared_actors(
     try:
         source = "SELECT 1 AS id, CAST(10 AS BIGINT) AS upload_id"
         uploads = (UploadWriter(10, "alice"), UploadWriter(11, "bob"))
+        w.declare(target, source)
         setup = w.task(
-            "upload_setup",
-            SQL_ACTION="SETUP_TABLE",
-            SETUP_FOR=action,
-            TARGET_OBJECT=target,
-            SELECT_QUERY=source,
+            "upload_setup", SQL_ACTION="SETUP_TABLE", SETUP_FOR=action, TARGET_OBJECT=target
         )
         sql.run(replace(setup, uploads=uploads) if declared_actors else setup, w.engine_db)
         context = w.task(
@@ -250,12 +247,9 @@ def test_two_uploads_retain_identity_until_their_merges_stamp_ods(sql_world):
             ("ods_uploads", "SCD1_MERGE"),
         ]:
             target = layer + "_" + suffix
+            w.declare(target, shape)
             setup = w.task(
-                "setup_" + layer,
-                SQL_ACTION="SETUP_TABLE",
-                SETUP_FOR=action,
-                TARGET_OBJECT=target,
-                SELECT_QUERY=shape,
+                "setup_" + layer, SQL_ACTION="SETUP_TABLE", SETUP_FOR=action, TARGET_OBJECT=target
             )
             sql.run(setup, w.engine_db)
             params = (

@@ -28,7 +28,7 @@ from etl_craft.services.operations.deploy import DeployInput
 from etl_craft.services.operations.serialization import encode
 from etl_craft.services.operations.tokens import TokenCreate
 from fixtures.agents import resources
-from fixtures.metadata import add_pipeline, add_task
+from fixtures.metadata import add_pipeline, add_source_column, add_task
 
 pytestmark = pytest.mark.parametrize(
     "empty_engine_db",
@@ -2794,8 +2794,9 @@ def test_project_two_agent_setup_and_merge_keep_contracts_isolated(agent_scene, 
                 SQL_ACTION="SETUP_TABLE",
                 TARGET_OBJECT="main.people",
                 SETUP_FOR="SCD1_MERGE",
-                SELECT_QUERY="SELECT 1 AS id, 'Ann' AS name",
             )
+            add_source_column(conn, "main.people", "id", "INTEGER", 1)
+            add_source_column(conn, "main.people", "name", "VARCHAR", 2)
             merge = add_task(
                 conn,
                 pipeline,

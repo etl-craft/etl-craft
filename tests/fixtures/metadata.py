@@ -197,13 +197,15 @@ def upstream_run(conn, pipeline_id, task_statuses, status="SUCCESS"):
 def add_table(conn, table):
     """Declare a column under one scoped table contract."""
     from etl_craft.engine.repository.normalization import object_identity
+    from etl_craft.engine.repository.pipelines import current_project_id, has_selected_project
 
     catalog, schema, name = object_identity(table, None, None)
-    params = {"catalog": catalog, "schema": schema, "table": name}
+    project = current_project_id("test table") if has_selected_project() else 1
+    params = {"catalog": catalog, "schema": schema, "table": name, "project": project}
     table_id = conn.execute(
         text(
             "SELECT TABLE_ID AS table_id FROM CFG_TABLES WHERE SCHEMA_NAME=:schema "
-            "AND TABLE_NAME=:table AND (CATALOG_NAME=:catalog OR "
+            "AND TABLE_NAME=:table AND PROJECT_ID=:project AND (CATALOG_NAME=:catalog OR "
             "(CATALOG_NAME IS NULL AND :catalog IS NULL))"
         ),
         params,
@@ -211,8 +213,8 @@ def add_table(conn, table):
     if table_id is None:
         table_id = conn.execute(
             text(
-                "INSERT INTO CFG_TABLES (CATALOG_NAME, SCHEMA_NAME, TABLE_NAME) "
-                "VALUES (:catalog, :schema, :table) RETURNING TABLE_ID AS table_id"
+                "INSERT INTO CFG_TABLES (CATALOG_NAME, SCHEMA_NAME, TABLE_NAME, PROJECT_ID) "
+                "VALUES (:catalog, :schema, :table, :project) RETURNING TABLE_ID AS table_id"
             ),
             params,
         ).scalar_one()
@@ -220,8 +222,24 @@ def add_table(conn, table):
 
 
 def add_source_column(conn, table, column, data_type, position):
-    """Declare a column under one scoped table contract."""
+    """Declare a column under one scoped table contract; an active one takes the new values."""
     table_id = add_table(conn, table)
+    existing = conn.execute(
+        text(
+            "SELECT COLUMN_ID AS column_id FROM CFG_COLUMNS WHERE TABLE_ID=:table_id "
+            "AND lower(COLUMN_NAME)=lower(:column) AND ACTIVE_FLAG='Y'"
+        ),
+        {"table_id": table_id, "column": column},
+    ).scalar_one_or_none()
+    if existing is not None:
+        conn.execute(
+            text(
+                "UPDATE CFG_COLUMNS SET DATA_TYPE=:type, COLUMN_POSITION=:position "
+                "WHERE COLUMN_ID=:id"
+            ),
+            {"type": data_type, "position": position, "id": existing},
+        )
+        return existing
     return conn.execute(
         text(
             "INSERT INTO CFG_COLUMNS (TABLE_ID, COLUMN_NAME, DATA_TYPE, COLUMN_POSITION) "

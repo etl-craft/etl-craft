@@ -32,11 +32,11 @@ class ActionContext:
 
     @property
     def select_sql(self) -> str:
-        """The task's SELECT; every action but ``DROP_TABLE`` has one."""
+        """The task's SELECT; every action but those in ``WITHOUT_SELECT`` has one."""
         assert self.task.select_sql is not None
         return self.task.select_sql
 
-    def build_stage(self, session: Session, *, empty: bool = False) -> str:
+    def build_stage(self, session: Session) -> str:
         """Stage the SELECT once and record its watermark before any target mutation."""
         if self.staged is not None:
             return self.staged
@@ -45,7 +45,7 @@ class ActionContext:
             and self.task.reject_limit is None
             and session.protection is None
         )
-        stage = build_stage(session, self.select_sql, empty=empty, immutable=immutable)
+        stage = build_stage(session, self.select_sql, immutable=immutable)
         self.check_uploads(session, stage)
         if self.task.watermark is not None:
             record_range(session, stage, self.task.watermark, self.context, self.store)

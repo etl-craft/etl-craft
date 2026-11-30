@@ -222,7 +222,7 @@ item's text, or work done early under another item.
 | S7.BH Queue aging | Done | #494 | Attempts queued 30 minutes or more are claimed first, oldest first, by local runs and agents; explain and Waiting show it |
 | S7.BI Run statistics in alerts | Done | #493 | Alert tokens, the built-in body and email, templates and webhook payloads carry the run's duration, task outcomes and row counts |
 | S7.BJ Table and column documentation | Done | #495 | `DOCUMENTATION` on `tables.csv` and `columns.csv`; catalog table pages show it, labelled warehouse comments, and the live DDL |
-| S7.BK SETUP_TABLE from the table contract | Planned | | Before 0.9.0. SETUP_TABLE creates the target from `tables.csv` and `columns.csv`, never from the SELECT's shape |
+| S7.BK SETUP_TABLE from the table contract | Done | #497 | SETUP_TABLE builds its target from `columns.csv`, refuses a SELECT, a missing contract and engine columns; export seeds existing targets |
 | S7.BL Inactive writers and the contract comparison | Planned | | A deactivated writer no longer turns off the catalog's contract comparison |
 | S7.BM Quality baseline to zero | Planned | | Refactors that bring every quality score to zero, apart from named process boundaries |
 | S7.BN Readable query catalog | Planned | | Every Engine DB query file formatted to 100 columns, whitespace-only, and kept that way |
@@ -379,6 +379,21 @@ item's text, or work done early under another item.
   drift count: a deactivated CREATE_TABLE writer still turns off the contract comparison. The
   Snowflake Iceberg run's second try was refused an external volume privilege after the DDL
   check had passed.
+
+- **S7.BK Choices that differ from the item text.** Owner, 2026-11-30, on the design note:
+  `SETUP_TABLE` refuses `SELECT_QUERY` and `SCRIPT_FILE`; a contract column etl-craft adds
+  (`PIPELINE_RUN_ID`, `ROW_ID`, audit columns) is refused, not skipped; `config export` seeds
+  the business columns of an existing `SETUP_TABLE` target that has no contract, and never
+  rewrites one that has. The contract reaches agents in the task state from the run's admitted
+  snapshot, as Python landing's does. Contract names are checked as plain identifiers but not
+  for case, since they are written unquoted. Declared DDL on Trino and Snowflake Iceberg now
+  carries the same storage settings as `CREATE TABLE ... AS`, which the old setup path used
+  there.
+- **S7.BK Acceptance availability.** Databricks: all six cloud SQL tests passed. Snowflake
+  native passed. Snowflake Iceberg on the test external volume: `every_action` and
+  `scd_lifecycle` passed; `table_formats` passed its SETUP_TABLE steps and stopped where it
+  replaces a CREATE_TABLE target at its own customer `BASE_LOCATION`, which etl-craft refuses
+  by design. Snowflake-managed Iceberg storage is not authorized for the test role.
 
 #### Before the 0.9.0 release PR
 

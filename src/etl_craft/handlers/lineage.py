@@ -30,7 +30,7 @@ from sqlglot.schema import MappingSchema
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import sql_script
 from etl_craft.config.targets import active_catalog
-from etl_craft.core.enums import Handler, RefreshType, SqlAction
+from etl_craft.core.enums import WITHOUT_SELECT, Handler, RefreshType, SqlAction
 from etl_craft.core.errors import EtlCraftError, LockTimeoutError, MetadataError
 from etl_craft.core.text import sha256_hex, split_statements
 from etl_craft.engine.locks import LINEAGE
@@ -304,7 +304,7 @@ def _ordered_tasks(
     for ref, params in tasks:
         action = (params.get("SQL_ACTION") or "").upper()
         target = (params.get("TARGET_OBJECT") or "").strip()
-        if target and action not in (SqlAction.DROP_TABLE, SqlAction.DELETE_ROWS):
+        if target and action not in (*WITHOUT_SELECT, SqlAction.DELETE_ROWS):
             writers.setdefault(table_name(target.split("."), catalog), set()).add(ref.task_id)
         try:
             sql, _ = resolve_select(
@@ -397,7 +397,7 @@ def _collect(
     results: list[TaskLineage] = []
     for ref, params in ordered:
         name = f"{ref.pipeline_code}.{ref.task_code}"
-        if (params.get("SQL_ACTION") or "").upper() == SqlAction.DROP_TABLE:
+        if (params.get("SQL_ACTION") or "").upper() in WITHOUT_SELECT:
             continue
         keys[ref.task_id] = None
         target = (params.get("TARGET_OBJECT") or "").strip()

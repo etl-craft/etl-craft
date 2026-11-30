@@ -24,6 +24,41 @@ SELECT DISTINCT v.SCHEMA_NAME,v.TABLE_NAME FROM task_targets v
 WHERE NOT EXISTS (SELECT 1 FROM CFG_TABLES o WHERE o.CATALOG_NAME IS NULL
     AND o.SCHEMA_NAME=v.SCHEMA_NAME AND o.TABLE_NAME=v.TABLE_NAME);
 
+-- The contracts SETUP_TABLE creates its targets from: business columns in order, with their
+-- types. etl-craft adds PIPELINE_RUN_ID, the writing action's audit columns and ROW_ID itself.
+INSERT INTO CFG_COLUMNS (TABLE_ID,COLUMN_NAME,DATA_TYPE,COLUMN_POSITION)
+SELECT t.TABLE_ID,v.column3,v.column4,v.column5
+FROM (VALUES
+    ('prs','alpha_interactions','interaction_id','BIGINT',1),
+    ('prs','alpha_interactions','agent_code','VARCHAR',2),
+    ('prs','alpha_interactions','support_area','VARCHAR',3),
+    ('prs','alpha_interactions','contact_date','DATE',4),
+    ('prs','alpha_interactions','status','VARCHAR',5),
+    ('prs','alpha_interactions','handle_seconds','INTEGER',6),
+    ('prs','alpha_interactions','rating','INTEGER',7),
+    ('prs','alpha_interactions','parsed_by','BIGINT',8),
+    ('prs','beta_interactions','interaction_id','BIGINT',1),
+    ('prs','beta_interactions','agent_code','VARCHAR',2),
+    ('prs','beta_interactions','support_area','VARCHAR',3),
+    ('prs','beta_interactions','contact_date','DATE',4),
+    ('prs','beta_interactions','status','VARCHAR',5),
+    ('prs','beta_interactions','handle_seconds','INTEGER',6),
+    ('prs','beta_interactions','rating','INTEGER',7),
+    ('prs','beta_interactions','parsed_by','BIGINT',8),
+    ('cdc','agent_history','agent_code','VARCHAR',1),
+    ('cdc','agent_history','team','VARCHAR',2),
+    ('dm','support_fact','fact_key','VARCHAR',1),
+    ('dm','support_fact','source_system','VARCHAR',2),
+    ('dm','support_fact','record_id','BIGINT',3),
+    ('dm','support_fact','agent_code','VARCHAR',4),
+    ('dm','support_fact','team','VARCHAR',5),
+    ('dm','support_fact','area_name','VARCHAR',6),
+    ('dm','support_fact','interaction_date','DATE',7),
+    ('dm','support_fact','handle_seconds','INTEGER',8),
+    ('dm','support_fact','rating','INTEGER',9)
+) v
+LEFT JOIN CFG_TABLES t ON t.CATALOG_NAME IS NULL AND t.SCHEMA_NAME=v.column1 AND t.TABLE_NAME=v.column2;
+
 -- The Small package demo's pipelines, tasks, dependencies and business rules, as CFG_ rows.
 --
 -- Load it into an Engine DB that `etl-craft setup` created. It runs as written on SQLite and on
@@ -111,7 +146,6 @@ FROM (VALUES
     ('SOURCE_A', 'land', 'LINEAGE_SOURCE', 'client_alpha.support_interactions'),
     ('SOURCE_A', 'land', 'DOCUMENTATION', 'Lands the interactions Client Alpha''s desk exported since the last one loaded, every field as text.'),
     ('SOURCE_A', 'setup_prs', 'SQL_ACTION', 'SETUP_TABLE'),
-    ('SOURCE_A', 'setup_prs', 'SELECT_QUERY', 'SELECT CAST(a.interaction_id AS BIGINT) AS interaction_id, a.agent_code, a.support_area, CAST(a.contact_date AS DATE) AS contact_date, a.status, CAST(a.duration_seconds AS INTEGER) AS handle_seconds, CAST(a.rating AS INTEGER) AS rating, CAST(0 AS BIGINT) AS parsed_by FROM lnd.client_alpha a WHERE 1 = 0'),
     ('SOURCE_A', 'parse', 'SQL_ACTION', 'APPEND_TABLE'),
     ('SOURCE_A', 'parse', 'SCRIPT_FILE', 'sql_scripts/prs_alpha.sql'),
     ('SOURCE_A', 'parse', 'PIPELINE_RUN_ID_SUBSTITUTION', 'true'),
@@ -125,7 +159,6 @@ FROM (VALUES
     ('SOURCE_B', 'land', 'INPUT_PARAMS', '{"rows": 1}'),
     ('SOURCE_B', 'land', 'LINEAGE_SOURCE', 'client_beta.events'),
     ('SOURCE_B', 'setup_prs', 'SQL_ACTION', 'SETUP_TABLE'),
-    ('SOURCE_B', 'setup_prs', 'SELECT_QUERY', 'SELECT b.support_identifier AS interaction_id, b.agent AS agent_code, b.regarding AS support_area, CAST(b.event_time AS DATE) AS contact_date, b.status, CAST(b.handle_time AS INTEGER) AS handle_seconds, CAST(b.score AS INTEGER) AS rating, CAST(0 AS BIGINT) AS parsed_by FROM lnd.client_beta b WHERE 1 = 0'),
     ('SOURCE_B', 'parse', 'SQL_ACTION', 'APPEND_TABLE'),
     ('SOURCE_B', 'parse', 'SCRIPT_FILE', 'sql_scripts/prs_beta.sql'),
     ('SOURCE_B', 'parse', 'PIPELINE_RUN_ID_SUBSTITUTION', 'true'),
@@ -150,7 +183,6 @@ FROM (VALUES
     ('DEMO', 'retire_agents', 'SELECT_QUERY', 'SELECT agent_code FROM lnd.agents WHERE left_company = ''Y'''),
     ('DEMO', 'retire_agents', 'MERGE_KEY', 'agent_code'),
     ('DEMO', 'setup_agent_history', 'SQL_ACTION', 'SETUP_TABLE'),
-    ('DEMO', 'setup_agent_history', 'SELECT_QUERY', 'SELECT agent_code, team FROM lnd.agents'),
     ('DEMO', 'agent_history', 'SQL_ACTION', 'SCD2_MERGE'),
     ('DEMO', 'agent_history', 'SELECT_QUERY', 'SELECT agent_code, team FROM lnd.agents'),
     ('DEMO', 'agent_history', 'MERGE_KEY', 'agent_code'),
@@ -159,7 +191,6 @@ FROM (VALUES
     ('DEMO', 'interactions', 'SQL_ACTION', 'CREATE_TABLE'),
     ('DEMO', 'interactions', 'SCRIPT_FILE', 'sql_scripts/pre_dm_interactions.sql'),
     ('DEMO', 'setup_fact', 'SQL_ACTION', 'SETUP_TABLE'),
-    ('DEMO', 'setup_fact', 'SCRIPT_FILE', 'sql_scripts/support_fact.sql'),
     ('DEMO', 'fact', 'SQL_ACTION', 'OVERWRITE_TABLE'),
     ('DEMO', 'fact', 'SCRIPT_FILE', 'sql_scripts/support_fact.sql'),
     ('DEMO', 'fact', 'DOCUMENTATION', 'One row per interaction, from every client, with the agent''s team and the support area''s name.'),

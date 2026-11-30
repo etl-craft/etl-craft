@@ -222,7 +222,6 @@ def test_columns_the_engine_adds_to_a_written_table_trace_for_its_readers(engine
             SQL_ACTION="SETUP_TABLE",
             SETUP_FOR="SCD1_MERGE",
             TARGET_OBJECT="ods.people",
-            SELECT_QUERY="SELECT id, name FROM raw.people",
         )
         add_task(
             conn,

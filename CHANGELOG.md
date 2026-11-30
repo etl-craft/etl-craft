@@ -6,6 +6,17 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- `SETUP_TABLE` creates its target from the table's contract, never from a SELECT: the target's
+  active `columns.csv` rows in `COLUMN_POSITION` order, with their `DATA_TYPE` and `NOT NULL`
+  where `IS_NULLABLE` is `N`, then `PIPELINE_RUN_ID`, the writing action's audit columns and
+  `ROW_ID`. **Breaking:** a `SETUP_TABLE` task with `SELECT_QUERY` or `SCRIPT_FILE` is refused;
+  remove the parameter and declare the target's columns in `columns.csv`. A target without a
+  contract, or a contract listing a column etl-craft adds (such as `PIPELINE_RUN_ID` or
+  `CREATED_BY`), fails before any DDL, and `validate` reports both. `etl-craft config export`
+  writes the business columns of each existing `SETUP_TABLE` target that has no contract yet.
+  Iceberg targets on Trino and Snowflake are created with their storage settings, as
+  `CREATE_TABLE` creates them. The demo and the example config declare their set-up tables.
+
 - Tables and columns carry their own documentation: `DOCUMENTATION` in `tables.csv` and
   `columns.csv` (`CFG_TABLES.DOCUMENTATION`, `CFG_COLUMNS.DOCUMENTATION`), deployed, exported and
   kept in the tables' history. The catalog's table pages show it, or the warehouse's comment

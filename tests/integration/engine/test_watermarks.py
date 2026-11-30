@@ -21,7 +21,7 @@ from etl_craft.execution.interventions import reset_watermark
 from etl_craft.services.operations.context import OperationContext
 from fixtures.actions import act
 from fixtures.auth import service_token
-from fixtures.metadata import add_pipeline, add_task
+from fixtures.metadata import add_pipeline, add_source_column, add_task
 
 
 @pytest.fixture
@@ -263,9 +263,9 @@ def test_real_task_processes_commit_each_sql_watermark(metadata_project):
             "SQL",
             SQL_ACTION="SETUP_TABLE",
             TARGET_OBJECT="s.events",
-            SELECT_QUERY="SELECT id FROM s.feed",
             SETUP_FOR="APPEND_TABLE",
         )
+        add_source_column(conn, "s.events", "id", "BIGINT", 1)
         task = add_task(
             conn,
             pipeline,

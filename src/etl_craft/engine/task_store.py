@@ -18,7 +18,7 @@ from etl_craft.core.definitions import Definition, using
 from etl_craft.core.enums import BusinessRuleLevel, Handler, RunStatus, SqlAction, YesNo
 from etl_craft.core.errors import HandlerError, StaleTransitionError
 from etl_craft.core.items import ItemRecord, ItemState, ItemStore
-from etl_craft.core.landing import GENERATED_COLUMNS, LandingContract
+from etl_craft.core.landing import GENERATED_COLUMNS, DeclaredColumn, LandingContract
 from etl_craft.core.ownership import ResourceLocker, attempt_holder
 from etl_craft.core.protection import (
     ProtectionCandidates,
@@ -101,6 +101,8 @@ class TaskState:
     contract: TargetState | None = None
     rule_flags: dict[str, tuple[str, ...]] = field(default_factory=dict)
     landing: LandingContract | None = None
+    declared: tuple[DeclaredColumn, ...] = ()
+    """For ``SETUP_TABLE``: the target's active contract columns (name, type, nullable)."""
 
 
 @dataclass(frozen=True)
@@ -442,6 +444,8 @@ class LocalTaskStore:
             with using(self.definition), selected_project(int(project_id)):
                 if sql_action is not None:
                     state = self._sql_state(conn, sql_action)
+                    if sql_action == SqlAction.SETUP_TABLE:
+                        state = replace(state, declared=self._declared(conn, state.target))
                     return (
                         state
                         if sql_action == SqlAction.DROP_TABLE
@@ -456,22 +460,30 @@ class LocalTaskStore:
                     landing=self._landing_contract(conn),
                 )
 
+    def _declared(self, conn: Connection, target: str | None) -> tuple[DeclaredColumn, ...]:
+        """Return the target's active contract columns in position order, from this snapshot."""
+        from etl_craft.engine.repository.source_columns import fetch_source_columns
+
+        catalog = active_catalog(self.config)
+        wanted = (target or "").lower()
+        return tuple(
+            (c.column_name, c.data_type, c.is_nullable)
+            for c in fetch_source_columns(conn)
+            if qualify(c.table_name, catalog).lower() == wanted
+        )
+
     def _landing_contract(self, conn: Connection) -> LandingContract | None:
         """Expose only the declared landing target and active column types of this task."""
-        from etl_craft.engine.repository.source_columns import fetch_source_columns
         from etl_craft.engine.repository.tasks import fetch_task_parameters
 
-        params = fetch_task_parameters(conn, self.identity.task_id)
-        target = params.get("TARGET_OBJECT")
+        target = fetch_task_parameters(conn, self.identity.task_id).get("TARGET_OBJECT")
         if target is None:
             return None
-        catalog = active_catalog(self.config)
-        canonical = qualify(target, catalog)
+        canonical = qualify(target, active_catalog(self.config))
         columns = tuple(
-            (c.column_name, c.data_type)
-            for c in fetch_source_columns(conn)
-            if qualify(c.table_name, catalog).lower() == canonical.lower()
-            and c.column_name.lower() not in GENERATED_COLUMNS
+            (name, kind)
+            for name, kind, _ in self._declared(conn, canonical)
+            if name.lower() not in GENERATED_COLUMNS
         )
         return LandingContract(self.identity.task_id, canonical, columns)
 

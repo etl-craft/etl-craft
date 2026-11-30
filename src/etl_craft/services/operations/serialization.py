@@ -119,6 +119,14 @@ def _decode_collection(
         return {key: _decode(items[1], v, f"{where}.{key}") for key, v in value.items()}
     if not isinstance(value, list):
         raise _unexpected(where, value, "a list")
+    if origin is tuple and Ellipsis not in items:
+        # A fixed-shape tuple has a hint per position.
+        if len(value) != len(items):
+            raise _unexpected(where, value, f"a list of {len(items)} items")
+        return tuple(
+            _decode(hint, v, f"{where}[{i}]")
+            for i, (hint, v) in enumerate(zip(items, value, strict=True))
+        )
     decoded = [_decode(items[0], v, f"{where}[{i}]") for i, v in enumerate(value)]
     return tuple(decoded) if origin is tuple else decoded
 

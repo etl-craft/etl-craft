@@ -171,12 +171,18 @@ class TrinoIcebergWarehouse(WarehouseDialect):
 
         Without it, the catalog places the table under its schema's location.
         """
+        conn.execute(text(f"CREATE TABLE {qualified_name}{self._location(params)} AS {select_sql}"))
+
+    def declared_table_ddl(self, target: str, columns: str, params: Mapping[str, str]) -> str:
+        """Declare an Iceberg table, at ``EXTERNAL_LOCATION`` when one is set."""
+        return f"CREATE TABLE {target} ({columns}){self._location(params)}"
+
+    def _location(self, params: Mapping[str, str]) -> str:
         problem = self.task_storage_problem(params)
         if problem:
             raise SqlGuardError(problem)
         location = (params.get("EXTERNAL_LOCATION") or "").strip()
-        clause = f" WITH (location = '{location}')" if location else ""
-        conn.execute(text(f"CREATE TABLE {qualified_name}{clause} AS {select_sql}"))
+        return f" WITH (location = '{location}')" if location else ""
 
     def task_storage_problem(self, params: Mapping[str, str]) -> str | None:
         """Refuse an ``EXTERNAL_LOCATION`` containing a quote; it is written into the DDL."""

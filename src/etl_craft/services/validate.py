@@ -36,6 +36,7 @@ from etl_craft.core.enums import (
 )
 from etl_craft.core.errors import ConditionError, EtlCraftError
 from etl_craft.core.graph import build_graph
+from etl_craft.core.landing import DeclaredColumn
 from etl_craft.core.placement import ResourceRequest, resource_request
 from etl_craft.core.script_kinds import script_kind
 from etl_craft.core.text import is_metadata_code, qualify
@@ -77,7 +78,7 @@ from etl_craft.handlers.parameters import parameter_problems, pipeline_fail_opti
 from etl_craft.handlers.registry import TaskContext
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.handlers.sql import task_dialect
-from etl_craft.handlers.sql.creation import writer_action
+from etl_craft.handlers.sql.creation import contract_problem, writer_action
 from etl_craft.handlers.sql.spec import WRITERS, SqlTask, read_sql_task
 from etl_craft.handlers.sql.tables import ENGINE_COLUMNS
 from etl_craft.handlers.sql.watermarks import source_pipelines
@@ -96,7 +97,12 @@ from etl_craft.services.lineage import (
 )
 from etl_craft.services.placement import Placement, placement
 from etl_craft.services.seeds import cast_rows, discover
-from etl_craft.services.source_columns import definition_problem, drift, warehouse_columns
+from etl_craft.services.source_columns import (
+    definition_problem,
+    drift,
+    engine_written_tables,
+    warehouse_columns,
+)
 from etl_craft.services.stewardship_checks import graph_problems, sql_problems, validation_problems
 from etl_craft.services.trigger_validation import trigger_definition, trigger_graph_problems
 from etl_craft.warehouse.connection import build_warehouse_engine, open_warehouse
@@ -199,10 +205,10 @@ def environment_findings(
                 open_warehouse(config, LocalLocker(engine, config)) as warehouse,
                 warehouse.connect() as warehouse_conn,
             ):
+                written = engine_written_tables(conn, catalog)
                 for table, columns in grouped.items():
-                    for message in drift(
-                        columns, warehouse_columns(warehouse_conn, config, table), dialect
-                    ):
+                    found = warehouse_columns(warehouse_conn, config, table)
+                    for message in drift(columns, found, dialect, engine_written=table in written):
                         report.fail(f"source {table}", f"schema drift: {message}")
         except (EtlCraftError, SQLAlchemyError) as error:
             report.fail(
@@ -547,8 +553,7 @@ def _sql(conn: Connection, context: TaskContext, data: _Metadata) -> list[str]:
     if problems := _timestamp_definitions(conn, context, spec):
         return problems
     if spec.action == SqlAction.SETUP_TABLE:
-        others = fetch_target_tasks(conn, context.pipeline_id, context.task_id)
-        writer_action(spec.setup_for, others, spec.target_object)
+        return _setup(conn, context, spec)
     if spec.action == SqlAction.CREATE_VIEW:
         if not dialect.views:
             return [
@@ -571,6 +576,24 @@ def _sql(conn: Connection, context: TaskContext, data: _Metadata) -> list[str]:
                 "leave them out, or alias them"
             ]
     return []
+
+
+def _setup(conn: Connection, context: TaskContext, spec: SqlTask) -> list[str]:
+    """Check SETUP_TABLE's writer and that its target's contract can build the table."""
+    others = fetch_target_tasks(conn, context.pipeline_id, context.task_id)
+    writer_action(spec.setup_for, others, spec.target_object)
+    problem = contract_problem(spec.target_object, _declared(conn, context, spec))
+    return [] if problem is None else [problem]
+
+
+def _declared(conn: Connection, context: TaskContext, spec: SqlTask) -> list[DeclaredColumn]:
+    catalog = active_catalog(context.config)
+    target = qualify(spec.target_object, catalog).lower()
+    return [
+        (c.column_name, c.data_type, c.is_nullable)
+        for c in fetch_source_columns(conn)
+        if qualify(c.table_name, catalog).lower() == target
+    ]
 
 
 def _business_rules(conn: Connection, context: TaskContext, data: _Metadata) -> list[str]:

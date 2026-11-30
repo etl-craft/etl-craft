@@ -365,10 +365,10 @@ def test_warehouse_columns_add_types(project, tmp_path):
     assert not catalog.tables["mart.daily"].in_warehouse
 
 
-@pytest.mark.parametrize("action", ["SCD1_MERGE", "SCD2_MERGE", "SETUP_TABLE", "APPEND_TABLE"])
+@pytest.mark.parametrize("action", ["SCD1_MERGE", "SCD2_MERGE", "APPEND_TABLE"])
 def test_catalog_excludes_locked_only_from_merge_targets(project, action):
     engine, config, _ = project
-    params = {"SETUP_FOR": "SCD2_MERGE"} if action == "SETUP_TABLE" else {}
+    params: dict[str, str] = {}
     with engine.begin() as conn:
         pipeline = add_pipeline(conn, "UPLOAD")
         add_task(

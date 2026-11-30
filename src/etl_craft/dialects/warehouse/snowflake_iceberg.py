@@ -81,6 +81,20 @@ class SnowflakeIcebergWarehouse(SnowflakeWarehouse):
         self, conn: Connection, qualified_name: str, select_sql: str, params: Mapping[str, str]
     ) -> None:
         """Run CREATE ICEBERG TABLE, format version 2, on the task's volume or Snowflake's."""
+        conn.execute(
+            text(f"CREATE ICEBERG TABLE {qualified_name} {self._storage(params)}AS {select_sql}")
+        )
+
+    def declared_table_ddl(self, target: str, columns: str, params: Mapping[str, str]) -> str:
+        """Declare an Iceberg table on the task's volume, as CREATE ... AS SELECT does.
+
+        Snowflake's Iceberg tables keep no VARCHAR bound, so declared bounds are dropped.
+        """
+        declared = unbounded_varchar(columns)
+        return f"CREATE ICEBERG TABLE {target} ({declared}) {self._storage(params)}".rstrip()
+
+    def _storage(self, params: Mapping[str, str]) -> str:
+        """Return the volume, version, catalog and base location clauses, checked."""
         problem = self.task_storage_problem(params)
         if problem:
             raise SqlGuardError(problem)
@@ -97,15 +111,11 @@ class SnowflakeIcebergWarehouse(SnowflakeWarehouse):
             if external_volume != SNOWFLAKE_MANAGED_VOLUME
             else ""
         )
-        conn.execute(
-            text(
-                f"CREATE ICEBERG TABLE {qualified_name} "
-                f"EXTERNAL_VOLUME = '{external_volume}' "
-                "ICEBERG_VERSION = 2 "
-                f"CATALOG = '{catalog}' "
-                f"{location_clause}"
-                f"AS {select_sql}"
-            )
+        return (
+            f"EXTERNAL_VOLUME = '{external_volume}' "
+            "ICEBERG_VERSION = 2 "
+            f"CATALOG = '{catalog}' "
+            f"{location_clause}"
         )
 
     def task_storage_problem(self, params: Mapping[str, str]) -> str | None:

@@ -26,7 +26,6 @@ from collections.abc import Sequence
 from etl_craft.core.enums import SqlAction
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.protection import PROTECTION_COLUMNS
-from etl_craft.core.text import as_subquery
 from etl_craft.handlers.sql.session import ROW_ID_COLUMN, Session
 from etl_craft.handlers.sql.upload_controls import is_upload_control
 
@@ -77,18 +76,14 @@ ENGINE_COLUMNS = frozenset(
 _PLAIN_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
-def build_stage(
-    session: Session, select_sql: str, *, empty: bool = False, immutable: bool = False
-) -> str:
+def build_stage(session: Session, select_sql: str, *, immutable: bool = False) -> str:
     """Materialize the SELECT once into this task run's stage table; return its name.
 
-    Every later statement reads the stage, so the SELECT runs exactly once. ``empty`` keeps
-    only its shape. The stage's columns are checked before anything reads it (see
-    ``check_stage_columns``).
+    Every later statement reads the stage, so the SELECT runs exactly once. The stage's columns
+    are checked before anything reads it (see ``check_stage_columns``).
     """
     stage = session.scratch("stage")
-    body = f"SELECT * FROM {as_subquery(select_sql)} etl_src WHERE 1 = 0" if empty else select_sql
-    stage = session.create_scratch(stage, body, step="stage the SELECT", immutable=immutable)
+    stage = session.create_scratch(stage, select_sql, step="stage the SELECT", immutable=immutable)
     check_stage_columns(session, stage)
     return stage
 
@@ -106,15 +101,20 @@ def check_stage_columns(session: Session, stage: str) -> None:
     check_column_names(session, names)
 
 
-def check_column_names(session: Session, names: list[str]) -> None:
-    """Apply the same reserved-name and identifier checks to staged and described columns."""
+def check_column_names(session: Session, names: list[str], *, contract: bool = False) -> None:
+    """Apply the same reserved-name and identifier checks to staged, described and declared columns.
+
+    ``contract`` words the refusal for ``columns.csv`` rather than a SELECT.
+    """
     reserved = [name for name in names if name.lower() in ENGINE_COLUMNS]
     if reserved:
         raise SqlGuardError(
             f"{session.action} {session.target}: the SELECT returns {', '.join(reserved)}, which "
             "etl-craft writes itself; list the columns you need instead of `*`, or alias them"
         )
-    case = session.dialect.identifier_case
+    # Declared names are written unquoted, so the warehouse folds them; only a name the
+    # warehouse returned can be in the wrong case.
+    case = None if contract else session.dialect.identifier_case
     folded = {"lower": str.lower, "upper": str.upper}.get(case or "")
     quoted = [
         name
@@ -122,10 +122,13 @@ def check_column_names(session: Session, names: list[str]) -> None:
         if not _PLAIN_IDENTIFIER.fullmatch(name) or (folded is not None and name != folded(name))
     ]
     if quoted:
+        found = "columns.csv declares" if contract else "the SELECT returns"
+        remedy = "rename each in columns.csv" if contract else "alias each"
+        example = _plain(quoted[0]) if contract else f"AS {_plain(quoted[0])}"
         raise SqlGuardError(
-            f"{session.action} {session.target}: the SELECT returns "
-            f"{', '.join(repr(name) for name in quoted)}, which need(s) quoting; alias each to a "
-            f"plain name, for example `AS {_plain(quoted[0])}`"
+            f"{session.action} {session.target}: {found} "
+            f"{', '.join(repr(name) for name in quoted)}, which need(s) quoting; {remedy} to a "
+            f"plain name, for example `{example}`"
         )
 
 
