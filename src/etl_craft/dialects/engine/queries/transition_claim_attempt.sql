@@ -43,7 +43,8 @@ AND (CAST(:local_slots AS integer) IS NULL OR (SELECT COUNT(*) FROM AUD_TASK_ATT
 AND (CAST(:local_slots AS integer) IS NULL OR (SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS x WHERE x.HOST=:host
  AND x.SLOT_KIND=q.slot_kind AND x.STATUS IN ('CLAIMED','RUNNING'))<
  CASE WHEN q.slot_kind='python' THEN CAST(:python_slots AS integer) ELSE CAST(:warehouse_slots AS integer) END))
-ORDER BY q.priority DESC, q.queued_at, q.attempt_id LIMIT 1)
+ORDER BY CASE WHEN q.queued_at<=:aged_before THEN 0 ELSE 1 END,
+ CASE WHEN q.queued_at<=:aged_before THEN q.queued_at END, q.priority DESC, q.queued_at, q.attempt_id LIMIT 1)
 UPDATE AUD_TASK_ATTEMPTS AS a SET STATUS='CLAIMED', OWNER_ID=:owner, HOST=:host,
 LEASE_EXPIRES_AT=:lease, HEARTBEAT_AT=:now, CLAIMED_AT=:now, ERROR_MESSAGE=NULL,
 RESERVED_CPU=(SELECT cpu FROM eligible), RESERVED_MEMORY_MB=(SELECT memory_mb FROM eligible)

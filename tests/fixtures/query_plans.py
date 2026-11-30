@@ -179,6 +179,7 @@ VALUES = {
     "ended": MOMENT,
     "now": MOMENT,
     "since": MOMENT,
+    "aged_before": MOMENT,
     "run_date": MOMENT.date(),
     "date": MOMENT.date(),
     "cutoff": MOMENT,

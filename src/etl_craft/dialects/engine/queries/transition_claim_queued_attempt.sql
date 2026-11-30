@@ -44,7 +44,8 @@ AND (q.slot_kind='python' OR q.warehouse_limit IS NULL OR
  AND q.cpu<=:cpu_free AND q.memory_mb<=:memory_free_mb
  AND EXISTS (SELECT 1 FROM AUD_AGENTS g WHERE g.AGENT_ID=:agent_id AND g.STATUS='ACTIVE'
  AND g.HEARTBEAT_AT>clock_timestamp()-interval '30 seconds')
- ORDER BY q.priority DESC, q.queued_at, q.attempt_id LIMIT 1
+ ORDER BY CASE WHEN q.queued_at<=:aged_before THEN 0 ELSE 1 END,
+ CASE WHEN q.queued_at<=:aged_before THEN q.queued_at END, q.priority DESC, q.queued_at, q.attempt_id LIMIT 1
 ), selected AS (
  SELECT a.ATTEMPT_ID AS attempt_id, e.cpu AS cpu, e.memory_mb AS memory_mb
  FROM AUD_TASK_ATTEMPTS a JOIN eligible e ON e.attempt_id=a.ATTEMPT_ID

@@ -70,6 +70,19 @@ it("explains each recorded blocker of a waiting task with its times", () => {
   expect(section).toHaveTextContent(/Next check/);
 });
 
+it("shows when a queued attempt aged without repeating its placement reason", () => {
+  const queued = { status: "QUEUED", queued_at: "2026-11-29T00:00:00Z", error_message: "pool heavy: no free slot" };
+  render(withClient(<WaitingEvidence explanation={explanation({
+    state: "queued", aged_at: "2026-11-29T00:30:00Z",
+    next_action: "pool heavy: no free slot It has waited 30 minutes or more, so claims take it ahead of newer work (since 00:30 UTC).",
+    task: { attempts: [queued] } as unknown as Explanation["task"],
+  })} />));
+  const section = screen.getByRole("region", { name: "Waiting" });
+  expect(section).toHaveTextContent("Aged");
+  expect(section).toHaveTextContent("claims take it ahead of newer, higher-priority work");
+  expect(section.textContent?.match(/no free slot/g)).toHaveLength(1);
+});
+
 it("says when a queued task has no recorded placement reason, and stays away from running tasks", () => {
   const queued = { status: "QUEUED", queued_at: "2026-11-29T00:00:00Z", error_message: null };
   const { unmount } = render(withClient(<WaitingEvidence explanation={explanation({ state: "queued", task: { attempts: [queued] } as unknown as Explanation["task"] })} />));

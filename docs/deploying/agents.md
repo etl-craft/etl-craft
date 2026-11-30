@@ -165,7 +165,10 @@ register in an existing active pool. Set task parameters `POOL`, `CPU_REQUEST` a
 
 `MAX_PARALLEL_TASKS` in `pipelines.csv` limits each pipeline, across its runs and owners.
 `PRIORITY` defaults to zero; higher numbers are claimed first and equal priorities use the
-oldest queued attempt. A pipeline at its limit is skipped so another can run. Set
+oldest queued attempt. An attempt queued for 30 minutes or more has aged: claims take aged
+attempts first, oldest first, so a stream of higher-priority work cannot hold lower-priority
+work back indefinitely. Aging changes only the order, never which limits apply, and `explain`
+and the task's Waiting panel say when an attempt aged. The 30 minutes is fixed. A pipeline at its limit is skipped so another can run. Set
 `Warehouse.Max_warehouse_queries` to cap warehouse-kind attempts across pipelines and pools.
 Only claimed and running attempts count. Limited work stays QUEUED with its reason in
 status, explain, the API and its attempt record.

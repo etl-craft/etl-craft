@@ -41,6 +41,7 @@ from etl_craft.core.graph import (
 from etl_craft.core.time import as_utc, elapsed_seconds
 from etl_craft.engine import controls, runlog, standing_pauses
 from etl_craft.engine.connection import read_snapshot
+from etl_craft.engine.placement import QUEUE_AGING
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository import trackers
 from etl_craft.engine.repository.dependencies import (
@@ -58,7 +59,7 @@ from etl_craft.engine.standing_pauses import TaskPause
 from etl_craft.execution.gates import bind_pipeline, fresh
 from etl_craft.services.operations.agents import AgentsView, list_agents
 from etl_craft.services.operations.context import OperationContext
-from etl_craft.services.operations.models import PipelineView, RunView, TaskRunView
+from etl_craft.services.operations.models import AttemptView, PipelineView, RunView, TaskRunView
 from etl_craft.services.operations.permissions import visible_codes, visible_dependents
 from etl_craft.services.operations.requests import NoInput, RunFilter, RunSelection, TaskSelection
 from etl_craft.services.operations.snapshots import (
@@ -144,6 +145,8 @@ class Explanation:
     standing_pause: TaskPause | None = None
     retry_on: str | None = None
     retry_source: str | None = None
+    aged_at: datetime | None = None
+    """When a queued attempt aged: claims take it ahead of newer, higher-priority work."""
 
 
 def _pause_action(snapshot: TaskSnapshot) -> str | None:
@@ -212,6 +215,8 @@ def explain(snapshot: TaskSnapshot) -> Explanation:
     else:
         state, action = "not run", "An available supervisor can start this ready task."
     action = item_action(task, action)
+    aged_at = _aged_at(last, snapshot.now)
+    action = _with_aging(action, aged_at)
     return Explanation(
         snapshot.pipeline,
         snapshot.run,
@@ -227,7 +232,26 @@ def explain(snapshot: TaskSnapshot) -> Explanation:
         state,
         action,
         standing_pause=snapshot.standing_pause,
+        aged_at=aged_at,
     )
+
+
+def _with_aging(action: str, aged_at: datetime | None) -> str:
+    """Add when an aged attempt started to be claimed ahead of newer work."""
+    if aged_at is None:
+        return action
+    return (
+        f"{action} It has waited {QUEUE_AGING.seconds // 60} minutes or more, so claims take "
+        f"it ahead of newer work (since {aged_at:%H:%M} UTC)."
+    )
+
+
+def _aged_at(last: AttemptView | None, now: datetime) -> datetime | None:
+    """Return when a queued attempt aged, or ``None`` when it has not."""
+    if last is None or last.status != AttemptStatus.QUEUED or last.queued_at is None:
+        return None
+    aged = as_utc(last.queued_at) + QUEUE_AGING
+    return aged if aged <= now else None
 
 
 def _queued_reason(task: TaskRunView | None) -> str | None:
