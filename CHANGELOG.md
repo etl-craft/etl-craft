@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Queue aging: an attempt queued for 30 minutes or more is claimed ahead of newer work,
+  oldest first, so higher-priority pipelines can no longer starve lower-priority ones. Local
+  runs and agents share the order; pool, project, pipeline, warehouse and resource limits still
+  apply. `explain` (`aged_at`) and the task's Waiting panel say when an attempt aged.
+
 - Alerts carry what the source run moved: `$$duration`, `$$tasks_succeeded`, `$$tasks_failed`,
   `$$tasks_skipped`, `$$rows_read`, `$$rows_written` and `$$rows_rejected` in subjects and
   bodies, a figures line in the built-in body, `statistics`, `tasks` and `tasks_more` in email

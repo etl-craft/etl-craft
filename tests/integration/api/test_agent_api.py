@@ -780,11 +780,13 @@ def test_queue_priority_and_oldest_tie_break(agent_scene):
     low = queue_pipeline_work(db, "LOW", priority=-1)[0]
     first = queue_pipeline_work(db, "FIRST", priority=5)[0]
     second = queue_pipeline_work(db, "SECOND", priority=5)[0]
+    now = datetime.now(UTC)
+    # All three queued within the last half hour: none has aged, so priority decides.
     with db.engine.begin() as conn:
         for identity, queued_at in (
-            (low, datetime(2025, 1, 1, tzinfo=UTC)),
-            (first, datetime(2026, 1, 2, tzinfo=UTC)),
-            (second, datetime(2026, 1, 1, tzinfo=UTC)),
+            (low, now - timedelta(minutes=20)),
+            (first, now - timedelta(minutes=5)),
+            (second, now - timedelta(minutes=10)),
         ):
             conn.execute(
                 text("UPDATE AUD_TASK_ATTEMPTS SET QUEUED_AT=:queued WHERE ATTEMPT_ID=:id"),
@@ -802,6 +804,42 @@ def test_queue_priority_and_oldest_tie_break(agent_scene):
             .status
             == "QUEUED"
         )
+
+
+def age(db, attempt, minutes):
+    with db.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE AUD_TASK_ATTEMPTS SET QUEUED_AT=:queued WHERE ATTEMPT_ID=:id"),
+            {"id": attempt, "queued": datetime.now(UTC) - timedelta(minutes=minutes)},
+        )
+
+
+def test_an_aged_attempt_is_claimed_ahead_of_newer_higher_priority_work(agent_scene):
+    db = agent_scene[0]
+    waiting = queue_pipeline_work(db, "BACKLOG", priority=-5)[0]
+    urgent = queue_pipeline_work(db, "URGENT", count=3, priority=10)
+    age(db, waiting, 31)
+    for minutes, attempt in zip((3, 2, 1), urgent, strict=True):
+        age(db, attempt, minutes)
+    # A stream of higher-priority work no longer holds the 31-minute-old attempt back.
+    assert claim_available(agent_scene).data["task"]["attempt_id"] == waiting
+    assert claim_available(agent_scene).data["task"]["attempt_id"] == urgent[0]
+
+
+def test_aging_never_admits_work_past_its_pipeline_limit(agent_scene):
+    db = agent_scene[0]
+    running, aged = queue_pipeline_work(db, "LIMITED", count=2, limit=1)
+    assert claim_available(agent_scene).data["task"]["attempt_id"] == running
+    fresh = queue_pipeline_work(db, "FRESH", priority=10)[0]
+    age(db, aged, 45)
+    assert claim_available(agent_scene).data["task"]["attempt_id"] == fresh
+    assert claim_available(agent_scene) is None
+    with db.engine.connect() as conn:
+        status = conn.execute(
+            text("SELECT STATUS AS status FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:id"),
+            {"id": aged},
+        ).scalar_one()
+    assert status == "QUEUED"
 
 
 def test_pipeline_limit_skips_blocked_work_and_preserves_its_reason(agent_scene):

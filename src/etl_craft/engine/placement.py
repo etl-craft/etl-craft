@@ -1,5 +1,7 @@
 """Pool identities and resource admission are read from the same deployment metadata."""
 
+from datetime import UTC, datetime, timedelta
+
 from sqlalchemy.engine import Connection
 
 from etl_craft.core.enums import YesNo
@@ -32,11 +34,21 @@ def check_pool(pool: str, active: str | None, task: str) -> None:
         )
 
 
+QUEUE_AGING = timedelta(minutes=30)
+"""How long a queued attempt waits before claims take it ahead of newer, higher-priority work."""
+
+
 def claim_parameters() -> dict[str, object]:
-    """Supply the shared per-kind defaults to both Engine DB claim statements."""
+    """Supply the shared per-kind defaults and the aging cutoff to the Engine DB claims.
+
+    An attempt queued at or before ``aged_before`` is aged: claims take aged attempts first,
+    oldest first, then the usual priority and queue order. Admission limits still decide which
+    attempts are eligible at all.
+    """
     from etl_craft.core.resources import MIB, TASK_COST
 
     return {
+        "aged_before": datetime.now(UTC) - QUEUE_AGING,
         "python_cpu": TASK_COST["python"][0],
         "warehouse_cpu": TASK_COST["warehouse"][0],
         "python_memory_mb": TASK_COST["python"][1] // MIB,

@@ -23,6 +23,7 @@ export function WaitingEvidence({ explanation }: { explanation: Explanation }) {
   if (pause) blockers.push({ label: "Task paused", since: pause.paused_at, deadline: pause.expires_at, detail: `${pause.actor}: ${pause.reason}. Downstream tasks see ${words(pause.outcome).toLowerCase()}.` });
   if (retry) blockers.push({ label: "Retry delay", detail: <>Retry at <When iso={retry} /></> });
   if (queued) blockers.push({ label: "Placement", since: queued.queued_at, detail: queued.error_message || "Placement reason unavailable." });
+  if (queued && explanation.aged_at) blockers.push({ label: "Aged", since: explanation.aged_at, detail: "Waited 30 minutes or more: claims take it ahead of newer, higher-priority work." });
   for (const gate of gates.filter((item) => item.next_check_at)) {
     blockers.push({ label: GATE[gate.wait_kind], since: gate.first_check_at, next: gate.next_check_at, deadline: gate.wait_until, detail: `Checked ${gate.looks} ${gate.looks === 1 ? "time" : "times"}` });
   }
@@ -43,6 +44,6 @@ export function WaitingEvidence({ explanation }: { explanation: Explanation }) {
         </dd>
       </div>)}
     </dl> : null}
-    {next && next !== queued?.error_message ? <p className="m-0 text-muted">{next}</p> : null}
+    {next && !(queued?.error_message && next.startsWith(queued.error_message)) ? <p className="m-0 text-muted">{next}</p> : null}
   </section>;
 }

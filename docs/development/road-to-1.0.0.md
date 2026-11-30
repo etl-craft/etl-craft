@@ -219,7 +219,7 @@ item's text, or work done early under another item.
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
 | S7.BF Scoped catalog reads | Planned | | Before 0.9.0, after S7.BD. Persisted slices with grant-filtered search and cross-pipeline lineage |
 | S7.BG Operator workspaces | Done | #485, #486, #487 | Six destinations, Pipelines Monitor, PowerCenter-style selection panes and list/detail admin pages |
-| S7.BH Queue aging | Planned | | Long-waiting queued work is claimed ahead of newer higher-priority work; admission limits unchanged |
+| S7.BH Queue aging | Done | #494 | Attempts queued 30 minutes or more are claimed first, oldest first, by local runs and agents; explain and Waiting show it |
 | S7.BI Run statistics in alerts | Done | #493 | Alert tokens, the built-in body and email, templates and webhook payloads carry the run's duration, task outcomes and row counts |
 | S7.BJ Table and column documentation | Planned | | Documentation on table and column contracts; the catalog shows the live table's DDL |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
@@ -345,6 +345,13 @@ item's text, or work done early under another item.
   `tasks`. The duration formatter moved to `core.time` so the CLI and alerts share it.
 - **S7.BI Acceptance availability.** SQLite and PostgreSQL covered webhook figures and the
   delivered email through Mailpit; Chromium rendered the built-in email at 900 and 390 px.
+- **S7.BH Choices that differ from the item text.** The aging cutoff is computed by the caller
+  and passed to both claim statements, so local runs and agents age by the same clock. Among
+  aged attempts priority no longer matters: a backlog older than 30 minutes drains oldest
+  first, as PowerCenter's maximum dispatch wait raises waiting work to the top.
+- **S7.BH Acceptance availability.** SQLite and PostgreSQL covered local claims and explain;
+  PostgreSQL covered agent claims, ordering against a higher-priority stream and the pipeline
+  limit. `test_query_plans.py` keeps both claims indexed.
 
 #### Before the 0.9.0 release PR
 

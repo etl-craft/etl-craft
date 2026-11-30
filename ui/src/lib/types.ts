@@ -266,6 +266,7 @@ export interface Explanation {
   next_action?: string;
   gate_waits?: GateWait[];
   standing_pause?: { paused_at: string; actor: string; reason: string; outcome: string; expires_at: string | null } | null;
+  aged_at?: string | null;
 }
 
 export interface ItemRecord {
