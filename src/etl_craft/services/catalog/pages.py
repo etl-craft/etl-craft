@@ -765,20 +765,23 @@ def _table_documentation(table: TableAsset) -> str:
 
 
 def _definition(table: TableAsset) -> str:
-    """Render the live DDL as the warehouse returned it, or say why it is not shown."""
-    problem = definition_problem(table)
-    body = f"<pre>{_e(table.ddl)}</pre>" if table.ddl else f"<p>{_e(problem)}</p>"
-    grants = (
-        f"<pre>{_e(chr(10).join(table.grants))}</pre>"
+    """Render the live DDL and its grants in one block, or say why it is not shown."""
+    if not table.ddl:
+        return f'<h2 id="definition">Live definition</h2><p>{_e(definition_problem(table))}</p>'
+    script = "\n\n".join([table.ddl, *(["\n".join(table.grants)] if table.grants else [])])
+    note = (
+        ""
         if table.grants
-        else "<p>The warehouse lists no grants on this table.</p>"
+        else " The warehouse lists no grants on this table."
         if table.grants is not None
-        else f"<p>{_e(table.grants_problem)}</p>"
+        else f" {table.grants_problem}."
         if table.grants_problem
         else ""
     )
-    grants = f'<h3 id="grants">Grants</h3>{grants}' if grants else ""
-    return f'<h2 id="definition">Live definition</h2>{body}{grants}'
+    return (
+        f'<h2 id="definition">Live definition</h2><pre>{_e(script)}</pre>'
+        f'<p class="note">As the warehouse returned it when the catalog was built.{_e(note)}</p>'
+    )
 
 
 def failure_messages(message: str | None, reasons: Sequence[str]) -> str:

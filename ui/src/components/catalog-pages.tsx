@@ -58,6 +58,8 @@ function Crumbs({ code, trail }: { code: string; trail: { label: string; to?: st
   );
 }
 
+const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 function Title({ icon: Icon, name, copy, children }: { icon: typeof Table2; name: string; copy?: string; children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -380,6 +382,7 @@ export function TableObject({ code, doc, name, tab, onTab }: { code: string; doc
   const availability = useActionAvailability(code, undefined, !!name, { preview_table: name });
   const table = doc.tables.find((t) => t.name === name);
   if (!table) return <Notice className="m-4">No table {name} in this catalog build.</Notice>;
+  const liveScript = [table.ddl, table.grants?.join("\n")].filter(Boolean).join("\n\n");
   const writers = describe(doc, table);
   const rules = doc.rules.filter((r) => table.rules.includes(r.id));
   const gaps = doc.gaps.filter((g) => g.table === table.name && (showAll || isOpenGap(g)));
@@ -558,27 +561,22 @@ export function TableObject({ code, doc, name, tab, onTab }: { code: string; doc
           <ColumnSources code={code} doc={doc} edges={edges} tasks={writers.filter(task=>!writer||task.label===writer)} target={table.name} column={column} />
         </Section>
       ) : on === "definition" ? (
-        <div className="grid gap-4">
-          <Section title="Live definition" aside={table.ddl ? <CopyButton text={table.ddl} label="Copy the live definition" done="Definition copied." /> : null}>
-            {table.ddl ? (
-              <pre tabIndex={0} aria-label={`Live definition of ${table.name}`} className="m-0 max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded-sm border border-border bg-surface-2 p-3 font-mono text-xs text-fg">{table.ddl}</pre>
-            ) : (
-              <Notice info>{table.ddl_problem ?? `${table.name}: rebuild the catalog to read its live definition.`}</Notice>
-            )}
-            {table.ddl ? <p className="m-0 mt-2 text-xs text-muted">As the warehouse returned it when the catalog was built, manual changes included; not generated from the table contract.</p> : null}
-          </Section>
-          {table.grants || table.grants_problem ? (
-            <Section title="Grants" aside={table.grants?.length ? <CopyButton text={table.grants.join("\n")} label="Copy the grants" done="Grants copied." /> : null}>
-              {table.grants?.length ? (
-                <pre tabIndex={0} aria-label={`Grants on ${table.name}`} className="m-0 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-border bg-surface-2 p-3 font-mono text-xs text-fg">{table.grants.join("\n")}</pre>
-              ) : table.grants ? (
-                <p className="m-0 text-[13px] text-muted">The warehouse lists no grants on this table.</p>
-              ) : (
-                <Notice info>{table.grants_problem}</Notice>
-              )}
-            </Section>
+        <Section title="Live definition">
+          {table.ddl ? (
+            <div className="relative">
+              <pre tabIndex={0} aria-label={`Live definition of ${table.name}`} className="m-0 max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded-sm border border-border bg-surface-2 p-3 pr-11 font-mono text-xs text-fg">{liveScript}</pre>
+              <CopyButton text={liveScript} label={table.grants?.length ? "Copy the live definition and grants" : "Copy the live definition"} done={table.grants?.length ? "Definition and grants copied." : "Definition copied."} className="absolute right-1.5 top-1.5 bg-surface-2" />
+            </div>
+          ) : (
+            <Notice info>{table.ddl_problem ?? `${table.name}: rebuild the catalog to read its live definition.`}</Notice>
+          )}
+          {table.ddl ? (
+            <p className="m-0 mt-2 text-xs text-muted">
+              As the warehouse returned it when the catalog was built, manual changes included; not generated from the table contract.
+              {table.grants?.length ? null : ` ${table.grants ? "The warehouse lists no grants on this table." : table.grants_problem ? `${upperFirst(table.grants_problem.replace(`${table.name}: `, ""))}.` : ""}`}
+            </p>
           ) : null}
-        </div>
+        </Section>
       ) : on === "history" ? (
         <Section title="Recent writes">
           {writers.some((w) => w.runs.length === 0) ? <p className="mt-0 text-xs text-muted">No run is recorded for {writers.filter((w) => w.runs.length === 0).map((w) => w.label).join(", ")}.</p> : null}

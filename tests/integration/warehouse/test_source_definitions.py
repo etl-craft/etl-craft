@@ -263,6 +263,11 @@ def test_catalog_shows_contract_documentation_and_the_live_ddl_after_a_manual_al
     html = (tmp_path / "site" / "tables" / f"{source}.html").read_text()
     assert "Loaded nightly." in html and "Order id" in html
     assert "Live definition" in html and "added_by_hand" in html.lower()
+    # The grants follow the DDL in the same block.
+    block = html[html.index('<h2 id="definition">') :]
+    block = block[block.index("<pre>") : block.index("</pre>")]
+    assert "added_by_hand" in block.lower()
+    assert ("TO PUBLIC;" in block) == (world.kind == "postgres")
 
     offline = {
         t["name"]: t

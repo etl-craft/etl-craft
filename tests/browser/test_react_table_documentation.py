@@ -58,6 +58,29 @@ def documented(site):
     return url
 
 
+GRANTS = [
+    "GRANT OWNERSHIP ON TABLE triage.sales.orders TO ROLE LOADER;",
+    "GRANT SELECT ON TABLE triage.sales.orders TO ROLE ANALYST;",
+]
+
+
+def with_grants(page):
+    """Serve the built catalog with grants on sales.orders, as Snowflake would list them."""
+
+    def handle(route):
+        if "catalog.json" not in route.request.url:
+            route.continue_()
+            return
+        response = route.fetch()
+        document = response.json()
+        for table in document["tables"]:
+            if table["name"] == "sales.orders":
+                table["grants"], table["grants_problem"] = GRANTS, None
+        route.fulfill(response=response, json=document)
+
+    page.route("**/catalog/page*", handle)
+
+
 def shoot(page, name):
     shots = os.environ.get("ETL_CRAFT_UI_SCREENSHOTS")
     if shots:
@@ -89,12 +112,21 @@ def test_table_page_shows_contract_documentation_and_the_live_definition(documen
         definition = page.get_by_label("Live definition of sales.orders", exact=True)
         expect(definition).to_contain_text("added_by_hand")
         expect(definition).to_contain_text("COMMENT ON COLUMN")
-        expect(page.get_by_text("this warehouse has no table grants")).to_be_visible()
+        expect(page.get_by_text("This warehouse has no table grants.", exact=False)).to_be_visible()
         page.context.grant_permissions(["clipboard-read", "clipboard-write"])
         page.get_by_role("button", name="Copy the live definition", exact=True).click()
         expect(page.get_by_text("Definition copied.")).to_be_visible()
         assert "added_by_hand" in page.evaluate("navigator.clipboard.readText()")
         shoot(page, f"table-definition-{scheme}-{width}")
+        with_grants(page)
+        page.goto(f"{url}/ui/projects/default/catalog/tables/sales.orders?tab=definition")
+        expect(definition).to_contain_text(
+            "GRANT SELECT ON TABLE triage.sales.orders TO ROLE ANALYST;"
+        )
+        page.get_by_role("button", name="Copy the live definition and grants", exact=True).click()
+        assert "TO ROLE ANALYST" in page.evaluate("navigator.clipboard.readText()")
+        shoot(page, f"table-definition-grants-{scheme}-{width}")
+        page.unroute("**/catalog/page*")
         page.goto(f"{url}/ui/projects/default/catalog/tables/sales.order_totals?tab=definition")
         expect(
             page.get_by_text("sales.order_totals is not deployed in the warehouse")

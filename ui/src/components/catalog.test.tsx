@@ -94,14 +94,12 @@ describe("a table's page", () => {
     const live = { ...doc, tables: [table("stg.orders", { ddl: "CREATE TABLE stg.orders (id bigint, added_by_hand int)", grants: ["GRANT SELECT ON TABLE stg.orders TO ROLE ANALYST;"] }), table("ods.orders", { ddl: null, ddl_problem: "ods.orders is not deployed in the warehouse; run the task that creates it", grants: null, grants_problem: "ods.orders: this warehouse has no table grants" })] } as unknown as CatalogDoc;
     wrap(<TableObject code="demo" doc={live} name="stg.orders" tab="definition" onTab={() => undefined} />);
     expect(screen.getByLabelText("Live definition of stg.orders")).toHaveTextContent("added_by_hand");
-    expect(screen.getByLabelText("Grants on stg.orders")).toHaveTextContent("TO ROLE ANALYST");
-    expect(screen.getByRole("button", { name: "Copy the live definition" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Copy the grants" })).toBeTruthy();
+    expect(screen.getByLabelText("Live definition of stg.orders")).toHaveTextContent("TO ROLE ANALYST");
+    expect(screen.getAllByRole("button", { name: "Copy the live definition and grants" })).toHaveLength(1);
     cleanup();
     wrap(<TableObject code="demo" doc={live} name="ods.orders" tab="definition" onTab={() => undefined} />);
     expect(screen.getByText(/ods.orders is not deployed in the warehouse/)).toBeTruthy();
-    expect(screen.getByText("ods.orders: this warehouse has no table grants")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Copy the live definition" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Copy the live definition/ })).toBeNull();
   });
 
   it("says when a table is not in the build", () => {

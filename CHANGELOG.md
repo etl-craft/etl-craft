@@ -14,8 +14,8 @@ All notable changes are recorded here. The format follows
   default, so UAT and production can keep it hidden), table pages also show the live table's DDL
   as the warehouse returns it (Snowflake `GET_DDL`, Databricks and Trino `SHOW CREATE`, DuckDB's
   stored statement, PostgreSQL rebuilt from its catalog), manual changes included, and the
-  table's grants as `GRANT` statements where the warehouse has them, each with a copy button, or
-  say why there is none.
+  table's grants as `GRANT` statements where the warehouse has them, in one box with a copy
+  button, or say why there is none.
   The catalog JSON adds `documentation`, `warehouse_comment`, `ddl`, `ddl_problem`, `grants`
   and `grants_problem` per table
   and `documentation` per column.

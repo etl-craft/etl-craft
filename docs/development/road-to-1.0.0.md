@@ -366,7 +366,7 @@ item's text, or work done early under another item.
   `Docs_site.Show_definition: true` (off by default, so UAT and production can keep it hidden),
   and with it off the DDL is not read. Owner, 2026-11-30: the same setting shows the table's
   grants, one `GRANT` per grantee from `information_schema.table_privileges` (DuckDB has none),
-  and the DDL and grants have copy buttons.
+  following the DDL in one box whose copy button copies both.
 - **S7.BJ Acceptance availability.** DuckDB, PostgreSQL, Trino Iceberg and DuckDB Iceberg
   covered documentation, deploy history, the live DDL after a manual `ALTER` and the
   unavailable states; DuckDB, PostgreSQL and Trino covered labelled table and column comments.

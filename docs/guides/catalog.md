@@ -204,8 +204,8 @@ Docs_site:
 
 The same setting shows the table's **grants**, one `GRANT` per grantee as the warehouse writes
 it, read from `information_schema.table_privileges` (Snowflake roles, Databricks principals,
-PostgreSQL and Trino grantees). DuckDB has no table grants, and the page says so. The DDL and
-the grants each have a copy button.
+PostgreSQL and Trino grantees). DuckDB has no table grants, and the page says so. The grants
+follow the DDL in the same box, and its copy button copies both.
 
 With it off, etl-craft reads neither, and the page says the definition is not shown in this
 environment. Documentation and warehouse comments are shown either way.
