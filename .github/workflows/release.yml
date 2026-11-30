@@ -31,10 +31,10 @@ jobs:
         run: make release-gate
 
   catalog-scale:
-    name: catalog load (cold and incremental, both Engine DBs)
+    name: catalog load (cold, incremental and the 5,000-pipeline size target, both Engine DBs)
     needs: gate
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 240
     env:
       ETL_CRAFT_REQUIRE_SERVICES: "1"
     steps:

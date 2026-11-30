@@ -90,6 +90,19 @@ their modification time. This measures generated metadata/history, without a war
 or executing synthetic tasks. The Release gate workflow runs it after the evidence gate and
 uploads its JUnit artifact; it adds no job to pull-request CI and does not replace suite evidence.
 
+The same file holds the one-project size target: 5,000 pipelines and 50,000 SQL tasks with
+thirty retained runs each and trigger-link history, on SQLite and PostgreSQL. It requires a cold
+catalog build within 5 minutes, a warm rebuild within 60 seconds and a one-pipeline re-parse within
+10 seconds. Its statement count must grow only by bind batches of 400 between a tenth of the size
+and the full size. JUnit properties record each count and the durations of re-parse, lineage,
+validate, config export and deploy. It takes about half an hour per Engine DB and writes a large
+catalog site. Locally, give it a temporary directory on disk, since `/tmp` is often memory-backed:
+
+```bash
+ETL_CRAFT_REQUIRE_SERVICES=1 uv run pytest -q tests/acceptance/catalog_scale.py -k size_target \
+    --basetemp="$HOME/.cache/etl-craft-gate" --junitxml=catalog-size-target.xml
+```
+
 ## Controller load, backup and upgrade acceptance
 
 S6.G's [manual benchmark](../benchmarks/README.md) generates 100 projects × 100 pipelines ×

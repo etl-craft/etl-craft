@@ -12,6 +12,7 @@ from sqlalchemy import BigInteger, String, bindparam
 from sqlalchemy.engine import Connection
 from sqlalchemy.types import TupleType
 
+from etl_craft.core.binds import bind_batches
 from etl_craft.core.enums import YesNo
 from etl_craft.core.text import sha256_hex
 from etl_craft.core.time import as_utc
@@ -93,19 +94,22 @@ def fetch_lineage_cache(conn: Connection) -> dict[tuple[int, str], list[StoredEd
 
 
 def store_task_lineage(
-    conn: Connection, task_id: int, source_sql_hash: str, edges: Sequence[StoredEdge]
+    conn: Connection, parsed: Mapping[int, tuple[str, Sequence[StoredEdge]]]
 ) -> None:
-    """Replace the lineage stored for ``task_id``."""
-    conn.execute(statement(conn, "delete_task_lineage"), {"task_id": task_id})
-    if edges:
-        now = datetime.now(UTC)
-        conn.execute(
-            statement(conn, "insert_lineage_edge"),
-            [
-                asdict(e) | {"task_id": task_id, "source_sql_hash": source_sql_hash, "now": now}
-                for e in edges
-            ],
-        )
+    """Replace the lineage stored for each parsed task: its computation key and its edges."""
+    delete = statement(conn, "delete_tasks_lineage").bindparams(
+        bindparam("task_ids", expanding=True)
+    )
+    for ids in bind_batches(list(parsed)):
+        conn.execute(delete, {"task_ids": ids})
+    now = datetime.now(UTC)
+    rows = [
+        asdict(e) | {"task_id": task_id, "source_sql_hash": key, "now": now}
+        for task_id, (key, edges) in parsed.items()
+        for e in edges
+    ]
+    if rows:
+        conn.execute(statement(conn, "insert_lineage_edge"), rows)
 
 
 def fetch_lineage_versions(conn: Connection, *, current_only: bool = False) -> list[LineageVersion]:
@@ -133,37 +137,47 @@ def fetch_version_edges(conn: Connection, version_id: int | None) -> list[Histor
     ]
 
 
+def _confirmed_edges(
+    conn: Connection, catalog: str | None, keys: Mapping[int, str | None]
+) -> list[RecordedEdge]:
+    """Read confirmed tasks' edges in bounded batches, in recording order.
+
+    A target written by any unconfirmed task contributes no edges, whichever batch holds it.
+    """
+    failed: set[int] = set()
+    targets = statement(conn, "failed_task_targets").bindparams(
+        bindparam("task_ids", expanding=True)
+    )
+    for ids in bind_batches([task for task, key in keys.items() if key is None]):
+        failed.update(conn.execute(targets, {"task_ids": ids}).scalars())
+    query = statement(conn, "lineage_cache_edges").bindparams(
+        bindparam("confirmed_keys", expanding=True, type_=TupleType(BigInteger(), String()))
+    )
+    found: dict[int, RecordedEdge] = {}
+    confirmed = [(task, key) for task, key in keys.items() if key is not None]
+    for batch in bind_batches(confirmed):
+        for row in conn.execute(query, {"catalog": catalog, "confirmed_keys": batch}).mappings():
+            if row["target_table_id"] in failed:
+                continue
+            fields = {
+                k: v for k, v in row.items() if k not in ("column_lineage_id", "target_table_id")
+            }
+            found[row["column_lineage_id"]] = RecordedEdge(**fields)
+    return [found[key] for key in sorted(found)]
+
+
 def record_lineage_versions(
     conn: Connection, catalog: str | None, keys: Mapping[int, str | None]
 ) -> None:
     """Publish changed combined edges; the caller holds the lineage recording lock."""
     grouped: dict[tuple[str | None, str, str], list[RecordedEdge]] = defaultdict(list)
-    query = statement(conn, "lineage_cache_edges").bindparams(
-        bindparam("confirmed_keys", expanding=True, type_=TupleType(BigInteger(), String())),
-        bindparam("failed_tasks", expanding=True),
-    )
-    rows = conn.execute(
-        query,
-        {
-            "catalog": catalog,
-            "confirmed_keys": [(task, key) for task, key in keys.items() if key is not None],
-            "failed_tasks": [task for task, key in keys.items() if key is None],
-        },
-    )
-    for row in rows:
-        edge = RecordedEdge(**row._mapping)
+    for edge in _confirmed_edges(conn, catalog, keys):
         grouped[(edge.target_catalog_name, edge.target_schema_name, edge.target_table_name)].append(
             edge
         )
-    versions = fetch_lineage_versions(conn, current_only=True)
-    current = {v.identity: v for v in versions if v.current_flag == YesNo.YES}
+    current = {v.identity: v for v in fetch_lineage_versions(conn, current_only=True)}
     now = datetime.now(UTC)
-    for identity, current_version in current.items():
-        if identity not in grouped:
-            conn.execute(
-                statement(conn, "lineage_version_close"),
-                {"version_id": current_version.lineage_version_id, "now": now},
-            )
+    changed: dict[tuple[str | None, str, str], str] = {}
     for identity, edges in grouped.items():
         fingerprint = sha256_hex(
             json.dumps(
@@ -171,30 +185,42 @@ def record_lineage_versions(
             ).encode()
         )
         previous = current.get(identity)
-        if previous is not None and previous.edges_hash == fingerprint:
-            continue
-        if previous is not None:
-            conn.execute(
-                statement(conn, "lineage_version_close"),
-                {"version_id": previous.lineage_version_id, "now": now},
-            )
-        number = conn.execute(
-            statement(conn, "lineage_version_next"),
-            {"catalog_name": identity[0], "schema_name": identity[1], "table_name": identity[2]},
-        ).scalar_one()
-        version_id = conn.execute(
-            statement(conn, "lineage_version_insert"),
+        if previous is None or previous.edges_hash != fingerprint:
+            changed[identity] = fingerprint
+    closing = [
+        version.lineage_version_id
+        for identity, version in current.items()
+        if identity not in grouped or identity in changed
+    ]
+    close = statement(conn, "lineage_versions_close").bindparams(
+        bindparam("version_ids", expanding=True)
+    )
+    for ids in bind_batches(closing):
+        conn.execute(close, {"version_ids": ids, "now": now})
+    if not changed:
+        return
+    conn.execute(
+        statement(conn, "lineage_version_insert"),
+        [
             {
                 "catalog_name": identity[0],
                 "schema_name": identity[1],
                 "table_name": identity[2],
-                "version_number": number,
                 "edges_hash": fingerprint,
                 "now": now,
                 "forever": datetime(9999, 12, 31, tzinfo=UTC),
-            },
-        ).scalar_one()
-        conn.execute(
-            statement(conn, "lineage_version_edge_insert"),
-            [asdict(edge) | {"lineage_version_id": version_id} for edge in edges],
-        )
+            }
+            for identity, fingerprint in changed.items()
+        ],
+    )
+    published = {
+        v.identity: v.lineage_version_id for v in fetch_lineage_versions(conn, current_only=True)
+    }
+    conn.execute(
+        statement(conn, "lineage_version_edge_insert"),
+        [
+            asdict(edge) | {"lineage_version_id": published[identity]}
+            for identity in changed
+            for edge in grouped[identity]
+        ],
+    )

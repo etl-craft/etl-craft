@@ -173,16 +173,8 @@ def _pipeline_versions(
                 pipeline.run_changes,
                 history,
                 consumption,
-                [
-                    link
-                    for link in catalog.trigger_links
-                    if code in {link.parent_code, link.child_code}
-                ],
-                [
-                    (label, task.params)
-                    for label, task in catalog.tasks.items()
-                    if task.params.get("TRIGGER_PIPELINE_CODE") == code
-                ],
+                catalog.lookups.links_by_pipeline.get(code, []),
+                [(task.label, task.params) for task in catalog.lookups.referencing.get(code, [])],
             )
         )
         versions[pipeline_url(code)] = version
@@ -214,8 +206,8 @@ def _table_versions(
                     for name in sorted(component)
                 ],
                 [(label, tasks[label]) for label in labels],
-                [e for e in catalog.table_edges if e.source in component],
-                [e for e in catalog.column_edges if e.target_object in component],
+                catalog.lookups.table_edges_from(catalog, component),
+                catalog.lookups.column_edges_into(catalog, component),
                 [
                     catalog.rules[r]
                     for name in sorted(component)

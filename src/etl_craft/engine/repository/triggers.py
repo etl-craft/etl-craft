@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy import bindparam
 from sqlalchemy.engine import Connection
 
+from etl_craft.core.binds import bind_batches
 from etl_craft.engine.queries import statement
 
 
@@ -29,10 +30,8 @@ def fetch_trigger_links(
         return []
     query = statement(conn, "trigger_links").bindparams(bindparam("run_ids", expanding=True))
     links = {}
-    for start in range(0, len(run_ids), 400):
-        for row in conn.execute(
-            query, {"run_ids": list(run_ids[start : start + 400]), "project_only": project_only}
-        ):
+    for batch in bind_batches(run_ids):
+        for row in conn.execute(query, {"run_ids": batch, "project_only": project_only}):
             link = TriggerLink(**row._mapping)
             links[link.child_run_id] = link
     return [links[key] for key in sorted(links)]

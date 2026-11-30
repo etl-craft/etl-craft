@@ -215,7 +215,7 @@ item's text, or work done early under another item.
 | S7.BA Run conditions on task and pipeline rows | In progress | [#474](https://github.com/etl-craft/etl-craft/pull/474), [#475](https://github.com/etl-craft/etl-craft/pull/475) | S7.BA.2 and S7.BA.3 done. Tasks declare run conditions and pipelines declare start conditions. Support Insights remains a follow-up. |
 | S7.BB Run monitoring | Done | #480, #481, #483, #488, #489, #491, #492 | Attempt evidence, triage and statistics, log events, waits and agents, and the cross-project Monitor with missed starts, schedule previews and the Home strip. |
 | S7.BC Incident handoff | Done | #499 | Environment-first alert subjects, the failed attempt's class and code with the SLA deadline, server-relative links, a copyable run handoff, the failed run's next commands and doctor's leadership check |
-| S7.BD Bounded catalog lineage lookup | Planned | | Bounded definition and history reads at 5,000 pipelines and 50,000 tasks per project |
+| S7.BD Bounded catalog lineage lookup | In progress | #500 | S7.BD.1: batched lineage, trigger-link and table reads under SQLite's bind limit, batched lineage writes, per-catalog page lookups and the size-target gate; warm rebuild and one-pipeline re-parse budgets follow in S7.BD.2 and S7.BD.3 |
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
 | S7.BF Scoped catalog reads | Planned | | Before 0.9.0, after S7.BD. Persisted slices with grant-filtered search and cross-pipeline lineage |
 | S7.BG Operator workspaces | Done | #485, #486, #487 | Six destinations, Pipelines Monitor, PowerCenter-style selection panes and list/detail admin pages |
@@ -415,6 +415,22 @@ item's text, or work done early under another item.
 - **S7.BC Acceptance availability.** Unit, alert, doctor, CLI walkthrough, API and browser
   suites ran locally on SQLite and PostgreSQL; the handoff screens at 1440 and 390 px, light and
   dark, are in the pull request for approval. No warehouse SQL changed, so no cloud suite ran.
+- **S7.BD Choices that differ from the item text.** Owner, 2026-11-30: S7.BD is sliced. S7.BD.1
+  (this pull request) bounds the reads and writes, indexes the page lookups and adds the gate;
+  S7.BD.2 brings the cold build and warm rebuild within budget, and S7.BD.3 scopes a one-pipeline
+  re-parse to that pipeline and what it touches. Trigger links were already read 400 run IDs at
+  a time; they now share the `core.binds` batches with lineage and the Engine DB table check. The
+  SQLite metadata-rebuild inventory stays one statement, held under 999 binds by a unit test. A
+  cold build's lineage cache and table versions are written in batches, because per-task writes
+  made the statement count grow with the task count. Beyond trigger references, the per-catalog
+  index also covers column and table edges: three per-page scans of every edge grew with the
+  square of the project and dominated the build.
+- **S7.BD Acceptance availability.** The size target (5,000 pipelines, 50,000 SQL tasks, 30 runs
+  each, trigger-link history) ran locally on both Engine DBs. Statement growth from 500 to 5,000
+  pipelines equals the bind batches exactly (549) on both. SQLite: cold build 286 s, warm
+  rebuild 301 s, one-pipeline re-parse 122 s. PostgreSQL: cold build 304 s, warm rebuild 301 s,
+  re-parse 149 s. The budgets these miss belong to S7.BD.2 and S7.BD.3, and the gate fails until
+  they land.
 
 #### Before the 0.9.0 release PR
 
