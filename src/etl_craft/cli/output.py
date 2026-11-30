@@ -20,6 +20,7 @@ from etl_craft.core.enums_access import EnvironmentType
 from etl_craft.core.environment import Environment
 from etl_craft.core.errors import UsageError
 from etl_craft.engine.controls import ControlView
+from etl_craft.execution.recovery_preview import RecoveryPreview
 from etl_craft.services.operations import to_json
 from etl_craft.services.operations.agents import AgentsView
 from etl_craft.services.operations.models import BackfillView, OperationResult, ReconciliationView
@@ -176,12 +177,30 @@ class Output:
                 f"execution_run_id={self.identity(done.execution_run_id)}: "
                 f"{done.message}"
             )
+        elif isinstance(done, RecoveryPreview):
+            self.preview(done)
         else:
             assert isinstance(done, (OperationResult, BackfillView, ReconciliationView))
             self.line(done.message)
         if output_format != "json" and include_key:
             self.identifiers()
         self._labels = {"run": {}, "task": {}}
+
+    def preview(self, done: RecoveryPreview) -> None:
+        """Show what a recovery or restart would do to each task, and why; nothing changes."""
+        planned = (
+            ("RUN", done.will_run),
+            ("SKIP", done.will_skip),
+            ("AFTER_UPSTREAM", done.depends_on_upstream),
+        )
+        self.rows(
+            [
+                ("TASK", "PREVIEW", "REASON"),
+                *((task.task_code, kind, task.reason) for kind, tasks in planned for task in tasks),
+            ]
+        )
+        if done.start_condition:
+            self.line(f"start condition: {done.start_condition}")
 
     def identity(self, number: int | None) -> str:
         """Keep an integer first and its shell-quoted stored label beside it."""

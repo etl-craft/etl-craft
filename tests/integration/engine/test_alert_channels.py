@@ -218,6 +218,71 @@ def test_a_webhook_alert_carries_the_runs_figures_with_absent_and_zero_counts_ap
     assert "rows read not recorded, written 0, rejected not recorded" in payload["body"]
 
 
+def test_a_webhook_alert_hands_off_the_failure_without_data_sql_or_parameter_values(
+    alerts, monkeypatch
+):
+    import json
+
+    from etl_craft.core.enums import FailureClass
+    from etl_craft.core.failures import Failure
+    from etl_craft.services.operations import alert_delivery
+    from etl_craft.services.operations.alert_admission import admit_pending
+
+    ctx, pipeline, source, task, _channel, data = alerts
+    with ctx.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE CFG_PIPELINES SET SLA_IN_HOURS=2 WHERE PIPELINE_ID=:p"), {"p": pipeline}
+        )
+        summary = transitions.find_or_create_task_run(conn, data, source).task_run_id
+        attempt = transitions.queue_attempt(conn, summary, SYSTEM_ACTOR)
+        transitions.claim_attempt(
+            conn,
+            attempt,
+            SYSTEM_ACTOR,
+            owner="test",
+            lease_expires_at=datetime.now(UTC) + timedelta(seconds=60),
+        )
+        transitions.record_attempt_failure(
+            conn, attempt, Failure(FailureClass.PERMANENT, "ProgrammingError", "42P01")
+        )
+        transitions.finish_attempt(conn, attempt, "FAILED", SYSTEM_ACTOR, owner="test")
+        transitions.finish_task_run(conn, summary, status="FAILED")
+        transitions.finalize_pipeline_run(conn, source, RunStatus.FAILED)
+    with acting_as(SYSTEM_ACTOR):
+        (run,) = admit_pending(ctx)
+        context = task_for(ctx, run, task)
+    sent = []
+    monkeypatch.setattr(
+        alert_delivery,
+        "post",
+        lambda url, body, headers: sent.append(body) or (204, None),
+    )
+    assert alert_delivery.deliver(ctx, context).variables["ALERT_SENT"] is True
+    [body] = sent
+    payload = json.loads(body)
+    assert payload["environment"]["label"] == "CUSTOM"
+    assert payload["subject"].startswith("[CUSTOM] ALERT_SOURCE")
+    assert payload["pipeline"] == {"id": pipeline, "code": "ALERT_SOURCE"}
+    assert payload["failure"] == {
+        "task": "load",
+        "attempt_id": attempt,
+        "attempt_number": 1,
+        "status": "FAILED",
+        "failure_class": "PERMANENT",
+        "error_class": None,
+        "code": "42P01",
+    }
+    assert payload["sla"]["hours"] == 2.0 and payload["sla"]["deadline"]
+    assert payload["links"] == {
+        "run": f"/ui/projects/default/runs/ALERT_SOURCE/{source}",
+        "audit": "/ui/projects/default/pipelines/ALERT_SOURCE?tab=audit",
+        "deliveries": "/ui/projects/default/pipelines/ALERT_SOURCE?tab=overview",
+    }
+    assert "Failed: load try 1" in payload["body"] and "42P01" in payload["body"]
+    # The task's script parameter is a definition value; the handoff never carries it.
+    assert b"load.py" not in body and b"SCRIPT_FILE" not in body
+
+
 def test_failed_delivery_uses_fixed_backoff_and_records_terminal_failure(alerts, monkeypatch):
     from etl_craft.core.errors import HandlerError
     from etl_craft.services.operations import alert_delivery
@@ -283,7 +348,7 @@ def test_slack_delivery_uses_plain_text_shape(alerts, monkeypatch):
         lambda url, body, headers: sent.append(json.loads(body)) or (200, None),
     )
     alert_delivery.deliver(ctx, context)
-    assert "ALERT_SOURCE" in sent[0]["text"] and sent[0]["link_names"] is False
+    assert sent[0]["text"].startswith("[CUSTOM] ALERT_SOURCE") and sent[0]["link_names"] is False
 
 
 def test_sla_breach_is_admitted_only_where_enforce_sla_is_on(alerts):

@@ -9,19 +9,24 @@ run), ``$$task_run_id`` (this alert task's run), ``$$pipeline_code``, ``$$task_c
 ``$$rows_rejected``. A count no task recorded reads ``not recorded``, never ``0``. Any other
 ``$$`` token is refused. Email channels also read ``EMAIL_TEMPLATE``, ``EMAIL_TEMPLATE_TEXT``
 and ``EMAIL_PIPELINES``.
+
+Every subject starts with the project's environment, ``[PRODUCTION]`` for production. The
+incident handoff adds the failing attempt's identity, failure class, error class and recorded
+error code, and the SLA deadline; it never carries row data, SQL text or parameter values.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from etl_craft.core.alerts import AlertKind, AlertTrigger
 from etl_craft.core.enums import Handler, RunStatus
+from etl_craft.core.environment import Environment
 from etl_craft.core.errors import HandlerError
 from etl_craft.core.text import TOKEN
-from etl_craft.core.time import duration_text, elapsed_seconds
+from etl_craft.core.time import as_utc, duration_text, elapsed_seconds
 from etl_craft.engine.repository.runs import TaskStatus
 from etl_craft.handlers.mail import safe_subject
 
@@ -64,6 +69,89 @@ class Message:
 
     subject: str
     body: str
+
+
+@dataclass(frozen=True)
+class Failure:
+    """The source run's latest failed attempt, by identity and class only."""
+
+    task_code: str
+    attempt_id: int
+    attempt_number: int
+    status: str
+    failure_class: str
+    error_class: str | None
+    failure_code: str | None
+
+
+@dataclass(frozen=True)
+class Handoff:
+    """What an operator needs to pick up an incident, without data, SQL or parameter values."""
+
+    environment: Environment
+    failure: Failure | None
+    sla_hours: float | None
+    sla_status: str | None
+    start: datetime | None
+
+    @property
+    def deadline(self) -> datetime | None:
+        """Return when the run's SLA ends: its start plus the pipeline's ``SLA_IN_HOURS``."""
+        if self.sla_hours is None or self.start is None:
+            return None
+        return as_utc(self.start) + timedelta(hours=float(self.sla_hours))
+
+    def subject(self, subject: str) -> str:
+        """Prefix the subject with the environment, so production reads first."""
+        return safe_subject(f"[{self.environment.label.split(' · ')[0]}] {subject}")
+
+    def lines(self) -> list[str]:
+        """Return the lines the built-in body adds below the run's figures."""
+        lines = [f"Environment: {self.environment.label}"]
+        if (failure := self.failure) is not None:
+            classes = ", ".join(
+                part
+                for part in (failure.failure_class, failure.error_class, failure.failure_code)
+                if part
+            )
+            lines.append(
+                f"Failed: {failure.task_code} try {failure.attempt_number} "
+                f"(attempt {failure.attempt_id}, {failure.status}): {classes}"
+            )
+        if (deadline := self.deadline) is not None:
+            verdict = f" ({self.sla_status})" if self.sla_status else ""
+            lines.append(f"SLA deadline: {deadline:%Y-%m-%d %H:%M} UTC{verdict}")
+        return lines
+
+    def document(self) -> dict[str, object]:
+        """Return the handoff for webhook payloads, with absent values as ``None``."""
+        failure = self.failure
+        deadline = self.deadline
+        return {
+            "environment": {
+                "type": self.environment.type,
+                "name": self.environment.name,
+                "label": self.environment.label,
+            },
+            "failure": None
+            if failure is None
+            else {
+                "task": failure.task_code,
+                "attempt_id": failure.attempt_id,
+                "attempt_number": failure.attempt_number,
+                "status": failure.status,
+                "failure_class": failure.failure_class,
+                "error_class": failure.error_class,
+                "code": failure.failure_code,
+            },
+            "sla": None
+            if deadline is None
+            else {
+                "hours": float(self.sla_hours) if self.sla_hours is not None else None,
+                "deadline": deadline.isoformat(),
+                "status": self.sla_status,
+            },
+        }
 
 
 @dataclass(frozen=True)
@@ -154,13 +242,18 @@ def _count(value: int | None) -> str:
     return "not recorded" if value is None else f"{value:,}"
 
 
-def compose(params: Mapping[str, str], values: Mapping[str, str]) -> Message:
-    """Fill the task's subject and body, or the built-in ones, from the event's values."""
+def compose(params: Mapping[str, str], values: Mapping[str, str], handoff: Handoff) -> Message:
+    """Fill the task's subject and body, or the built-in ones, from the event's values.
+
+    The environment always leads the subject; the built-in body also carries the handoff.
+    """
     body = substitute(params.get("ALERT_BODY") or DEFAULT_BODY, values, "ALERT_BODY")
-    if not params.get("ALERT_BODY") and values.get("error_message"):
-        body = f"{body}\n{values['error_message']}"
+    if not params.get("ALERT_BODY"):
+        body = "\n".join([body, *handoff.lines()])
+        if values.get("error_message"):
+            body = f"{body}\n{values['error_message']}"
     subject = substitute(params.get("ALERT_SUBJECT") or DEFAULT_SUBJECT, values, "ALERT_SUBJECT")
-    return Message(safe_subject(subject), body)
+    return Message(handoff.subject(subject), body)
 
 
 def run_status(trigger: str, status: str) -> str:

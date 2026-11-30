@@ -6,6 +6,7 @@ real Engine DB on both dialects.
 
 import json
 import logging
+import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -702,9 +703,23 @@ def test_the_command_line(config, pipeline, capsys, monkeypatch, engine_db):
         == ExitCode.FAILURE
     )
     # alert runs because extract failed; transform and after_broken never can.
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    out = captured.out
     assert "FAILED — 3 task(s) did not succeed" in out
     assert "skipped because of the failure: transform, after_broken" in out
+    # The failure names the exact run to inspect and the recovery preview; both commands work.
+    hint = re.search(
+        r"next: etl-craft status (--pipeline-code P --run-id \d+) shows the failed task; "
+        r"etl-craft run \1 --recover --dry-run --reason REASON previews its recovery",
+        captured.err,
+    )
+    assert hint is not None, captured.err
+    selection = hint.group(1).split()
+    assert cli_main(["status", *selection]) == ExitCode.SUCCESS
+    preview = ["run", *selection, "--recover", "--dry-run", "--reason", "handoff"]
+    assert cli_main(preview) == ExitCode.SUCCESS
+    shown = capsys.readouterr().out
+    assert "TASK\tPREVIEW\tREASON" in shown and "extract\tRUN\t" in shown
     assert (
         cli_main(
             [

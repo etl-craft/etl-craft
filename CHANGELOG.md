@@ -6,6 +6,20 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Incident handoff. Every alert subject, on email, webhook and Slack alike, starts with the
+  environment (`[PRODUCTION]` for PROD). The built-in alert body adds the environment, the
+  source run's latest failed attempt (task, try, attempt id, failure class, error class and the
+  driver's error code) and the SLA deadline. Webhook JSON adds `pipeline`, `environment`,
+  `failure` and `sla`, and `links` adds `audit` and `deliveries` beside `run`; links stay paths
+  on the server, never built from a request's `Host` or forwarding headers, and nothing carries
+  row data, SQL text or parameter values. A failed run's page in the browser has an
+  **Incident handoff** to copy, linking to the pipeline's audit log and alert deliveries. A
+  failed `etl-craft run` prints the exact `status` and `--recover --dry-run` commands for that
+  run on stderr, and `run --recover --dry-run` in text format now prints its preview as a
+  table instead of failing. `doctor` warns when no controller leader renewed in the last 60
+  seconds (`Controller leadership`). The controller guide covers external monitoring of
+  `GET /health`, and the Quick Start walks through the demo's deliberate failure.
+
 - `SETUP_TABLE` creates its target from the table's contract, never from a SELECT: the target's
   active `columns.csv` rows in `COLUMN_POSITION` order, with their `DATA_TYPE` and `NOT NULL`
   where `IS_NULLABLE` is `N`, then `PIPELINE_RUN_ID`, the writing action's audit columns and

@@ -12,10 +12,10 @@ from datetime import UTC, datetime
 from http.client import HTTPException
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
-from sqlalchemy.engine import Row
+from sqlalchemy.engine import Connection, Row
 
 from etl_craft.config.resolve import resolve_named_secret
 from etl_craft.core.actor import acting_as
@@ -40,13 +40,22 @@ from etl_craft.core.time import as_utc
 from etl_craft.engine.alert_channels import AlertChannel
 from etl_craft.engine.alert_deliveries import AlertEvent, DeliveryAttempt, append, event
 from etl_craft.engine.alerts import read_alert
+from etl_craft.engine.environment import project_environment
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.pipelines import selected_project
 from etl_craft.engine.repository.runs import fetch_task_statuses_for_run
-from etl_craft.handlers.alert_message import Message, RunFigures, compose, figures, run_status
+from etl_craft.handlers.alert_message import (
+    Failure,
+    Handoff,
+    Message,
+    RunFigures,
+    compose,
+    figures,
+    run_status,
+)
 from etl_craft.handlers.email_context import appearance, email_context
 from etl_craft.handlers.email_templates import render
-from etl_craft.handlers.mail import parse_recipients, safe_subject, send_email
+from etl_craft.handlers.mail import parse_recipients, send_email
 from etl_craft.handlers.registry import HandlerResult, TaskContext
 from etl_craft.services.operations.context import OperationContext
 
@@ -188,6 +197,7 @@ def deliver(ctx: OperationContext, task: TaskContext) -> HandlerResult:
         ).all()
         with selected_project(ctx.project_id):
             statuses = fetch_task_statuses_for_run(conn, row.pipeline_id, row.run_id)
+            handoff = _handoff(conn, row)
     start, end = (None if v is None else as_utc(v) for v in (row.start_date, row.end_date))
     run = figures(statuses, start, end, datetime.now(UTC))
     if any(item.status == AlertStatus.SENT for item in previous):
@@ -206,14 +216,15 @@ def deliver(ctx: OperationContext, task: TaskContext) -> HandlerResult:
             "error_message": row.error_message or "",
             **run.tokens(),
         },
+        handoff,
     )
     if configured.kind == AlertKind.EMAIL:
-        email = _email(ctx, task, configured, Outgoing(source, row, message, run))
+        email = _email(ctx, task, configured, Outgoing(source, row, message, run, handoff))
         sender = Sender(email, "a relay acceptance")
         return _attempts(Delivery(ctx, task, source, configured.channel_name, sender), previous)
     url, key = credentials(ctx, task, configured)
     with registering(url, key), acting_as(ctx.actor), selected_project(ctx.project_id):
-        body = _https_body(ctx, task, configured.kind, Outgoing(source, row, message, run))
+        body = _https_body(ctx, task, configured.kind, Outgoing(source, row, message, run, handoff))
         sender = Sender(lambda: _post_signed(url, key, body), "an HTTPS 2xx response")
         return _attempts(Delivery(ctx, task, source, configured.channel_name, sender), previous)
 
@@ -226,6 +237,36 @@ class Outgoing:
     row: Row[Any]
     message: Message
     run: RunFigures
+    handoff: Handoff
+
+
+def _handoff(conn: Connection, row: Row[Any]) -> Handoff:
+    """Read the environment and the source run's latest failed attempt for the handoff."""
+    _, environment = project_environment(conn)
+    failed = conn.execute(
+        statement(conn, "alert_source_failure"), {"source_run_id": row.run_id}
+    ).one_or_none()
+    return Handoff(
+        environment,
+        None if failed is None else Failure(**failed._mapping),
+        None if row.sla_in_hours is None else float(row.sla_in_hours),
+        row.sla_status,
+        row.start_date,
+    )
+
+
+def links(project: str, pipeline: str, run_id: int) -> dict[str, str]:
+    """Return server-relative UI paths; the receiver joins them to the address it already uses.
+
+    No address is taken from configuration, a request's Host or forwarding headers.
+    """
+    base = f"/ui/projects/{quote(project, safe='')}"
+    code = quote(pipeline, safe="")
+    return {
+        "run": f"{base}/runs/{code}/{run_id}",
+        "audit": f"{base}/pipelines/{code}?tab=audit",
+        "deliveries": f"{base}/pipelines/{code}?tab=overview",
+    }
 
 
 def _https_body(ctx: OperationContext, task: TaskContext, kind: AlertKind, out: Outgoing) -> bytes:
@@ -257,9 +298,9 @@ def _https_body(ctx: OperationContext, task: TaskContext, kind: AlertKind, out: 
                 "statistics": run.document(),
                 "tasks": list(run.tasks),
                 "tasks_more": run.tasks_more,
-                "links": {
-                    "run": f"/ui/projects/{ctx.project}/runs/{row.pipeline_code}/{row.run_id}"
-                },
+                "pipeline": {"id": row.pipeline_id, "code": row.pipeline_code},
+                **out.handoff.document(),
+                "links": links(ctx.project, row.pipeline_code, row.run_id),
             }
         )
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
@@ -286,8 +327,7 @@ def _email(
     data = email_context(
         state, pipeline=row.pipeline_code, status=run_status(source.trigger, str(row.status))
     )
-    assert state.environment is not None
-    subject = safe_subject(f"[{state.environment.label.split(' · ')[0]}] {message.subject}")
+    subject = message.subject
     data.update(
         subject=subject,
         body=message.body,

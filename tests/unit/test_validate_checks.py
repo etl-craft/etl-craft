@@ -1,11 +1,14 @@
 """The checks ``validate`` shares with the handlers, on their own."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from etl_craft.core.alerts import AlertKind
+from etl_craft.core.environment import Environment
 from etl_craft.core.graph import cycles
 from etl_craft.engine.repository.pipelines import pipeline_parameter_problems
-from etl_craft.handlers.alert_message import compose, parameter_problems
+from etl_craft.handlers.alert_message import Failure, Handoff, compose, parameter_problems
 from etl_craft.handlers.python_scripts import script_definition_problem
 
 pytestmark = pytest.mark.unit
@@ -68,14 +71,29 @@ def test_an_alert_message_fills_its_tokens_or_the_built_in_wording():
         "rows_written": "not recorded",
         "rows_rejected": "0",
     }
-    built_in = compose({}, values)
-    assert built_in.subject == "SALES: FAILURE · run 41"
+    failure = Failure("load", 77, 2, "FAILED", "PERMANENT", "WarehouseError", "42P01")
+    start = datetime(2026, 11, 30, 6, 0, tzinfo=UTC)
+    handoff = Handoff(Environment("PROD"), failure, 2.5, "BREACHED", start)
+    built_in = compose({}, values, handoff)
+    assert built_in.subject == "[PRODUCTION] SALES: FAILURE · run 41"
     assert built_in.body == (
         "Run 41 of SALES ended the event FAILURE (FAILED).\n2m 05s · tasks: 3 succeeded, 1 failed, "
-        "0 skipped · rows read 1,200, written not recorded, rejected 0\nload: boom"
+        "0 skipped · rows read 1,200, written not recorded, rejected 0\n"
+        "Environment: PRODUCTION\n"
+        "Failed: load try 2 (attempt 77, FAILED): PERMANENT, WarehouseError, 42P01\n"
+        "SLA deadline: 2026-11-30 08:30 UTC (BREACHED)\nload: boom"
     )
-    own = compose({"ALERT_SUBJECT": "$$pipeline_code\n$$status", "ALERT_BODY": "$$trigger"}, values)
-    assert (own.subject, own.body) == ("SALES FAILED", "FAILURE")
+    assert handoff.document()["sla"] == {
+        "hours": 2.5,
+        "deadline": "2026-11-30T08:30:00+00:00",
+        "status": "BREACHED",
+    }
+    quiet = Handoff(Environment("DEV", "team-a"), None, None, None, None)
+    own = compose(
+        {"ALERT_SUBJECT": "$$pipeline_code\n$$status", "ALERT_BODY": "$$trigger"}, values, quiet
+    )
+    assert (own.subject, own.body) == ("[DEV] SALES FAILED", "FAILURE")
+    assert quiet.document()["failure"] is None and quiet.document()["sla"] is None
 
 
 def test_pipeline_parameters_are_typed():

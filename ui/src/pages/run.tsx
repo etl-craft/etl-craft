@@ -11,6 +11,7 @@ import { Breadcrumbs, Loading, Notice, PageHeader, SelectField } from "@/compone
 import { OptionalTask } from "@/components/dependency-mark";
 import { columnsOf, DataTable } from "@/components/data-table";
 import { RunGraph } from "@/components/lazy-run-graph";
+import { IncidentHandoff } from "@/components/incident-handoff";
 import { RunRecovery } from "@/components/run-recovery";
 import { RunFacts, TaskDetails } from "@/components/run-overview";
 import { RunTimeline } from "@/components/run-timeline";
@@ -118,6 +119,7 @@ export function RunPage() {
   const statuses = Object.fromEntries(status.data?.tasks.map((item) => [item.task_code, taskStatus(item.status, data)]) ?? []);
   const failureTasks = view === "statistics" ? stats.data?.tasks ?? [] : [...byTask.values()];
   const failures = failureTasks.flatMap(item => item != null && isFailure(item.status) ? [item] : []);
+  const handoff = [...byTask.values()].flatMap(item => item != null && isFailure(item.status) ? [item] : []);
   const tolerated = data.status === "SUCCESS";
   const failureTitle = tolerated ? "Tolerated failures" : "Failed tasks";
   const optional = steps.data?.steps.filter(step => step.parameters?.FAIL_PIPELINE_IF_FAILED?.toUpperCase() === "N").map(step => step.task_code);
@@ -183,6 +185,7 @@ export function RunPage() {
             })}
           </ul>
         </section> : null}
+        {handoff.length && !tolerated ? <IncidentHandoff code={code} run={data} failures={handoff} env={info && { type: info.environment_type, name: info.environment_name }} /> : null}
         {failures.length ? null : <p className="m-0 text-sm text-muted">{data.end_date ? "No task failed in this run." : "No task has failed so far."} Select a task in a view above to see its logs.</p>}
       </div>}
     </Workspace>

@@ -170,6 +170,34 @@ def test_an_engine_db_that_cannot_be_reached_is_one_failed_check(config):
     assert ("nonexistent" if "sqlite" in engine.jdbc_url else "missing") in checks[
         "Engine DB connection"
     ][1]
+    assert "Controller leadership" not in checks
+
+
+def test_doctor_tells_missing_controller_leadership_from_a_live_leader(
+    config, empty_engine_db, monkeypatch
+):
+    from etl_craft.engine.repository import controllers
+    from etl_craft.services.operations import about
+
+    setup(config)
+    no_leader = (
+        Status.WARN,
+        "No controller leader renewed in the last 60 seconds. Check the controller service; "
+        "schedules, event starts and automatic restarts wait for it",
+    )
+    assert found(run_checks(config))["Controller leadership"] == no_leader
+    with acting_as(Actor("controller", ActorKind.SYSTEM)):
+        leader = controllers.start(empty_engine_db.engine, "NONE")
+    status, detail = found(run_checks(config))["Controller leadership"]
+    assert status is Status.OK and detail.startswith(f"controller {leader} renewed at ")
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(seconds=61)
+
+    monkeypatch.setattr(about, "datetime", Later)
+    assert found(run_checks(config))["Controller leadership"] == no_leader
 
 
 def test_email_secrets_auth_and_sendmail(config, monkeypatch):

@@ -94,6 +94,30 @@ the tasks that need it are skipped, the run fails and exits `1`, and the alerts 
 so. The next run finds the feed and succeeds on the same client runs. Each task attempt has its
 own log under `logs/`.
 
+### When a run fails
+
+A failed run names its exact identity and the next commands on stderr:
+
+```console
+next: etl-craft status --pipeline-code DEMO --run-id 3 shows the failed task; etl-craft run --pipeline-code DEMO --run-id 3 --recover --dry-run --reason REASON previews its recovery
+```
+
+Use those commands with the run id, never "the latest run": another run may have started since.
+`status` lists every task of run 3 with its outcome and error. The preview lists the tasks a
+recovery would run again, skip, or leave until their upstream tasks end, and changes nothing:
+
+```bash
+etl-craft status --pipeline-code DEMO --run-id 3
+etl-craft run --pipeline-code DEMO --run-id 3 --recover --dry-run --reason "flaky_feed late"
+```
+
+The last command in step 4 starts a new run instead, which suits a missing input that has since
+arrived. To finish run 3 itself, drop `--dry-run` and add `--request-key`, as
+[run control](guides/run-control.md) explains. The alert email's subject starts with the
+environment, and its body names the failed task, try, failure class and error code. In the
+browser, a failed run's **Incident handoff** gives the same summary to copy, with links to the
+pipeline's audit log and alert deliveries.
+
 ## 5. Look at what happened
 
 ```bash
