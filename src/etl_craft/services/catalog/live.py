@@ -44,6 +44,8 @@ def read_definition(
 
     A refused read records the reason; with ``ddl`` off the DDL is never read.
     """
+    if ddl:
+        _read_grants(dialect, conn, table, target)
     try:
         if ddl:
             table.ddl = dialect.live_definition(conn, target, table.warehouse_kind)
@@ -58,12 +60,33 @@ def read_definition(
                 table.columns[name].comment = comment
     except (SQLAlchemyError, EtlCraftError) as error:
         logger.warning("could not read the definition of %s: %s", target, error)
-        found = str(getattr(error, "orig", None) or error).strip().splitlines()
         table.ddl_problem = (
             f"{table.label}: the warehouse did not return its definition "
-            f"({found[0] if found else type(error).__name__}); grant the warehouse user permission "
+            f"({_first_line(error)}); grant the warehouse user permission "
             f"to read the definition of {target}, then run {REBUILD}"
         )
+
+
+def _read_grants(
+    dialect: WarehouseDialect, conn: Connection, table: TableAsset, target: str
+) -> None:
+    try:
+        table.grants = dialect.live_grants(conn, target)
+    except (SQLAlchemyError, EtlCraftError) as error:
+        logger.warning("could not read the grants of %s: %s", target, error)
+        table.grants_problem = (
+            f"{table.label}: the warehouse did not list its grants ({_first_line(error)}); "
+            f"grant the warehouse user permission to read the privileges on {target}, then run "
+            f"{REBUILD}"
+        )
+        return
+    if table.grants is None:
+        table.grants_problem = f"{table.label}: this warehouse has no table grants"
+
+
+def _first_line(error: Exception) -> str:
+    found = str(getattr(error, "orig", None) or error).strip().splitlines()
+    return found[0] if found else type(error).__name__
 
 
 def definition_problem(table: TableAsset) -> str | None:

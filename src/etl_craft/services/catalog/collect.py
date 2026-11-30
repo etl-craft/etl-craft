@@ -142,6 +142,8 @@ class TableAsset:
     warehouse_comment: str | None = None
     ddl: str | None = None
     ddl_problem: str | None = None
+    grants: tuple[str, ...] | None = None
+    grants_problem: str | None = None
 
     @property
     def external(self) -> bool:

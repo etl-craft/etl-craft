@@ -226,9 +226,11 @@ def test_catalog_shows_contract_documentation_and_the_live_ddl_after_a_manual_al
         world.engine_db, world.config, read_config_files(folder), apply=False
     ).changes
     world.execute(f"ALTER TABLE {world.name('documented')} ADD COLUMN added_by_hand INTEGER")
+    if world.kind == "postgres":
+        world.execute(f"GRANT SELECT ON {world.name('documented')} TO PUBLIC")
 
     hidden = build_catalog(world.engine_db, world.config, with_warehouse=True).tables[source]
-    assert hidden.ddl is None and hidden.documentation is not None
+    assert hidden.ddl is None and hidden.grants is None and hidden.documentation is not None
     assert hidden.ddl_problem == (
         f"{source}: the live definition is not shown in this environment; set "
         "Show_definition: true under Docs_site for this profile in craft-connector.yml to show it"
@@ -239,6 +241,14 @@ def test_catalog_shows_contract_documentation_and_the_live_ddl_after_a_manual_al
     assert table.column_documentation == {"id": "Order id"}
     assert table.ddl is not None and "added_by_hand" in table.ddl.lower()
     assert "documented" in table.ddl.lower() and table.ddl_problem is None
+    if world.kind == "postgres":
+        assert f"GRANT SELECT ON TABLE {world.name('documented')} TO PUBLIC;" in table.grants
+        assert any(", SELECT, " in grant for grant in table.grants)
+    elif world.kind == "trino_iceberg":
+        assert table.grants == () and table.grants_problem is None
+    else:
+        assert table.grants is None
+        assert table.grants_problem == f"{source}: this warehouse has no table grants"
     tables = {t["name"]: t for t in catalog_document(catalog)["tables"]}
     output = tables[f"{world.schema}.output"]
     assert output["ddl"] is None

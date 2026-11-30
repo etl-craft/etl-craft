@@ -102,6 +102,9 @@ export interface CatalogTable {
   /** The live DDL the warehouse returned when the catalog was built, or why there is none. */
   ddl?: string | null;
   ddl_problem?: string | null;
+  /** The table's grants as GRANT statements; null where the warehouse has none or refused. */
+  grants?: string[] | null;
+  grants_problem?: string | null;
   columns: CatalogColumn[];
 }
 export interface CatalogRule {

@@ -721,6 +721,8 @@ def walk_source_definitions(w, folder):
         assert live.ddl_problem is None, live.ddl_problem
         assert live.ddl and "added_by_hand" in live.ddl.lower(), live.ddl
         assert "set by hand" in live.ddl.lower() and live.warehouse_comment == "Set by hand"
+        assert live.grants_problem is None, live.grants_problem
+        assert isinstance(live.grants, tuple) and all(g.startswith("GRANT ") for g in live.grants)
         with w.engine_db.begin() as conn:
             conn.execute(text("UPDATE CFG_COLUMNS SET ACTIVE_FLAG='N'"))
             conn.execute(text("UPDATE CFG_TABLES SET ACTIVE_FLAG='N'"))

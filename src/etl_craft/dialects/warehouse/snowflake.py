@@ -40,6 +40,10 @@ class SnowflakeWarehouse(WarehouseDialect):
 
     session_fencing = True
 
+    def grant_statement(self, privilege: str, target: str, grantee: str) -> str:
+        """Snowflake grants privileges to roles."""
+        return f"GRANT {privilege} ON TABLE {target} TO ROLE {grantee};"
+
     def live_definition(self, conn: Connection, target: str, kind: str | None) -> str:
         """GET_DDL returns the stored definition, comments and properties included."""
         keyword = "VIEW" if kind == "VIEW" else "TABLE"

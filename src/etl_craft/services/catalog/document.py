@@ -134,6 +134,8 @@ def _table(catalog: Catalog, name: str, asset: TableAsset) -> dict[str, Any]:
         "warehouse_comment": asset.warehouse_comment,
         "ddl": asset.ddl,
         "ddl_problem": definition_problem(asset),
+        "grants": None if asset.grants is None else list(asset.grants),
+        "grants_problem": asset.grants_problem,
         "columns": [
             encode(asdict(column) | {"documentation": asset.column_documentation.get(column.name)})
             for column in asset.columns.values()

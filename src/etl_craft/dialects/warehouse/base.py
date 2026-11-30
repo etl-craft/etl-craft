@@ -27,6 +27,7 @@ from etl_craft.core.failures import Failure
 from etl_craft.core.text import as_subquery
 from etl_craft.dialects import credentials
 from etl_craft.dialects.failure_evidence import classify
+from etl_craft.dialects.warehouse.live import LiveReads
 from etl_craft.dialects.warehouse.metadata import TableMetadata
 
 if TYPE_CHECKING:
@@ -84,7 +85,7 @@ STORAGE_PARAMETERS = ("EXTERNAL_LOCATION", "EXTERNAL_VOLUME", "BASE_LOCATION", "
 ReplaceStrategy = Literal["transactional", "create_or_replace", "copy_and_restore"]
 
 
-class WarehouseDialect:
+class WarehouseDialect(LiveReads):
     """Return a base ANSI policy object; no constructor inputs or core.errors exceptions."""
 
     def classify_failure(self, error: BaseException) -> Failure:
@@ -302,34 +303,6 @@ class WarehouseDialect:
     def replacement_comment(self, conn: Connection, target: str) -> str | None:
         """Capture the comment before a transactional replacement removes the old object."""
         return None
-
-    def live_definition(self, conn: Connection, target: str, kind: str | None) -> str:
-        """Return the warehouse's own DDL for an existing ``catalog.schema.name``."""
-        keyword = "VIEW" if kind == "VIEW" else "TABLE"
-        return str(conn.execute(text(f"SHOW CREATE {keyword} {target}")).scalar_one())
-
-    def table_comment(self, conn: Connection, target: str) -> str | None:
-        """Return the comment information_schema.tables holds for ``target``, where it has one."""
-        catalog, schema, name = target.split(".")
-        row = (
-            conn.execute(
-                text(
-                    "SELECT * FROM information_schema.tables WHERE "
-                    "lower(table_catalog) = lower(:c) AND lower(table_schema) = lower(:s) "
-                    "AND lower(table_name) = lower(:t)"
-                ),
-                {"c": catalog, "s": schema, "t": name},
-            )
-            .mappings()
-            .first()
-        )
-        values = {str(key).lower(): value for key, value in (row or {}).items()}
-        found = [values[k] for k in ("comment", "table_comment", "remarks") if values.get(k)]
-        return str(found[0]) if found else None
-
-    def column_comments(self, conn: Connection, target: str) -> dict[str, str]:
-        """Return column comments information_schema.columns does not carry; it does by default."""
-        return {}
 
     def preserve_replacement_properties(
         self, conn: Connection, target: str, candidate: str

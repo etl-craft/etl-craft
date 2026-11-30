@@ -105,6 +105,10 @@ class DuckDBWarehouse(WarehouseDialect):
         ).scalar_one()
         return None if value is None else str(value)
 
+    def live_grants(self, conn: Connection, target: str) -> tuple[str, ...] | None:
+        """DuckDB has no table privileges; file access is its boundary."""
+        return None
+
     def live_definition(self, conn: Connection, target: str, kind: str | None) -> str:
         """DuckDB's stored CREATE statement, then the comments it keeps apart from it."""
         catalog, schema, name = target.split(".")

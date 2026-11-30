@@ -4,7 +4,7 @@ import { flowGraph, flowLocation, runsWhen } from "@/lib/catalog-flow";
 import { RunLabel } from "@/components/run-label";
 import { gapRemedy } from "@/lib/catalog";
 import { useQuery } from "@tanstack/react-query";
-import { Copy, Table2, Workflow, ListChecks, TriangleAlert } from "lucide-react";
+import { Table2, Workflow, ListChecks, TriangleAlert } from "lucide-react";
 import * as React from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { AppLink as Link } from "@/components/navigation";
@@ -12,8 +12,7 @@ import { EmptyState, Fact, FactList, Loading, Notice, SelectField } from "@/comp
 import { RunGraph } from "@/components/lazy-run-graph";
 import { StatusBadge } from "@/components/status";
 import { Tabs } from "@/components/tabs";
-import { useToast } from "@/components/toast";
-import { Button } from "@/components/ui/button";
+import { CopyButton } from "@/components/copy-button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { columnsOf, DataTable } from "@/components/data-table";
 import { When } from "@/components/when";
@@ -60,18 +59,13 @@ function Crumbs({ code, trail }: { code: string; trail: { label: string; to?: st
 }
 
 function Title({ icon: Icon, name, copy, children }: { icon: typeof Table2; name: string; copy?: string; children?: React.ReactNode }) {
-  const toast = useToast();
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="grid size-8 place-items-center rounded-md bg-surface-2 text-muted">
         <Icon aria-hidden className="size-4" />
       </span>
       <h1 className="m-0 text-xl font-semibold">{name}</h1>
-      {copy ? (
-        <Button size="icon" variant="ghost" className="size-7" aria-label={`Copy ${copy}`} onClick={() => void navigator.clipboard.writeText(copy).then(() => toast("Name copied."))}>
-          <Copy className="size-3.5" aria-hidden />
-        </Button>
-      ) : null}
+      {copy ? <CopyButton text={copy} label={`Copy ${copy}`} done="Name copied." /> : null}
       {children}
     </div>
   );
@@ -564,14 +558,27 @@ export function TableObject({ code, doc, name, tab, onTab }: { code: string; doc
           <ColumnSources code={code} doc={doc} edges={edges} tasks={writers.filter(task=>!writer||task.label===writer)} target={table.name} column={column} />
         </Section>
       ) : on === "definition" ? (
-        <Section title="Live definition">
-          {table.ddl ? (
-            <pre tabIndex={0} aria-label={`Live definition of ${table.name}`} className="m-0 max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded-sm border border-border bg-surface-2 p-3 font-mono text-xs text-fg">{table.ddl}</pre>
-          ) : (
-            <Notice info>{table.ddl_problem ?? `${table.name}: rebuild the catalog to read its live definition.`}</Notice>
-          )}
-          {table.ddl ? <p className="m-0 mt-2 text-xs text-muted">As the warehouse returned it when the catalog was built, manual changes included; not generated from the table contract.</p> : null}
-        </Section>
+        <div className="grid gap-4">
+          <Section title="Live definition" aside={table.ddl ? <CopyButton text={table.ddl} label="Copy the live definition" done="Definition copied." /> : null}>
+            {table.ddl ? (
+              <pre tabIndex={0} aria-label={`Live definition of ${table.name}`} className="m-0 max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded-sm border border-border bg-surface-2 p-3 font-mono text-xs text-fg">{table.ddl}</pre>
+            ) : (
+              <Notice info>{table.ddl_problem ?? `${table.name}: rebuild the catalog to read its live definition.`}</Notice>
+            )}
+            {table.ddl ? <p className="m-0 mt-2 text-xs text-muted">As the warehouse returned it when the catalog was built, manual changes included; not generated from the table contract.</p> : null}
+          </Section>
+          {table.grants || table.grants_problem ? (
+            <Section title="Grants" aside={table.grants?.length ? <CopyButton text={table.grants.join("\n")} label="Copy the grants" done="Grants copied." /> : null}>
+              {table.grants?.length ? (
+                <pre tabIndex={0} aria-label={`Grants on ${table.name}`} className="m-0 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-border bg-surface-2 p-3 font-mono text-xs text-fg">{table.grants.join("\n")}</pre>
+              ) : table.grants ? (
+                <p className="m-0 text-[13px] text-muted">The warehouse lists no grants on this table.</p>
+              ) : (
+                <Notice info>{table.grants_problem}</Notice>
+              )}
+            </Section>
+          ) : null}
+        </div>
       ) : on === "history" ? (
         <Section title="Recent writes">
           {writers.some((w) => w.runs.length === 0) ? <p className="mt-0 text-xs text-muted">No run is recorded for {writers.filter((w) => w.runs.length === 0).map((w) => w.label).join(", ")}.</p> : null}

@@ -225,6 +225,12 @@ class PostgresWarehouse(WarehouseDialect):
         ]
         return ";\n\n".join(statements) + ";"
 
+    def grant_statement(self, privilege: str, target: str, grantee: str) -> str:
+        """Quote a role name that is not a plain lower-case identifier; PUBLIC stays bare."""
+        plain = grantee == "PUBLIC" or (grantee.isidentifier() and grantee == grantee.lower())
+        role = grantee if plain else '"' + grantee.replace('"', '""') + '"'
+        return f"GRANT {privilege} ON TABLE {target} TO {role};"
+
     def table_comment(self, conn: Connection, target: str) -> str | None:
         """PostgreSQL keeps table comments in pg_description, outside information_schema."""
         name = ".".join(target.split(".")[-2:])

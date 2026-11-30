@@ -76,3 +76,42 @@ def test_with_the_profile_off_the_ddl_is_never_read_but_comments_are():
         "sales.orders: the live definition is not shown in this environment; set "
         "Show_definition: true under Docs_site for this profile in craft-connector.yml to show it"
     )
+
+
+@pytest.mark.parametrize(
+    ("key", "grantee", "expected"),
+    [
+        ("snowflake", "ANALYST", "GRANT SELECT ON TABLE w.s.t TO ROLE ANALYST;"),
+        ("databricks", "ann@example.com", "GRANT SELECT ON TABLE w.s.t TO `ann@example.com`;"),
+        ("postgres", "PUBLIC", "GRANT SELECT ON TABLE w.s.t TO PUBLIC;"),
+        ("postgres", "Reporting", 'GRANT SELECT ON TABLE w.s.t TO "Reporting";'),
+        ("trino_iceberg", "analyst", "GRANT SELECT ON TABLE w.s.t TO analyst;"),
+    ],
+)
+def test_each_warehouse_writes_grants_its_own_way(key, grantee, expected):
+    assert for_key(key).grant_statement("SELECT", "w.s.t", grantee) == expected
+
+
+def test_grants_are_one_statement_per_grantee_and_a_refusal_keeps_the_ddl():
+    conn = MagicMock()
+    conn.execute.return_value.mappings.return_value = [
+        {"GRANTEE": "ANALYST", "PRIVILEGE_TYPE": "SELECT"},
+        {"GRANTEE": "ANALYST", "PRIVILEGE_TYPE": "INSERT"},
+        {"GRANTEE": "OWNER", "PRIVILEGE_TYPE": "OWNERSHIP"},
+    ]
+    assert for_key("snowflake").live_grants(conn, "w.s.t") == (
+        "GRANT INSERT, SELECT ON TABLE w.s.t TO ROLE ANALYST;",
+        "GRANT OWNERSHIP ON TABLE w.s.t TO ROLE OWNER;",
+    )
+    table = TableAsset("s.t", in_warehouse=True, warehouse_checked=True)
+    dialect = MagicMock()
+    dialect.live_definition.return_value = "CREATE TABLE s.t (id INT)"
+    dialect.column_comments.return_value = {}
+    dialect.live_grants.side_effect = ProgrammingError("SELECT", {}, Exception("denied"))
+    read_definition(dialect, MagicMock(), table, "w.s.t", ddl=True)
+    assert table.ddl == "CREATE TABLE s.t (id INT)" and table.grants is None
+    assert table.grants_problem == (
+        "s.t: the warehouse did not list its grants (denied); grant the warehouse user "
+        "permission to read the privileges on w.s.t, then run etl-craft generate-docs "
+        "--with-warehouse"
+    )

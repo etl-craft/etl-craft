@@ -768,7 +768,17 @@ def _definition(table: TableAsset) -> str:
     """Render the live DDL as the warehouse returned it, or say why it is not shown."""
     problem = definition_problem(table)
     body = f"<pre>{_e(table.ddl)}</pre>" if table.ddl else f"<p>{_e(problem)}</p>"
-    return f'<h2 id="definition">Live definition</h2>{body}'
+    grants = (
+        f"<pre>{_e(chr(10).join(table.grants))}</pre>"
+        if table.grants
+        else "<p>The warehouse lists no grants on this table.</p>"
+        if table.grants is not None
+        else f"<p>{_e(table.grants_problem)}</p>"
+        if table.grants_problem
+        else ""
+    )
+    grants = f'<h3 id="grants">Grants</h3>{grants}' if grants else ""
+    return f'<h2 id="definition">Live definition</h2>{body}{grants}'
 
 
 def failure_messages(message: str | None, reasons: Sequence[str]) -> str:

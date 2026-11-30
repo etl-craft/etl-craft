@@ -202,7 +202,12 @@ Docs_site:
     Show_definition: false   # the default: the DDL is never read
 ```
 
-With it off, etl-craft does not read the DDL at all, and the page says it is not shown in this
+The same setting shows the table's **grants**, one `GRANT` per grantee as the warehouse writes
+it, read from `information_schema.table_privileges` (Snowflake roles, Databricks principals,
+PostgreSQL and Trino grantees). DuckDB has no table grants, and the page says so. The DDL and
+the grants each have a copy button.
+
+With it off, etl-craft reads neither, and the page says the definition is not shown in this
 environment. Documentation and warehouse comments are shown either way.
 
 One `craft-connector.yml` serves every environment: each server selects its profile

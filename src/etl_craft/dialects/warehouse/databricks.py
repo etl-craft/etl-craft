@@ -53,6 +53,10 @@ class DatabricksWarehouse(WarehouseDialect):
 
     session_fencing = True
 
+    def grant_statement(self, privilege: str, target: str, grantee: str) -> str:
+        """Unity Catalog principals are back-quoted: they are often e-mail addresses."""
+        return f"GRANT {privilege} ON TABLE {target} TO `{grantee}`;"
+
     def live_definition(self, conn: Connection, target: str, kind: str | None) -> str:
         """SHOW CREATE TABLE describes tables and views alike."""
         return str(conn.execute(text(f"SHOW CREATE TABLE {target}")).scalar_one())

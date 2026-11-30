@@ -89,6 +89,11 @@ def test_table_page_shows_contract_documentation_and_the_live_definition(documen
         definition = page.get_by_label("Live definition of sales.orders", exact=True)
         expect(definition).to_contain_text("added_by_hand")
         expect(definition).to_contain_text("COMMENT ON COLUMN")
+        expect(page.get_by_text("this warehouse has no table grants")).to_be_visible()
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        page.get_by_role("button", name="Copy the live definition", exact=True).click()
+        expect(page.get_by_text("Definition copied.")).to_be_visible()
+        assert "added_by_hand" in page.evaluate("navigator.clipboard.readText()")
         shoot(page, f"table-definition-{scheme}-{width}")
         page.goto(f"{url}/ui/projects/default/catalog/tables/sales.order_totals?tab=definition")
         expect(
