@@ -222,6 +222,10 @@ item's text, or work done early under another item.
 | S7.BH Queue aging | Done | #494 | Attempts queued 30 minutes or more are claimed first, oldest first, by local runs and agents; explain and Waiting show it |
 | S7.BI Run statistics in alerts | Done | #493 | Alert tokens, the built-in body and email, templates and webhook payloads carry the run's duration, task outcomes and row counts |
 | S7.BJ Table and column documentation | Done | #495 | `DOCUMENTATION` on `tables.csv` and `columns.csv`; catalog table pages show it, labelled warehouse comments, and the live DDL |
+| S7.BK SETUP_TABLE from the table contract | Planned | | Before 0.9.0. SETUP_TABLE creates the target from `tables.csv` and `columns.csv`, never from the SELECT's shape |
+| S7.BL Inactive writers and the contract comparison | Planned | | A deactivated writer no longer turns off the catalog's contract comparison |
+| S7.BM Quality baseline to zero | Planned | | Refactors that bring every quality score to zero, apart from named process boundaries |
+| S7.BN Readable query catalog | Planned | | Every Engine DB query file formatted to 100 columns, whitespace-only, and kept that way |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -10832,6 +10836,97 @@ contract, and DDL history.
 - [ ] Each unavailable DDL state (not deployed, not readable, dialect error) names the table
       and the remedy.
 - [ ] Snowflake and Databricks suites run once each for the DDL read (unavailability recorded).
+
+### S7.BK SETUP_TABLE from the table contract
+
+Owner, 2026-11-30: setup tables create every warehouse table from the contract, so
+`tables.csv` and `columns.csv` are the one source of truth; `CREATE_TABLE` stays as it is.
+
+**Problem.** `SETUP_TABLE` creates an empty target from its SELECT's shape plus the writing
+action's audit columns. The table's columns, types and nullability therefore come from a query,
+and can differ from the declared contract the catalog compares against.
+
+**Change.** Design note first (owner approval before code):
+
+- `SETUP_TABLE` creates the target from its active `CFG_COLUMNS` rows in `COLUMN_POSITION` order,
+  with declared types and `IS_NULLABLE`, plus the audit columns of `SETUP_FOR` (or the writing
+  action). An existing target is left as it is, as today.
+- A target with no active contract columns fails before any DDL, naming the table and the remedy
+  (declare it in `columns.csv`); it never falls back to the SELECT.
+- Whether `SELECT_QUERY` stays required, optional or refused on `SETUP_TABLE`, and what checks
+  it against the contract when given.
+- Types: the declared `DATA_TYPE` is rendered for each dialect; a type a warehouse cannot create
+  fails with the column, value and dialect.
+- `CREATE_TABLE` (CTAS) and `OVERWRITE_TABLE` (replace rows) are unchanged.
+- Demo, examples and existing `SETUP_TABLE` tasks: what each needs, and the golden SQL change.
+
+**Done when.**
+
+- [ ] A design note is approved.
+- [ ] `SETUP_TABLE` creates the declared columns, types and nullability on every warehouse, with
+      the audit columns, and refuses a target without a contract with the remedy.
+- [ ] The catalog shows no gaps for a freshly set-up table.
+- [ ] Snowflake and Databricks run once each for the creation path.
+
+### S7.BL Inactive writers and the contract comparison
+
+Found in S7.BJ: the catalog loads every task of an active pipeline, including tasks with
+`ACTIVE_FLAG='N'`, and skips the contract comparison for a table any column-inferring writer
+targets. A deactivated `CREATE_TABLE` writer therefore hides contract drift that
+`etl-craft validate` reports for the same table. The cloud `walk_source_definitions` test fails
+on this on Snowflake and Databricks.
+
+**Change.** Only active writers turn the comparison off, in the declared-columns step of
+`services/catalog/collect.py` and in `_column_records` of `services/catalog/gaps.py`. Revisit
+after S7.BK, which removes `SETUP_TABLE` from the column-inferring actions.
+
+**Done when.**
+
+- [ ] A table whose only column-inferring writer is inactive gets the same drift findings in
+      the catalog as in `validate`, on every local warehouse.
+- [ ] `walk_source_definitions` passes on Snowflake and Databricks.
+
+### S7.BM Quality baseline to zero
+
+Owner, 2026-11-30: bring `scripts/quality-baseline.json` to zero. Refactors only: behaviour does
+not change, and each pull request states its `src/` line delta.
+
+**Slices.** Each is one pull request.
+
+1. **S7.BM.1 Small fixes.** Built-in raises become `core.errors` classes with their own exit
+   codes; inline SQL moves into the query catalog; `type: ignore`, `cast`, `noqa` and
+   `pragma: no cover` are removed; `Any` signatures get real types or `Protocol`s; broad
+   `except` clauses that are not process boundaries catch the specific error.
+2. **S7.BM.2 Long functions.** The scheduler loop and `collect_catalog` split by responsibility;
+   function-lines, branches and statements reach zero.
+3. **S7.BM.3 Parameter groups.** `engine/transitions.py`, `execution/interventions.py` and the
+   other functions over the parameter limit take dataclasses. Run-state tests run 20 times.
+
+**Done when.**
+
+- [ ] Every score in `scripts/quality-baseline.json` is zero, except broad `except` clauses at
+      process boundaries that record the failure and driver-facing `Any` signatures, each listed
+      by file and function in the pull request.
+
+### S7.BN Readable query catalog
+
+Owner, 2026-11-30: query files must be readable, not one long line. 316 of 779 files under
+`dialects/engine/**/queries/` have a line over 100 characters; the longest is 1,704.
+
+**Change.**
+
+- Reformat every query file: one clause per line (SELECT, FROM, JOIN, WHERE, GROUP BY, ORDER BY),
+  selected columns wrapped, no line over 100 characters.
+- Whitespace only: a script compares each file's tokens before and after, whitespace outside
+  string literals ignored, and the pull request shows every file unchanged by that comparison.
+- `make static` refuses a query file line over 100 characters; a line that cannot be shortened
+  (a long literal) is on a named allowlist.
+
+**Done when.**
+
+- [ ] No query file line exceeds 100 characters outside the allowlist, and the check holds it.
+- [ ] The token comparison shows no query changed; `test_query_plans.py` and the golden SQL
+      tests pass.
 
 ### S7.AX Pipeline, run and task views
 
