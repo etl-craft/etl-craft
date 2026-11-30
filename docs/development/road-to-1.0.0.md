@@ -215,7 +215,7 @@ item's text, or work done early under another item.
 | S7.BA Run conditions on task and pipeline rows | In progress | [#474](https://github.com/etl-craft/etl-craft/pull/474), [#475](https://github.com/etl-craft/etl-craft/pull/475) | S7.BA.2 and S7.BA.3 done. Tasks declare run conditions and pipelines declare start conditions. Support Insights remains a follow-up. |
 | S7.BB Run monitoring | Done | #480, #481, #483, #488, #489, #491, #492 | Attempt evidence, triage and statistics, log events, waits and agents, and the cross-project Monitor with missed starts, schedule previews and the Home strip. |
 | S7.BC Incident handoff | Done | #499 | Environment-first alert subjects, the failed attempt's class and code with the SLA deadline, server-relative links, a copyable run handoff, the failed run's next commands and doctor's leadership check |
-| S7.BD Bounded catalog lineage lookup | Planned | | Bounded definition and history reads at 5,000 pipelines and 50,000 tasks per project |
+| S7.BD Bounded catalog lineage lookup | Planned | | Bounded definition and history reads at 5,000 pipelines and 50,000 tasks per project; slices S7.BD.1–S7.BD.3 |
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
 | S7.BF Scoped catalog reads | Planned | | Before 0.9.0, after S7.BD. Persisted slices with grant-filtered search and cross-pipeline lineage |
 | S7.BG Operator workspaces | Done | #485, #486, #487 | Six destinations, Pipelines Monitor, PowerCenter-style selection panes and list/detail admin pages |
@@ -10656,6 +10656,25 @@ have a fixed statement count per query kind plus one statement per 400-name batc
 500 and 5,000 pipelines. At 5,000 pipelines and 50,000 tasks, the release evidence must show
 cold build ≤5 minutes, warm rebuild ≤60 seconds and one-pipeline re-parse ≤10 seconds on both
 Engine DBs. A gate that merely finishes is not a pass.
+
+**Further slices** (owner, 2026-11-30). S7.BD.1 measured the size target on both Engine DBs:
+statement growth equals the bind batches, but the cold build (286 s SQLite, 304 s PostgreSQL),
+the warm rebuild (301 s on both) and the one-pipeline re-parse (122 s SQLite, 149 s PostgreSQL)
+miss their budgets. Two slices close them; each ends with the size-target gate passing its part
+on both Engine DBs.
+
+- **S7.BD.2 Incremental catalog assembly.** A warm rebuild re-collects and re-renders the whole
+  project, so it costs as much as a cold build. Reuse unchanged pipelines' assembled pages and
+  document entries by their recorded fingerprints, re-reading only changed definitions and new
+  history. Output must equal a full rebuild's. Done when the cold build is within 5 minutes and
+  the warm rebuild within 60 seconds on both Engine DBs, with an equality test between
+  incremental and full output covering changed, added and deactivated pipelines.
+- **S7.BD.3 One-pipeline re-parse.** A re-parse of one pipeline runs project-wide validation
+  and lineage. Scope it to the named pipeline, its dependency and condition neighbours, and the
+  lineage of the tables it reads or writes. Findings it no longer computes must still be caught
+  by deploy and `validate`. Done when a one-pipeline re-parse is within 10 seconds on both
+  Engine DBs, a test shows a neighbour's breaking change still surfaces on the re-parsed
+  pipeline, and deploy's duration at size is recorded as release evidence.
 
 **Done when.**
 
