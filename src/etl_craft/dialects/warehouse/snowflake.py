@@ -40,6 +40,19 @@ class SnowflakeWarehouse(WarehouseDialect):
 
     session_fencing = True
 
+    def grant_statement(self, privilege: str, target: str, grantee: str) -> str:
+        """Snowflake grants privileges to roles."""
+        return f"GRANT {privilege} ON TABLE {target} TO ROLE {grantee};"
+
+    def live_definition(self, conn: Connection, target: str, kind: str | None) -> str:
+        """GET_DDL returns the stored definition, comments and properties included."""
+        keyword = "VIEW" if kind == "VIEW" else "TABLE"
+        return str(
+            conn.execute(
+                text("SELECT GET_DDL(:kind, :target)"), {"kind": keyword, "target": target}
+            ).scalar_one()
+        )
+
     def archive_type_matches(self, actual: str, expected: str) -> bool:
         """Compare Snowflake's physical spellings for the archive's native DDL aliases."""
         aliases = {

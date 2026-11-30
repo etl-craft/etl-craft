@@ -94,6 +94,7 @@ def test_landing_contract_uses_its_admitted_project(engine_db):
                 "data_type": "BIGINT",
                 "column_position": 1,
                 "is_nullable": "Y",
+                "documentation": None,
                 "active_flag": "Y",
             }
         ],

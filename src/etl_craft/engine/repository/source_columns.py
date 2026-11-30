@@ -22,6 +22,7 @@ class SourceColumn:
     column_position: int
     is_nullable: str | None = None
     object_kind: str | None = None
+    documentation: str | None = None
 
 
 def fetch_source_columns(conn: Connection) -> list[SourceColumn]:
@@ -38,6 +39,7 @@ def fetch_source_columns(conn: Connection) -> list[SourceColumn]:
             row.column_position,
             row.is_nullable,
             row.object_kind,
+            row.documentation,
         )
         for row in conn.execute(statement(conn, "source_columns"))
     ]

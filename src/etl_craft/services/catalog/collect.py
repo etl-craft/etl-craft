@@ -71,7 +71,7 @@ from etl_craft.engine.repository.lineage import (
 )
 from etl_craft.engine.repository.normalization import ObjectIdentity
 from etl_craft.engine.repository.pauses import Pause, fetch_open_pauses
-from etl_craft.engine.repository.source_columns import fetch_source_columns
+from etl_craft.engine.repository.source_columns import SourceColumn, fetch_source_columns
 from etl_craft.engine.repository.tasks import TargetTask
 from etl_craft.engine.repository.triggers import TriggerLink, fetch_trigger_links
 from etl_craft.engine.repository.validation import (
@@ -89,6 +89,7 @@ from etl_craft.handlers.sql.tables import AUDIT_COLUMNS
 from etl_craft.handlers.sql.upload_controls import is_upload_control
 from etl_craft.services.catalog import mapping
 from etl_craft.services.catalog.gaps import infers_output_columns, table_records
+from etl_craft.services.catalog.live import read_definition, warehouse_comment
 from etl_craft.services.catalog.metrics import RunKpis as RunKpis
 from etl_craft.services.catalog.metrics import run_kpis as run_kpis
 from etl_craft.services.insights import Insights, measure, window
@@ -136,6 +137,13 @@ class TableAsset:
         default_factory=list
     )
     declared_identity: ObjectIdentity | None = None
+    documentation: str | None = None
+    column_documentation: dict[str, str] = field(default_factory=dict)
+    warehouse_comment: str | None = None
+    ddl: str | None = None
+    ddl_problem: str | None = None
+    grants: tuple[str, ...] | None = None
+    grants_problem: str | None = None
 
     @property
     def external(self) -> bool:
@@ -383,16 +391,7 @@ def collect_catalog(
         catalog.tasks[task.label] = task
         catalog.pipelines[row.pipeline_code].tasks.append(task.label)
         _connect_task(catalog, task, lineages.get(task.label), name_of, config)
-    for definition in definitions:
-        table = _table(catalog, name_of(definition.table_name))
-        if any(infers_output_columns(catalog.tasks[writer]) for writer in table.writers):
-            continue
-        column = definition.column_name.lower()
-        table.columns.setdefault(column, Column(column))
-        table.columns[column].data_type = definition.data_type
-        table.columns[column].declared_type = definition.data_type
-        table.columns[column].declared_nullable = definition.is_nullable
-        table.declared_kind = definition.object_kind
+    _declared_columns(catalog, definitions, name_of)
     _declared_objects(catalog, objects)
     _writers_order_first(catalog)
     for edge in pipeline_edges:
@@ -486,8 +485,28 @@ def _table(catalog: Catalog, name: str) -> TableAsset:
     return catalog.tables.setdefault(name, TableAsset(name))
 
 
-def _declared_objects(catalog: Catalog, objects: list[tuple[ObjectIdentity, str | None]]) -> None:
-    for identity, kind in objects:
+def _declared_columns(
+    catalog: Catalog, definitions: Sequence[SourceColumn], name_of: Callable[[str], str]
+) -> None:
+    """Attach each contract column, and its documentation, to its table."""
+    for definition in definitions:
+        table = _table(catalog, name_of(definition.table_name))
+        if prose := (definition.documentation or "").strip():
+            table.column_documentation[definition.column_name.lower()] = prose
+        if any(infers_output_columns(catalog.tasks[writer]) for writer in table.writers):
+            continue
+        column = definition.column_name.lower()
+        table.columns.setdefault(column, Column(column))
+        table.columns[column].data_type = definition.data_type
+        table.columns[column].declared_type = definition.data_type
+        table.columns[column].declared_nullable = definition.is_nullable
+        table.declared_kind = definition.object_kind
+
+
+def _declared_objects(
+    catalog: Catalog, objects: list[tuple[ObjectIdentity, str | None, str | None]]
+) -> None:
+    for identity, kind, documentation in objects:
         name = table_name((part for part in identity if part), catalog.database)
         table = _table(catalog, name)
         resolved = identity[0] or catalog.database, identity[1], identity[2]
@@ -499,6 +518,7 @@ def _declared_objects(catalog: Catalog, objects: list[tuple[ObjectIdentity, str 
             )
         table.declared_identity = resolved
         table.declared_kind = kind
+        table.documentation = (documentation or "").strip() or None
 
 
 def _connect_task(
@@ -645,7 +665,7 @@ def _add_warehouse_columns(catalog: Catalog, engine: Engine, config: ConnectorCo
                 table.columns[column] = Column(
                     column,
                     full_types.get(column) or str(row.get("data_type") or "") or None,
-                    _comment(row),
+                    warehouse_comment(row),
                     known[column].declared_type if column in known else None,
                     full_types.get(column) or str(row.get("data_type") or "") or None,
                     known[column].declared_nullable if column in known else None,
@@ -657,14 +677,8 @@ def _add_warehouse_columns(catalog: Catalog, engine: Engine, config: ConnectorCo
             for column, value in known.items():
                 table.columns.setdefault(column, value)
             table.warehouse_kind = kind
-
-
-def _comment(row: dict[str, object]) -> str | None:
-    for key in ("comment", "column_comment", "remarks"):
-        value = row.get(key)
-        if value:
-            return str(value)
-    return None
+            ddl = config.docs_site.show_definition
+            read_definition(dialect, conn, table, ".".join(parts), ddl=ddl)
 
 
 def _engine_columns(catalog: Catalog, table: TableAsset, config: ConnectorConfig) -> None:
@@ -714,6 +728,10 @@ def latest_run(runs: Iterable[LastRun | None]) -> LastRun | None:
     return max(finished, key=lambda run: as_utc(run.end), default=None)
 
 
+def _edge_order(e: Edge) -> tuple[str, str, str, str, str]:
+    return (e.target_column, e.source_object or "", e.source_column or "", e.task, e.transformation)
+
+
 def _lineage_history(catalog: Catalog, engine: Engine) -> None:
     """Attach table versions and edge additions/removals using one history read."""
     with engine.connect() as conn:
@@ -734,26 +752,8 @@ def _lineage_history(catalog: Catalog, engine: Engine) -> None:
         _table(catalog, name).lineage_history.append(
             (
                 version,
-                sorted(
-                    current - before,
-                    key=lambda e: (
-                        e.target_column,
-                        e.source_object or "",
-                        e.source_column or "",
-                        e.task,
-                        e.transformation,
-                    ),
-                ),
-                sorted(
-                    before - current,
-                    key=lambda e: (
-                        e.target_column,
-                        e.source_object or "",
-                        e.source_column or "",
-                        e.task,
-                        e.transformation,
-                    ),
-                ),
+                sorted(current - before, key=_edge_order),
+                sorted(before - current, key=_edge_order),
             )
         )
         previous[name] = current

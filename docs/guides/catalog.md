@@ -58,7 +58,7 @@ table › its pipeline, and so on.
 | Pipeline | its description (`CFG_PIPELINES.DESCRIPTION`), schedule, SLA, refresh type, last run, whether it is paused, the pipelines it depends on and that depend on it, its **DAG**, its tasks with what each waits for, writes and reads, and its **runs** |
 | Run | one run of a pipeline: its status, run date (and whether it was a backfill), when it ran and how long it took, its SLA, each task's status, attempts, counts and message, what operators changed in it, the upstream runs it was **built from**, and the downstream runs that **used** it |
 | Task | its pipeline, the tasks it waits for and that wait for it (with the dependency type), handler, the tables it reads, writes and checks, its business rules, documentation and documentation version, column mapping, parameters with the SELECT (a `SCRIPT_FILE` is shown too), its last run with its counts and error, and its **runs** |
-| Table | the tasks that write and read it, their pipelines, its business rules, its last write and row counts, its columns with where each is made from, and its lineage graph |
+| Table | its documentation, the tasks that write and read it, their pipelines, its business rules, its last write and row counts, its columns with their documentation and where each is made from, its live definition and its lineage graph |
 | Business rule | type, table, key column, wave, task, and its condition |
 | Python script | whether the file is there, the tasks that run it, and what they read and write |
 
@@ -164,12 +164,73 @@ A script's code is not read, so a `PYTHON` task says what it moves in two option
 
 The source appears on the graph as an external box, linked to the table.
 
+## Table and column documentation
+
+A table's description is its own, not a task's: `DOCUMENTATION` in `tables.csv` and in
+`columns.csv` (see [Configuration files](configuration-files.md)) is shown on the table page,
+for the table and for each column. Text is shown as written, line breaks included.
+
+Where the contract has no documentation and the warehouse has a comment, the page shows the
+comment, labelled as coming from the warehouse. etl-craft never writes comments to the
+warehouse: the contract is the one source of truth, and a comment someone set by hand is shown
+for what it is.
+
+A table without `DOCUMENTATION` but with a documented writing task shows that task's
+documentation, labelled as the task's. Task pages show task documentation only.
+
 ## Column types and comments
 
 With `--with-warehouse`, each table that exists in the warehouse gets its columns in the
-warehouse's order, with their types, and their comments where the warehouse's
-`information_schema` has them (DuckDB, Snowflake, Databricks). A table the warehouse cannot
-describe keeps the columns lineage found, and the command logs why.
+warehouse's order, with their types and comments. A table the warehouse cannot describe keeps
+the columns lineage found, and the command logs why.
+
+## The live definition
+
+With `--with-warehouse`, a table page can also show the table's DDL as the warehouse returns
+it when the catalog is built, under **Live definition** (the **Definition** tab in the app). It
+is never generated from the contract, so a column someone added by hand after `SETUP_TABLE`
+appears there.
+
+The DDL is shown only where the profile turns it on, so a team can show it in development and
+test and keep it out of UAT and production:
+
+```yaml
+Docs_site:
+  dev:
+    Show_definition: true    # table pages show the live DDL
+  prod:
+    Show_definition: false   # the default: the DDL is never read
+```
+
+The same setting shows the table's **grants**, one `GRANT` per grantee as the warehouse writes
+it, read from `information_schema.table_privileges` (Snowflake roles, Databricks principals,
+PostgreSQL and Trino grantees). DuckDB has no table grants, and the page says so. The grants
+follow the DDL in the same box, and its copy button copies both.
+
+With it off, etl-craft reads neither, and the page says the definition is not shown in this
+environment. Documentation and warehouse comments are shown either way.
+
+One `craft-connector.yml` serves every environment: each server selects its profile
+(`Secrets.Profile`), and the administrator sets the project's environment type (`DEV`, `SIT`,
+`UAT`, `PROD` and so on) to match it. See
+[Environments and governance](access.md#environments-and-governance).
+
+| Warehouse | Read from |
+|---|---|
+| Snowflake | `GET_DDL` |
+| Databricks | `SHOW CREATE TABLE` |
+| Trino | `SHOW CREATE TABLE` or `SHOW CREATE VIEW` |
+| DuckDB | the stored `CREATE` statement, then its table and column comments |
+| PostgreSQL | rebuilt from the system catalog: columns, defaults, `NOT NULL`, constraints, indexes and comments |
+
+When there is no definition, the page says why and what to do:
+
+- the profile does not set `Show_definition: true`;
+- the catalog was built without `--with-warehouse`;
+- the table is not deployed: run the task that creates it (`SETUP_TABLE` or `CREATE_TABLE`);
+- its name cannot be read as `schema.table` or `catalog.schema.table`;
+- the warehouse refused the read: the page names the error; grant the warehouse user
+  permission to read the definition.
 
 ## Keeping it up to date
 

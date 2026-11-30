@@ -78,6 +78,8 @@ export interface CatalogColumn {
   declared: boolean;
   warehouse_present: boolean;
   engine_managed: boolean;
+  /** The column's documentation in columns.csv; ``comment`` is the warehouse's own. */
+  documentation?: string | null;
 }
 export interface CatalogTable {
   name: string;
@@ -94,6 +96,15 @@ export interface CatalogTable {
   writers: string[];
   readers: string[];
   rules: number[];
+  /** The table's documentation in tables.csv. */
+  documentation?: string | null;
+  warehouse_comment?: string | null;
+  /** The live DDL the warehouse returned when the catalog was built, or why there is none. */
+  ddl?: string | null;
+  ddl_problem?: string | null;
+  /** The table's grants as GRANT statements; null where the warehouse has none or refused. */
+  grants?: string[] | null;
+  grants_problem?: string | null;
   columns: CatalogColumn[];
 }
 export interface CatalogRule {

@@ -105,8 +105,45 @@ class DuckDBWarehouse(WarehouseDialect):
         ).scalar_one()
         return None if value is None else str(value)
 
+    def live_grants(self, conn: Connection, target: str) -> tuple[str, ...] | None:
+        """DuckDB has no table privileges; file access is its boundary."""
+        return None
+
+    def live_definition(self, conn: Connection, target: str, kind: str | None) -> str:
+        """DuckDB's stored CREATE statement, then the comments it keeps apart from it."""
+        catalog, schema, name = target.split(".")
+        source = "duckdb_views()" if kind == "VIEW" else "duckdb_tables()"
+        name_column = "view_name" if kind == "VIEW" else "table_name"
+        where = (
+            "lower(database_name) = lower(:catalog) AND lower(schema_name) = lower(:schema) AND "
+            "lower({}) = lower(:name)"
+        )
+        values = {"catalog": catalog, "schema": schema, "name": name}
+        found = conn.execute(
+            text(f"SELECT sql, comment FROM {source} WHERE {where.format(name_column)}"), values
+        ).one()
+        statements = [str(found.sql).strip().rstrip(";")]
+        keyword = "VIEW" if kind == "VIEW" else "TABLE"
+        if found.comment:
+            statements.append(f"COMMENT ON {keyword} {target} IS {_literal(found.comment)}")
+        statements += [
+            f"COMMENT ON COLUMN {target}.{row.column_name} IS {_literal(row.comment)}"
+            for row in conn.execute(
+                text(
+                    "SELECT column_name, comment FROM duckdb_columns() WHERE "
+                    f"{where.format('table_name')} AND comment IS NOT NULL ORDER BY column_index"
+                ),
+                values,
+            )
+        ]
+        return ";\n\n".join(statements) + ";"
+
     def full_column_types(self, conn: Connection, table: str) -> dict[str, str]:
         """DuckDB's information schema retains precision and complete nested types."""
         query, parameters = self.column_metadata_query(conn, table, "column_name, data_type")
         rows = conn.execute(text(query), parameters).all()
         return {str(row[0]).lower(): str(row[1]) for row in rows}
+
+
+def _literal(value: object) -> str:
+    return "'" + str(value).replace("'", "''") + "'"

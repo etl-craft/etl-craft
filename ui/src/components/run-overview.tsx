@@ -10,6 +10,7 @@ import { AppLink as Link } from "@/components/navigation";
 import { Fact, FactList, Loading, Notice, ParamList, SelectField } from "@/components/common";
 import { Disclosure, DisclosureSummary, DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, DropdownTrigger } from "@/components/dropdown";
 import { ActionButton } from "@/components/action-button";
+import { CopyButton } from "@/components/copy-button";
 import { AttemptDetails, AttemptLog, LIVE, type LogJump } from "@/components/attempt-details";
 import { WaitingEvidence } from "@/components/waiting-evidence";
 import { useToast } from "@/components/toast";
@@ -318,7 +319,6 @@ export function RunOverview({ code, pipeline, runId, task, taskOrder, cells, tab
   tab: string; tryNumber: number | null; onTask: (task: string | null) => void;
   onTab: (tab: string) => void; onTry: (value: number | null) => void;
 }) {
-  const toast = useToast();
   const now = useNow();
   // A task chosen from the instances shows its summary beside them; Open task makes it the selection.
   const [peek, setPeek] = React.useState<string | null>(null);
@@ -354,7 +354,7 @@ export function RunOverview({ code, pipeline, runId, task, taskOrder, cells, tab
       {r.selected_task_ids?.length ? <span className="text-xs">{r.selected_task_ids.length} of {taskOrder.length} tasks</span> : null}
       <Button asChild size="sm"><Link to={runPath(code, pipeline, runId)}>Open run</Link></Button>
       <RecoverRun code={code} run={r} /><RunActions code={code} run={r} />
-      {r.run_label ? <Button size="icon" variant="ghost" aria-label="Copy the run identifier" onClick={() => void navigator.clipboard.writeText(copyRunLabel(r.run_label ?? "")).then(() => toast("Run identifier copied."))}><Copy className="size-4" aria-hidden /></Button> : null}
+      {r.run_label ? <CopyButton text={copyRunLabel(r.run_label)} label="Copy the run identifier" done="Run identifier copied." className="size-control" /> : null}
     </div>
     <RunFacts run={r} />
     {r.status === "SUCCESS" && tolerated.length ? <Notice warn>Tolerated failures: {tolerated.map(step => step.task_code).join(", ")}</Notice> : null}

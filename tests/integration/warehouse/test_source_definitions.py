@@ -9,6 +9,7 @@ from etl_craft.services.config_files import export_config, read_config_files, sy
 from etl_craft.services.source_columns import warehouse_columns
 from etl_craft.services.validate import validate
 from fixtures.metadata import add_source_column, add_task
+from fixtures.sql_warehouse import warehouses
 
 
 @pytest.mark.parametrize("action", [SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE])
@@ -168,3 +169,135 @@ def test_declared_nullability_and_kind_are_compared_with_deployed_structure(sql_
         "Y",
     )
     assert len(table.warehouse_findings) == 2
+
+
+def _showing_ddl(config):
+    """Return ``config`` with its profile showing the live DDL on table pages."""
+    from dataclasses import replace
+
+    return replace(config, docs_site=replace(config.docs_site, show_definition=True))
+
+
+def _document_contract(folder, table: str, prose: str, column: str, column_prose: str) -> None:
+    """Add DOCUMENTATION to one table row and one column row of exported config files."""
+    import csv
+
+    for file, match, text_value in (
+        ("tables.csv", {"TABLE_NAME": table}, prose),
+        ("columns.csv", {"TABLE_NAME": table, "COLUMN_NAME": column}, column_prose),
+    ):
+        path = folder / file
+        with path.open(newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        for row in rows:
+            row["DOCUMENTATION"] = text_value if all(row[k] == v for k, v in match.items()) else ""
+        with path.open("w", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+
+
+def test_catalog_shows_contract_documentation_and_the_live_ddl_after_a_manual_alter(
+    sql_world, tmp_path
+):
+    from etl_craft.services.catalog.document import catalog_document
+
+    world = sql_world
+    source = f"{world.schema}.documented"
+    world.execute(f"CREATE TABLE {world.name('documented')} (id INTEGER, amount INTEGER)")
+    with world.engine_db.begin() as conn:
+        add_task(
+            conn,
+            world.pipeline_id,
+            "reader",
+            SQL_ACTION="CREATE_TABLE",
+            TARGET_OBJECT=f"{world.schema}.output",
+            SELECT_QUERY=f"SELECT id, amount FROM {source}",
+        )
+    folder = tmp_path / "contracts"
+    export_config(world.engine_db, folder, config=world.config)
+    _document_contract(
+        folder, "documented", "Orders, one row each.\n\nLoaded nightly.", "id", "Order id"
+    )
+    assert sync_config(world.engine_db, world.config, read_config_files(folder), apply=True).applied
+    # A re-export keeps the documentation, so a later deploy does not erase it.
+    export_config(world.engine_db, folder, config=world.config, overwrite=True)
+    assert not sync_config(
+        world.engine_db, world.config, read_config_files(folder), apply=False
+    ).changes
+    world.execute(f"ALTER TABLE {world.name('documented')} ADD COLUMN added_by_hand INTEGER")
+    if world.kind == "postgres":
+        world.execute(f"GRANT SELECT ON {world.name('documented')} TO PUBLIC")
+
+    hidden = build_catalog(world.engine_db, world.config, with_warehouse=True).tables[source]
+    assert hidden.ddl is None and hidden.grants is None and hidden.documentation is not None
+    assert hidden.ddl_problem == (
+        f"{source}: the live definition is not shown in this environment; set "
+        "Show_definition: true under Docs_site for this profile in craft-connector.yml to show it"
+    )
+    catalog = build_catalog(world.engine_db, _showing_ddl(world.config), with_warehouse=True)
+    table = catalog.tables[source]
+    assert table.documentation == "Orders, one row each.\n\nLoaded nightly."
+    assert table.column_documentation == {"id": "Order id"}
+    assert table.ddl is not None and "added_by_hand" in table.ddl.lower()
+    assert "documented" in table.ddl.lower() and table.ddl_problem is None
+    if world.kind == "postgres":
+        assert f"GRANT SELECT ON TABLE {world.name('documented')} TO PUBLIC;" in table.grants
+        assert any(", SELECT, " in grant for grant in table.grants)
+    elif world.kind == "trino_iceberg":
+        assert table.grants == () and table.grants_problem is None
+    else:
+        assert table.grants is None
+        assert table.grants_problem == f"{source}: this warehouse has no table grants"
+    tables = {t["name"]: t for t in catalog_document(catalog)["tables"]}
+    output = tables[f"{world.schema}.output"]
+    assert output["ddl"] is None
+    assert output["ddl_problem"] == (
+        f"{world.schema}.output is not deployed in the warehouse; run the task that creates it "
+        "(SETUP_TABLE or CREATE_TABLE), then run etl-craft generate-docs --with-warehouse"
+    )
+    document = tables[source]
+    assert document["documentation"] == table.documentation and document["ddl"] == table.ddl
+    assert next(c for c in document["columns"] if c["name"] == "id")["documentation"] == "Order id"
+    write_site(catalog, _showing_ddl(world.config), tmp_path / "site")
+    html = (tmp_path / "site" / "tables" / f"{source}.html").read_text()
+    assert "Loaded nightly." in html and "Order id" in html
+    assert "Live definition" in html and "added_by_hand" in html.lower()
+    # The grants follow the DDL in the same block.
+    block = html[html.index('<h2 id="definition">') :]
+    block = block[block.index("<pre>") : block.index("</pre>")]
+    assert "added_by_hand" in block.lower()
+    assert ("TO PUBLIC;" in block) == (world.kind == "postgres")
+
+    offline = {
+        t["name"]: t
+        for t in catalog_document(build_catalog(world.engine_db, world.config))["tables"]
+    }
+    assert offline[source]["ddl"] is None
+    assert offline[source]["ddl_problem"] == (
+        f"{source}: this catalog was built without reading the warehouse; "
+        "run etl-craft generate-docs --with-warehouse"
+    )
+
+
+@warehouses("duckdb", "postgres", "trino_iceberg")
+def test_catalog_labels_warehouse_comments_where_the_contract_has_no_documentation(
+    sql_world, tmp_path
+):
+    world = sql_world
+    source = f"{world.schema}.commented"
+    world.execute(f"CREATE TABLE {world.name('commented')} (id INTEGER)")
+    world.execute(f"COMMENT ON TABLE {world.name('commented')} IS 'Set by hand'")
+    world.execute(f"COMMENT ON COLUMN {world.name('commented')}.id IS 'Key by hand'")
+    with world.engine_db.begin() as conn:
+        add_source_column(conn, source, "id", "INTEGER", 1)
+    catalog = build_catalog(world.engine_db, _showing_ddl(world.config), with_warehouse=True)
+    table = catalog.tables[source]
+    assert (table.documentation, table.warehouse_comment) == (None, "Set by hand")
+    assert "set by hand" in (table.ddl or "").lower()
+    assert table.columns["id"].comment == "Key by hand"
+    write_site(catalog, world.config, tmp_path / "site")
+    html = (tmp_path / "site" / "tables" / f"{source}.html").read_text()
+    assert "Set by hand" in html
+    assert "From the warehouse comment; tables.csv has no DOCUMENTATION." in html
+    assert 'Key by hand</span> <span class="note">(warehouse comment)</span>' in html

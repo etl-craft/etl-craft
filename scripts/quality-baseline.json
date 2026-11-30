@@ -77,7 +77,7 @@
       "src/etl_craft/core/text.py": 3,
       "src/etl_craft/execution/pipeline.py": 2,
       "src/etl_craft/execution/scheduler.py": 26,
-      "src/etl_craft/services/catalog/collect.py": 25
+      "src/etl_craft/services/catalog/collect.py": 16
     },
     "inline-sql": {
       "src/etl_craft/engine/connection.py": 1,
@@ -94,8 +94,7 @@
       "src/etl_craft/core/filelock.py": 1
     },
     "statements": {
-      "src/etl_craft/execution/scheduler.py": 3,
-      "src/etl_craft/services/catalog/collect.py": 3
+      "src/etl_craft/execution/scheduler.py": 3
     },
     "type-ignore": {
       "src/etl_craft/execution/run_types.py": 1,

@@ -7,6 +7,7 @@ internal model: a page picks what it needs without walking object graphs.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Any
 
 from etl_craft.core.enums import Handler
@@ -14,6 +15,7 @@ from etl_craft.core.enums_lineage import DefinitionKind, LineageState
 from etl_craft.core.task_secrets import declared
 from etl_craft.services.catalog.collect import Catalog, PipelineAsset, TableAsset, TaskAsset
 from etl_craft.services.catalog.gaps import gap_snapshot
+from etl_craft.services.catalog.live import definition_problem
 from etl_craft.services.catalog.mapping import lineage, mapping
 from etl_craft.services.operations.serialization import encode
 
@@ -128,7 +130,16 @@ def _table(catalog: Catalog, name: str, asset: TableAsset) -> dict[str, Any]:
         "writers": list(asset.writers),
         "readers": list(asset.readers),
         "rules": list(asset.rules),
-        "columns": [encode(column) for column in asset.columns.values()],
+        "documentation": asset.documentation,
+        "warehouse_comment": asset.warehouse_comment,
+        "ddl": asset.ddl,
+        "ddl_problem": definition_problem(asset),
+        "grants": None if asset.grants is None else list(asset.grants),
+        "grants_problem": asset.grants_problem,
+        "columns": [
+            encode(asdict(column) | {"documentation": asset.column_documentation.get(column.name)})
+            for column in asset.columns.values()
+        ],
     }
 
 

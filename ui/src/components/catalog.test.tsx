@@ -74,6 +74,34 @@ describe("a table's page", () => {
     expect(within(about).getByRole("link", { name: "LOAD.b" })).toBeTruthy();
   });
 
+  it("describes the table from its contract first, then a labelled warehouse comment", () => {
+    const documented = { ...doc, tables: [table("stg.orders", { writers: ["LOAD.a"], documentation: "One row per order.", columns: [column("id", { documentation: "Order key", comment: "ignored" }), column("amount", { comment: "In cents" })] })] } as unknown as CatalogDoc;
+    wrap(<TableObject code="demo" doc={documented} name="stg.orders" tab="overview" onTab={() => undefined} />);
+    expect(screen.getByText("One row per order.")).toBeTruthy();
+    expect(screen.queryByText("a does its work.")).toBeNull();
+    const columns = screen.getByRole("table", { name: "Columns" });
+    expect(within(columns).getByText("Order key")).toBeTruthy();
+    expect(within(columns).queryByText(/ignored/)).toBeNull();
+    expect(within(columns).getByText("(warehouse comment)")).toBeTruthy();
+    cleanup();
+    const commented = { ...doc, tables: [table("stg.orders", { writers: ["LOAD.a"], warehouse_comment: "Set by hand" })] } as unknown as CatalogDoc;
+    wrap(<TableObject code="demo" doc={commented} name="stg.orders" tab="overview" onTab={() => undefined} />);
+    expect(screen.getByText("Set by hand")).toBeTruthy();
+    expect(screen.getByText(/From the warehouse comment; tables.csv has no documentation/)).toBeTruthy();
+  });
+
+  it("shows the live definition, or why there is none", () => {
+    const live = { ...doc, tables: [table("stg.orders", { ddl: "CREATE TABLE stg.orders (id bigint, added_by_hand int)", grants: ["GRANT SELECT ON TABLE stg.orders TO ROLE ANALYST;"] }), table("ods.orders", { ddl: null, ddl_problem: "ods.orders is not deployed in the warehouse; run the task that creates it", grants: null, grants_problem: "ods.orders: this warehouse has no table grants" })] } as unknown as CatalogDoc;
+    wrap(<TableObject code="demo" doc={live} name="stg.orders" tab="definition" onTab={() => undefined} />);
+    expect(screen.getByLabelText("Live definition of stg.orders")).toHaveTextContent("added_by_hand");
+    expect(screen.getByLabelText("Live definition of stg.orders")).toHaveTextContent("TO ROLE ANALYST");
+    expect(screen.getAllByRole("button", { name: "Copy the live definition and grants" })).toHaveLength(1);
+    cleanup();
+    wrap(<TableObject code="demo" doc={live} name="ods.orders" tab="definition" onTab={() => undefined} />);
+    expect(screen.getByText(/ods.orders is not deployed in the warehouse/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Copy the live definition/ })).toBeNull();
+  });
+
   it("says when a table is not in the build", () => {
     wrap(<TableObject code="demo" doc={doc} name="no.such" tab="overview" onTab={() => undefined} />);
     expect(screen.getByText(/No table no.such in this catalog build/)).toBeTruthy();

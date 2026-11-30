@@ -6,6 +6,20 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Tables and columns carry their own documentation: `DOCUMENTATION` in `tables.csv` and
+  `columns.csv` (`CFG_TABLES.DOCUMENTATION`, `CFG_COLUMNS.DOCUMENTATION`), deployed, exported and
+  kept in the tables' history. The catalog's table pages show it, or the warehouse's comment
+  labelled as the warehouse's where the contract has none; `deploy` never writes comments.
+  With `--with-warehouse` and `Docs_site.Show_definition: true` in the profile (off by
+  default, so UAT and production can keep it hidden), table pages also show the live table's DDL
+  as the warehouse returns it (Snowflake `GET_DDL`, Databricks and Trino `SHOW CREATE`, DuckDB's
+  stored statement, PostgreSQL rebuilt from its catalog), manual changes included, and the
+  table's grants as `GRANT` statements where the warehouse has them, in one box with a copy
+  button, or say why there is none.
+  The catalog JSON adds `documentation`, `warehouse_comment`, `ddl`, `ddl_problem`, `grants`
+  and `grants_problem` per table
+  and `documentation` per column.
+
 - Queue aging: an attempt queued for 30 minutes or more is claimed ahead of newer work,
   oldest first, so higher-priority pipelines can no longer starve lower-priority ones. Local
   runs and agents share the order; pool, project, pipeline, warehouse and resource limits still

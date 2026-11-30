@@ -180,6 +180,7 @@ def _warehouse_rows(
             "COLUMN_POSITION": column.column_position,
             "IS_NULLABLE": column.is_nullable
             or (previous.values["IS_NULLABLE"] if previous else None),
+            "DOCUMENTATION": previous.values["DOCUMENTATION"] if previous else None,
         }
         current[SOURCE_COLUMNS.file][key] = StoredRow(
             index, True, (int(parent.row_id),), True, values

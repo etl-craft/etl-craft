@@ -4,7 +4,7 @@ from collections import Counter
 from collections.abc import Callable
 
 from etl_craft.core.enums import GapState
-from etl_craft.services.catalog.collect import Catalog, TableAsset
+from etl_craft.services.catalog.collect import Catalog, Column, TableAsset
 from etl_craft.services.catalog.gaps import (
     GapRecord,
     affected_tasks,
@@ -69,7 +69,7 @@ def comparison_grid(
                 escape(column.warehouse_type) or "Unavailable"
                 if not table.warehouse_checked
                 else escape(column.warehouse_type) or "Missing",
-                escape(column.comment),
+                _column_documentation(table, column),
                 "<br>".join(
                     f"{escape(r.attribute)}: {indicator(r)} {escape(r.reason)} "
                     f"(declared: {escape(r.declared) or 'Not declared'}; "
@@ -97,7 +97,7 @@ def comparison_grid(
                 "Ownership",
                 "Declared type",
                 "Deployed type",
-                "Comment",
+                "Documentation",
                 "Coverage",
                 "Lineage",
                 "Made from",
@@ -175,3 +175,16 @@ def gaps_page(
         )
         + "</div>"
     )
+
+
+def _column_documentation(table: TableAsset, column: Column) -> str:
+    """Render the column's contract documentation, else its labelled warehouse comment."""
+    documented = table.column_documentation.get(column.name)
+    if documented:
+        return f'<span class="doc">{escape(documented)}</span>'
+    if column.comment:
+        return (
+            f'<span class="doc">{escape(column.comment)}</span> '
+            '<span class="note">(warehouse comment)</span>'
+        )
+    return ""

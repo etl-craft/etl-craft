@@ -35,6 +35,7 @@ from etl_craft.services.catalog.html import task_url as task_url
 from etl_craft.services.catalog.incremental import (
     SqlFiles,
 )
+from etl_craft.services.catalog.live import definition_problem
 from etl_craft.services.catalog.metrics import bars as _bars
 from etl_craft.services.catalog.metrics import counts as _counts
 from etl_craft.services.catalog.metrics import duration as _duration
@@ -654,7 +655,8 @@ class Pages:
             "No table results recorded.",
         )
         return (
-            f"{facts}<h2>Table rule results</h2>{results}{comparison}{self._graph(name)}{history}"
+            f"{facts}{_table_documentation(table)}<h2>Table rule results</h2>{results}"
+            f"{comparison}{_definition(table)}{self._graph(name)}{history}"
         )
 
     def _graph(self, name: str) -> str:
@@ -748,6 +750,38 @@ class Pages:
         )
 
     # Search index
+
+
+def _table_documentation(table: TableAsset) -> str:
+    """Render the table's contract documentation, else its labelled warehouse comment."""
+    if table.documentation:
+        return f'<h2>Documentation</h2><p class="doc">{_e(table.documentation)}</p>'
+    if table.warehouse_comment:
+        return (
+            f'<h2>Documentation</h2><p class="doc">{_e(table.warehouse_comment)}</p>'
+            '<p class="note">From the warehouse comment; tables.csv has no DOCUMENTATION.</p>'
+        )
+    return ""
+
+
+def _definition(table: TableAsset) -> str:
+    """Render the live DDL and its grants in one block, or say why it is not shown."""
+    if not table.ddl:
+        return f'<h2 id="definition">Live definition</h2><p>{_e(definition_problem(table))}</p>'
+    script = "\n\n".join([table.ddl, *(["\n".join(table.grants)] if table.grants else [])])
+    note = (
+        ""
+        if table.grants
+        else " The warehouse lists no grants on this table."
+        if table.grants is not None
+        else f" {table.grants_problem}."
+        if table.grants_problem
+        else ""
+    )
+    return (
+        f'<h2 id="definition">Live definition</h2><pre>{_e(script)}</pre>'
+        f'<p class="note">As the warehouse returned it when the catalog was built.{_e(note)}</p>'
+    )
 
 
 def failure_messages(message: str | None, reasons: Sequence[str]) -> str:
