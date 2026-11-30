@@ -57,6 +57,7 @@ from etl_craft.handlers.mail import email_tls_problem
 from etl_craft.services.calendar_checks import DOCTOR_DAYS, holiday_lists_ending
 from etl_craft.services.cloning import cloning_problem
 from etl_craft.services.erasure import doctor_checks as erasure_checks
+from etl_craft.services.operations.about import leadership_checks
 from etl_craft.services.operations.accounts import has_admin
 from etl_craft.services.protection import problems as protection_problems
 from etl_craft.services.reparse_upgrade import reparse_checks
@@ -469,6 +470,7 @@ def _engine_state(config: ConnectorConfig, engine: Engine) -> list[Check]:
             "with the Engine DB writer credentials to provision or recover one",
         )
     )
+    checks.extend(leadership_checks(engine))
     dialect = for_engine(engine)
     with engine.connect() as conn:
         grants = dialect.extra_write_grants(conn)

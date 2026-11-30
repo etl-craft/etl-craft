@@ -244,3 +244,47 @@ def test_task_triage_and_run_statistics(triage, scheme, width):
             "aria-selected", "true"
         )
         browser.close()
+
+
+@pytest.mark.parametrize("site", ["statistics"], indirect=True)
+@pytest.mark.parametrize(
+    "scheme,width", [("light", 1440), ("dark", 1440), ("light", 390), ("dark", 390)]
+)
+def test_a_failed_run_hands_off_its_exact_identity_and_views(triage, scheme, width):
+    url, run = triage
+    route = f"/ui/projects/default/runs/TRIAGE/{run}"
+    with sync_playwright() as pw:
+        browser, page, _ = open_page(
+            pw,
+            color_scheme=scheme,
+            viewport={"width": width, "height": 950},
+            has_touch=width == 390,
+        )
+        requests = []
+        page.on(
+            "request",
+            lambda request: requests.append(request.url) if "/api/v1/" in request.url else None,
+        )
+        sign_in(page, url, route + "?view=list")
+        summary = page.get_by_text("Incident handoff", exact=True)
+        expect(summary).to_be_visible()
+        assert not any("/pipelines/TRIAGE" in path for path in requests)
+        summary.focus()
+        page.keyboard.press("Enter")
+        handoff = page.get_by_label("Handoff text")
+        expect(handoff).to_contain_text(f"TRIAGE run #{run}")
+        expect(handoff).to_contain_text("Failed: LOAD try 1 (attempt", use_inner_text=True)
+        expect(handoff).to_contain_text("PERMANENT, SqlGuardError, 23505")
+        expect(handoff).to_contain_text(f"Open: {url}{route}")
+        assert sum("/pipelines/TRIAGE" in path for path in requests) == 1
+        views = page.get_by_role("navigation", name="Incident views")
+        expect(views.get_by_role("link", name="Audit log")).to_have_attribute(
+            "href", "/ui/projects/default/pipelines/TRIAGE?tab=audit"
+        )
+        if width == 390:
+            assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+        handoff.evaluate("(node) => node.scrollIntoView({block: 'center'})")
+        shoot(page, f"handoff-{scheme}-{width}")
+        views.get_by_role("link", name="Audit log").click()
+        expect(page.get_by_role("tab", name="Audit log")).to_have_attribute("aria-selected", "true")
+        browser.close()

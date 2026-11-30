@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import shlex
 import signal
 from dataclasses import replace
 from datetime import date
@@ -133,6 +134,8 @@ def _run(args: argparse.Namespace, out: Output) -> int:
         return ExitCode.SUCCESS
     assert isinstance(done, (OperationResult, BackfillView))
     out.result(done, args.output_format)
+    if args.output_format != "json":
+        _recovery_hint(done, out)
     one_task = args.task_code and not args.full_refresh  # a refresh's task only narrows its scope
     started_only = args.init_only or (args.api and not (one_task or args.backfill))
     return _exit_code(done, started_only=bool(started_only))
@@ -147,6 +150,19 @@ def _call_run(args: argparse.Namespace, out: Output, request: RunRequest) -> obj
             raise
         confirmed = replace(request, empty_targets=asked.targets)
         return call(args, ActionName.RUN, confirmed, role="run")
+
+
+def _recovery_hint(done: OperationResult | BackfillView, out: Output) -> None:
+    """After a failed run, name the exact commands that inspect and preview its recovery."""
+    failed = done.stopped if isinstance(done, BackfillView) else done
+    if failed is None or failed.status != RunStatus.FAILED or failed.run is None:
+        return
+    code, run_id = shlex.quote(failed.pipeline_code), failed.run.pipeline_run_id
+    selection = f"--pipeline-code {code} --run-id {run_id}"
+    out.context_line(
+        f"next: etl-craft status {selection} shows the failed task; "
+        f"etl-craft run {selection} --recover --dry-run --reason REASON previews its recovery"
+    )
 
 
 def _exit_code(done: OperationResult | BackfillView, *, started_only: bool) -> int:

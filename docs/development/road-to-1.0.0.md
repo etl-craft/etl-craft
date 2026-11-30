@@ -214,7 +214,7 @@ item's text, or work done early under another item.
 | S7.AZ Re-parse, not refresh | Done | #472 | `pipelines re-parse`, `lineage --re-parse`, re-parse routes, actions, UI labels, Engine DB names and docs; "refresh" means data only |
 | S7.BA Run conditions on task and pipeline rows | In progress | [#474](https://github.com/etl-craft/etl-craft/pull/474), [#475](https://github.com/etl-craft/etl-craft/pull/475) | S7.BA.2 and S7.BA.3 done. Tasks declare run conditions and pipelines declare start conditions. Support Insights remains a follow-up. |
 | S7.BB Run monitoring | Done | #480, #481, #483, #488, #489, #491, #492 | Attempt evidence, triage and statistics, log events, waits and agents, and the cross-project Monitor with missed starts, schedule previews and the Home strip. |
-| S7.BC Incident handoff | Planned | | Recovery guidance, alert identity and existing support evidence from the run |
+| S7.BC Incident handoff | Done | #499 | Environment-first alert subjects, the failed attempt's class and code with the SLA deadline, server-relative links, a copyable run handoff, the failed run's next commands and doctor's leadership check |
 | S7.BD Bounded catalog lineage lookup | Planned | | Bounded definition and history reads at 5,000 pipelines and 50,000 tasks per project |
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
 | S7.BF Scoped catalog reads | Planned | | Before 0.9.0, after S7.BD. Persisted slices with grant-filtered search and cross-pipeline lineage |
@@ -402,6 +402,19 @@ item's text, or work done early under another item.
   with the MkDocs 2.0 warning shown; no file outside this roadmap changes.
 - **S7.W Acceptance availability.** `make docs` (MkDocs 1.6.x, strict, content check) passed
   locally; the mike-published versions are unchanged and built by the Docs workflow on `main`.
+- **S7.BC Choices that differ from the item text.** Owner, 2026-11-30, on the design note
+  (option B): no UI address exists to build an absolute run link from, so alerts carry
+  server-relative `run`, `audit` and `deliveries` paths and no setting is added; doctor has
+  nothing to report about a missing address. Alerts keep the masked error message. The
+  copyable handoff in the browser leaves the error text out, since the page already shows it,
+  and its `Open:` line uses the address the operator's browser is on. The error code is the
+  attempt's recorded `FAILURE_CODE` (the driver's SQLSTATE or vendor code). "Guided CLI
+  recovery" is a stderr line after a failed `run` naming the exact `status` and
+  `--recover --dry-run` commands; that preview crashed in text format and now prints a table.
+  The leadership check is a `WARN`, so a laptop without a controller still passes doctor.
+- **S7.BC Acceptance availability.** Unit, alert, doctor, CLI walkthrough, API and browser
+  suites ran locally on SQLite and PostgreSQL; the handoff screens at 1440 and 390 px, light and
+  dark, are in the pull request for approval. No warehouse SQL changed, so no cloud suite ran.
 
 #### Before the 0.9.0 release PR
 

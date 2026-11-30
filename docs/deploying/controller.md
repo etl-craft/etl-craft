@@ -170,6 +170,20 @@ Reconciliation records expired attempts as `LOST` and stops a local child only a
 its PID and process birth identity. It then releases expired run ownership and resumes the
 same pipeline and task run, preserving successful or skipped tasks and earlier attempts.
 
+### Watching the controller from outside
+
+Monitor the controller listener's `GET /health` (port 8730 by default) from your uptime
+monitoring. A refused connection, a timeout or any status other than 200 means the controller
+did not answer healthy. A 200 says only that the listener answers. In a split deployment, a
+separate `etl-craft ui` has its own `GET /health`, which checks the API's Engine DB and schema
+and can return 503; an available UI does not mean a controller is leading.
+
+`etl-craft doctor` reports leadership from the Engine DB: `Controller leadership` warns
+"No controller leader renewed in the last 60 seconds. Check the controller service" when no
+leader's heartbeat, written every 15 seconds, is that recent. When the Engine DB itself cannot
+be reached, doctor reports `Engine DB connection` as failed and checks no leadership. etl-craft
+adds no paging channel: route these to the monitoring you already run.
+
 ## Engine DB restarts and failovers
 
 On a PostgreSQL Engine DB, the controller, its runs and their task processes wait out a restart or

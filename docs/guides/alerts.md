@@ -93,10 +93,23 @@ Subjects and bodies may use these tokens:
 | `$$tasks_succeeded`, `$$tasks_failed`, `$$tasks_skipped` | the source run's non-alert tasks by outcome |
 | `$$rows_read`, `$$rows_written`, `$$rows_rejected` | the totals its tasks recorded, such as `1,200`; `not recorded` when no task recorded the count, never `0` |
 
-Any other `$$` token is refused. After substitution the subject collapses whitespace, removes
-other control characters and is limited to 200 characters, ending in `…` when shortened. Without
+Any other `$$` token is refused. On every channel the subject then starts with the project's
+environment, `[PRODUCTION]` for PROD or `[<TYPE>]` otherwise, collapses whitespace, removes other
+control characters and is limited to 200 characters, ending in `…` when shortened. Without
 `ALERT_BODY`, the built-in body is the event line, a figures line (duration, task outcomes and
-rows) and the error message on its own line.
+rows), the incident handoff and the error message on its own line:
+
+```text
+Environment: PRODUCTION
+Failed: load try 2 (attempt 77, FAILED): PERMANENT, ProgrammingError, 42P01
+SLA deadline: 2026-11-30 08:30 UTC (BREACHED)
+```
+
+The `Failed` line names the source run's latest failed, timed-out or lost attempt, its failure
+class, its error class and the error code the database driver reported, where each was
+recorded. The `SLA deadline` line is the run's start plus the pipeline's `SLA_IN_HOURS`. The
+handoff never carries row data, SQL text or parameter values; the error message is masked as
+every log line is.
 
 ## Delivery and recovery
 
@@ -150,7 +163,7 @@ or `build headers`) and the relay's answer, or the `sendmail` program's exit sta
 email to ops@example.com was not sent: the relay smtp.example.com:587 failed at log in: SMTPAuthenticationError: (535, b'5.7.8 Authentication failed')
 ```
 
-Every subject begins `[PRODUCTION]` for PROD or `[<TYPE>]` otherwise. The built-in HTML uses a
+Every subject begins with the environment, as on every channel. The built-in HTML uses a
 640px table layout, inline CSS, status symbols and colors, complete wrapped errors and a footer
 saying which channel chose the recipients. To design your own, copy
 `etl_craft/handlers/email_templates/default.html` and `default.txt` from the installed package
@@ -195,9 +208,22 @@ attempt; nothing partial or substituted is ever sent.
 ## Webhook JSON and signature
 
 A `WEBHOOK` body has `schema: "etl-craft/alert/1"`, `event_id`, `trigger`, `subject`, `body`,
-`run`, `task`, `status`, `error`, `statistics`, `tasks`, `tasks_more` and `links`, with
-`statistics` and `tasks` shaped as in the email template context. Links are relative application addresses. Source
-status and error are read from the recorded history at delivery time.
+`run`, `task`, `status`, `error`, `statistics`, `tasks`, `tasks_more`, `pipeline`,
+`environment`, `failure`, `sla` and `links`, with `statistics` and `tasks` shaped as in the
+email template context. Source status and error are read from the recorded history at delivery
+time.
+
+| Field | Holds |
+|---|---|
+| `pipeline` | `id` and `code` |
+| `environment` | `type`, `name` and `label`, such as `PRODUCTION` |
+| `failure` | the latest failed attempt's `task`, `attempt_id`, `attempt_number`, `status`, `failure_class`, `error_class` and `code`; `null` when no attempt failed |
+| `sla` | `hours`, `deadline` (ISO 8601, UTC) and `status` (`MET`, `BREACHED` or `null` while running); `null` without `SLA_IN_HOURS` |
+| `links` | `run`, the source run's page; `audit`, its pipeline's audit log; `deliveries`, its pipeline's alert deliveries |
+
+Links are paths on the etl-craft server, such as `/ui/projects/default/runs/SALES/42`: join them
+to the address your receiver already uses for etl-craft. No address is configured, and none is
+taken from a request's `Host` or forwarding headers.
 
 ```text
 Content-Type: application/json
