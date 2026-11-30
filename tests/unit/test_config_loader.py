@@ -841,6 +841,16 @@ def test_docs_site_schedule_and_output(tmp_path):
         load_config(_write(tmp_path, _minimal(Docs_site={"When": "0 2 * * *"})))
 
 
+def test_docs_site_shows_the_live_definition_only_when_the_profile_turns_it_on(tmp_path):
+    assert load_config(_write(tmp_path, _minimal())).docs_site.show_definition is False
+    shown = load_config(_write(tmp_path, _minimal(Docs_site={"Show_definition": True})))
+    assert shown.docs_site.show_definition is True
+    off = load_config(_write(tmp_path, _minimal(Docs_site={"Show_definition": "false"})))
+    assert off.docs_site.show_definition is False
+    with pytest.raises(ConfigurationError, match="Show_definition must be true or false"):
+        load_config(_write(tmp_path, _minimal(Docs_site={"Show_definition": "sometimes"})))
+
+
 def test_docs_site_publishing_settings(tmp_path):
     site = {
         "Authtoken": "NGROK_AUTHTOKEN",

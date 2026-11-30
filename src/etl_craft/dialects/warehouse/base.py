@@ -303,6 +303,34 @@ class WarehouseDialect:
         """Capture the comment before a transactional replacement removes the old object."""
         return None
 
+    def live_definition(self, conn: Connection, target: str, kind: str | None) -> str:
+        """Return the warehouse's own DDL for an existing ``catalog.schema.name``."""
+        keyword = "VIEW" if kind == "VIEW" else "TABLE"
+        return str(conn.execute(text(f"SHOW CREATE {keyword} {target}")).scalar_one())
+
+    def table_comment(self, conn: Connection, target: str) -> str | None:
+        """Return the comment information_schema.tables holds for ``target``, where it has one."""
+        catalog, schema, name = target.split(".")
+        row = (
+            conn.execute(
+                text(
+                    "SELECT * FROM information_schema.tables WHERE "
+                    "lower(table_catalog) = lower(:c) AND lower(table_schema) = lower(:s) "
+                    "AND lower(table_name) = lower(:t)"
+                ),
+                {"c": catalog, "s": schema, "t": name},
+            )
+            .mappings()
+            .first()
+        )
+        values = {str(key).lower(): value for key, value in (row or {}).items()}
+        found = [values[k] for k in ("comment", "table_comment", "remarks") if values.get(k)]
+        return str(found[0]) if found else None
+
+    def column_comments(self, conn: Connection, target: str) -> dict[str, str]:
+        """Return column comments information_schema.columns does not carry; it does by default."""
+        return {}
+
     def preserve_replacement_properties(
         self, conn: Connection, target: str, candidate: str
     ) -> None:

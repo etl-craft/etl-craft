@@ -6,7 +6,12 @@ import re
 from pathlib import Path
 
 from etl_craft.config.docs_site import cidr_ranges
-from etl_craft.config.loader_helpers import profiled_settings, reject_unknown, relative_to_config
+from etl_craft.config.loader_helpers import (
+    flag,
+    profiled_settings,
+    reject_unknown,
+    relative_to_config,
+)
 from etl_craft.config.model import DocsSiteConfig
 from etl_craft.config.resolve import Resolver
 from etl_craft.core.cron import parse as parse_cron
@@ -14,7 +19,16 @@ from etl_craft.core.errors import ConfigurationError, MetadataError
 from etl_craft.core.text import is_env_name
 
 DOCS_SITE_KEYS = frozenset(
-    {"Schedule", "Output", "Authtoken", "Domain", "Allowed_ips", "External_url", "Trusted_proxies"}
+    {
+        "Schedule",
+        "Output",
+        "Authtoken",
+        "Domain",
+        "Allowed_ips",
+        "External_url",
+        "Trusted_proxies",
+        "Show_definition",
+    }
 )
 
 
@@ -66,4 +80,5 @@ def parse_docs_site(
         trusted_proxies=cidr_ranges(
             profiled.value("Trusted_proxies"), profiled.where("Trusted_proxies"), path
         ),
+        show_definition=flag(profiled, "Show_definition", False, path),
     )

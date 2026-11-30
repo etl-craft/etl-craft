@@ -53,6 +53,10 @@ class DatabricksWarehouse(WarehouseDialect):
 
     session_fencing = True
 
+    def live_definition(self, conn: Connection, target: str, kind: str | None) -> str:
+        """SHOW CREATE TABLE describes tables and views alike."""
+        return str(conn.execute(text(f"SHOW CREATE TABLE {target}")).scalar_one())
+
     def session_tag_args(self, tag: str) -> Mapping[str, Any]:
         """Apply one holder identity to every statement in the session."""
         return {"query_tags": {"etl_craft_holder": tag}}

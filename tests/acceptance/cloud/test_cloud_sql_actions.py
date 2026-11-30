@@ -21,7 +21,7 @@ from etl_craft.core.errors import HandlerError
 from etl_craft.warehouse.connection import build_warehouse_engine, warehouse_dialect
 from fixtures.cloud import DATABRICKS_VARS, SNOWFLAKE_VARS, require_variables, write_config
 from fixtures.engine_db import apply_schema, sqlite_engine_db
-from fixtures.metadata import add_pipeline, start_run
+from fixtures.metadata import add_pipeline, add_source_column, start_run
 from fixtures.round_trips import count_round_trips
 from fixtures.scd_lifecycle import check_scd_lifecycle
 from fixtures.single_merge import check_single_merge
@@ -708,6 +708,22 @@ def walk_source_definitions(w, folder):
     target = f"etl_craft_source_{uuid.uuid4().hex[:8]}"
     source = f"{w.schema}.{target}".lower()
     try:
+        # The catalog shows the warehouse's own DDL, manual changes after the contract included.
+        w.execute(f"CREATE TABLE {w.name(target + '_ddl')} (id BIGINT)")
+        w.execute(f"ALTER TABLE {w.name(target + '_ddl')} ADD COLUMN added_by_hand BIGINT")
+        w.execute(f"COMMENT ON TABLE {w.name(target + '_ddl')} IS 'Set by hand'")
+        with w.engine_db.begin() as conn:
+            add_source_column(conn, f"{source}_ddl", "id", "BIGINT", 1)
+        from dataclasses import replace
+
+        shown = replace(w.config, docs_site=replace(w.config.docs_site, show_definition=True))
+        live = build_catalog(w.engine_db, shown, with_warehouse=True).tables[source + "_ddl"]
+        assert live.ddl_problem is None, live.ddl_problem
+        assert live.ddl and "added_by_hand" in live.ddl.lower(), live.ddl
+        assert "set by hand" in live.ddl.lower() and live.warehouse_comment == "Set by hand"
+        with w.engine_db.begin() as conn:
+            conn.execute(text("UPDATE CFG_COLUMNS SET ACTIVE_FLAG='N'"))
+            conn.execute(text("UPDATE CFG_TABLES SET ACTIVE_FLAG='N'"))
         w.run(
             "land_source",
             SQL_ACTION="CREATE_TABLE",
@@ -762,6 +778,7 @@ def walk_source_definitions(w, folder):
         assert compared.columns["id"].declared_type == "VARCHAR"
         assert compared.columns["id"].warehouse_type != "VARCHAR"
     finally:
+        w.execute(f"DROP TABLE IF EXISTS {w.name(target + '_ddl')}")
         w.execute(f"DROP TABLE IF EXISTS {w.name(target)}")
         w.execute(f"DROP TABLE IF EXISTS {w.name(target + '_signals')}")
         close_world(w)

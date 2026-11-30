@@ -221,7 +221,7 @@ item's text, or work done early under another item.
 | S7.BG Operator workspaces | Done | #485, #486, #487 | Six destinations, Pipelines Monitor, PowerCenter-style selection panes and list/detail admin pages |
 | S7.BH Queue aging | Done | #494 | Attempts queued 30 minutes or more are claimed first, oldest first, by local runs and agents; explain and Waiting show it |
 | S7.BI Run statistics in alerts | Done | #493 | Alert tokens, the built-in body and email, templates and webhook payloads carry the run's duration, task outcomes and row counts |
-| S7.BJ Table and column documentation | Planned | | Documentation on table and column contracts; the catalog shows the live table's DDL |
+| S7.BJ Table and column documentation | Done | #495 | `DOCUMENTATION` on `tables.csv` and `columns.csv`; catalog table pages show it, labelled warehouse comments, and the live DDL |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -352,6 +352,27 @@ item's text, or work done early under another item.
 - **S7.BH Acceptance availability.** SQLite and PostgreSQL covered local claims and explain;
   PostgreSQL covered agent claims, ordering against a higher-priority stream and the pipeline
   limit. `test_query_plans.py` keeps both claims indexed.
+- **S7.BJ Choices that differ from the item text.** Versions are the tables' typed history
+  (`AUD_CFG_TABLES_HISTORY`, `AUD_CFG_COLUMNS_HISTORY`), which `deploy` already writes; the
+  task-only `docs-version` counter is not extended to tables. Documentation is shown as written,
+  line breaks kept, as task documentation is. A table without documentation whose writing task
+  has some still shows the task's, labelled as the task's, so existing catalogs keep their
+  descriptions. Warehouse comments are read where each warehouse keeps them: PostgreSQL's
+  `pg_description`, Trino's `system.metadata.table_comments` and `DESCRIBE`, and
+  `information_schema` elsewhere. DuckDB's stored statement omits comments, so they follow it
+  as `COMMENT ON` lines; PostgreSQL's rebuild includes defaults, constraints, indexes and
+  comments. The app shows the DDL on a new Definition tab of the table page.
+  Owner, 2026-11-30: the DDL is shown only where the profile sets
+  `Docs_site.Show_definition: true` (off by default, so UAT and production can keep it hidden),
+  and with it off the DDL is not read.
+- **S7.BJ Acceptance availability.** DuckDB, PostgreSQL, Trino Iceberg and DuckDB Iceberg
+  covered documentation, deploy history, the live DDL after a manual `ALTER` and the
+  unavailable states; DuckDB, PostgreSQL and Trino covered labelled table and column comments.
+  Snowflake and Databricks, native and Iceberg, returned the live DDL and table comment after a
+  manual `ALTER`. The rest of the same cloud walk failed before and after this change on its
+  drift count: a deactivated CREATE_TABLE writer still turns off the contract comparison. The
+  Snowflake Iceberg run's second try was refused an external volume privilege after the DDL
+  check had passed.
 
 #### Before the 0.9.0 release PR
 

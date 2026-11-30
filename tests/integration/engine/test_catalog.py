@@ -359,7 +359,8 @@ def test_warehouse_columns_add_types(project, tmp_path):
     assert columns["note"].comment == "free text"
     write_site(catalog, config, tmp_path / "commented")
     page = (tmp_path / "commented" / "tables" / "sales.orders.html").read_text()
-    assert "<th>Comment</th>" in page and "free text" in page
+    assert "<th>Documentation</th>" in page and "free text" in page
+    assert "(warehouse comment)" in page
     assert catalog.tables["sales.orders"].in_warehouse
     assert not catalog.tables["mart.daily"].in_warehouse
 

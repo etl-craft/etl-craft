@@ -113,6 +113,12 @@ Only deployment admins change `ENVIRONMENT_TYPE`, `ENVIRONMENT_NAME` or `GOVERNA
 these deployment-admin actions. These fields are not YAML settings or config CSV columns.
 Projects upgrade as `CUSTOM` and `STRICT`; `PROD` cannot use `RELAXED`.
 
+One `craft-connector.yml` serves a project in every environment. Each server keeps its own copy
+of the file and selects its profile (`Secrets.Profile`, such as `dev`, `uat` or `prod`), which
+picks that environment's Engine DB, warehouse and catalog settings. Set the project's
+`ENVIRONMENT_TYPE` on each Engine DB to match the profile that server runs, so the CLI line,
+confirmations, alerts and the UI name the environment the work really runs in.
+
 `RELAXED` accepts empty intervention reasons. It never relaxes roles, project grants, auditing,
 constraints, leases, fencing, target locks, recorded consumption, human data protection, secrets
 or retention. Administrative project, pool and access reasons remain mandatory.

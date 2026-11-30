@@ -154,7 +154,8 @@ class DocsSiteConfig:
     ``allowed_ips`` the CIDR ranges ``publish-docs`` serves, every address when empty.
     ``external_url`` selects organization hosting, including its path prefix, without ngrok;
     ``trusted_proxies`` names the source networks allowed to supply catalog visitor and
-    API client addresses and the API request protocol.
+    API client addresses and the API request protocol. ``show_definition`` lets table pages show
+    the live table's DDL; it is off unless the profile turns it on.
 
     Inputs are the typed constructor fields; returns the catalog publishing settings.
     Raises core.errors.ConfigurationError for an invalid external URL or conflicting URL
@@ -168,6 +169,7 @@ class DocsSiteConfig:
     allowed_ips: tuple[str, ...] = ()
     external_url: str | None = None
     trusted_proxies: tuple[str, ...] = ()
+    show_definition: bool = False
 
     def __post_init__(self) -> None:
         """Validate the hosting selection for config files and Python callers alike."""

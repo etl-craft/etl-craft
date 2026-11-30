@@ -32,7 +32,7 @@ const TaskMapping = React.lazy(() => import("@/components/task-mapping").then(mo
 const CATALOG_TABS = {
   pipelines: [{id:"overview",label:"Overview"},{id:"lineage",label:"Graph"}],
   tasks: [{id:"overview",label:"Overview"},{id:"mapping",label:"Mapping"},{id:"lineage",label:"Column sources"},{id:"runs",label:"Runs"}],
-  tables: [{id:"overview",label:"Overview"},{id:"data",label:"Data"},{id:"lineage",label:"Lineage diagram"},{id:"columns",label:"Column sources"},{id:"history",label:"History"},{id:"quality",label:"Quality"}],
+  tables: [{id:"overview",label:"Overview"},{id:"data",label:"Data"},{id:"lineage",label:"Lineage diagram"},{id:"columns",label:"Column sources"},{id:"definition",label:"Definition"},{id:"history",label:"History"},{id:"quality",label:"Quality"}],
 };
 
 const link = "text-accent hover:underline";
@@ -392,7 +392,7 @@ export function TableObject({ code, doc, name, tab, onTab }: { code: string; doc
   const dataReason = unavailableAction(availability, "/table-preview", "GET");
   const tabs = CATALOG_TABS.tables.map((entry) => entry.id === "data" ? { ...entry, unavailableReason: dataReason } : entry);
   const on = tabs.some((entry) => entry.id === tab && !("unavailableReason" in entry && entry.unavailableReason)) ? tab : "overview";
-  const shown = table.columns.filter((c) => !filter || `${c.name} ${c.comment ?? ""} ${typeOf(c)}`.toLowerCase().includes(filter.toLowerCase()));
+  const shown = table.columns.filter((c) => !filter || `${c.name} ${c.documentation ?? ""} ${c.comment ?? ""} ${typeOf(c)}`.toLowerCase().includes(filter.toLowerCase()));
   const hasType = table.columns.some((c) => Boolean(c.warehouse_type ?? c.data_type));
   const hasDeclared = table.columns.some((c) => Boolean(c.declared_type));
   const edges = doc.column_edges.filter((e) => e.target_object === table.name && (!column || e.target_column === column) && (!writer || e.task===writer));
@@ -445,9 +445,15 @@ export function TableObject({ code, doc, name, tab, onTab }: { code: string; doc
         <div className="grid min-h-0 gap-4 @3xl:flex-1 @3xl:grid-cols-[minmax(0,1fr)_15rem] @3xl:grid-rows-[minmax(0,1fr)]">
           <div className="flex min-h-0 min-w-0 flex-col gap-4">
             <Section title="Description" className="shrink-0">
-              {writers.length ? (
+              {table.documentation || table.warehouse_comment ? (
+                <div className="grid max-h-28 gap-2 overflow-auto text-[13px]">
+                  <p className="m-0 whitespace-pre-wrap">{table.documentation || table.warehouse_comment}</p>
+                  {table.documentation ? null : <p className="m-0 text-xs text-muted">From the warehouse comment; tables.csv has no documentation for this table.</p>}
+                </div>
+              ) : writers.length ? (
                 <div className="grid max-h-28 gap-2 overflow-auto text-[13px]">
                   <p className="m-0 whitespace-pre-wrap">{writers.find((w) => w.documentation)?.documentation || <span className="text-muted">{writers[0]!.label} has no documentation.</span>}</p>
+                  {writers.some((w) => w.documentation) ? <p className="m-0 text-xs text-muted">From the writing task; add DOCUMENTATION to this table in tables.csv to describe the table itself.</p> : null}
                   {writers.length > 1 ? <p className="m-0 text-xs text-muted">Written by {writers.length} tasks; each is listed under About this table.</p> : null}
                 </div>
               ) : (
@@ -460,12 +466,12 @@ export function TableObject({ code, doc, name, tab, onTab }: { code: string; doc
                   label="Columns"
                   data={shown}
                   columns={columnsOf<CatalogColumn>([
-                    { id: "column", header: "Column", value: (c) => c.name, size: 260, cell: (c) => <span className="font-mono text-xs font-medium">{c.name}{c.engine_managed ? <span className="ml-1.5 rounded-sm bg-idle-bg px-1 text-[10px] text-idle">engine</span> : null}</span> },
+                    { id: "column", header: "Column", value: (c) => c.name, size: 200, cell: (c) => <span className="font-mono text-xs font-medium">{c.name}{c.engine_managed ? <span className="ml-1.5 rounded-sm bg-idle-bg px-1 text-[10px] text-idle">engine</span> : null}</span> },
+                    { id: "documentation", header: "Documentation", value: (c) => c.documentation || c.comment || "", size: 280, cell: (c) => c.documentation ? <span className="whitespace-pre-wrap">{c.documentation}</span> : c.comment ? <span className="text-muted">{c.comment} <span className="text-xs">(warehouse comment)</span></span> : null },
                     // A column with nothing in any row is left out; the note below says how to fill it.
                     ...(hasType ? [{ id: "type", header: "Type", value: (c: CatalogColumn) => typeOf(c), size: 200, cell: (c: CatalogColumn) => <span className="font-mono text-xs">{typeOf(c)}</span> }] : []),
                     ...(hasDeclared ? [{ id: "declared", header: "Declared", value: (c: CatalogColumn) => c.declared_type ?? "", size: 200, cell: (c: CatalogColumn) => <span className={c.declared_type && c.warehouse_type && c.declared_type.toLowerCase() !== c.warehouse_type.toLowerCase() ? "font-mono text-xs text-warn" : "font-mono text-xs text-muted"}>{c.declared_type ?? "—"}</span> }] : []),
                     { id: "nullable", header: "Nullable", value: (c) => c.warehouse_nullable ?? c.declared_nullable ?? "", size: 100, cell: (c) => <span className="text-muted">{c.warehouse_nullable ?? c.declared_nullable ?? "—"}</span> },
-                    { id: "comment", header: "Comment", value: (c) => c.comment ?? "", size: 300, cell: (c) => <span className="text-muted">{c.comment ?? ""}</span> },
                   ])}
                 />
               ) : (
@@ -556,6 +562,15 @@ export function TableObject({ code, doc, name, tab, onTab }: { code: string; doc
           </div>}
         >
           <ColumnSources code={code} doc={doc} edges={edges} tasks={writers.filter(task=>!writer||task.label===writer)} target={table.name} column={column} />
+        </Section>
+      ) : on === "definition" ? (
+        <Section title="Live definition">
+          {table.ddl ? (
+            <pre tabIndex={0} aria-label={`Live definition of ${table.name}`} className="m-0 max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded-sm border border-border bg-surface-2 p-3 font-mono text-xs text-fg">{table.ddl}</pre>
+          ) : (
+            <Notice info>{table.ddl_problem ?? `${table.name}: rebuild the catalog to read its live definition.`}</Notice>
+          )}
+          {table.ddl ? <p className="m-0 mt-2 text-xs text-muted">As the warehouse returned it when the catalog was built, manual changes included; not generated from the table contract.</p> : null}
         </Section>
       ) : on === "history" ? (
         <Section title="Recent writes">

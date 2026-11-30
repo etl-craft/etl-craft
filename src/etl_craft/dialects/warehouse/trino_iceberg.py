@@ -222,6 +222,23 @@ class TrinoIcebergWarehouse(WarehouseDialect):
         clause = f" WITH (location = '{location}')" if location else ""
         return f"CREATE OR REPLACE TABLE {target}{clause} AS {select_sql}"
 
+    def column_comments(self, conn: Connection, target: str) -> dict[str, str]:
+        """DESCRIBE carries each column's comment, which information_schema leaves out."""
+        rows = conn.execute(text(f"DESCRIBE {target}")).all()
+        return {str(row[0]).lower(): str(row[3]) for row in rows if len(row) > 3 and row[3]}
+
+    def table_comment(self, conn: Connection, target: str) -> str | None:
+        """Trino lists table comments in system.metadata, not information_schema."""
+        catalog, schema, name = target.split(".")
+        value = conn.execute(
+            text(
+                "SELECT comment FROM system.metadata.table_comments WHERE catalog_name = :c "
+                "AND schema_name = :s AND table_name = :t"
+            ),
+            {"c": catalog.lower(), "s": schema.lower(), "t": name.lower()},
+        ).scalar_one_or_none()
+        return None if value is None else str(value)
+
     def full_column_types(self, conn: Connection, table: str) -> dict[str, str]:
         """DESCRIBE retains precision and nested types exposed by the Iceberg connector."""
         rows = conn.execute(text(f"DESCRIBE {table}")).all()

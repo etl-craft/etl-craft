@@ -178,6 +178,71 @@ class PostgresWarehouse(WarehouseDialect):
         """Give the planner merge-key access and current temporary-stage statistics."""
         return (f"CREATE INDEX ON {stage} ({', '.join(keys)})", f"ANALYZE {stage}")
 
+    def live_definition(self, conn: Connection, target: str, kind: str | None) -> str:
+        """Rebuild the live relation's DDL from the system catalog; PostgreSQL stores none."""
+        catalog, schema, name = target.split(".")
+        found = conn.execute(
+            text(
+                "SELECT c.oid AS oid, c.relkind AS relkind, "
+                "quote_ident(n.nspname) || '.' || quote_ident(c.relname) AS qualified "
+                "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                "WHERE lower(n.nspname)=lower(:schema) AND lower(c.relname)=lower(:name) "
+                "AND lower(:catalog)=lower(current_database())"
+            ),
+            {"catalog": catalog, "schema": schema, "name": name},
+        ).one()
+        oid, qualified = found.oid, found.qualified
+        view = {"v": "VIEW", "m": "MATERIALIZED VIEW"}.get(found.relkind)
+        statements = (
+            [f"CREATE {view} {qualified} AS\n{_view_query(conn, oid)}"]
+            if view
+            else [_create_table(conn, oid, qualified, partitioned=found.relkind == "p")]
+        )
+        statements += [
+            str(row[0])
+            for row in conn.execute(
+                text(
+                    "SELECT pg_get_indexdef(i.indexrelid) FROM pg_index i WHERE i.indrelid=:oid "
+                    "AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid=i.indexrelid) "
+                    "ORDER BY i.indexrelid"
+                ),
+                {"oid": oid},
+            )
+        ]
+        statements += [
+            f"COMMENT ON {target_kind} IS {literal}"
+            for target_kind, literal in conn.execute(
+                text(
+                    "SELECT CASE WHEN d.objsubid=0 THEN CAST(:kind AS text) || ' ' || :qualified "
+                    "ELSE 'COLUMN ' || CAST(:qualified AS text) || '.' || quote_ident(a.attname) "
+                    "END, "
+                    "quote_literal(d.description) FROM pg_description d "
+                    "LEFT JOIN pg_attribute a ON a.attrelid=d.objoid AND a.attnum=d.objsubid "
+                    "WHERE d.objoid=:oid AND d.classoid='pg_class'::regclass ORDER BY d.objsubid"
+                ),
+                {"oid": oid, "qualified": qualified, "kind": view or "TABLE"},
+            )
+        ]
+        return ";\n\n".join(statements) + ";"
+
+    def table_comment(self, conn: Connection, target: str) -> str | None:
+        """PostgreSQL keeps table comments in pg_description, outside information_schema."""
+        name = ".".join(target.split(".")[-2:])
+        value = _scalar(conn, "obj_description(to_regclass(:oid), 'pg_class')", name)
+        return None if value is None else str(value)
+
+    def column_comments(self, conn: Connection, target: str) -> dict[str, str]:
+        """PostgreSQL keeps column comments in pg_description, outside information_schema."""
+        rows = conn.execute(
+            text(
+                "SELECT a.attname, col_description(a.attrelid, a.attnum) FROM pg_attribute a "
+                "WHERE a.attrelid=to_regclass(:name) AND a.attnum>0 AND NOT a.attisdropped "
+                "AND col_description(a.attrelid, a.attnum) IS NOT NULL"
+            ),
+            {"name": ".".join(target.split(".")[-2:])},
+        )
+        return {str(row[0]).lower(): str(row[1]) for row in rows}
+
     def replacement_comment(self, conn: Connection, target: str) -> str | None:
         """Preserve comments and refuse rebuilding a partitioned parent as an ordinary table."""
         name = ".".join(target.split(".")[-2:])
@@ -221,3 +286,44 @@ class PostgresWarehouse(WarehouseDialect):
         """Keep PostgreSQL modifiers, array element types and timestamp precision."""
         query, parameters = self.column_metadata_query(conn, table, "column_name, data_type")
         return {str(row[0]).lower(): str(row[1]) for row in conn.execute(text(query), parameters)}
+
+
+def _scalar(conn: Connection, expression: str, oid: object) -> object:
+    return conn.execute(text(f"SELECT {expression}"), {"oid": oid}).scalar_one()
+
+
+def _view_query(conn: Connection, oid: object) -> str:
+    return str(_scalar(conn, "pg_get_viewdef(:oid, true)", oid)).strip().rstrip(";")
+
+
+def _create_table(conn: Connection, oid: object, qualified: str, *, partitioned: bool) -> str:
+    """Columns with types, defaults and NOT NULL, then every constraint, as the catalog has them."""
+    lines = [
+        str(row[0])
+        for row in conn.execute(
+            text(
+                "SELECT quote_ident(a.attname) || ' ' || format_type(a.atttypid, a.atttypmod) || "
+                "COALESCE(' DEFAULT ' || pg_get_expr(d.adbin, d.adrelid), '') || "
+                "CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END "
+                "FROM pg_attribute a LEFT JOIN pg_attrdef d "
+                "ON d.adrelid=a.attrelid AND d.adnum=a.attnum "
+                "WHERE a.attrelid=:oid AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum"
+            ),
+            {"oid": oid},
+        )
+    ]
+    lines += [
+        f"CONSTRAINT {row[0]} {row[1]}"
+        for row in conn.execute(
+            text(
+                "SELECT quote_ident(conname), pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid=:oid AND contype<>'n' ORDER BY contype, conname"
+            ),
+            {"oid": oid},
+        )
+    ]
+    body = ",\n".join(f"    {line}" for line in lines)
+    partition = (
+        f" PARTITION BY {_scalar(conn, 'pg_get_partkeydef(:oid)', oid)}" if partitioned else ""
+    )
+    return f"CREATE TABLE {qualified} (\n{body}\n){partition}"

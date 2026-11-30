@@ -144,8 +144,8 @@ and require any remaining mandatory values.
 | `task_parameters.csv` | **`PIPELINE_CODE`**, **`TASK_CODE`**, **`PARAMETER_NAME`**, `PARAMETER_VALUE`, `ACTIVE_FLAG` | |
 | `business_rules.csv` | **`PIPELINE_CODE`**, **`TASK_CODE`**, **`BUSINESS_RULE_NAME`**, **`SEQUENCE_NUMBER`**, **`BUSINESS_RULE_TYPE`**, `BUSINESS_RULE_LEVEL`, `BUSINESS_RULE_KEY_COLUMN`, `CATALOG_NAME`, **`SCHEMA_NAME`**, **`TABLE_NAME`**, **`BUSINESS_RULE_SQL`**, `ACTIVE_FLAG` | |
 
-| `tables.csv` | `CATALOG_NAME`, **`SCHEMA_NAME`**, **`TABLE_NAME`**, `OBJECT_KIND`, `REJECT_RETENTION_DAYS`, `SNAPSHOT_RETENTION_DAYS`, `ORPHAN_RETENTION_DAYS`, `ACTIVE_FLAG` | Empty catalog means absent; empty kind means undeclared; empty retention cells keep their category forever |
-| `columns.csv` | `CATALOG_NAME`, **`SCHEMA_NAME`**, **`TABLE_NAME`**, **`COLUMN_NAME`**, **`DATA_TYPE`**, **`COLUMN_POSITION`**, `IS_NULLABLE`, `ACTIVE_FLAG` | Empty nullability means undeclared |
+| `tables.csv` | `CATALOG_NAME`, **`SCHEMA_NAME`**, **`TABLE_NAME`**, `OBJECT_KIND`, `REJECT_RETENTION_DAYS`, `SNAPSHOT_RETENTION_DAYS`, `ORPHAN_RETENTION_DAYS`, `DOCUMENTATION`, `ACTIVE_FLAG` | Empty catalog means absent; empty kind means undeclared; empty retention cells keep their category forever |
+| `columns.csv` | `CATALOG_NAME`, **`SCHEMA_NAME`**, **`TABLE_NAME`**, **`COLUMN_NAME`**, **`DATA_TYPE`**, **`COLUMN_POSITION`**, `IS_NULLABLE`, `DOCUMENTATION`, `ACTIVE_FLAG` | Empty nullability means undeclared |
 
 Every file's `ACTIVE_FLAG` defaults to `Y`. The columns mean what they mean in the tables:
 see [Pipelines and tasks](pipelines-and-tasks.md),
@@ -175,7 +175,10 @@ checked against all stored active columns too. Moving a column into an occupied 
 requires explicitly moving or retiring the conflicting column. To retire a table, submit its
 active columns with `ACTIVE_FLAG=N` as well; columns retire first. Missing and header-only
 column files retire nothing.
-`OBJECT_KIND` accepts `TABLE`/`VIEW`; `IS_NULLABLE` accepts `Y`/`N`. Components are stored
+`OBJECT_KIND` accepts `TABLE`/`VIEW`; `IS_NULLABLE` accepts `Y`/`N`. `DOCUMENTATION` is
+Markdown text describing the table or column, shown in the
+[catalog](catalog.md#table-and-column-documentation) and versioned in the table's history; a
+column row still needs its whole contract (`DATA_TYPE`, `COLUMN_POSITION`). Components are stored
 separately, and column rows hold a `TABLE_ID` foreign key rather than a repeated object name. Rules use
 `TARGET_TABLE_ID` on the existing rule row; changing the target keeps the rule ID.
 

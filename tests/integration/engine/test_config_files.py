@@ -615,6 +615,65 @@ def test_auxiliary_retention_is_optional_and_roundtrips_with_history(exported):
     assert not sync(exported).failed
 
 
+def test_table_and_column_documentation_deploys_with_history_and_keeps_the_contract(exported):
+    from sqlalchemy import text
+
+    prose = "Orders, one row each.\n\n- loaded nightly, **from** the feed"
+    edit(
+        exported.config_dir / "tables.csv",
+        lambda rows: [
+            {**row, "DOCUMENTATION": prose if i == 0 else ""} for i, row in enumerate(rows)
+        ],
+    )
+    with (exported.config_dir / "tables.csv").open(newline="", encoding="utf-8") as handle:
+        table = next(csv.DictReader(handle))
+    column = {
+        **{key: table[key] for key in ("CATALOG_NAME", "SCHEMA_NAME", "TABLE_NAME")},
+        "COLUMN_NAME": "order_id",
+        "DATA_TYPE": "INTEGER",
+        "COLUMN_POSITION": "1",
+        "IS_NULLABLE": "",
+        "DOCUMENTATION": "Key",
+        "ACTIVE_FLAG": "Y",
+    }
+    edit(exported.config_dir / "columns.csv", lambda rows: [*rows, column])
+    assert not sync(exported).failed
+    with exported.engine.connect() as conn:
+        assert (
+            conn.execute(
+                text("SELECT DOCUMENTATION AS d FROM CFG_TABLES WHERE DOCUMENTATION IS NOT NULL")
+            ).scalar_one()
+            == prose
+        )
+        assert (
+            conn.execute(
+                text(
+                    "SELECT DOCUMENTATION AS d FROM AUD_CFG_COLUMNS_HISTORY "
+                    "WHERE CURRENT_FLAG='Y' AND DOCUMENTATION IS NOT NULL"
+                )
+            ).scalar_one()
+            == "Key"
+        )
+        assert (
+            conn.execute(
+                text(
+                    "SELECT DOCUMENTATION AS d FROM AUD_CFG_TABLES_HISTORY "
+                    "WHERE CURRENT_FLAG='Y' AND DOCUMENTATION IS NOT NULL"
+                )
+            ).scalar_one()
+            == prose
+        )
+    export_config(exported.engine, exported.config_dir, overwrite=True)
+    assert not sync(exported, apply=False).changes
+    # Documentation does not stand in for a column's contract.
+    edit(
+        exported.config_dir / "columns.csv",
+        lambda rows: [{**row, "DATA_TYPE": ""} if i == 0 else row for i, row in enumerate(rows)],
+    )
+    with pytest.raises(MetadataFileError, match="DATA_TYPE"):
+        read_config_files(exported.config_dir)
+
+
 @pytest.mark.parametrize(
     "column,value",
     [

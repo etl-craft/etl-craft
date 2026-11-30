@@ -87,10 +87,12 @@ class RuleRow:
     task_code: str
 
 
-def fetch_catalog_tables(conn: Connection) -> list[tuple[ObjectIdentity, str | None]]:
-    """Read active table identities and optional kind contracts, even without columns."""
+def fetch_catalog_tables(
+    conn: Connection,
+) -> list[tuple[ObjectIdentity, str | None, str | None]]:
+    """Read active table identities with their optional kind and documentation."""
     return [
-        ((r.catalog_name, r.schema_name, r.table_name), r.object_kind)
+        ((r.catalog_name, r.schema_name, r.table_name), r.object_kind, r.documentation)
         for r in conn.execute(statement(conn, "catalog_tables"))
     ]
 
