@@ -209,7 +209,7 @@ item's text, or work done early under another item.
 | S7.T Business calendars | Done | #276 | Shared holiday and weekend calendars for schedules, run dates, backfill and catch-up |
 | S7.U Personal-data erasure | Done | #309 | Standing table/column erasure follows pinned lineage, with private keys and recoverable ERASURE tasks |
 | S7.V Empty replacements | Done | #275 | ALLOW_EMPTY can refuse an empty CREATE_TABLE or OVERWRITE_TABLE before changing its target |
-| S7.W Docs toolchain after MkDocs 1.x | Planned | | Evaluate Zensical against the API pages, navigation and published versions; migrate only when every requirement works |
+| S7.W Docs toolchain after MkDocs 1.x | Done | #498 | Zensical 0.1.4 evaluated: it does not run mkdocs-gen-files or section-index, so the site stays on MkDocs 1.6.x |
 | S7.AY ROW_IDs derived from the task run | Done | #470 | `ROW_ID = TASK_RUN_ID × 2^32 + n` on every warehouse; `AUD_TARGET_ROW_IDS`, the reservation report and ROW_ID generators are gone |
 | S7.AZ Re-parse, not refresh | Done | #472 | `pipelines re-parse`, `lineage --re-parse`, re-parse routes, actions, UI labels, Engine DB names and docs; "refresh" means data only |
 | S7.BA Run conditions on task and pipeline rows | In progress | [#474](https://github.com/etl-craft/etl-craft/pull/474), [#475](https://github.com/etl-craft/etl-craft/pull/475) | S7.BA.2 and S7.BA.3 done. Tasks declare run conditions and pipelines declare start conditions. Support Insights remains a follow-up. |
@@ -394,6 +394,14 @@ item's text, or work done early under another item.
   `scd_lifecycle` passed; `table_formats` passed its SETUP_TABLE steps and stopped where it
   replaces a CREATE_TABLE target at its own customer `BASE_LOCATION`, which etl-craft refuses
   by design. Snowflake-managed Iceberg storage is not authorized for the test role.
+- **S7.W Choices that differ from the item text.** Zensical 0.1.4, the newest release on
+  30 November 2026, reads `mkdocs.yml` and accepts literate-nav, mkdocstrings and mike, but has
+  no support for mkdocs-gen-files or section-index and drops them without an error. The
+  generated CLI, Python API, action, JSON document and OpenAPI pages are therefore missing, and
+  `zensical build --strict` stops on 20 links to them. The site stays on `mkdocs>=1.6.1,<2`
+  with the MkDocs 2.0 warning shown; no file outside this roadmap changes.
+- **S7.W Acceptance availability.** `make docs` (MkDocs 1.6.x, strict, content check) passed
+  locally; the mike-published versions are unchanged and built by the Docs workflow on `main`.
 
 #### Before the 0.9.0 release PR
 
