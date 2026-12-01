@@ -308,6 +308,15 @@ def parse_flag(
     return lowered == "true"
 
 
+def rereads_on_full_refresh(params: Mapping[str, str]) -> bool:
+    """Whether a SQL task reads from a stored position, so a full refresh reads every row again.
+
+    A task with ``WATERMARK_COLUMN`` or ``PIPELINE_RUN_ID_FILTER`` does; any other task reads
+    the same rows in a full refresh as in an ordinary run.
+    """
+    return "WATERMARK_COLUMN" in params or parse_flag(params, "PIPELINE_RUN_ID_FILTER")
+
+
 def read_flag(
     params: Mapping[str, str], name: str, action: SqlAction, applies: frozenset[SqlAction]
 ) -> bool:

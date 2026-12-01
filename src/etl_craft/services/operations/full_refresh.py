@@ -28,7 +28,7 @@ from etl_craft.engine.repository.tasks import (
     resolve_task_id,
 )
 from etl_craft.engine.run_creation import RunCreation, create
-from etl_craft.handlers.sql.spec import parse_flag, read_action
+from etl_craft.handlers.sql.spec import read_action, rereads_on_full_refresh
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.requests import RunRequest
 from etl_craft.services.operations.run_parameters import base_definition
@@ -52,9 +52,7 @@ class _Task:
     def refreshable(self) -> bool:
         """Whether it keeps a position, or reads only the latest run, that a refresh resets."""
         if self.handler == Handler.SQL:
-            return "WATERMARK_COLUMN" in self.params or parse_flag(
-                self.params, "PIPELINE_RUN_ID_FILTER"
-            )
+            return rereads_on_full_refresh(self.params)
         if self.handler == Handler.PYTHON:
             return script_kind(self.params, self.code) == ScriptKind.INGESTION
         return False

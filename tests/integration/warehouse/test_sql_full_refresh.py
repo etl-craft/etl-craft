@@ -137,6 +137,24 @@ def test_an_append_target_nobody_confirmed_is_never_touched(sql_world):
     assert append_count(w) == 2 and position(w, context) == "2"
 
 
+def test_an_append_that_reads_only_its_run_appends_as_usual_in_a_full_refresh(sql_world):
+    """It has no stored position, so the refresh reads nothing again and nothing needs emptying."""
+    w = sql_world
+    w.setup(
+        "fr_append",
+        "SELECT CAST(1 AS BIGINT) AS id, CAST('x' AS VARCHAR(30)) AS name",
+        "APPEND_TABLE",
+    )
+    batch = {
+        "SQL_ACTION": "APPEND_TABLE",
+        "TARGET_OBJECT": "fr_append",
+        "SELECT_QUERY": "SELECT id, name FROM (VALUES (1, 'ann'), (2, 'bob')) AS s(id, name)",
+    }
+    run_task(w, "fr_append_batch", batch)
+    _, refreshed = run_task(w, "fr_append_batch", batch, full_refresh=True)
+    assert refreshed.source_count == 2 and append_count(w) == 4
+
+
 def test_a_retry_after_a_failure_between_the_empty_and_the_load_converges(sql_world, monkeypatch):
     w = sql_world
     w.setup(
