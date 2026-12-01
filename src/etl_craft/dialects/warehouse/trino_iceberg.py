@@ -250,6 +250,10 @@ class TrinoIcebergWarehouse(WarehouseDialect):
         rows = conn.execute(text(f"DESCRIBE {table}")).all()
         return {str(row[0]).lower(): str(row[1]) for row in rows}
 
+    def evolution_column_type(self, data_type: str) -> str:
+        """Iceberg strings have no bounds: a declared VARCHAR(n) is stored as VARCHAR."""
+        return unbounded_varchar(data_type)
+
     def audit_column_contract(self, column: str) -> str:
         """Iceberg reports engine strings without their DDL's ignored length bounds."""
         return unbounded_varchar(super().audit_column_contract(column))
