@@ -312,6 +312,7 @@ export function PipelineDetail() {
         level={task && inSelection ? "task" : inSelection ? "run" : task ? "definition" : "pipeline"}
         initial={task && inSelection ? 0.45 : 0.62}
         deep={deep}
+        fill={task !== null}
         onUp={deep ? up : undefined}
         upLabel={params.has("try") && task ? `Back to ${task}` : task && inSelection ? `Back to run #${selected}` : `Back to ${pipeline}`}
         trail={deep ? (
@@ -418,7 +419,7 @@ export function PipelineDetail() {
           </div>
         </Card>
         }>
-          <div role={deep ? undefined : "tabpanel"} id="tabpanel" aria-labelledby={deep ? undefined : `tab-${tab}`}>
+          <div role={deep ? undefined : "tabpanel"} id="tabpanel" aria-labelledby={deep ? undefined : `tab-${tab}`} className={task !== null ? "lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" : undefined}>
             {deep ? null : <h2 className="sr-only">{tabs.find(item=>item.id===tab)?.label}</h2>}
             {inSelection ? (
               <RunOverview code={code} pipeline={pipeline} runId={selected} task={task}

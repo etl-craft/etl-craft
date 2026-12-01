@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ToastProvider, useToast } from "@/components/toast";
+import { TOAST_MS, ToastProvider, useToast } from "@/components/toast";
 
 function Asker() {
   const toast = useToast();
@@ -44,7 +44,7 @@ describe("toasts", () => {
     expect(screen.getByRole("status")).not.toHaveTextContent("Recover accepted");
   });
 
-  it("keep the answer until it is dismissed, including while focused", () => {
+  it("keep the answer while it is focused, however long, until dismissed", () => {
     vi.useFakeTimers();
     render(
       <ToastProvider>
@@ -60,6 +60,27 @@ describe("toasts", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Recover accepted");
     expect(screen.getByLabelText("Dismiss")).toHaveFocus();
     fireEvent.click(screen.getByLabelText("Dismiss"));
+    expect(screen.getByRole("status")).not.toHaveTextContent("Recover accepted");
+  });
+
+  it("leave on their own after a while, but not while pointed at", () => {
+    vi.useFakeTimers();
+    render(
+      <ToastProvider>
+        <Asker />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByText("Ask"));
+    const shown = screen.getByText("Recover accepted: control #4.").parentElement!;
+    fireEvent.pointerEnter(shown);
+    act(() => {
+      vi.advanceTimersByTime(TOAST_MS * 3);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Recover accepted");
+    fireEvent.pointerLeave(shown);
+    act(() => {
+      vi.advanceTimersByTime(TOAST_MS);
+    });
     expect(screen.getByRole("status")).not.toHaveTextContent("Recover accepted");
   });
 

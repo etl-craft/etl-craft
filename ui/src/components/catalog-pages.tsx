@@ -1,4 +1,5 @@
 import { ColumnSources } from "@/components/column-sources";
+import { TaskSource } from "@/components/run-overview";
 import {TableLineage} from "@/components/table-lineage";
 import { flowGraph, flowLocation, runsWhen } from "@/lib/catalog-flow";
 import { RunLabel } from "@/components/run-label";
@@ -30,7 +31,7 @@ const TaskMapping = React.lazy(() => import("@/components/task-mapping").then(mo
 
 const CATALOG_TABS = {
   pipelines: [{id:"overview",label:"Overview"},{id:"lineage",label:"Graph"}],
-  tasks: [{id:"overview",label:"Overview"},{id:"mapping",label:"Mapping"},{id:"lineage",label:"Column sources"},{id:"runs",label:"Runs"}],
+  tasks: [{id:"overview",label:"Overview"},{id:"mapping",label:"Mapping"},{id:"source",label:"SQL / script"},{id:"lineage",label:"Column sources"},{id:"runs",label:"Runs"}],
   tables: [{id:"overview",label:"Overview"},{id:"data",label:"Data"},{id:"lineage",label:"Lineage diagram"},{id:"columns",label:"Column sources"},{id:"definition",label:"Definition"},{id:"history",label:"History"},{id:"quality",label:"Quality"}],
 };
 
@@ -327,7 +328,13 @@ export function TaskObject({ code, doc, name, tab, onTab }: { code: string; doc:
             </FactList>
           </aside>
         </div>
-      ) : on === "mapping" ? <React.Suspense fallback={<div className="min-h-[36rem]"><Loading what="task mapping" /></div>}><TaskMapping key={task.label} doc={doc} task={task} /></React.Suspense> : on === "lineage" ? (
+      ) : on === "mapping" ? <React.Suspense fallback={<div className="min-h-[36rem]"><Loading what="task mapping" /></div>}><TaskMapping key={task.label} doc={doc} task={task} /></React.Suspense> : on === "source" ? (
+        <Section title="SQL / script">
+          {task.runs[0]
+            ? <TaskSource code={code} pipeline={task.pipeline} runId={task.runs[0].pipeline_run_id} task={task.code} />
+            : <p className="m-0 text-sm text-muted">{task.code} has not run yet; its source shows here as deployed for its first run.</p>}
+        </Section>
+      ) : on === "lineage" ? (
         <Section title="Column sources" aside={<span className="text-xs text-muted">{edges.length} traced</span>}>
           <ColumnSources code={code} doc={doc} edges={edges} tasks={[task]} />
         </Section>
