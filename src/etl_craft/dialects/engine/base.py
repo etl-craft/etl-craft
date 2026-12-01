@@ -27,6 +27,7 @@ from sqlalchemy.engine.interfaces import DBAPIConnection
 
 from etl_craft.config.auth import EngineSpec
 from etl_craft.core.actor import Actor
+from etl_craft.core.binds import bind_batches
 from etl_craft.core.definitions import Definition
 from etl_craft.core.errors import ConfigurationError
 from etl_craft.core.text import split_statements
@@ -244,7 +245,11 @@ class EngineDialect(ABC):
             bindparam("names", expanding=True)
         )
         with engine.connect() as conn:
-            rows = conn.execute(statement, {"names": [name.lower() for name in names]}).all()
+            rows = [
+                row
+                for batch in bind_batches([name.lower() for name in names])
+                for row in conn.execute(statement, {"names": batch})
+            ]
         return sorted(str(row.table_name).lower() for row in rows)
 
     def stored_name(self, table: str) -> str:

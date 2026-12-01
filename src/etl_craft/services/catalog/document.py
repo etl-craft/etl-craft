@@ -52,8 +52,7 @@ def _pipeline(catalog: Catalog, asset: PipelineAsset) -> dict[str, Any]:
                 "mode": task.params.get("TRIGGER_MODE"),
                 "timeout_minutes": task.params.get("TRIGGER_TIMEOUT_MINUTES"),
             }
-            for task in catalog.tasks.values()
-            if task.params.get("TRIGGER_PIPELINE_CODE") == row.pipeline_code
+            for task in catalog.lookups.referencing.get(row.pipeline_code, [])
         ],
         "name": row.pipeline_name,
         "description": row.description,

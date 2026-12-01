@@ -6,6 +6,14 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Large projects build their catalog and record lineage on SQLite: every data-dependent `IN`
+  list in lineage recording, trigger links and the Engine DB table check is bound 400 values at
+  a time, below SQLite's smallest limit of 999, so a project with tens of thousands of SQL tasks
+  no longer fails with `too many SQL variables`. A cold build writes the lineage cache and table
+  versions in batches instead of several statements per task, and catalog pages look up
+  triggers, trigger links and edges from one index instead of scanning the whole project for
+  each page. The catalog's content is unchanged.
+
 - Incident handoff. Every alert subject, on email, webhook and Slack alike, starts with the
   environment (`[PRODUCTION]` for PROD). The built-in alert body adds the environment, the
   source run's latest failed attempt (task, try, attempt id, failure class, error class and the

@@ -94,12 +94,8 @@ class LineageDrawing:
 
 def lineage_drawing(catalog: Catalog, focus: str) -> LineageDrawing:
     """Lay out the lineage of table ``focus``, as far up and down as it goes."""
-    upstream: dict[str, set[str]] = {}
-    downstream: dict[str, set[str]] = {}
-    for edge in catalog.table_edges:
-        upstream.setdefault(edge.target, set()).add(edge.source)
-        downstream.setdefault(edge.source, set()).add(edge.target)
-    levels, truncated_at = _levels(focus, upstream, downstream)
+    lookups = catalog.lookups
+    levels, truncated_at = _levels(focus, lookups.upstream, lookups.downstream)
     nodes = {
         name: Node(
             name,
@@ -112,8 +108,8 @@ def lineage_drawing(catalog: Catalog, focus: str) -> LineageDrawing:
     _gap_warnings(catalog, nodes)
     column_edges = [
         e
-        for e in catalog.column_edges
-        if e.target_object in nodes and (e.source_object is None or e.source_object in nodes)
+        for e in lookups.column_edges_into(catalog, nodes)
+        if e.source_object is None or e.source_object in nodes
     ]
     _choose_columns(catalog, focus, nodes, column_edges)
     column_edges = [

@@ -14,9 +14,7 @@ database. Two kinds of edge connect them: column edges, one per target column an
 column, and table edges, one per source table and target table of a task. A SQL task whose
 columns cannot be traced keeps its table edges, from the tables its SELECT reads, and its reason
 is listed. Python ingestion lineage is explicitly declared with LINEAGE_SOURCE and LINEAGE_COLUMNS.
-
-With ``with_warehouse``, each table that exists in the warehouse gets its column types, and
-comments where the warehouse's information schema has them.
+With ``with_warehouse``, existing tables get their warehouse column types and comments.
 """
 
 from __future__ import annotations
@@ -25,6 +23,7 @@ import logging
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cached_property
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
@@ -91,6 +90,7 @@ from etl_craft.handlers.sql.upload_controls import is_upload_control
 from etl_craft.services.catalog import mapping
 from etl_craft.services.catalog.gaps import infers_output_columns, table_records
 from etl_craft.services.catalog.live import read_definition, warehouse_comment
+from etl_craft.services.catalog.lookups import CatalogLookups
 from etl_craft.services.catalog.metrics import RunKpis as RunKpis
 from etl_craft.services.catalog.metrics import run_kpis as run_kpis
 from etl_craft.services.insights import Insights, measure, window
@@ -285,6 +285,11 @@ class Catalog:
     gate_wait_minutes: int = 0
     environment_label: str = ""
     project_code: str = ""
+
+    @cached_property
+    def lookups(self) -> CatalogLookups:
+        """Per-page lookups, indexed once for document assembly."""
+        return CatalogLookups.of(self)
 
     def where(self, table: str) -> tuple[str, str, str]:
         """Return a table's ``(database, schema, table)``; the active database when unnamed."""

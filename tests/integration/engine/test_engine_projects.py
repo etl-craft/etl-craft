@@ -220,18 +220,18 @@ def test_lineage_versions_and_closing_history_are_project_scoped(engine_db):
         for scope in (1, other):
             with selected_project(scope):
                 key = {"catalog_name": "catalog", "schema_name": "main", "table_name": "same"}
-                number = conn.execute(statement(conn, "lineage_version_next"), key).scalar_one()
-                assert number == 1
-                identity = conn.execute(
+                conn.execute(
                     statement(conn, "lineage_version_insert"),
                     key
                     | {
-                        "version_number": number,
                         "edges_hash": "a" * 64,
                         "now": datetime(2026, 1, 1, tzinfo=UTC),
                         "forever": datetime(9999, 12, 31, tzinfo=UTC),
                     },
-                ).scalar_one()
+                )
+                [version] = fetch_lineage_versions(conn)
+                assert version.version_number == 1
+                identity = version.lineage_version_id
                 identities.append(identity)
                 assert [v.lineage_version_id for v in fetch_lineage_versions(conn)] == [identity]
         with selected_project(other):

@@ -1,7 +1,5 @@
 """Linked pipeline trigger edges and parent/child run navigation."""
 
-from etl_craft.core.enums import Handler
-from etl_craft.handlers.run_pipeline import read_trigger
 from etl_craft.services.catalog.collect import Catalog
 from etl_craft.services.catalog.html import escape, pipeline_url, task_url
 
@@ -9,14 +7,12 @@ from etl_craft.services.catalog.html import escape, pipeline_url, task_url
 def trigger_edges(catalog: Catalog, code: str | None = None, root: str = "") -> str:
     """Draw each trigger edge with its mode and an accessible source task link."""
     edges = []
-    for label, task in catalog.tasks.items():
-        if task.row.handler != Handler.RUN_PIPELINE:
-            continue
-        trigger = read_trigger(task.params)
+    index = catalog.lookups
+    for label, task, trigger in (
+        index.edges if code is None else index.edges_by_pipeline.get(code, [])
+    ):
         parent = task.row.pipeline_code
         target = trigger.pipeline_code
-        if code is not None and code not in {parent, target}:
-            continue
         edges.append(
             '<li class="trigger-edge">'
             f'<a href="{root}{escape(pipeline_url(parent))}">{escape(parent)}</a> '

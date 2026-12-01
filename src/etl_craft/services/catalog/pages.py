@@ -395,7 +395,7 @@ class Pages:
     def _trigger_runs(self, run_id: int) -> str:
         """Link the exact parent task and every child, including earlier trigger generations."""
         links = []
-        for link in self.catalog.trigger_links:
+        for link in self.catalog.lookups.links_by_run.get(run_id, []):
             if link.child_run_id == run_id:
                 links.append(
                     "Triggered by "

@@ -378,6 +378,7 @@ def _collect(
     engine: Engine | Connection,
     config: ConnectorConfig,
     keys: dict[int, str | None],
+    parsed: dict[int, tuple[str, list[StoredEdge]]],
     *,
     reparse: bool = False,
     record: bool = True,
@@ -445,9 +446,8 @@ def _collect(
             schemas[table_name(target.split("."), catalog)] = dict.fromkeys(
                 (e.target_column for e in edges), "UNKNOWN"
             )
-        if record and not stored and isinstance(engine, Engine):
-            with engine.begin() as conn:
-                store_task_lineage(conn, ref.task_id, key, [cache_edge(e, catalog) for e in edges])
+        if record and not stored:
+            parsed[ref.task_id] = key, [cache_edge(e, catalog) for e in edges]
         keys[ref.task_id] = key
         result = TaskLineage(name, target, edges, cached=bool(stored), sources=sources)
         results.append(replace(result, mapping=steps(traced.tree, dialect)))
@@ -491,20 +491,20 @@ def collect(
     record: bool = True,
 ) -> list[TaskLineage]:
     """Compute task lineage and publish table versions once under the recording lock."""
-    if record:
-        assert isinstance(engine, Engine)
+    assert not record or isinstance(engine, Engine)
     keys: dict[int, str | None] = {}
+    parsed: dict[int, tuple[str, list[StoredEdge]]] = {}
     try:
         with (
             LINEAGE.hold(engine, wait_seconds=30)
             if record and isinstance(engine, Engine)
             else nullcontext()
         ):
-            results = _collect(engine, config, keys, reparse=reparse, record=record)
-            if record:
-                assert isinstance(engine, Engine)
+            results = _collect(engine, config, keys, parsed, reparse=reparse, record=record)
+            if record and isinstance(engine, Engine):
                 _, catalog = dialect_and_catalog(config)
                 with engine.begin() as conn:
+                    store_task_lineage(conn, parsed)
                     record_lineage_versions(conn, catalog.lower() if catalog else None, keys)
             return results + _script_lineages(engine, config)
     except LockTimeoutError as error:

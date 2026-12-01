@@ -1,9 +1,13 @@
 """Catalog statement counts and bounded, classified history on both Engine DBs."""
 
+import sqlite3
+from math import ceil
+
 import pytest
 from sqlalchemy import event, inspect, text
 
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
+from etl_craft.core.binds import BIND_BATCH
 from etl_craft.core.enums import InterventionAction
 from etl_craft.engine.repository.intervention_rows import record_intervention
 from etl_craft.services.catalog.collect import build_catalog
@@ -37,7 +41,31 @@ def test_cached_sql_catalog_statement_count_does_not_grow_with_task_count(engine
             assert len(catalog.column_edges) == total
             measured.append(len(counts))
     assert measured[0] > 0
-    assert measured[0] == measured[1], measured
+    # A fixed number per query kind, plus one lineage statement per 400 confirmed tasks.
+    assert measured[1] - measured[0] == ceil(1000 / BIND_BATCH) - ceil(100 / BIND_BATCH), measured
+
+
+def test_a_catalog_wider_than_the_bind_limit_records_lineage_in_batches(engine_db):
+    """SQLite's smallest bind limit is 999; 600 confirmed tasks bind 1,200 values in one list."""
+    engine, config = engine_db.engine, engine_db.config
+    if engine.dialect.name == "sqlite":
+
+        @event.listens_for(engine, "connect")
+        def smallest_limit(connection, _record):
+            connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
+
+        engine.dispose()
+    with acting_as(SYSTEM_ACTOR):
+        with engine.begin() as conn:
+            seed_catalog(conn, prefix="WIDE", pipelines=60, tasks=10, runs=1)
+        catalog = build_catalog(engine, config)
+    assert len(catalog.tasks) == 600
+    assert len(catalog.column_edges) == 600
+    with engine.connect() as conn:
+        versions = conn.execute(
+            text("SELECT COUNT(*) FROM AUD_LINEAGE_VERSIONS WHERE CURRENT_FLAG='Y'")
+        ).scalar_one()
+    assert versions == 600
 
 
 def test_catalog_bounds_history_and_separates_scheduled_backfill_and_repair(engine_db, tmp_path):

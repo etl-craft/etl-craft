@@ -118,8 +118,8 @@ def _sources(catalog: Catalog, table: str, column: str, link: Callable[[str], st
             else "No source column"
         )
         + f" <code>{escape(edge.transformation)}</code> ({escape(edge.task)})"
-        for edge in catalog.column_edges
-        if edge.target_object == table and edge.target_column == column
+        for edge in catalog.lookups.column_edges_into(catalog, (table,))
+        if edge.target_column == column
     )
 
 
