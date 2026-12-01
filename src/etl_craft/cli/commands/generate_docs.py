@@ -21,8 +21,8 @@ def _configure(parser: argparse.ArgumentParser) -> None:
         "--output",
         type=Path,
         metavar="DIR",
-        help=f"The folder to write (default: Docs_site.Output, else {DEFAULT_FOLDER}/ in the "
-        "project directory).",
+        help=f"The folder to write on this host (default: Docs_site.Output, else "
+        f"{DEFAULT_FOLDER}/ in the project directory); refused with --api.",
     )
     parser.add_argument(
         "--strict",

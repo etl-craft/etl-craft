@@ -128,7 +128,8 @@ Engine DB setup and migrations, local diagnostics and exports, and starting serv
 are host work. The [generated actions reference](../reference/actions.md) is the authority for
 where each action runs and which role it needs; the CLI refuses host-only actions over
 `--api` with the action's remedy. This includes project migrations even though deploy can
-apply config remotely.
+apply config remotely. Paths in a remote request name the server's files, so `generate-docs`
+over `--api` writes the server's `Docs_site.Output` and refuses `--output`.
 
 When finished with your user session:
 
