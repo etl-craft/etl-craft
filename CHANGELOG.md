@@ -6,6 +6,20 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A full refresh empties only the append targets it reads again (tasks with `WATERMARK_COLUMN`
+  or `PIPELINE_RUN_ID_FILTER`), the same ones it asks to confirm. An append that reads only its
+  own run's rows appends as in any run instead of failing the refresh.
+- An `EVENT_WAIT` task in a full refresh ends at once with a recorded reason and consumes no
+  event: the refresh rebuilds from data already delivered, so event-driven pipelines can be
+  refreshed.
+- On Trino Iceberg, a `VARCHAR(n)` contract is compared as the `VARCHAR` Iceberg stores, so a
+  table `SETUP_TABLE` built from it no longer reports type drift in `validate` or the catalog.
+- A stewardship merge that reads a contracted stage's engine columns (`LOCKED`) types its upload
+  control instead of refusing it.
+- UI: result toasts leave after six seconds unless pointed at or focused; the run and pipeline
+  task panes keep their heading, tabs and log toolbar in place while the log or details scroll;
+  the catalog's task page shows the task's SQL or script source from its latest run.
+
 - A deactivated SQL writer no longer turns off the catalog's contract comparison. A table
   whose writers are all inactive is compared with its contract as a plain source, its engine
   columns included, exactly as `etl-craft validate` reports it and as `config export` seeds it.
