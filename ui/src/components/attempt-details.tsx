@@ -39,6 +39,12 @@ function recordedError(error: AttemptError | null | undefined): LogCursor | null
  * An attempt's log as events, one window at a time: its end by default, a recorded position when opened from one,
  * and matching events from the start while a filter is set. Earlier and later windows load on request.
  */
+/** Whether at least a few lines of `element` are on screen. */
+const showing = (element: Element) => {
+  const box = element.getBoundingClientRect();
+  return box.top < window.innerHeight - 48 && box.bottom > 48;
+};
+
 export function AttemptLog({ code, attempt, open = false, embedded = false, jumpToError = false, revealError = false, jump }: {
   code: string; attempt: Pick<AttemptView, "attempt_id" | "attempt_number" | "status"> & { first_error?: AttemptError | null };
   open?: boolean; embedded?: boolean; jumpToError?: boolean; revealError?: boolean; jump?: LogJump;
@@ -120,12 +126,12 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
     if (!log.isSuccess) return;
     if (focusAt && !scrollTo(focusAt.offset)) return;
     if (focusAt && (jump || linkedCursor(id))) box.current?.focus();
-    // Embedded on a wide screen the log already fills a fixed pane; scrolling it into view would push the
-    // task's heading and tabs out of sight.
-    else if (revealError && !revealed.current && !(embedded && window.matchMedia("(min-width: 1024px)").matches))
-      box.current?.scrollIntoView({ block: "nearest" });
+    // Only a log that is out of sight is scrolled to: one already showing stays put, so the task's heading and
+    // tabs above it stay in view.
+    else if (revealError && !revealed.current && box.current && !showing(box.current))
+      box.current.scrollIntoView({ block: "nearest" });
     revealed.current = true;
-  }, [focusAt, log.isSuccess, scrollTo, jump, revealError, id, embedded]);
+  }, [focusAt, log.isSuccess, scrollTo, jump, revealError, id]);
   const errorLabel = filtered && recorded ? "Clear filters and go to first error" : "First error";
   const firstEvent = events[0];
   const lastEvent = events.at(-1);
