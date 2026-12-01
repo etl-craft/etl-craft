@@ -64,6 +64,10 @@ def check_outside_deletion(w, ctx, task, target):
         assert expected in findings[0]
 
 
+CRASH_POINTS = ("before_pending", "after_pending", "after_merge", "after_committed")
+"""Where an injected fault stops a protection mutation, in commit order."""
+
+
 def check_mutation_boundaries(
     w,
     ctx,
@@ -74,6 +78,7 @@ def check_mutation_boundaries(
     *,
     agent=False,
     kinds=("edit", "unlock", "rehash", "hard_delete", "erasure"),
+    points=CRASH_POINTS,
 ):
     """Replay each atomic mutation from independently checked event and row outcomes."""
     import pytest
@@ -82,9 +87,9 @@ def check_mutation_boundaries(
 
     fields = {"pipeline_code": "P", "task_code": task, "key": {"id": 1}}
     for kind in kinds:
-        for ordinal, point in enumerate(
-            ("before_pending", "after_pending", "after_merge", "after_committed")
-        ):
+        for ordinal, point in enumerate(CRASH_POINTS):
+            if point not in points:
+                continue
             act(
                 ctx,
                 ActionName.DATA_EDIT,
