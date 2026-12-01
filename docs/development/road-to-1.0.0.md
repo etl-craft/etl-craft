@@ -235,7 +235,7 @@ item's text, or work done early under another item.
 | S8.B Pipelines | Done | #322, #324, #325, #326, #327 | Demo source/ODS, bounded DM, all steward uploads and explicit drained maintenance validated in separate slices |
 | S8.C Configuration through CI | Done | support-insights#5, #7, #8, #11, #14, #18, #19, #31; etl-craft#451 | Secretless local DuckDB validation and reviewed developer-only deployment of one pinned project commit |
 | S8.D Views | Done | #455, #456, #464, #466, #467, support-insights#32, #35 | Fact and data-metrics views reconciled live with independent reference queries; the acceptance found reused ROW_IDs (#456) and a stale cluster pin; follow-ups fixed idle agent load, task-start logs and slow first bundle loads, and the demo scripts log through `task.logger` |
-| S8.E The CI pipelines | Planned | | Validate, deploy and manual/pre-release full-stack workflows |
+| S8.E The CI pipelines | Done | support-insights#39, #509, #510 | Manual `e2e.yml` recreates the demo from a verified candidate wheel, runs batches and checks, and writes the results manifest |
 | S8.F Acceptance checks | Planned | | Rows, provenance, faults, UI and memory checks against the candidate |
 | S8.G The release gate | Planned | | Validate demo wheel/commit/scenario evidence through S7.O without running the external demo in package CI |
 | S8.H Support Insights scenario coverage | Planned | | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
@@ -498,6 +498,20 @@ item's text, or work done early under another item.
   - **Acceptance availability.** Local SQLite and PostgreSQL, browser, and installed-wheel
     checks ran. The Chromium font cases and the SQLite/Trino demo passed on retry. Cloud warehouse
     suites are outside the scope of the Engine DB and execution changes.
+- **S8.E Choices that differ from the item text.** Owner decisions: `e2e.yml` recreates the
+  k3d demo from nothing (clean-install evidence, replacing the running demo), and a host runner
+  container with the Docker socket replaces the in-cluster ARC runner and its GitHub App, since a
+  runner inside the cluster cannot recreate it. Images are built locally around the candidate
+  wheel, verified by SHA-256; nothing is pushed to a registry. `up.sh` runs the README bootstrap
+  without prompts, and `deploy-token.sh` reissues the deploy token for each new Engine DB. The
+  demo README had promised workflow automation of the maintenance procedure; S8.E's item does not
+  name it, so the procedure stays manual. UI and catalog screenshots belong to S8.F's browser
+  checks. Over `--api`, `generate-docs --output` wrote on the server; #509 refuses it.
+  - **Acceptance availability.** `up.sh` rebuilt the demo from a deleted cluster, and the batch
+    step's Alpha, Beta, Gamma and SI_DM runs ended SUCCESS. `e2e.yml` has not run: it needs a
+    candidate wheel on a GitHub release (S8.G). The checks and scenarios it records arrive with
+    S8.F and S8.H.
+
 - **S8.J Choices that differ from the item text.** The twelve tasks set
   `PIPELINE_RUN_ID_SUBSTITUTION=false` beside `PIPELINE_RUN_ID_FILTER=true` rather than dropping
   the old row: `deploy` never retires a missing row, and refuses `ACTIVE_FLAG=N` for a key a fresh
