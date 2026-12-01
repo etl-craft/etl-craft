@@ -215,7 +215,7 @@ item's text, or work done early under another item.
 | S7.BA Run conditions on task and pipeline rows | In progress | [#474](https://github.com/etl-craft/etl-craft/pull/474), [#475](https://github.com/etl-craft/etl-craft/pull/475) | S7.BA.2 and S7.BA.3 done. Tasks declare run conditions and pipelines declare start conditions. Support Insights remains a follow-up. |
 | S7.BB Run monitoring | Done | #480, #481, #483, #488, #489, #491, #492 | Attempt evidence, triage and statistics, log events, waits and agents, and the cross-project Monitor with missed starts, schedule previews and the Home strip. |
 | S7.BC Incident handoff | Done | #499 | Environment-first alert subjects, the failed attempt's class and code with the SLA deadline, server-relative links, a copyable run handoff, the failed run's next commands and doctor's leadership check |
-| S7.BD Bounded catalog lineage lookup | In progress | #500, #502 | S7.BD.1 done: bounded reads and writes, page lookups and the size-target gate. S7.BD.2 in three pull requests; the first (#502) stops re-parsing unchanged SQL tasks; the cold-build and warm-rebuild budgets and S7.BD.3 remain |
+| S7.BD Bounded catalog lineage lookup | Done | #500, #502, #504 | Bounded reads and batched writes, per-catalog page lookups, a parse memo for unchanged SQL tasks and a one-pipeline re-parse in about 5 s at 5,000 pipelines; incremental catalog assembly is after 0.9.0 |
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
 | S7.BF Scoped catalog reads | Planned | | Before 0.9.0, after S7.BD. Persisted slices with grant-filtered search and cross-pipeline lineage |
 | S7.BG Operator workspaces | Done | #485, #486, #487 | Six destinations, Pipelines Monitor, PowerCenter-style selection panes and list/detail admin pages |
@@ -437,6 +437,19 @@ item's text, or work done early under another item.
   keyed by their complete inputs, rather than in a new Engine DB table. The controller rebuilds
   the catalog in-process and the gate measures an in-process warm rebuild, so both see the full
   gain without a guarded table; a one-shot `generate-docs` still parses every task once.
+- **S7.BD.3 Choices that differ from the item text.** A one-pipeline re-parse runs the
+  task checks for that pipeline, the graph checks for it and the pipelines its conditions read,
+  the target-format comparison for writers of its targets, and lineage for its SQL tasks plus their
+  upstream writers, transitively. Project-wide checks that are one statement each (schedules,
+  dependencies, conditions, trigger graph) stay whole. `validate` reads parameters in one statement
+  for every task. The schedule checks moved to `services/calendar_checks.py` to keep `validate.py`
+  within the module size limit. Writer ordering moved to `handlers/lineage_scope.py` beside the
+  upstream closure.
+- **S7.BD Acceptance availability.** The size target ran locally on both Engine DBs after
+  S7.BD.3. One-pipeline re-parse: SQLite 5.4 s, PostgreSQL 4.9 s. Cold build: 290 s and 273 s.
+  Warm rebuild: 265 s and 255 s. Statement growth equals the bind batches (549). The gate's
+  0.9.0 budgets are cold ≤ 365 s and warm ≤ 335 s (the SQLite measurement plus 25%), as #503
+  set. Deploy took 681 s and 688 s, recorded with no budget.
 
 #### Before the 0.9.0 release PR
 

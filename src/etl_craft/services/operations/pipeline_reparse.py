@@ -158,7 +158,7 @@ def reparse_on(
             validate.environment_findings(conn, ctx.engine, config),
         )
     config, bundle_id, bundle_problem, environment = checked
-    project_findings = _project_findings(conn, config, environment)
+    project_findings = _project_findings(conn, config, environment, request.pipeline_code)
     for pipeline_id, pipeline_code in pipelines:
         snapshot = conn.execute(
             statement(conn, "reparse_current"), {"pipeline_id": pipeline_id}
@@ -302,15 +302,20 @@ def _project_findings(
     conn: Connection,
     config: ConnectorConfig,
     environment: list[validate.Finding],
+    pipeline_code: str | None = None,
 ) -> tuple[tuple[str, ReparseFinding], ...]:
-    """Run checks on the derived graph, adding the already checked warehouse findings."""
-    report = validate.validate_on(conn, config)
+    """Run checks on the derived graph, adding the already checked warehouse findings.
+
+    With ``pipeline_code`` the checks and the lineage cover that pipeline's tasks and the writers
+    its SELECTs depend on; its findings are the same as a whole-project pass would give it.
+    """
+    report = validate.validate_on(conn, config, pipeline_code)
     found = [
         (finding.where, _validation_finding(finding))
         for finding in (*report.findings, *environment)
     ]
     try:
-        for task in lineage.collect(conn, config, record=False):
+        for task in lineage.collect(conn, config, record=False, pipeline_code=pipeline_code):
             if task.error is not None:
                 found.append(
                     (

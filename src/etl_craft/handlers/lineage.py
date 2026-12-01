@@ -35,7 +35,6 @@ from etl_craft.core.errors import EtlCraftError, LockTimeoutError, MetadataError
 from etl_craft.core.text import sha256_hex, split_statements
 from etl_craft.engine.locks import LINEAGE
 from etl_craft.engine.repository.lineage import (
-    SqlTaskRef,
     StoredEdge,
     fetch_lineage_cache,
     fetch_lineage_versions,
@@ -50,7 +49,7 @@ from etl_craft.engine.repository.source_columns import (
     fetch_source_columns,
 )
 from etl_craft.engine.repository.tasks import fetch_all_task_parameters
-from etl_craft.engine.repository.validation import fetch_active_tasks, fetch_task_dependency_edges
+from etl_craft.engine.repository.validation import fetch_active_tasks
 from etl_craft.handlers.lineage_columns import engine_columns, with_named_engine_columns
 from etl_craft.handlers.lineage_mapping import (
     MappingStep,
@@ -59,6 +58,7 @@ from etl_craft.handlers.lineage_mapping import (
     parse_select,
 )
 from etl_craft.handlers.lineage_memo import frozen, parse_facts, traced
+from etl_craft.handlers.lineage_scope import ordered_tasks, upstream_tasks
 from etl_craft.handlers.sql.spec import resolve_select
 from etl_craft.warehouse.connection import warehouse_dialect
 
@@ -290,71 +290,6 @@ def lineage_key(
     )
 
 
-def _ordered_tasks(
-    engine: Engine | Connection,
-    config: ConnectorConfig,
-    tasks: list[tuple[SqlTaskRef, dict[str, str]]],
-) -> tuple[list[tuple[SqlTaskRef, dict[str, str]]], set[int], set[str]]:
-    """Order SQL writers by metadata and references, retaining unresolved cycles."""
-    dialect, catalog = dialect_and_catalog(config)
-    with engine.connect() if isinstance(engine, Engine) else nullcontext(engine) as conn:
-        dependencies = fetch_task_dependency_edges(conn)
-    writers: dict[str, set[int]] = {}
-    reads: dict[int, tuple[str, ...]] = {}
-    for ref, params in tasks:
-        action = (params.get("SQL_ACTION") or "").upper()
-        target = (params.get("TARGET_OBJECT") or "").strip()
-        if target and action not in (*WITHOUT_SELECT, SqlAction.DELETE_ROWS):
-            writers.setdefault(table_name(target.split("."), catalog), set()).add(ref.task_id)
-        try:
-            sql, _ = resolve_select(
-                config, params, pipeline_run_id=0, refresh_type=RefreshType.FULL
-            )
-            reads[ref.task_id] = parse_facts(sql, dialect, catalog)[0]
-        except EtlCraftError:
-            reads[ref.task_id] = ()
-    labels = {f"{ref.pipeline_code}.{ref.task_code}": ref.task_id for ref, _ in tasks}
-    targets = {
-        ref.task_id: table_name((params.get("TARGET_OBJECT") or "").strip().split("."), catalog)
-        for ref, params in tasks
-    }
-    creators = {
-        ref.task_id
-        for ref, params in tasks
-        if (params.get("SQL_ACTION") or "").upper()
-        in (SqlAction.CREATE_TABLE, SqlAction.SETUP_TABLE, SqlAction.CREATE_VIEW)
-    }
-    before = {
-        ref.task_id: {
-            writer
-            for source in reads[ref.task_id]
-            for writer in writers.get(source, ())
-            if writer != ref.task_id and (source != targets[ref.task_id] or writer in creators)
-        }
-        for ref, _ in tasks
-    }
-    for dependency in dependencies:
-        task_id = labels.get(dependency.label)
-        if (
-            task_id is not None
-            and dependency.depends_on_task_id in before
-            and dependency.depends_on_task_id != task_id
-        ):
-            before[task_id].add(dependency.depends_on_task_id)
-    ordered = []
-    remaining = list(tasks)
-    processed: set[int] = set()
-    while remaining:
-        ready = [(ref, params) for ref, params in remaining if before[ref.task_id] <= processed]
-        if not ready:
-            break
-        ordered.extend(ready)
-        processed.update(ref.task_id for ref, _ in ready)
-        remaining = [(ref, params) for ref, params in remaining if ref.task_id not in processed]
-    ordered.extend(remaining)
-    return ordered, processed, set(writers)
-
-
 def _source_schemas(
     defined: list[SourceColumn],
     dialect: str | None,
@@ -374,24 +309,34 @@ def _source_schemas(
     return schemas, invalid
 
 
+@dataclass
+class _Recorded:
+    """What a lineage pass leaves to record: each task's cache key, and newly parsed edges."""
+
+    keys: dict[int, str | None] = field(default_factory=dict)
+    parsed: dict[int, tuple[str, list[StoredEdge]]] = field(default_factory=dict)
+
+
 def _collect(
     engine: Engine | Connection,
     config: ConnectorConfig,
-    keys: dict[int, str | None],
-    parsed: dict[int, tuple[str, list[StoredEdge]]],
+    recorded: _Recorded,
     *,
     reparse: bool = False,
     record: bool = True,
+    pipeline_code: str | None = None,
 ) -> list[TaskLineage]:
     """Compute active SQL lineage, reusing cached edges unless re-parse was requested."""
+    keys, parsed = recorded.keys, recorded.parsed
     dialect, catalog = dialect_and_catalog(config)
     with engine.connect() if isinstance(engine, Engine) else nullcontext(engine) as conn:
         params_by_task = fetch_all_task_parameters(conn, Handler.SQL)
         tasks = [(ref, params_by_task.get(ref.task_id, {})) for ref in fetch_sql_tasks(conn)]
+        tasks = tasks if pipeline_code is None else upstream_tasks(tasks, config, pipeline_code)
         defined = fetch_source_columns(conn)
         cache = {} if reparse else fetch_lineage_cache(conn)
     schemas, invalid = _source_schemas(defined, dialect, catalog)
-    ordered, processed, writers = _ordered_tasks(engine, config, tasks)
+    ordered, processed, writers = ordered_tasks(engine, config, tasks)
     owned = engine_columns(tasks, catalog)
     for target in writers:
         schemas.pop(target, None)
@@ -481,23 +426,36 @@ def collect(
     *,
     reparse: bool = False,
     record: bool = True,
+    pipeline_code: str | None = None,
 ) -> list[TaskLineage]:
-    """Compute task lineage and publish table versions once under the recording lock."""
+    """Compute task lineage and publish table versions once under the recording lock.
+
+    ``pipeline_code`` traces only that pipeline's tasks and the writers they depend on; it
+    records nothing.
+    """
     assert not record or isinstance(engine, Engine)
-    keys: dict[int, str | None] = {}
-    parsed: dict[int, tuple[str, list[StoredEdge]]] = {}
+    assert pipeline_code is None or not record
+    recorded = _Recorded()
     try:
         with (
             LINEAGE.hold(engine, wait_seconds=30)
             if record and isinstance(engine, Engine)
             else nullcontext()
         ):
-            results = _collect(engine, config, keys, parsed, reparse=reparse, record=record)
+            results = _collect(
+                engine,
+                config,
+                recorded,
+                reparse=reparse,
+                record=record,
+                pipeline_code=pipeline_code,
+            )
             if record and isinstance(engine, Engine):
                 _, catalog = dialect_and_catalog(config)
                 with engine.begin() as conn:
-                    store_task_lineage(conn, parsed)
-                    record_lineage_versions(conn, catalog.lower() if catalog else None, keys)
+                    store_task_lineage(conn, recorded.parsed)
+                    lowered = catalog.lower() if catalog else None
+                    record_lineage_versions(conn, lowered, recorded.keys)
             return results + _script_lineages(engine, config)
     except LockTimeoutError as error:
         raise LockTimeoutError(

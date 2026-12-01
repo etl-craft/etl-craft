@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy.engine import Connection, Row
 
@@ -92,3 +92,34 @@ def schedule_problems(
         except EtlCraftError as error:
             problems.append((str(row.pipeline_code), str(error)))
     return problems
+
+
+def schedule_findings(conn: Connection, default_zone: str) -> list[tuple[str, str]]:
+    """Check each active schedule's settings, and the calendars schedules use."""
+    schedules = conn.execute(statement(conn, "active_schedule_definitions")).all()
+    now = datetime.now(UTC)
+    found = [
+        *holiday_lists_ending(conn, now, VALIDATE_DAYS),
+        *schedule_problems(conn, schedules, default_zone, now),
+    ]
+    for schedule in schedules:
+        zone = (
+            schedule.schedule_timezone if schedule.schedule_timezone is not None else default_zone
+        )
+        for column, value, check in (
+            ("SCHEDULE_TIMEZONE", zone, timezone),
+            ("RUN_SCHEDULE", schedule.run_schedule, parse),
+            ("SCHEDULE_START_DATE", schedule.schedule_start_date, date.fromisoformat),
+        ):
+            if value is None:
+                continue
+            try:
+                check(str(value))
+            except (EtlCraftError, ValueError) as error:
+                found.append(
+                    (
+                        schedule.pipeline_code,
+                        f"{column}={value!r}: {error}; correct this pipeline's schedule settings",
+                    )
+                )
+    return found

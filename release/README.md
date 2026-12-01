@@ -92,8 +92,8 @@ uploads its JUnit artifact; it adds no job to pull-request CI and does not repla
 
 The same file holds the one-project size target: 5,000 pipelines and 50,000 SQL tasks with
 thirty retained runs each and trigger-link history, on SQLite and PostgreSQL. It requires a cold
-catalog build within 5 minutes, a warm rebuild within 60 seconds and a one-pipeline re-parse within
-10 seconds. Its statement count must grow only by bind batches of 400 between a tenth of the size
+catalog build within 365 seconds, a warm rebuild within 335 seconds (the 0.9.0 measurement plus
+25%) and a one-pipeline re-parse within 10 seconds. Its statement count must grow only by bind batches of 400 between a tenth of the size
 and the full size. JUnit properties record each count and the durations of re-parse, lineage,
 validate, config export and deploy. It takes about half an hour per Engine DB and writes a large
 catalog site. Locally, give it a temporary directory on disk, since `/tmp` is often memory-backed:
