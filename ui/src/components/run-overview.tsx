@@ -143,7 +143,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
   // On a wide screen the task's heading, tabs and log toolbar stay in place; only the tab body and the try's
   // evidence scroll. Stacked on a phone, the page flows as one column.
   return <section ref={panel} aria-label={`Task ${task}`} className={cn("grid scroll-mt-14 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)]", aside && "gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,40%)]")}>
-    <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 [&>*:not([role=tabpanel])]:shrink-0">
+    <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto [&>*:not([role=tabpanel])]:shrink-0">
     <div className="flex flex-wrap items-center gap-2">
       <h2 className="break-all text-lg font-semibold">{task}</h2>
       <StatusBadge status={status} />
@@ -164,7 +164,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
     {attempt && !aside ? <Button size="sm" variant="outline" className="self-start" onClick={() => setHidden(null)}>Show try {attempt.attempt_number} evidence</Button> : null}
     {explanation.data ? <WaitingEvidence explanation={explanation.data} /> : null}
     <Tabs tabs={taskTabs} value={selectedTab} onChange={onTab} panelId="task-instance-tab" />
-    <div role="tabpanel" id="task-instance-tab" aria-labelledby={`tab-${selectedTab}`} className={cn("grid content-start gap-3 lg:min-h-0 lg:flex-1 lg:overscroll-contain", selectedTab === "logs" && attempt ? "lg:flex lg:flex-col lg:overflow-hidden" : "lg:overflow-auto")}>
+    <div role="tabpanel" id="task-instance-tab" aria-labelledby={`tab-${selectedTab}`} className={cn("grid content-start gap-3 lg:min-h-48 lg:flex-1 lg:overscroll-contain", selectedTab === "logs" && attempt ? "lg:flex lg:flex-col lg:overflow-hidden" : "lg:overflow-auto")}>
     {explanation.isError ? <Notice>{explanation.error.message}</Notice> : null}
     {explanation.isPending ? <Loading what="selected task" /> : null}
     {explanation.isSuccess && tryNumber !== null && !attempt ? <Notice>Try {tryNumber} is not recorded for {task} in run #{runId}.</Notice> : null}
