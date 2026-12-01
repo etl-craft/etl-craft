@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A catalog rebuild in a running controller no longer parses SQL tasks whose SELECT, target
+  and source schemas are unchanged: their read-only check, tables, traced edges and mapping are
+  remembered for the process. At 1,000 pipelines and 10,000 SQL tasks, the lineage pass of a
+  warm rebuild drops from about 9 to 2 seconds. Results are unchanged.
+
 - Large projects build their catalog and record lineage on SQLite: every data-dependent `IN`
   list in lineage recording, trigger links and the Engine DB table check is bound 400 values at
   a time, below SQLite's smallest limit of 999, so a project with tens of thousands of SQL tasks

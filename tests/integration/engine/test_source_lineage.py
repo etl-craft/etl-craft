@@ -250,11 +250,62 @@ def test_columns_the_engine_adds_to_a_written_table_trace_for_its_readers(engine
 
 def test_a_declared_engine_column_keeps_its_declared_type(engine_db):
     from etl_craft.handlers.lineage_columns import with_named_engine_columns
-    from etl_craft.handlers.lineage_mapping import parse_select
+    from etl_craft.handlers.lineage_memo import parse_facts
 
     used = {"ods.people": {"id": "INT", "row_id": "BIGINT"}}
     owned = {"ods.people": ("PIPELINE_RUN_ID", "ROW_ID")}
     found = with_named_engine_columns(
-        used, owned, parse_select("SELECT id, row_id, pipeline_run_id FROM ods.people", None)
+        used,
+        owned,
+        parse_facts("SELECT id, row_id, pipeline_run_id FROM ods.people", None, None)[1],
     )
     assert found["ods.people"] == {"pipeline_run_id": "UNKNOWN", "id": "INT", "row_id": "BIGINT"}
+
+
+def test_an_unchanged_rebuild_neither_parses_nor_traces_and_a_changed_select_does(
+    engine_db, monkeypatch
+):
+    from etl_craft.handlers import lineage_memo, sql
+
+    # The memo lives for the process; start from none so each Engine DB parses afresh.
+    lineage_memo.parse_facts.cache_clear()
+    lineage_memo.traced.cache_clear()
+    db = engine_db
+    with db.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "MEMO")
+        add_source_column(conn, "raw.memo", "id", "INT", 1)
+        add_source_column(conn, "raw.memo", "name", "TEXT", 2)
+        task = add_task(
+            conn,
+            pipeline,
+            "load",
+            SQL_ACTION="CREATE_TABLE",
+            TARGET_OBJECT="stage.memo",
+            SELECT_QUERY="SELECT id, upper(name) AS name FROM raw.memo",
+        )
+    first = {result.task: result for result in collect(db.engine, db.config)}
+    parsed = []
+    original = lineage_memo.parse_select
+    monkeypatch.setattr(
+        lineage_memo, "parse_select", lambda *args: parsed.append(args) or original(*args)
+    )
+    analysed = []
+    read = sql.spec.read_outcome.__wrapped__
+    monkeypatch.setattr(
+        sql.spec, "read_outcome", lambda *args: analysed.append(args) or read(*args)
+    )
+    again = {result.task: result for result in collect(db.engine, db.config)}
+    assert parsed == [] and analysed and again["MEMO.load"].cached
+    assert again["MEMO.load"].edges == first["MEMO.load"].edges
+    assert again["MEMO.load"].mapping == first["MEMO.load"].mapping
+    with db.engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE CFG_TASK_PARAMETERS SET PARAMETER_VALUE='SELECT id, name FROM raw.memo' "
+                "WHERE TASK_ID=:task AND PARAMETER_NAME='SELECT_QUERY'"
+            ),
+            {"task": task},
+        )
+    changed = {result.task: result for result in collect(db.engine, db.config)}
+    assert parsed and not changed["MEMO.load"].cached
+    assert {edge.transformation for edge in changed["MEMO.load"].edges} == {"copy"}
