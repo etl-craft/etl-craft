@@ -10691,6 +10691,11 @@ on both Engine DBs.
   history. Output must equal a full rebuild's. Done when the cold build is within 5 minutes and
   the warm rebuild within 60 seconds on both Engine DBs, with an equality test between
   incremental and full output covering changed, added and deactivated pipelines.
+  Owner, 2026-12-01: S7.BD.2 closes with #502, which stops re-parsing unchanged SQL tasks.
+  The catalog rebuilds in the background on a schedule and blocks nothing, so full incremental
+  assembly (history, document entries and pages reused by fingerprint) moves after 0.9.0. For
+  0.9.0, the gate's cold-build and warm-rebuild budgets are the values S7.BD.3's gate run
+  measures on both Engine DBs, plus 25%, recorded in that pull request.
 - **S7.BD.3 One-pipeline re-parse.** A re-parse of one pipeline runs project-wide validation
   and lineage. Scope it to the named pipeline, its dependency and condition neighbours, and the
   lineage of the tables it reads or writes. Findings it no longer computes must still be caught
