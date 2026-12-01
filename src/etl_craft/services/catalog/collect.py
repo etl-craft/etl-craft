@@ -690,7 +690,7 @@ def _add_warehouse_columns(catalog: Catalog, engine: Engine, config: ConnectorCo
 def _engine_columns(catalog: Catalog, table: TableAsset, config: ConnectorConfig) -> None:
     for writer in table.writers:
         task = catalog.tasks[writer]
-        if task.row.handler != Handler.SQL:
+        if task.row.handler != Handler.SQL or task.row.active_flag != YesNo.YES:
             continue
         try:
             action = read_action(task.params)
