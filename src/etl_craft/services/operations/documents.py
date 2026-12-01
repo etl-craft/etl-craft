@@ -8,8 +8,8 @@ from typing import ClassVar
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.actor import SYSTEM_ACTOR
-from etl_craft.core.enums import ActionOutcome, YesNo
-from etl_craft.core.errors import EtlCraftError, ExitCode, PermissionDeniedError
+from etl_craft.core.enums import ActionOutcome, Transport, YesNo
+from etl_craft.core.errors import EtlCraftError, ExitCode, PermissionDeniedError, UsageError
 from etl_craft.engine.audit import ActionRequest, current_request
 from etl_craft.engine.queries import statement
 from etl_craft.services.catalog.collect import build_catalog
@@ -105,6 +105,13 @@ def generate_docs(ctx: OperationContext, request: DocsInput) -> DocsBuild:
     A warehouse comparison someone asks for is refused while the project turns on-demand
     checks off; the controller's scheduled check runs as the system actor.
     """
+    if request.output is not None and ctx.transport == Transport.HTTP:
+        raise UsageError(
+            f"generate-docs over the API: output={request.output} is a folder on the server's "
+            "host, not on this machine; expected no output, so the server writes "
+            "Docs_site.Output; omit --output, or run generate-docs on the host that should hold "
+            "the site"
+        )
     require_warehouse_check(ctx, request)
     requested = current_request()
     assert requested is not None

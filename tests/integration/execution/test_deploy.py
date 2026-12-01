@@ -128,6 +128,15 @@ def test_deploy_refuses_files_it_would_not_read_and_a_folder_the_caller_cannot_s
         act(replace(admin, role=ApiRole.VIEWER), ActionName.DEPLOY, files={})
 
 
+def test_generate_docs_over_the_api_refuses_a_folder_on_the_server(scene, tmp_path):
+    p, _ = scene
+    developer = over_http(p, ApiRole.ADMIN)
+    target = tmp_path / "site"
+    with pytest.raises(UsageError, match=r"output=.*site is a folder on the server's host"):
+        act(developer, ActionName.GENERATE_DOCS, output=target)
+    assert not target.exists()
+
+
 def test_config_plan_reads_a_published_bundle_over_the_api(scene):
     p, _ = scene
     developer = over_http(p, ApiRole.ADMIN)  # CAN_MANAGE on the project, which plan needs

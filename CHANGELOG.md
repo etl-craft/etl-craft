@@ -6,6 +6,9 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- `generate-docs --output DIR` over `--api` is refused: the folder would be on the server's host,
+  not the caller's. Without `--output` the server writes `Docs_site.Output` as before.
+
 - A full refresh empties only the append targets it reads again (tasks with `WATERMARK_COLUMN`
   or `PIPELINE_RUN_ID_FILTER`), the same ones it asks to confirm. An append that reads only its
   own run's rows appends as in any run instead of failing the refresh.
