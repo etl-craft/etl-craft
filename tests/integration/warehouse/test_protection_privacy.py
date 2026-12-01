@@ -12,6 +12,7 @@ from etl_craft.core.privacy import PrivacyDomain, digest
 from etl_craft.handlers.erasure import apply_entries
 from etl_craft.services.protection import problems
 from fixtures.actions import act
+from fixtures.protection_acceptance import CRASH_POINTS
 from fixtures.scd_protection import prepare
 
 
@@ -181,10 +182,12 @@ def test_protected_sql_binds_hostile_values_and_refuses_hostile_controls(sql_wor
     assert value not in str(events)
 
 
+@pytest.mark.parametrize("point", CRASH_POINTS)
 @pytest.mark.parametrize("kind", ["edit", "unlock", "rehash", "HARD_DELETE", "ERASURE"])
 def test_agent_recovers_atomic_deletion_from_private_candidates(
-    sql_world, request, monkeypatch, kind, caplog
+    sql_world, request, monkeypatch, kind, point, caplog
 ):
+    """One crash point per case, so a Trino case stays well inside the per-test timeout."""
     import hashlib
 
     from fixtures.protection_acceptance import check_mutation_boundaries
@@ -194,7 +197,15 @@ def test_agent_recovers_atomic_deletion_from_private_candidates(
     use_postgres_engine(w, request)
     owner, params = prepare(w, "SCD1_MERGE")
     check_mutation_boundaries(
-        w, owner, "load", "protected", params, monkeypatch, agent=True, kinds=(kind.lower(),)
+        w,
+        owner,
+        "load",
+        "protected",
+        params,
+        monkeypatch,
+        agent=True,
+        kinds=(kind.lower(),),
+        points=(point,),
     )
     assert hashlib.md5(b"V1:1").hexdigest() not in caplog.text
 
