@@ -215,7 +215,7 @@ item's text, or work done early under another item.
 | S7.BA Run conditions on task and pipeline rows | In progress | [#474](https://github.com/etl-craft/etl-craft/pull/474), [#475](https://github.com/etl-craft/etl-craft/pull/475) | S7.BA.2 and S7.BA.3 done. Tasks declare run conditions and pipelines declare start conditions. Support Insights remains a follow-up. |
 | S7.BB Run monitoring | Done | #480, #481, #483, #488, #489, #491, #492 | Attempt evidence, triage and statistics, log events, waits and agents, and the cross-project Monitor with missed starts, schedule previews and the Home strip. |
 | S7.BC Incident handoff | Done | #499 | Environment-first alert subjects, the failed attempt's class and code with the SLA deadline, server-relative links, a copyable run handoff, the failed run's next commands and doctor's leadership check |
-| S7.BD Bounded catalog lineage lookup | In progress | #500 | S7.BD.1: batched lineage, trigger-link and table reads under SQLite's bind limit, batched lineage writes, per-catalog page lookups and the size-target gate; warm rebuild and one-pipeline re-parse budgets follow in S7.BD.2 and S7.BD.3 |
+| S7.BD Bounded catalog lineage lookup | In progress | #500, #502 | S7.BD.1 done: bounded reads and writes, page lookups and the size-target gate. S7.BD.2 in three pull requests; the first (#502) stops re-parsing unchanged SQL tasks; the cold-build and warm-rebuild budgets and S7.BD.3 remain |
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
 | S7.BF Scoped catalog reads | Planned | | Before 0.9.0, after S7.BD. Persisted slices with grant-filtered search and cross-pipeline lineage |
 | S7.BG Operator workspaces | Done | #485, #486, #487 | Six destinations, Pipelines Monitor, PowerCenter-style selection panes and list/detail admin pages |
@@ -431,6 +431,12 @@ item's text, or work done early under another item.
   rebuild 301 s, one-pipeline re-parse 122 s. PostgreSQL: cold build 304 s, warm rebuild 301 s,
   re-parse 149 s. The budgets these miss belong to S7.BD.2 and S7.BD.3, and the gate fails until
   they land.
+- **S7.BD.2 Choices that differ from the item text.** Owner, 2026-12-01: S7.BD.2 ships as three
+  pull requests: unchanged SQL tasks are no longer parsed again, then incremental history and
+  document entries, then page reuse. The first remembers parse and trace results in the process,
+  keyed by their complete inputs, rather than in a new Engine DB table. The controller rebuilds
+  the catalog in-process and the gate measures an in-process warm rebuild, so both see the full
+  gain without a guarded table; a one-shot `generate-docs` still parses every task once.
 
 #### Before the 0.9.0 release PR
 

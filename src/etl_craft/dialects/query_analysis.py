@@ -9,12 +9,17 @@ unmanaged SQL_SCRIPT tasks can use vendor syntax sqlglot does not understand.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import sqlglot
 from sqlglot import exp, parse
 from sqlglot.errors import ParseError, SqlglotError
 
 from etl_craft.core import text
+
+PARSE_MEMO = 65_536
+"""SQL texts whose parse outcomes a process keeps; a long-running controller rebuilds the catalog
+from the same texts each time. ponytail: a fixed bound, so projects beyond it re-parse the rest."""
 
 WRITES: tuple[type[exp.Expression], ...] = (
     exp.Insert,
@@ -127,15 +132,22 @@ def event_query_problem(sql: str, dialect: str | None, key_column: str | None) -
     return None
 
 
+@lru_cache(maxsize=PARSE_MEMO)
+def read_outcome(sql: str, dialect: str | None) -> tuple[str | None, str | None]:
+    """Return ``read_query``'s problem and parse error for ``sql``, remembered by text."""
+    reading = read_query(sql, dialect)
+    return reading.problem, reading.unparsed
+
+
 def read_only_problem(sql: str, dialect: str | None) -> str | None:
     """Return why ``sql`` is not one read-only query, or ``None`` when it is.
 
     The parse tree decides; SQL sqlglot cannot parse falls back to ``core.text``'s check.
     """
-    reading = read_query(sql, dialect)
-    if reading.unparsed is not None:
+    problem, unparsed = read_outcome(sql, dialect)
+    if unparsed is not None:
         return text.read_only_problem(sql)
-    return reading.problem
+    return problem
 
 
 def output_columns(select_sql: str, *, dialect: str | None) -> list[str] | None:

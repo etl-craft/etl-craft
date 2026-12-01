@@ -4,9 +4,7 @@ A table the engine creates holds the SELECT's columns, then ``PIPELINE_RUN_ID``,
 columns of its writing action and ``ROW_ID``. Lineage knows them only when a SELECT names one.
 """
 
-from collections.abc import Iterable, Mapping
-
-from sqlglot import exp
+from collections.abc import Collection, Iterable, Mapping
 
 from etl_craft.core.enums import SqlAction
 from etl_craft.handlers.sql.session import ROW_ID_COLUMN
@@ -44,7 +42,7 @@ def engine_columns(
 def with_named_engine_columns(
     used: Mapping[str, Mapping[str, str]],
     owned: Mapping[str, tuple[str, ...]],
-    tree: exp.Query,
+    named: Collection[str],
 ) -> dict[str, dict[str, str]]:
     """Return the source schemas plus the engine columns the SELECT names.
 
@@ -52,7 +50,6 @@ def with_named_engine_columns(
 
     A ``*`` still expands to the business columns only, so existing lineage is unchanged.
     """
-    named = {column.name.lower() for column in tree.find_all(exp.Column)}
     return {
         table: {
             **{c.lower(): "UNKNOWN" for c in owned.get(table, ()) if c.lower() in named},

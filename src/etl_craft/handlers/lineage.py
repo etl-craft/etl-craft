@@ -57,8 +57,8 @@ from etl_craft.handlers.lineage_mapping import (
     SelectTrace,
     TraceContext,
     parse_select,
-    steps,
 )
+from etl_craft.handlers.lineage_memo import frozen, parse_facts, traced
 from etl_craft.handlers.sql.spec import resolve_select
 from etl_craft.warehouse.connection import warehouse_dialect
 
@@ -310,7 +310,7 @@ def _ordered_tasks(
             sql, _ = resolve_select(
                 config, params, pipeline_run_id=0, refresh_type=RefreshType.FULL
             )
-            reads[ref.task_id] = referenced_tables(sql, dialect=dialect, catalog=catalog)
+            reads[ref.task_id] = parse_facts(sql, dialect, catalog)[0]
         except EtlCraftError:
             reads[ref.task_id] = ()
     labels = {f"{ref.pipeline_code}.{ref.task_code}": ref.task_id for ref, _ in tasks}
@@ -407,8 +407,7 @@ def _collect(
             select_sql, _ = resolve_select(
                 config, params, pipeline_run_id=0, refresh_type=RefreshType.FULL
             )
-            tree = parse_select(select_sql, dialect)
-            sources = referenced_tables(tree, dialect=dialect, catalog=catalog)
+            sources, named = parse_facts(select_sql, dialect, catalog)
             if not target:
                 raise MetadataError("the task has no TARGET_OBJECT")
             if ref.task_id not in processed:
@@ -422,21 +421,14 @@ def _collect(
             used_schemas = with_named_engine_columns(
                 {source: schemas[source] for source in sources if source in schemas},
                 owned,
-                tree,
+                named,
             )
             key = _lineage_cache_key(select_sql, target, defined, used_schemas, dialect, catalog)
             stored = cache.get((ref.task_id, key), [])
-            traced = trace(
-                tree,
-                TraceContext(
-                    target,
-                    dialect,
-                    catalog,
-                    used_schemas,
-                    tuple(stored_edge(edge, name, catalog) for edge in stored),
-                ),
-            )
-            edges = [replace(edge, task=name) for edge in traced.edges]
+            found, mapping = traced(select_sql, target, dialect, catalog, frozen(used_schemas))
+            if stored:
+                found = tuple(stored_edge(edge, name, catalog) for edge in stored)
+            edges = [replace(edge, task=name) for edge in found]
 
         except EtlCraftError as error:
             reason = f"history not updated: {error}" if record else str(error)
@@ -450,7 +442,7 @@ def _collect(
             parsed[ref.task_id] = key, [cache_edge(e, catalog) for e in edges]
         keys[ref.task_id] = key
         result = TaskLineage(name, target, edges, cached=bool(stored), sources=sources)
-        results.append(replace(result, mapping=steps(traced.tree, dialect)))
+        results.append(replace(result, mapping=mapping))
     return sorted(results, key=lambda result: result.task)
 
 

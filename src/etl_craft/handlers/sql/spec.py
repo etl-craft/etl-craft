@@ -62,7 +62,7 @@ from etl_craft.core.text import (
     substitute_task_tokens,
     suggest,
 )
-from etl_craft.dialects.query_analysis import read_only_problem, read_query
+from etl_craft.dialects.query_analysis import read_only_problem, read_outcome
 from etl_craft.dialects.warehouse.base import STORAGE_PARAMETERS
 from etl_craft.engine.repository.offsets import StoredOffset
 from etl_craft.handlers.registry import TaskContext, require_event_files_unchanged
@@ -381,10 +381,9 @@ def resolve_select(
         else None,
     )
     dialect = warehouse_dialect(config).sqlglot_dialect if config.warehouse is not None else None
-    reading = read_query(substituted, dialect)
     statements = (
         [substituted.strip().removesuffix(";")]
-        if reading.problem is None and reading.unparsed is None
+        if read_outcome(substituted, dialect) == (None, None)
         else split_statements(substituted)
     )
     if len(statements) != 1:
