@@ -61,6 +61,7 @@ from etl_craft.handlers.sql.rejects import screen
 from etl_craft.handlers.sql.replacement import cleanup, recover_overwrite
 from etl_craft.handlers.sql.row_ids import numbered_merge_source, staged_base
 from etl_craft.handlers.sql.session import Session
+from etl_craft.handlers.sql.spec import rereads_on_full_refresh
 from etl_craft.handlers.sql.tables import (
     IDENTITY_COLUMNS,
     add_hash_key,
@@ -201,10 +202,11 @@ def _empties_target(session: Session, action: ActionContext) -> bool:
 
     A full refresh reads every source row again, so an append would duplicate the rows already
     loaded. The operator confirms the targets to empty when the run is requested; the run records
-    them, and only a confirmed, unprotected target is emptied.
+    them, and only a confirmed, unprotected target is emptied. An append that reads only its own
+    run's rows reads nothing again, so it appends as in any run and empties nothing.
     """
     context = action.context
-    if not context.full_refresh:
+    if not context.full_refresh or not rereads_on_full_refresh(context.task_params):
         return False
     listed = context.task_params.get("TARGET_OBJECT", "")
     if listed not in context.empty_targets:

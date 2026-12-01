@@ -129,7 +129,7 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
   const range = firstEvent && lastEvent ? `lines ${firstEvent.line}–${lastEvent.line + lastEvent.lines - 1}` : "";
   const scanned = pages.at(-1)?.later?.line;
   return (
-    <div className="grid gap-2">
+    <div className={cn("grid gap-2", embedded && "lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:[&>*:not(pre)]:shrink-0")}>
       <div className="flex flex-wrap items-center gap-3">
         {embedded && !logReason ? null : (
           <Button size="sm" className="w-fit" unavailableReason={logReason} onClick={() => setShown(!shown)} aria-expanded={visible}>
@@ -175,7 +175,7 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
             <span>{!events.length ? (filtered ? (log.hasNextPage ? `No matching events through line ${scanned ? scanned - 1 : 1} yet.` : "No matching events.") : "The log is empty.")
               : filtered ? `${events.length} matching ${events.length === 1 ? "event" : "events"}, ${range}` : `Showing ${range}`}</span>
           </div>
-          {events.length ? <pre ref={box} tabIndex={0} aria-label="Attempt log" className={cn("m-0 rounded-sm border border-border bg-surface-2 p-3 font-mono text-xs leading-5", "max-h-96 overflow-auto", wrap && "whitespace-pre-wrap break-words")}>
+          {events.length ? <pre ref={box} tabIndex={0} aria-label="Attempt log" className={cn("m-0 rounded-sm border border-border bg-surface-2 p-3 font-mono text-xs leading-5", "max-h-96 overflow-auto overscroll-contain", embedded && "lg:max-h-none lg:min-h-0 lg:flex-1", wrap && "whitespace-pre-wrap break-words")}>
             {events.map((event) => (
               <span key={event.offset} data-offset={event.offset} id={`attempt-${id}-line-${event.line}`} className={cn("block", SEVERITY_CLASS[event.severity], (match === event.offset || focusAt?.offset === event.offset) && "bg-surface")}>
                 {event.text.split("\n").map((text, index) => <span key={index} className="block">

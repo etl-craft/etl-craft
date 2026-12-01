@@ -14,7 +14,7 @@ Each finding is a ``FAIL`` (a run would fail, hang or silently do something else
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 from sqlalchemy.engine import Connection, Engine
@@ -99,7 +99,11 @@ from etl_craft.services.source_columns import (
 )
 from etl_craft.services.stewardship_checks import graph_problems, sql_problems, validation_problems
 from etl_craft.services.trigger_validation import trigger_definition, trigger_graph_problems
-from etl_craft.warehouse.connection import build_warehouse_engine, open_warehouse
+from etl_craft.warehouse.connection import (
+    build_warehouse_engine,
+    open_warehouse,
+    warehouse_dialect,
+)
 
 ROWS_REPORTED = frozenset(WRITERS)
 """The SQL actions that report the rows in their target, which a ``HAS_DATA`` edge needs."""
@@ -200,7 +204,10 @@ def environment_findings(
                 warehouse.connect() as warehouse_conn,
             ):
                 written = engine_written_tables(conn, catalog)
-                for table, columns in grouped.items():
+                stored = warehouse_dialect(config).evolution_column_type
+                for table, declared in grouped.items():
+                    # Compare with the type the warehouse stores for the declared one.
+                    columns = [replace(c, data_type=stored(c.data_type)) for c in declared]
                     found = warehouse_columns(warehouse_conn, config, table)
                     for message in drift(columns, found, dialect, engine_written=table in written):
                         report.fail(f"source {table}", f"schema drift: {message}")

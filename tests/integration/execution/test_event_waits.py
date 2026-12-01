@@ -505,3 +505,30 @@ def test_scheduler_caches_idle_wait_and_notification_bypasses_fallback(world, mo
             assert run_event_files(conn, run) == (str(config.project_dir / "arrived.csv"),)
     finally:
         scheduler.close()
+
+
+def test_a_full_refresh_does_not_wait_for_a_delivery_and_consumes_nothing(world):
+    from etl_craft.core.actor import SYSTEM_ACTOR
+    from etl_craft.core.full_refresh import FullRefresh
+    from etl_craft.engine.repository.pipelines import selected_project
+    from etl_craft.engine.run_creation import RunCreation, create
+    from etl_craft.execution.events import REFRESHED
+    from fixtures.metadata import pipeline_project_id
+
+    engine, config, pipeline, task, run = setup(world, EVENT_FILE="inbox/*.csv")
+    now = datetime.now(UTC)
+    # An ordinary run keeps waiting: nothing has arrived.
+    assert check_event(engine, config, run, task, now).next_check_at is not None
+    with engine.begin() as conn:
+        finish_run(conn, run)
+        with selected_project(pipeline_project_id(conn, pipeline)):
+            refresh = create(
+                conn,
+                pipeline,
+                SYSTEM_ACTOR,
+                RunCreation(run_key="full-refresh:test", full_refresh=FullRefresh(None, ())),
+            )
+    checked = check_event(engine, config, refresh, task, now)
+    assert checked.status == "SUCCESS" and checked.message == REFRESHED
+    with engine.connect() as conn:
+        assert not run_event_files(conn, refresh)

@@ -239,7 +239,7 @@ item's text, or work done early under another item.
 | S8.F Acceptance checks | Planned | | Rows, provenance, faults, UI and memory checks against the candidate |
 | S8.G The release gate | Planned | | Validate demo wheel/commit/scenario evidence through S7.O without running the external demo in package CI |
 | S8.H Support Insights scenario coverage | Planned | | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
-| S8.J Demo SQL that survives a full refresh | In progress | support-insights#37 | Demo SQL filters by `$$pipeline_run_id_filter`, enforced by a demo test; the full-refresh check on the demo waits for demo testing |
+| S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
 
 ### Handover notes
@@ -503,6 +503,13 @@ item's text, or work done early under another item.
   the old row: `deploy` never retires a missing row, and refuses `ACTIVE_FLAG=N` for a key a fresh
   Engine DB has never stored. The demo cluster is stopped until the application work is done, so
   the full-refresh check against the reference views waits for demo testing.
+  - The demo check (#508) found that "never depends on expiring source data" needs two more
+    rules. Owner decisions: an `EVENT_WAIT` in a full refresh passes without waiting, and the
+    demo's `*_lnd_to_prs` tasks run on ingestion `SUCCESS` instead of `HAS_DATA`. Appends that
+    read only their own run (the shared PRE_ODS stage) are no longer emptied in a refresh.
+  - **Acceptance availability.** Full refreshes of Alpha, Beta and Gamma, then SI_DM and a clone,
+    matched the pre-refresh view row counts and business checksums. Trino Iceberg tests for the
+    VARCHAR fix could not run locally while the demo cluster was up; CI runs them.
 
 - **S7.AZ Choices that differ from the item text.** The owner renamed `lineage --refresh` too
   (`lineage --re-parse`, action `lineage re-parse`). Beyond the item's list, every definition

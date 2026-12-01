@@ -20,6 +20,7 @@ from etl_craft.core.counts import Counts
 from etl_craft.core.enums import ConnectionUse, Handler, RunStatus
 from etl_craft.core.errors import EtlCraftError, LockTimeoutError, RunRefusedError
 from etl_craft.core.faults import fault_point
+from etl_craft.core.full_refresh import FullRefresh
 from etl_craft.core.time import as_utc
 from etl_craft.engine import controls, locks, transitions
 from etl_craft.engine.process_reservations import connection_slot
@@ -32,6 +33,9 @@ from etl_craft.execution.limits import task_timeout_seconds
 from etl_craft.execution.retries import task_retry_policy
 from etl_craft.handlers.event_wait import Event, probe, read_event
 from etl_craft.handlers.resources import LocalLocker
+
+REFRESHED = "full refresh: rebuilt from the data already delivered, so no new delivery was awaited"
+"""Why an event wait in a full refresh ends at once, with no event consumed."""
 
 
 @dataclass(frozen=True)
@@ -111,10 +115,15 @@ def _check_event(wait: _EventWait, now: datetime) -> EventCheck:
         row = conn.execute(statement(conn, "event_wait"), params).one_or_none()
         task_params = fetch_task_parameters(conn, task_id)
         consumed = consumed_files(conn, task_id)
+        plan = conn.execute(statement(conn, "event_full_refresh"), params).one()
+    refreshing = plan.full_refresh_plan is not None and FullRefresh.deserialize(
+        plan.full_refresh_plan
+    ).covers(plan.task_code)
     first = as_utc(row.first_check_at) if row else now
     observations = json.loads(row.observations or "{}") if row else {}
     evidence = None
     message = ""
+    status: str | None
     try:
         task_timeout_seconds(task_params, config)
         task_retry_policy(task_params, config, Handler.EVENT_WAIT)
@@ -136,11 +145,15 @@ def _check_event(wait: _EventWait, now: datetime) -> EventCheck:
         # Persist the budget before a query can block or this process can be interrupted.
         with engine.begin() as conn:
             _save_wait(conn, params, (first, deadline, now), observations)
-        if deadline is None or now < deadline or row is None:
-            evidence, observations, now = _probe(
-                wait, event, (now, deadline), observations, consumed
-            )
-        status, message = _outcome(event, evidence, deadline, now, task_id)
+        if refreshing:
+            # A full refresh rebuilds from what was already delivered, so it awaits nothing new.
+            status, message = RunStatus.SUCCESS, REFRESHED
+        else:
+            if deadline is None or now < deadline or row is None:
+                evidence, observations, now = _probe(
+                    wait, event, (now, deadline), observations, consumed
+                )
+            status, message = _outcome(event, evidence, deadline, now, task_id)
     except (EtlCraftError, OSError, SQLAlchemyError) as error:
         status, message = RunStatus.FAILED, f"EVENT_WAIT task_id={task_id}: {error}"
         deadline = as_utc(row.wait_until) if row and row.wait_until is not None else now

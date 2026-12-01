@@ -25,6 +25,7 @@ import { Tabs } from "@/components/tabs";
 import { handlerLabel, words } from "@/lib/labels";
 import { When, useNow } from "@/components/when";
 import { catalogPath, itemsPath, runPath } from "@/lib/routes";
+import { cn } from "@/lib/utils";
 import type { Capabilities, ControlView, Explanation, GridCell, RunView, Steps } from "@/lib/types";
 
 function Why({ explanation }: { explanation: Explanation }) {
@@ -54,7 +55,8 @@ const taskTabs = [
   { id: "details", label: "Details" }, { id: "attempts", label: "Attempts" },
 ];
 
-function TaskSource({ code, pipeline, runId, task, attemptId }: {
+/** A task's SQL or script as deployed for one run, masked, with this try's recorded execution text. */
+export function TaskSource({ code, pipeline, runId, task, attemptId }: {
   code: string; pipeline: string; runId: number; task: string; attemptId?: number;
 }) {
   const source = useQuery({
@@ -138,8 +140,10 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
       onTimings={handler === "SQL" || handler === "SQL_SCRIPT" ? () => showLog("timings") : undefined} />
     {rejectAttempt === attempt.attempt_id && attempt === latest ? <RejectBreakdown code={code} run={run} task={task} close={() => setRejectAttempt(undefined)} /> : null}
   </> : null;
-  return <section ref={panel} aria-label={`Task ${task}`} className={aside ? "grid scroll-mt-14 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,40%)]" : "grid scroll-mt-14"}>
-    <div className="grid min-w-0 content-start gap-3">
+  // On a wide screen the task's heading, tabs and log toolbar stay in place; only the tab body and the try's
+  // evidence scroll. Stacked on a phone, the page flows as one column.
+  return <section ref={panel} aria-label={`Task ${task}`} className={cn("grid scroll-mt-14 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)]", aside && "gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,40%)]")}>
+    <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto [&>*:not([role=tabpanel])]:shrink-0">
     <div className="flex flex-wrap items-center gap-2">
       <h2 className="break-all text-lg font-semibold">{task}</h2>
       <StatusBadge status={status} />
@@ -157,10 +161,10 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
       <option value="">Latest ({latest?.attempt_number})</option>
       {attempts.filter(item => item !== latest).map(item => <option key={item.attempt_id} value={item.attempt_number}>{item.attempt_number}</option>)}
     </SelectField> : null}
-    {attempt && !aside ? <Button size="sm" variant="outline" className="justify-self-start" onClick={() => setHidden(null)}>Show try {attempt.attempt_number} evidence</Button> : null}
+    {attempt && !aside ? <Button size="sm" variant="outline" className="self-start" onClick={() => setHidden(null)}>Show try {attempt.attempt_number} evidence</Button> : null}
     {explanation.data ? <WaitingEvidence explanation={explanation.data} /> : null}
     <Tabs tabs={taskTabs} value={selectedTab} onChange={onTab} panelId="task-instance-tab" />
-    <div role="tabpanel" id="task-instance-tab" aria-labelledby={`tab-${selectedTab}`} className="grid gap-3">
+    <div role="tabpanel" id="task-instance-tab" aria-labelledby={`tab-${selectedTab}`} className={cn("grid content-start gap-3 lg:min-h-48 lg:flex-1 lg:overscroll-contain", selectedTab === "logs" && attempt ? "lg:flex lg:flex-col lg:overflow-hidden" : "lg:overflow-auto")}>
     {explanation.isError ? <Notice>{explanation.error.message}</Notice> : null}
     {explanation.isPending ? <Loading what="selected task" /> : null}
     {explanation.isSuccess && tryNumber !== null && !attempt ? <Notice>Try {tryNumber} is not recorded for {task} in run #{runId}.</Notice> : null}
@@ -188,7 +192,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
     </ul> : null}
     </div>
     </div>
-    {aside ? <aside aria-label={`Try ${attempt.attempt_number} of ${task}`} className="grid min-w-0 content-start gap-3 max-lg:order-first max-lg:border-b max-lg:border-border max-lg:pb-4 lg:sticky lg:top-0 lg:self-start lg:border-l lg:border-border lg:pl-4">
+    {aside ? <aside aria-label={`Try ${attempt.attempt_number} of ${task}`} className="grid min-w-0 content-start gap-3 max-lg:order-first max-lg:border-b max-lg:border-border max-lg:pb-4 lg:min-h-0 lg:overflow-auto lg:overscroll-contain lg:border-l lg:border-border lg:pl-4">
       <div className="flex items-center gap-2">
         <h3 className="text-sm font-semibold">Try {attempt.attempt_number}</h3>
         <StatusBadge status={attempt.status} />

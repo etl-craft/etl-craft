@@ -113,6 +113,13 @@ def complete_definitions(catalog: Catalog, config: ConnectorConfig) -> None:
     from etl_craft.execution.retries import task_retry_policy
 
     catalog.sql_dialect = warehouse_dialect(config).sqlglot_dialect if config.warehouse else None
+    if config.warehouse:
+        # A contract is compared as the type the warehouse stores for it (Iceberg drops bounds).
+        stored = warehouse_dialect(config).evolution_column_type
+        for table in catalog.tables.values():
+            for column in table.columns.values():
+                if column.declared_type:
+                    column.declared_type = stored(column.declared_type)
     catalog.gate_wait_minutes = config.limits.gate_wait_minutes
     for task in catalog.tasks.values():
         policy = task_retry_policy(task.params, config, task.row.handler)

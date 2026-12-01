@@ -336,3 +336,58 @@ def test_an_inactive_writer_leaves_the_contract_comparison_on(sql_world):
     assert not any(column.engine_managed for column in table.columns.values())
     assert table.columns["id"].declared_type == "VARCHAR"
     assert table.columns["id"].warehouse_type != "VARCHAR"
+
+
+def test_a_merge_reading_engine_columns_of_a_contracted_stage_still_types_its_control(sql_world):
+    world = sql_world
+    world.setup(
+        "stage_rows",
+        "SELECT 1 AS id, CAST('v' AS VARCHAR(30)) AS name, CAST(FALSE AS BOOLEAN) AS locked",
+        "append_table",
+    )
+    world.setup("controlled", "SELECT 1 AS id, CAST('v' AS VARCHAR(30)) AS name", "scd1_merge")
+    with world.engine_db.begin() as conn:
+        add_task(
+            conn,
+            world.pipeline_id,
+            "stage_to_controlled",
+            SQL_ACTION="SCD1_MERGE",
+            TARGET_OBJECT=f"{world.schema}.controlled",
+            MERGE_KEY="id",
+            MERGE_COMPARE_COLUMNS="name",
+            SELECT_QUERY=(
+                "SELECT s.id AS id, s.name AS name, CAST(s.locked AS BOOLEAN) AS locked "
+                f"FROM {world.schema}.stage_rows s WHERE s.row_id > 0"
+            ),
+        )
+    messages = [finding.message for finding in validate(world.engine_db, world.config).findings]
+    assert not any("staged LOCKED" in message for message in messages), messages
+
+
+def test_a_bounded_varchar_contract_matches_the_table_setup_created_from_it(sql_world):
+    """Iceberg stores no VARCHAR bounds; the contract is compared as the type it is stored as."""
+    from etl_craft.core.enums import GapAttribute, GapState
+    from etl_craft.core.text import qualify
+    from etl_craft.services.catalog.gaps import gap_snapshot
+
+    world = sql_world
+    target = qualify(f"{world.schema}.bounded", world.catalog)
+    with world.engine_db.begin() as conn:
+        add_source_column(conn, target, "id", "BIGINT", 1)
+        add_source_column(conn, target, "name", "VARCHAR(30)", 2)
+    world.run(
+        "setup_bounded", SQL_ACTION="SETUP_TABLE", TARGET_OBJECT="bounded", SETUP_FOR="append_table"
+    )
+    drift = [
+        finding.message
+        for finding in validate(world.engine_db, world.config).findings
+        if "schema drift" in finding.message
+    ]
+    assert not drift, drift
+    catalog = build_catalog(world.engine_db, world.config, with_warehouse=True)
+    types = [
+        record
+        for record in gap_snapshot(catalog).records
+        if record.table.endswith(".bounded") and record.attribute == GapAttribute.TYPE
+    ]
+    assert types and all(record.state == GapState.MATCH for record in types), types

@@ -24,8 +24,10 @@ const ownsEscape = (target: EventTarget) =>
  * Escape un-expands, then steps up one level. Below `lg` the panes stack: with a selection (`deep`) its details
  * come first, with Back to step up, and the main view follows (a run's Gantt needs the run selected).
  */
-export function Workspace({ id, level, initial = 0.62, main, trail, actions, children, deep, onUp, upLabel }: {
+export function Workspace({ id, level, initial = 0.62, main, trail, actions, children, deep, onUp, upLabel, fill }: {
   id: string; main: React.ReactNode; trail: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode;
+  /** The details keep their own headings in place and scroll only their body (a task's log); stacked panes still flow. */
+  fill?: boolean;
   /** Each level (pipeline, run, task) remembers its own height; `initial` is the main view's share at first. */
   level: string; initial?: number;
   /** A selection is open, so the details are the current level. */ deep: boolean;
@@ -86,6 +88,6 @@ export function Workspace({ id, level, initial = 0.62, main, trail, actions, chi
           {deep && onUp ? <Button size="icon" variant="ghost" aria-label="Close the selection" title="Close (Esc)" onClick={onUp}><X className="size-4" aria-hidden /></Button> : null}
         </span>
       </header>
-      <div data-scroll-area className={cn("min-h-0 flex-1 overflow-auto p-4", collapsed && "lg:hidden")}>{children}</div>
+      <div data-scroll-area className={cn("min-h-0 flex-1 overflow-auto overscroll-contain p-4", fill && "lg:flex lg:flex-col lg:overflow-hidden", collapsed && "lg:hidden")}>{children}</div>
     </section>} />;
 }
