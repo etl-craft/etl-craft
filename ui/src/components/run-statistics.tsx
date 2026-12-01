@@ -1,7 +1,7 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { compactCount, cores, executionSeconds, interval, MedianMark, memory, perSecond } from "@/components/attempt-triage";
+import { exactCount, cores, executionSeconds, interval, MedianMark, memory, perSecond } from "@/components/attempt-triage";
 import { Loading, Notice, SelectField } from "@/components/common";
 import { DataTable, columnsOf } from "@/components/data-table";
 import { StatusBadge } from "@/components/status";
@@ -18,8 +18,8 @@ type Row = { task: Task; attempt?: Attempt; earlier?: boolean };
 
 const pageSize = 100;
 const formats = {
-  read: compactCount, written: compactCount, rejected: compactCount,
-  rate: compactCount, memory, cpu: cores, duration: formatSeconds,
+  read: exactCount, written: exactCount, rejected: exactCount,
+  rate: exactCount, memory, cpu: cores, duration: formatSeconds,
 };
 const labels = {
   task: "Task", status: "Status", try: "Try", duration: "Duration", read: "Read",
@@ -103,7 +103,7 @@ export function RunStatistics({ code, run, stats, onTask }: {
     if (key === "try") return value;
     if (typeof value !== "number") return value;
     if (key === "duration") return <MedianMark value={value} sample={row.task.duration} format={formatSeconds} />;
-    if (key === "rejected" && !row.earlier && value > 0) return <button type="button" aria-label={`Reject breakdown for ${data.task}`} className="text-accent hover:underline" onClick={() => setRejectTask(data.task)}>{compactCount(value)}</button>;
+    if (key === "rejected" && !row.earlier && value > 0) return <button type="button" aria-label={`Reject breakdown for ${data.task}`} className="text-accent hover:underline" onClick={() => setRejectTask(data.task)}>{exactCount(value)}</button>;
     return formats[key](value);
   }
   if (stats.isError) return <Notice>{stats.error.message}</Notice>;

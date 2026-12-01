@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- UI: row counts show in full with thousands separators (1,234,567) everywhere, never abbreviated
+  to "1k" or "1.4M", and no longer wrap. The try pane beside a task resizes with a divider that is
+  remembered per browser.
+
 - `generate-docs --output DIR` over `--api` is refused: the folder would be on the server's host,
   not the caller's. Without `--output` the server writes `Docs_site.Output` as before.
 

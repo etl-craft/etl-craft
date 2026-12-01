@@ -39,8 +39,8 @@ it.each([
 
 it("distinguishes absent from zero and derives throughput, queue time and CPU", () => {
   render(<AttemptStatistics attempt={attempt} now={0} metrics={{source_count: {median: 1_400_000, sample_size: 12}}} />);
-  expect(screen.getByText("1.2k")).toBeInTheDocument();
-  expect(screen.getByRole("row", { name: /Read 1.2k.*1.4M 12/ })).toBeInTheDocument();
+  expect(screen.getByText("1,200")).toBeInTheDocument();
+  expect(screen.getByRole("row", { name: /Read 1,200.*1,400,000 12/ })).toBeInTheDocument();
   expect(screen.getByText("0")).toBeInTheDocument();
   expect(screen.getByText("600")).toBeInTheDocument();
   expect(screen.getByText("3s")).toBeInTheDocument();
