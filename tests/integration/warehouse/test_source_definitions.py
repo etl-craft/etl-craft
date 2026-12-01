@@ -336,3 +336,29 @@ def test_an_inactive_writer_leaves_the_contract_comparison_on(sql_world):
     assert not any(column.engine_managed for column in table.columns.values())
     assert table.columns["id"].declared_type == "VARCHAR"
     assert table.columns["id"].warehouse_type != "VARCHAR"
+
+
+def test_a_merge_reading_engine_columns_of_a_contracted_stage_still_types_its_control(sql_world):
+    world = sql_world
+    world.setup(
+        "stage_rows",
+        "SELECT 1 AS id, CAST('v' AS VARCHAR(30)) AS name, CAST(FALSE AS BOOLEAN) AS locked",
+        "append_table",
+    )
+    world.setup("controlled", "SELECT 1 AS id, CAST('v' AS VARCHAR(30)) AS name", "scd1_merge")
+    with world.engine_db.begin() as conn:
+        add_task(
+            conn,
+            world.pipeline_id,
+            "stage_to_controlled",
+            SQL_ACTION="SCD1_MERGE",
+            TARGET_OBJECT=f"{world.schema}.controlled",
+            MERGE_KEY="id",
+            MERGE_COMPARE_COLUMNS="name",
+            SELECT_QUERY=(
+                "SELECT s.id AS id, s.name AS name, CAST(s.locked AS BOOLEAN) AS locked "
+                f"FROM {world.schema}.stage_rows s WHERE s.row_id > 0"
+            ),
+        )
+    messages = [finding.message for finding in validate(world.engine_db, world.config).findings]
+    assert not any("staged LOCKED" in message for message in messages), messages

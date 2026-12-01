@@ -15,6 +15,7 @@ from etl_craft.engine.repository.source_columns import SourceColumn
 from etl_craft.handlers.registry import TaskContext
 from etl_craft.handlers.sql import task_dialect
 from etl_craft.handlers.sql.spec import SqlTask
+from etl_craft.handlers.sql.tables import ENGINE_COLUMNS
 from etl_craft.handlers.sql.upload_controls import boolean_problem, target_problem
 
 
@@ -48,6 +49,11 @@ def _staged_type(
     tables: dict[str, dict[str, str]] = {}
     for column in definitions:
         tables.setdefault(column.table_name, {})[column.column_name] = column.data_type
+    # A contract lists business columns only; the engine columns a SELECT names exist too.
+    named = {column.name.lower() for column in root.find_all(exp.Column)} & ENGINE_COLUMNS
+    for columns in tables.values():
+        present = {name.lower() for name in columns}
+        columns.update(dict.fromkeys(sorted(named - present), "UNKNOWN"))
     schema = MappingSchema(dialect=dialect)
     for table, columns in tables.items():
         schema.add_table(table, columns)
