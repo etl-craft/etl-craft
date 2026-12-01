@@ -186,8 +186,12 @@ def _expected_before_deployment(catalog: Catalog, table: TableAsset) -> bool:
 
 
 def infers_output_columns(task: TaskAsset) -> bool:
-    """Only column-producing SQL actions define a target's inferred schema."""
-    if task.row.handler != Handler.SQL:
+    """Only active, column-producing SQL actions define a target's inferred schema.
+
+    An inactive writer no longer shapes its target, so the table is compared with its contract
+    as a plain source, as ``validate`` and ``config export`` treat it.
+    """
+    if task.row.handler != Handler.SQL or task.row.active_flag != YesNo.YES:
         return False
     try:
         action = read_action(task.params)

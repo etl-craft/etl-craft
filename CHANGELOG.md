@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A deactivated SQL writer no longer turns off the catalog's contract comparison. A table
+  whose writers are all inactive is compared with its contract as a plain source, its engine
+  columns included, exactly as `etl-craft validate` reports it and as `config export` seeds it.
+
 - `etl-craft pipelines re-parse --pipeline CODE` checks only that pipeline: its tasks, the
   pipelines its conditions read, and for lineage its SQL tasks and every task writing a table they
   read, transitively. Findings are the same as a whole-project pass gives the pipeline, and an

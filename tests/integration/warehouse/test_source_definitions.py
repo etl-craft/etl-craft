@@ -301,3 +301,38 @@ def test_catalog_labels_warehouse_comments_where_the_contract_has_no_documentati
     assert "Set by hand" in html
     assert "From the warehouse comment; tables.csv has no DOCUMENTATION." in html
     assert 'Key by hand</span> <span class="note">(warehouse comment)</span>' in html
+
+
+def test_an_inactive_writer_leaves_the_contract_comparison_on(sql_world):
+    from sqlalchemy import text
+
+    world = sql_world
+    source = f"{world.schema}.retired_feed"
+    world.run(
+        "land_source",
+        SQL_ACTION="CREATE_TABLE",
+        TARGET_OBJECT="retired_feed",
+        SELECT_QUERY="SELECT CAST(1 AS BIGINT) AS id, CAST(2 AS BIGINT) AS removed",
+    )
+    with world.engine_db.begin() as conn:
+        conn.execute(
+            text("UPDATE CFG_TASKS SET ACTIVE_FLAG='N' WHERE TASK_ID=:id"),
+            {"id": world.tasks["land_source"]},
+        )
+        add_source_column(conn, source, "id", "VARCHAR", 1)
+        add_source_column(conn, source, "missing", "INT", 2)
+    findings = [
+        finding.message
+        for finding in validate(world.engine_db, world.config).findings
+        if finding.where == f"source {source}"
+    ]
+    assert any("adds column removed" in message for message in findings)
+    assert any("lacks column missing" in message for message in findings)
+    assert any("id has warehouse type" in message for message in findings)
+    table = build_catalog(world.engine_db, world.config, with_warehouse=True).tables[source]
+    # Without an active writer the table is a plain source: its engine columns are compared too.
+    assert any("adds column pipeline_run_id" in message for message in findings)
+    assert table.warehouse_checked and len(table.warehouse_findings) == len(findings)
+    assert not any(column.engine_managed for column in table.columns.values())
+    assert table.columns["id"].declared_type == "VARCHAR"
+    assert table.columns["id"].warehouse_type != "VARCHAR"

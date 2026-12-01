@@ -223,7 +223,7 @@ item's text, or work done early under another item.
 | S7.BI Run statistics in alerts | Done | #493 | Alert tokens, the built-in body and email, templates and webhook payloads carry the run's duration, task outcomes and row counts |
 | S7.BJ Table and column documentation | Done | #495 | `DOCUMENTATION` on `tables.csv` and `columns.csv`; catalog table pages show it, labelled warehouse comments, and the live DDL |
 | S7.BK SETUP_TABLE from the table contract | Done | #497 | SETUP_TABLE builds its target from `columns.csv`, refuses a SELECT, a missing contract and engine columns; export seeds existing targets |
-| S7.BL Inactive writers and the contract comparison | Planned | | A deactivated writer no longer turns off the catalog's contract comparison |
+| S7.BL Inactive writers and the contract comparison | Done | #506 | Only active writers shape a table in the catalog; a table without one is compared as a plain source, as `validate` does |
 | S7.BM Quality baseline to zero | Planned | | Refactors that bring every quality score to zero, apart from named process boundaries |
 | S7.BN Readable query catalog | Planned | | Every Engine DB query file formatted to 100 columns, whitespace-only, and kept that way |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
@@ -450,6 +450,16 @@ item's text, or work done early under another item.
   Warm rebuild: 265 s and 255 s. Statement growth equals the bind batches (549). The gate's
   0.9.0 budgets are cold ≤ 365 s and warm ≤ 335 s (the SQLite measurement plus 25%), as #503
   set. Deploy took 681 s and 688 s, recorded with no budget.
+- **S7.BL Choices that differ from the item text.** Besides the two named places (the
+  declared-columns step and `_column_records`, both through `infers_output_columns`), the
+  catalog's engine-column step `_engine_columns` also skips inactive writers. A table whose
+  writers are all inactive is then a plain source: its engine columns count as warehouse columns,
+  as `validate` and `config export` already treated them. That is what makes the catalog and
+  `validate` findings equal. `SETUP_TABLE` was already outside the column-inferring actions after
+  S7.BK.
+- **S7.BL Acceptance availability.** `walk_source_definitions` passed on Snowflake and
+  Databricks, native and Iceberg (four of four). The new local test passed on every local
+  warehouse.
 
 #### Before the 0.9.0 release PR
 
