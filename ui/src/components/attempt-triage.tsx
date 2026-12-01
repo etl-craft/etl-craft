@@ -5,11 +5,8 @@ import { formatSeconds } from "@/lib/format";
 import type { AttemptView, LogCursor, MetricMedian } from "@/lib/types";
 
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
-export function compactCount(value: number): string {
-  if (value >= 999_950) return `${number.format(value / 1_000_000)}M`;
-  if (value >= 1_000) return `${number.format(value / 1_000)}k`;
-  return number.format(value);
-}
+/** A count in full with thousands separators (1,234,567), never abbreviated. */
+export const exactCount = (value: number): string => number.format(value);
 export const memory = (bytes: number) => `${number.format(bytes / 1_048_576)} MiB`;
 export const cores = (value: number) => `${new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 }).format(value)} cores`;
 export const interval = (start?: string | null, end?: string | null) =>
@@ -42,17 +39,16 @@ export function AttemptStatistics({ attempt, metrics, now, onTimings, onRejects 
 }) {
   const duration = executionSeconds(attempt, new Date(now).toISOString());
   const facts = [
-    ...counts.map(([key, label]) => ({ key, label, value: attempt[key], format: compactCount })),
+    ...counts.map(([key, label]) => ({ key, label, value: attempt[key], format: exactCount })),
     { key: "queue_seconds", label: "Queue time", value: interval(attempt.queued_at, attempt.started_at), format: formatSeconds },
     { key: "duration_seconds", label: "Execution time", value: duration, format: formatSeconds },
-    { key: "rows_per_second", label: "Rows a second", value: perSecond(attempt.source_count, duration), format: compactCount },
+    { key: "rows_per_second", label: "Rows a second", value: perSecond(attempt.source_count, duration), format: exactCount },
     { key: "peak_rss_bytes", label: "Peak memory", value: attempt.peak_rss_bytes, format: memory },
     { key: "average_cores", label: "CPU", value: perSecond(attempt.cpu_seconds, interval(attempt.started_at, attempt.ended_at)), format: cores },
   ].filter(({ value }) => value != null);
   if (!facts.length) return null;
   return <section aria-label="Attempt statistics" className="grid gap-2 rounded-md border border-border bg-surface-2 p-2">
-    <Table unwrapped aria-label="Attempt statistics" className="stacked-table evidence-table table-fixed tabular-nums">
-      <colgroup><col className="w-[33%]" /><col className="w-[26%]" /><col className="w-[23%]" /><col /></colgroup>
+    <Table unwrapped aria-label="Attempt statistics" className="stacked-table evidence-table tabular-nums [&_td]:whitespace-nowrap">
       <thead><tr>
         <Th scope="col">Metric</Th><Th scope="col" className="text-right">This try</Th>
         <Th scope="col" className="text-right">Median</Th><Th scope="col" className="whitespace-nowrap text-right">Samples</Th>

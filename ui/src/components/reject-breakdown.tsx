@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { compactCount } from "@/components/attempt-triage";
+import { exactCount } from "@/components/attempt-triage";
 import { Loading, Notice } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -31,7 +31,7 @@ export function RejectBreakdown({ code, run, task, close }: { code: string; run:
         <thead><tr><Th scope="col">Reason</Th><Th scope="col" className="text-right">Rows</Th></tr></thead>
         <tbody>{data.rows.map(row => <tr key={row.reason}>
           <th scope="row" className="text-left font-medium">{row.reason}</th>
-          <Td data-label="Rows" className="text-right">{compactCount(row.count)}</Td>
+          <Td data-label="Rows" className="text-right">{exactCount(row.count)}</Td>
         </tr>)}</tbody>
       </Table> : data ? <p>
         Reject breakdown unavailable.{data.reject_table && data.recorded_count > 0 ? <> This task recorded {data.recorded_count.toLocaleString("en-GB")} rejects; their rows are no longer in {data.reject_table}.</> : null}

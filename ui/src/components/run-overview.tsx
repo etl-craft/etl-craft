@@ -13,6 +13,7 @@ import { ActionButton } from "@/components/action-button";
 import { CopyButton } from "@/components/copy-button";
 import { AttemptDetails, AttemptLog, LIVE, type LogJump } from "@/components/attempt-details";
 import { WaitingEvidence } from "@/components/waiting-evidence";
+import { SplitPane } from "@/components/split-pane";
 import { useToast } from "@/components/toast";
 import { controlAnswers, DANGER, EFFECT, label as actionLabel, ScopeControls } from "@/components/scope-controls";
 import { isFailure, slaVerdict, StatusBadge, solidClass, taskStatus } from "@/components/status";
@@ -142,8 +143,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
   </> : null;
   // On a wide screen the task's heading, tabs and log toolbar stay in place; only the tab body and the try's
   // evidence scroll. Stacked on a phone, the page flows as one column.
-  return <section ref={panel} aria-label={`Task ${task}`} className={cn("grid scroll-mt-14 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)]", aside && "gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,40%)]")}>
-    <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto [&>*:not([role=tabpanel])]:shrink-0">
+  const column = <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto [&>*:not([role=tabpanel])]:shrink-0">
     <div className="flex flex-wrap items-center gap-2">
       <h2 className="break-all text-lg font-semibold">{task}</h2>
       <StatusBadge status={status} />
@@ -191,8 +191,10 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
       </li>)}
     </ul> : null}
     </div>
-    </div>
-    {aside ? <aside aria-label={`Try ${attempt.attempt_number} of ${task}`} className="grid min-w-0 content-start gap-3 max-lg:order-first max-lg:border-b max-lg:border-border max-lg:pb-4 lg:min-h-0 lg:overflow-auto lg:overscroll-contain lg:border-l lg:border-border lg:pl-4">
+    </div>;
+  // The try's evidence sits beside the task, behind a divider that resizes the two (remembered per browser).
+  return <section ref={panel} aria-label={`Task ${task}`} className="grid scroll-mt-14 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)]">
+    {aside ? <SplitPane id="task-try" initial={0.6} narrowFirst="right" className="lg:flex-1" left={column} right={<aside aria-label={`Try ${attempt.attempt_number} of ${task}`} className="grid min-w-0 content-start gap-3 max-lg:border-b max-lg:border-border max-lg:pb-4 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:overscroll-contain lg:pl-3">
       <div className="flex items-center gap-2">
         <h3 className="text-sm font-semibold">Try {attempt.attempt_number}</h3>
         <StatusBadge status={attempt.status} />
@@ -200,7 +202,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
       </div>
       {evidence}
       <AttemptDetails code={code} attempt={attempt} hideLog />
-    </aside> : null}
+    </aside>} /> : column}
   </section>;
 }
 
