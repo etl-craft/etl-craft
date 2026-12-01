@@ -120,9 +120,12 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
     if (!log.isSuccess) return;
     if (focusAt && !scrollTo(focusAt.offset)) return;
     if (focusAt && (jump || linkedCursor(id))) box.current?.focus();
-    else if (revealError && !revealed.current) box.current?.scrollIntoView({ block: "nearest" });
+    // Embedded on a wide screen the log already fills a fixed pane; scrolling it into view would push the
+    // task's heading and tabs out of sight.
+    else if (revealError && !revealed.current && !(embedded && window.matchMedia("(min-width: 1024px)").matches))
+      box.current?.scrollIntoView({ block: "nearest" });
     revealed.current = true;
-  }, [focusAt, log.isSuccess, scrollTo, jump, revealError, id]);
+  }, [focusAt, log.isSuccess, scrollTo, jump, revealError, id, embedded]);
   const errorLabel = filtered && recorded ? "Clear filters and go to first error" : "First error";
   const firstEvent = events[0];
   const lastEvent = events.at(-1);

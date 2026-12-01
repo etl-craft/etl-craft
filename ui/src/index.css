@@ -300,6 +300,7 @@ html[data-density="compact"] td:has([data-run-chart]) { padding-block: 2px; }
 .diagram-node[data-expanded="false"] .diagram-object-icon { box-shadow: 2px 2px 0 var(--border-strong); }
 @media (width > 480px) { .diagram-frame > .view-key { bottom: 32px; right: 32px; } }
 [data-pane] { border: 1px solid var(--border-strong); }
+[data-pane] [data-pane] { border: 0; }
 [data-pane], [data-pane] .overflow-auto, [data-pane] .overflow-y-auto, [data-pane] .overflow-x-auto { scrollbar-width: auto; scrollbar-color: var(--muted) var(--surface-2); }
 
 [data-pane] ::-webkit-scrollbar { width: 14px; height: 14px; }
