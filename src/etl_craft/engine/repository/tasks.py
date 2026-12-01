@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from sqlalchemy.engine import Connection
@@ -83,6 +84,18 @@ def fetch_task_parameters(conn: Connection, task_id: int) -> dict[str, str]:
         _check_target(task_id, row.parameter_value, row.target_active_flag)
         params[row.parameter_name] = row.parameter_value
     return params
+
+
+def fetch_tasks_parameters(conn: Connection, task_ids: Iterable[int]) -> dict[int, dict[str, str]]:
+    """Map each of ``task_ids`` to its active parameters, in one statement.
+
+    Under an admitted definition the parameters come from it, task by task, as
+    ``fetch_task_parameters`` reads them.
+    """
+    if current.get() is not None:
+        return {task_id: fetch_task_parameters(conn, task_id) for task_id in task_ids}
+    every = fetch_all_task_parameters(conn)
+    return {task_id: every.get(task_id, {}) for task_id in task_ids}
 
 
 def fetch_all_task_parameters(

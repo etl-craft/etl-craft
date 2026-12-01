@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- `etl-craft pipelines re-parse --pipeline CODE` checks only that pipeline: its tasks, the
+  pipelines its conditions read, and for lineage its SQL tasks and every task writing a table they
+  read, transitively. Findings are the same as a whole-project pass gives the pipeline, and an
+  upstream writer's breaking change still shows on it. At 5,000 pipelines and 50,000 SQL tasks a
+  one-pipeline re-parse takes about 5 seconds instead of 2 to 2.5 minutes. `validate` reads task
+  parameters in one statement instead of one per task.
+
 - A catalog rebuild in a running controller no longer parses SQL tasks whose SELECT, target
   and source schemas are unchanged: their read-only check, tables, traced edges and mapping are
   remembered for the process. At 1,000 pipelines and 10,000 SQL tasks, the lineage pass of a

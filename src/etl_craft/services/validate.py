@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
 from typing import ClassVar
 
 from sqlalchemy.engine import Connection, Engine
@@ -25,7 +24,6 @@ from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import python_script
 from etl_craft.config.targets import active_catalog
 from etl_craft.core.compatibility import input_refusal
-from etl_craft.core.cron import parse, timezone
 from etl_craft.core.enums import (
     BusinessRuleLevel,
     EdgeKind,
@@ -55,7 +53,7 @@ from etl_craft.engine.repository.pipelines import (
     resolve_pipeline_id,
 )
 from etl_craft.engine.repository.source_columns import SourceColumn, fetch_source_columns
-from etl_craft.engine.repository.tasks import fetch_target_tasks, fetch_task_parameters
+from etl_craft.engine.repository.tasks import fetch_target_tasks, fetch_tasks_parameters
 from etl_craft.engine.repository.validation import (
     ActiveTask,
     DependencyEdge,
@@ -82,11 +80,7 @@ from etl_craft.handlers.sql.creation import contract_problem, writer_action
 from etl_craft.handlers.sql.spec import WRITERS, SqlTask, read_sql_task
 from etl_craft.handlers.sql.tables import ENGINE_COLUMNS
 from etl_craft.handlers.sql.watermarks import source_pipelines
-from etl_craft.services.calendar_checks import (
-    VALIDATE_DAYS,
-    holiday_lists_ending,
-    schedule_problems,
-)
+from etl_craft.services.calendar_checks import schedule_findings
 from etl_craft.services.condition_safety import PipelineVisibility, broken_conditions
 from etl_craft.services.doctor import Status
 from etl_craft.services.lineage import (
@@ -252,7 +246,7 @@ def validate_on(
     data = _Metadata(
         tasks=tasks,
         placement=placement(conn, config) if tasks else Placement({}, {}, None),
-        params={task.task_id: fetch_task_parameters(conn, task.task_id) for task in tasks},
+        params=fetch_tasks_parameters(conn, [task.task_id for task in tasks]),
         edges=fetch_task_dependency_edges(conn),
         pipeline_parameters=pipeline_parameters,
         pipeline_codes=[code for code, _ in pipeline_parameters],
@@ -273,15 +267,24 @@ def validate_on(
         problem = definition_problem(definition, dialect)
         if problem:
             report.fail(f"source {definition.table_name}.{definition.column_name}", problem)
-    _schedules(conn, config, report)
-    _pipelines(conn, config, data, report, issue)
-    _dependencies(data, report)
-    _target_formats(config, data, report)
-    for task in data.tasks:
-        _task(conn, config, data, task, report)
 
     def mine(where: str) -> bool:
         return pipeline_code is None or where.split(".", 1)[0] == pipeline_code
+
+    # A pipeline's graph findings can come from a pipeline its conditions read.
+    relevant = {code for code in data.pipeline_codes if mine(code)} | {
+        edge.depends_on_pipeline_code for edge in data.edges if mine(edge.pipeline_code)
+    }
+    for where, problem in schedule_findings(conn, config.timezone):
+        report.fail(where, problem)
+    _pipelines(conn, config, data, report, (issue, relevant))
+    _dependencies(data, report)
+    _target_formats(config, data, report, mine)
+
+    # Every task check reports under its own task, so other pipelines' tasks add nothing here.
+    for task in data.tasks:
+        if mine(task.label):
+            _task(conn, config, data, task, report)
 
     report.findings = [f for f in report.findings if mine(f.where) or f.where.startswith("source ")]
     if issue is not None:
@@ -295,44 +298,14 @@ def validate_on(
     return report
 
 
-def _schedules(conn: Connection, config: ConnectorConfig, report: Report) -> None:
-    """Check each active schedule's settings, and the calendars schedules use."""
-    schedules = conn.execute(statement(conn, "active_schedule_definitions")).all()
-    now = datetime.now(UTC)
-    for where, problem in [
-        *holiday_lists_ending(conn, now, VALIDATE_DAYS),
-        *schedule_problems(conn, schedules, config.timezone, now),
-    ]:
-        report.fail(where, problem)
-    for schedule in schedules:
-        zone = (
-            schedule.schedule_timezone
-            if schedule.schedule_timezone is not None
-            else config.timezone
-        )
-        for column, value, check in (
-            ("SCHEDULE_TIMEZONE", zone, timezone),
-            ("RUN_SCHEDULE", schedule.run_schedule, parse),
-            ("SCHEDULE_START_DATE", schedule.schedule_start_date, date.fromisoformat),
-        ):
-            if value is None:
-                continue
-            try:
-                check(str(value))
-            except (EtlCraftError, ValueError) as error:
-                report.fail(
-                    schedule.pipeline_code,
-                    f"{column}={value!r}: {error}; correct this pipeline's schedule settings",
-                )
-
-
 def _pipelines(
     conn: Connection,
     config: ConnectorConfig,
     data: _Metadata,
     report: Report,
-    condition_issue: str | None,
+    scope: tuple[str | None, set[str]],
 ) -> None:
+    condition_issue, relevant = scope
     invalid_pipeline = (condition_issue or "").partition(" RUN_CONDITION ")[0].rpartition(".")[0]
     for code, stored in data.pipeline_parameters:
         if not is_metadata_code(code):
@@ -348,7 +321,7 @@ def _pipelines(
                 "remove the unknown key or replace it with an allowed key; "
                 + input_refusal(InputKind.PARAMETER, name),
             )
-        if code == invalid_pipeline:
+        if code == invalid_pipeline or code not in relevant:
             continue
         try:
             pipeline_id = resolve_pipeline_id(conn, code)
@@ -497,14 +470,28 @@ def _context(config: ConnectorConfig, task: ActiveTask, params: Mapping[str, str
     )
 
 
-def _target_formats(config: ConnectorConfig, data: _Metadata, report: Report) -> None:
-    """Compare active writers across pipelines using their resolved, qualified targets."""
+def _target_formats(
+    config: ConnectorConfig, data: _Metadata, report: Report, mine: Callable[[str], bool]
+) -> None:
+    """Compare active writers across pipelines using their resolved, qualified targets.
+
+    Only writers of a target that a selected pipeline's task also writes are compared.
+    """
     if config.warehouse is None:
         return
     catalog = active_catalog(config)
+
+    def written(task: ActiveTask) -> str:
+        try:
+            return qualify(data.params[task.task_id].get("TARGET_OBJECT", ""), catalog).lower()
+        except EtlCraftError:
+            return ""  # Each task's definition check reports a malformed target.
+
+    sql = [task for task in data.tasks if task.handler == Handler.SQL]
+    wanted = {written(task) for task in sql if mine(task.label)}
     targets: dict[str, list[tuple[str, str]]] = {}
-    for task in data.tasks:
-        if task.handler != Handler.SQL:
+    for task in sql:
+        if written(task) not in wanted:
             continue
         context = _context(config, task, data.params[task.task_id])
         try:

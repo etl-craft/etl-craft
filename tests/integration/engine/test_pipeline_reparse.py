@@ -718,3 +718,82 @@ def test_manual_selection_uses_the_last_passing_refresh_before_creating_a_run(cl
     assert "NEW" in output
     with project.engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 0
+
+
+def test_one_pipeline_re_parse_sees_an_upstream_writers_breaking_change_and_nothing_else(
+    reparse_project, monkeypatch
+):
+    from etl_craft.handlers import lineage, lineage_scope
+    from etl_craft.services import validate
+    from fixtures.metadata import add_source_column
+
+    ctx, _pipeline, _script = reparse_project
+    with ctx.engine.begin() as conn, selected_project(1):
+        add_source_column(conn, "raw.src", "id", "INT", 1)
+        add_source_column(conn, "raw.src", "name", "TEXT", 2)
+        upstream = add_pipeline(conn, "UP")
+        writer = add_task(
+            conn,
+            upstream,
+            "load",
+            SQL_ACTION="CREATE_TABLE",
+            TARGET_OBJECT="stage.t",
+            SELECT_QUERY="SELECT id, name FROM raw.src",
+        )
+        add_task(
+            conn,
+            add_pipeline(conn, "DOWN"),
+            "read",
+            SQL_ACTION="CREATE_TABLE",
+            TARGET_OBJECT="mart.t",
+            SELECT_QUERY="SELECT name FROM stage.t",
+        )
+        add_task(
+            conn,
+            add_pipeline(conn, "OTHER"),
+            "broken",
+            SQL_ACTION="CREATE_TABLE",
+            TARGET_OBJECT="mart.other",
+            SELECT_QUERY="SELECT missing FROM raw.src",
+        )
+
+    def findings(pipeline=None):
+        results = act(ctx, ActionName.PIPELINE_REPARSE, pipeline_code=pipeline).reparses
+        return {r.pipeline_code: sorted(f.message for f in r.findings) for r in results}
+
+    whole = findings()
+    assert findings("DOWN") == {"DOWN": whole["DOWN"]}
+    assert not any("missing" in message or "name" in message for message in whole["DOWN"])
+    assert any("missing" in message for message in whole["OTHER"])
+    with ctx.engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE CFG_TASK_PARAMETERS SET PARAMETER_VALUE='SELECT id FROM raw.src' "
+                "WHERE TASK_ID=:task AND PARAMETER_NAME='SELECT_QUERY'"
+            ),
+            {"task": writer},
+        )
+    checked, traced = [], []
+    task = validate._task
+    monkeypatch.setattr(
+        validate,
+        "_task",
+        lambda conn, config, data, row, report: (
+            checked.append(row.label) or task(conn, config, data, row, report)
+        ),
+    )
+    closure = lineage_scope.upstream_tasks
+    monkeypatch.setattr(
+        lineage,
+        "upstream_tasks",
+        lambda *args: traced.extend(closure(*args)) or closure(*args),
+    )
+    scoped = findings("DOWN")["DOWN"]
+    assert checked == ["DOWN.read"]
+    assert sorted(f"{ref.pipeline_code}.{ref.task_code}" for ref, _ in traced) == [
+        "DOWN.read",
+        "UP.load",
+    ]
+    monkeypatch.undo()
+    assert any("name" in message for message in scoped), scoped
+    assert scoped == findings()["DOWN"]
