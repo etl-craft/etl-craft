@@ -96,9 +96,11 @@ unpooled connections; no second engine is created for LISTEN.
 
 Reservations renew every 15 seconds for the configured Engine DB outage budget plus 60 seconds. Clean shutdown closes work before releasing
 capacity. An expired reservation stays charged while its owning PostgreSQL session is alive;
-a missing heartbeat alone never proves its connections stopped. Tagged child sessions also
-retain the reservation if the parent dies. Engine DB sessions carry
-`application_name=etl-craft-process-<reservation id>` for this ownership check. Ownership loss stops the process,
+a missing heartbeat alone never proves its connections stopped. A process's sessions carry
+`application_name=etl-craft-process-<reservation id>` and its task children's
+`etl-craft-child-<reservation id>`. A process that stops cleanly releases its own connections at
+once, even while a transaction pooler keeps its tag on shared server sessions; its children's
+allowance stays charged while a child session lives. Ownership loss stops the process,
 and expired owners cannot reopen pooled connections or renew an ended reservation. A crashed
 process's capacity becomes available after its sessions end and its reservation expires.
 

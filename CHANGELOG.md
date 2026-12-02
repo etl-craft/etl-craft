@@ -6,6 +6,12 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A cleanly stopped process releases its Engine DB connection budget at once. Behind PgBouncer
+  transaction pooling, its session tag stayed on shared server connections and held the budget
+  until the pooler closed them (about ten minutes), so restarting every process at once left
+  the controller and agents crash-looping. Task children now carry their own
+  `etl-craft-child-<reservation id>` tag, which keeps only their allowance charged.
+
 - UI: accents, a new personal setting (`on` by default; `etl-craft account settings --accents
   on|off`). The run grid gives each task an icon in its kind's hue, tags take a stable hue,
   DEV/SIT/UAT/SANDBOX environments are tinted (production stays red), and the overview trends are

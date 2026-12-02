@@ -89,6 +89,28 @@ def test_live_sessions_keep_their_budget_after_a_missed_heartbeat(engine_db):
     wait_for_total(engine, now + timedelta(seconds=61), 0)
 
 
+def test_a_stopped_reservation_never_counts_while_a_pooled_session_keeps_its_tag(engine_db):
+    """Behind a transaction pooler a server session keeps the tag after its process has gone."""
+    engine = engine_db.engine
+    dialect = for_engine(engine)
+    now = datetime.now(UTC)
+    with dialect.session_connection(engine, engine_db.config) as pooled:
+        with pooled.begin():
+            identity = reserve(pooled, ProcessRole.UI, Connections(2, 2, 0), now)
+        with engine.begin() as process:
+            process.execute(
+                text(
+                    "UPDATE AUD_CONNECTION_RESERVATIONS SET STOPPED_AT=:now "
+                    "WHERE RESERVATION_ID=:id"
+                ),
+                {"now": now, "id": identity},
+            )
+        with engine.connect() as observer:
+            assert reservations(observer, now).total == 0
+            assert reservations(observer, now + timedelta(seconds=61)).total == 0
+        pooled.invalidate()
+
+
 def test_process_lifecycle_releases_its_budget_on_exit(engine_db):
     import threading
 
@@ -212,7 +234,9 @@ def test_live_child_session_retains_capacity_after_the_parent_session_dies(postg
                     )
                 owner.invalidate()
                 with engine.connect() as observer:
-                    assert reservations(observer, now + timedelta(seconds=61)).total == 5
+                    # The stopped parent's own pool and sessions are released; the live child
+                    # keeps the task allowance.
+                    assert reservations(observer, now + timedelta(seconds=61)).total == 1
         finally:
             child.dispose()
             if previous is None:
