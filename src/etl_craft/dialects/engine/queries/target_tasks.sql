@@ -1,4 +1,7 @@
-SELECT t.TASK_ID AS task_id, t.TASK_CODE AS task_code, a.PARAMETER_VALUE AS sql_action, r.STATUS AS status
+SELECT t.TASK_ID AS task_id,
+    t.TASK_CODE AS task_code,
+    a.PARAMETER_VALUE AS sql_action,
+    r.STATUS AS status
 FROM CFG_TASKS t
 JOIN CFG_TASKS origin ON origin.TASK_ID=:task_id
 JOIN CFG_TABLES o ON o.TABLE_ID=t.TARGET_TABLE_ID AND o.ACTIVE_FLAG='Y'

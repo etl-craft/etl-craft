@@ -5,12 +5,23 @@ SELECT r.PIPELINE_ID AS pipeline_id, COUNT(*) AS attempts,
        SUM(CASE WHEN a.STATUS = 'FAILED' THEN 1 ELSE 0 END) AS failed,
        SUM(CASE WHEN a.STATUS = 'LOST' THEN 1 ELSE 0 END) AS lost,
        COUNT(a.STARTED_AT) AS started,
-       SUM(CASE WHEN a.STARTED_AT IS NOT NULL THEN ((julianday(a.STARTED_AT) - julianday(a.QUEUED_AT)) * 86400.0) END) AS wait_seconds,
+       SUM(CASE
+           WHEN a.STARTED_AT IS NOT NULL THEN
+               ((julianday(a.STARTED_AT) - julianday(a.QUEUED_AT)) * 86400.0) END)
+               AS wait_seconds,
        COUNT(a.ENDED_AT) AS ended,
-       SUM(CASE WHEN a.ENDED_AT IS NOT NULL AND a.STARTED_AT IS NOT NULL THEN ((julianday(a.ENDED_AT) - julianday(a.STARTED_AT)) * 86400.0) END) AS run_seconds,
+       SUM(CASE
+           WHEN a.ENDED_AT IS NOT NULL
+               AND a.STARTED_AT IS NOT NULL THEN
+                   ((julianday(a.ENDED_AT) - julianday(a.STARTED_AT)) * 86400.0) END)
+                   AS run_seconds,
        COUNT(a.ROWS_WRITTEN) AS measured,
        SUM(a.ROWS_WRITTEN) AS rows_written,
-       SUM(CASE WHEN a.ROWS_WRITTEN IS NOT NULL AND a.ENDED_AT IS NOT NULL THEN ((julianday(a.ENDED_AT) - julianday(a.STARTED_AT)) * 86400.0) END) AS measured_seconds
+       SUM(CASE
+           WHEN a.ROWS_WRITTEN IS NOT NULL
+               AND a.ENDED_AT IS NOT NULL THEN
+                   ((julianday(a.ENDED_AT) - julianday(a.STARTED_AT)) * 86400.0) END)
+                   AS measured_seconds
 FROM CFG_PIPELINES p
 JOIN AUD_PIPELINES_RUN_LOG r ON r.PIPELINE_ID = p.PIPELINE_ID
  AND r.START_DATE >= :window_start AND r.START_DATE < :window_end

@@ -5,4 +5,5 @@ SELECT
  AND a.STATUS IN ('CLAIMED','RUNNING') AND a.LEASE_EXPIRES_AT>clock_timestamp() FOR UPDATE OF a
  )) AS live_attempt,
  EXISTS (SELECT 1 AS owned FROM AUD_RESOURCE_LOCKS l WHERE l.LOCK_KEY=:key
- AND l.HOLDER_ID=:holder AND l.OWNER_ID=:lock_owner AND l.LEASE_EXPIRES_AT>clock_timestamp() FOR UPDATE OF l) AS lock_owned
+ AND l.HOLDER_ID=:holder AND l.OWNER_ID=:lock_owner AND l.LEASE_EXPIRES_AT>clock_timestamp()
+ FOR UPDATE OF l) AS lock_owned

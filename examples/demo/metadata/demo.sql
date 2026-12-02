@@ -57,7 +57,8 @@ FROM (VALUES
     ('dm','support_fact','handle_seconds','INTEGER',8),
     ('dm','support_fact','rating','INTEGER',9)
 ) v
-LEFT JOIN CFG_TABLES t ON t.CATALOG_NAME IS NULL AND t.SCHEMA_NAME=v.column1 AND t.TABLE_NAME=v.column2;
+LEFT JOIN CFG_TABLES t
+ON t.CATALOG_NAME IS NULL AND t.SCHEMA_NAME=v.column1 AND t.TABLE_NAME=v.column2;
 
 -- The Small package demo's pipelines, tasks, dependencies and business rules, as CFG_ rows.
 --
@@ -75,13 +76,15 @@ INSERT INTO CFG_PIPELINES (PIPELINE_CODE, PIPELINE_NAME, DESCRIPTION, REFRESH_TY
                            PIPELINE_PARAMETERS)
 VALUES
     ('SOURCE_A', 'Client Alpha interactions',
-     'Lands Client Alpha''s support interactions, as its desk exports them, and parses them into typed rows.',
+     'Lands Client Alpha''s support interactions, as its desk exports them, and parses them into typed rows.'
+         ,
      'INCREMENTAL', NULL, '{"TAGS": ["support", "client-alpha"]}'),
     ('SOURCE_B', 'Client Beta events',
      'Lands Client Beta''s support events and parses them into the shared shape.',
      'INCREMENTAL', NULL, '{"TAGS": ["support", "client-beta"]}'),
     ('DEMO', 'Support data mart',
-     'Builds the support fact from every client''s interactions, with agents and support areas, checks it, and summarises it per area and team.',
+     'Builds the support fact from every client''s interactions, with agents and support areas, checks it, and summarises it per area and team.'
+         ,
      'INCREMENTAL', 2, '{"TAGS": ["support", "mart"]}'),
     ('EXPORT', 'Support export',
      'Exports the mart for a partner; it is slow, and overruns its time limit and its SLA.',
@@ -129,10 +132,12 @@ CREATE TEMP TABLE target_bindings (TASK_ID BIGINT NOT NULL,TABLE_ID BIGINT NOT N
 INSERT INTO target_bindings (TASK_ID,TABLE_ID)
 SELECT t.TASK_ID,o.TABLE_ID FROM task_targets v
 LEFT JOIN CFG_PIPELINES p ON p.PIPELINE_CODE=v.PIPELINE_CODE AND p.ACTIVE_FLAG='Y'
-LEFT JOIN CFG_TASKS t ON t.PIPELINE_ID=p.PIPELINE_ID AND t.TASK_CODE=v.TASK_CODE AND t.ACTIVE_FLAG='Y'
+LEFT JOIN CFG_TASKS t
+ON t.PIPELINE_ID=p.PIPELINE_ID AND t.TASK_CODE=v.TASK_CODE AND t.ACTIVE_FLAG='Y'
 LEFT JOIN CFG_TABLES o ON o.CATALOG_NAME IS NULL AND o.SCHEMA_NAME=v.SCHEMA_NAME
     AND o.TABLE_NAME=v.TABLE_NAME;
-UPDATE CFG_TASKS SET TARGET_TABLE_ID=(SELECT b.TABLE_ID FROM target_bindings b WHERE b.TASK_ID=CFG_TASKS.TASK_ID)
+UPDATE CFG_TASKS
+SET TARGET_TABLE_ID=(SELECT b.TABLE_ID FROM target_bindings b WHERE b.TASK_ID=CFG_TASKS.TASK_ID)
 WHERE TASK_ID IN (SELECT TASK_ID FROM target_bindings);
 DROP TABLE target_bindings;
 DROP TABLE task_targets;
@@ -144,14 +149,26 @@ FROM (VALUES
     ('SOURCE_A', 'land', 'SCRIPT_FILE', 'python_scripts/alpha.py'),
     ('SOURCE_A', 'land', 'INPUT_PARAMS', '{"rows": 2}'),
     ('SOURCE_A', 'land', 'LINEAGE_SOURCE', 'client_alpha.support_interactions'),
-    ('SOURCE_A', 'land', 'DOCUMENTATION', 'Lands the interactions Client Alpha''s desk exported since the last one loaded, every field as text.'),
+    ('SOURCE_A',
+        'land',
+        'DOCUMENTATION',
+        'Lands the interactions Client Alpha''s desk exported since the last one loaded, every field as text.'
+        ),
     ('SOURCE_A', 'setup_prs', 'SQL_ACTION', 'SETUP_TABLE'),
     ('SOURCE_A', 'parse', 'SQL_ACTION', 'APPEND_TABLE'),
     ('SOURCE_A', 'parse', 'SCRIPT_FILE', 'sql_scripts/prs_alpha.sql'),
     ('SOURCE_A', 'parse', 'PIPELINE_RUN_ID_SUBSTITUTION', 'true'),
-    ('SOURCE_A', 'parse', 'DOCUMENTATION', 'Types Client Alpha''s landed interactions and appends the new ones, stamped with the run that parsed them.'),
+    ('SOURCE_A',
+        'parse',
+        'DOCUMENTATION',
+        'Types Client Alpha''s landed interactions and appends the new ones, stamped with the run that parsed them.'
+        ),
     ('SOURCE_A', 'purge_test_calls', 'SQL_ACTION', 'DELETE_ROWS'),
-    ('SOURCE_A', 'purge_test_calls', 'SELECT_QUERY', 'SELECT interaction_id FROM prs.alpha_interactions WHERE agent_code = ''TEST'''),
+    ('SOURCE_A',
+        'purge_test_calls',
+        'SELECT_QUERY',
+        'SELECT interaction_id FROM prs.alpha_interactions WHERE agent_code = ''TEST'''
+        ),
     ('SOURCE_A', 'purge_test_calls', 'MERGE_KEY', 'interaction_id'),
     ('SOURCE_A', 'purge_test_calls', 'HARD_DELETE', 'true'),
     ('SOURCE_B', 'land', 'SCRIPT_KIND', 'INGESTION'),
@@ -172,15 +189,31 @@ FROM (VALUES
     ('DEMO', 'on_failure', 'ALERT_CHANNEL', 'oncall'),
     ('DEMO', 'on_failure', 'ALERT_ON', 'FAILURE'),
     ('DEMO', 'on_failure', 'ALERT_SUBJECT', '$$pipeline_code: a feed failed'),
-    ('DEMO', 'on_failure', 'ALERT_BODY', 'Run $$pipeline_run_id of $$pipeline_code failed: $$error_message'),
+    ('DEMO',
+        'on_failure',
+        'ALERT_BODY',
+        'Run $$pipeline_run_id of $$pipeline_code failed: $$error_message'
+        ),
     ('DEMO', 'agents', 'SQL_ACTION', 'SCD1_MERGE'),
-    ('DEMO', 'agents', 'SELECT_QUERY', 'SELECT agent_code, agent_name, team, email FROM lnd.agents WHERE left_company = ''N'''),
+    ('DEMO',
+        'agents',
+        'SELECT_QUERY',
+        'SELECT agent_code, agent_name, team, email FROM lnd.agents WHERE left_company = ''N'''
+        ),
     ('DEMO', 'agents', 'MERGE_KEY', 'agent_code'),
     ('DEMO', 'agents', 'MERGE_COMPARE_COLUMNS', 'agent_name|team|email'),
     ('DEMO', 'agents', 'PRESERVE_TARGET', 'true'),
-    ('DEMO', 'agents', 'DOCUMENTATION', 'Keeps one row per agent, up to date; an email the feed leaves out keeps the one on file.'),
+    ('DEMO',
+        'agents',
+        'DOCUMENTATION',
+        'Keeps one row per agent, up to date; an email the feed leaves out keeps the one on file.'
+        ),
     ('DEMO', 'retire_agents', 'SQL_ACTION', 'DELETE_ROWS'),
-    ('DEMO', 'retire_agents', 'SELECT_QUERY', 'SELECT agent_code FROM lnd.agents WHERE left_company = ''Y'''),
+    ('DEMO',
+        'retire_agents',
+        'SELECT_QUERY',
+        'SELECT agent_code FROM lnd.agents WHERE left_company = ''Y'''
+        ),
     ('DEMO', 'retire_agents', 'MERGE_KEY', 'agent_code'),
     ('DEMO', 'setup_agent_history', 'SQL_ACTION', 'SETUP_TABLE'),
     ('DEMO', 'agent_history', 'SQL_ACTION', 'SCD2_MERGE'),
@@ -193,11 +226,19 @@ FROM (VALUES
     ('DEMO', 'setup_fact', 'SQL_ACTION', 'SETUP_TABLE'),
     ('DEMO', 'fact', 'SQL_ACTION', 'OVERWRITE_TABLE'),
     ('DEMO', 'fact', 'SCRIPT_FILE', 'sql_scripts/support_fact.sql'),
-    ('DEMO', 'fact', 'DOCUMENTATION', 'One row per interaction, from every client, with the agent''s team and the support area''s name.'),
+    ('DEMO',
+        'fact',
+        'DOCUMENTATION',
+        'One row per interaction, from every client, with the agent''s team and the support area''s name.'
+        ),
     ('DEMO', 'area_summary', 'SQL_ACTION', 'CREATE_VIEW'),
     ('DEMO', 'area_summary', 'SCRIPT_FILE', 'sql_scripts/area_summary.sql'),
     ('DEMO', 'source_counts', 'SQL_ACTION', 'CREATE_TABLE'),
-    ('DEMO', 'source_counts', 'SELECT_QUERY', 'SELECT source_system, COUNT(*) AS interactions FROM pre_dm.interactions GROUP BY source_system'),
+    ('DEMO',
+        'source_counts',
+        'SELECT_QUERY',
+        'SELECT source_system, COUNT(*) AS interactions FROM pre_dm.interactions GROUP BY source_system'
+        ),
     ('DEMO', 'drop_source_counts', 'SQL_ACTION', 'DROP_TABLE'),
     ('DEMO', 'alert', 'FAIL_PIPELINE_IF_FAILED', 'N'),
     ('DEMO', 'alert', 'ALERT_CHANNEL', 'leads'),
@@ -251,10 +292,14 @@ WHERE TASK_CODE = 'setup_agent_history' AND PIPELINE_ID =
 UPDATE CFG_TASKS SET RUN_CONDITION = 'setup_agent_history.SUCCESS'
 WHERE TASK_CODE = 'agent_history' AND PIPELINE_ID =
     (SELECT PIPELINE_ID FROM CFG_PIPELINES WHERE PIPELINE_CODE = 'DEMO');
-UPDATE CFG_TASKS SET RUN_CONDITION = 'flaky_feed.SUCCESS AND SOURCE_A.purge_test_calls.SUCCESS AND SOURCE_B.parse.SUCCESS'
+UPDATE CFG_TASKS
+SET RUN_CONDITION =
+    'flaky_feed.SUCCESS AND SOURCE_A.purge_test_calls.SUCCESS AND SOURCE_B.parse.SUCCESS' 
 WHERE TASK_CODE = 'interactions' AND PIPELINE_ID =
     (SELECT PIPELINE_ID FROM CFG_PIPELINES WHERE PIPELINE_CODE = 'DEMO');
-UPDATE CFG_TASKS SET RUN_CONDITION = 'interactions.SUCCESS AND interactions.ROWS_WRITTEN > 0 AND retire_agents.SUCCESS'
+UPDATE CFG_TASKS
+SET RUN_CONDITION =
+    'interactions.SUCCESS AND interactions.ROWS_WRITTEN > 0 AND retire_agents.SUCCESS' 
 WHERE TASK_CODE = 'setup_fact' AND PIPELINE_ID =
     (SELECT PIPELINE_ID FROM CFG_PIPELINES WHERE PIPELINE_CODE = 'DEMO');
 UPDATE CFG_TASKS SET RUN_CONDITION = 'setup_fact.SUCCESS'
@@ -266,7 +311,8 @@ WHERE TASK_CODE = 'quality' AND PIPELINE_ID =
 UPDATE CFG_TASKS SET RUN_CONDITION = 'fact.SUCCESS OR quality.SUCCESS'
 WHERE TASK_CODE = 'area_summary' AND PIPELINE_ID =
     (SELECT PIPELINE_ID FROM CFG_PIPELINES WHERE PIPELINE_CODE = 'DEMO');
-UPDATE CFG_TASKS SET RUN_CONDITION = 'AT_LEAST(2, interactions.SUCCESS, setup_fact.SUCCESS, fact.SUCCESS)'
+UPDATE CFG_TASKS
+SET RUN_CONDITION = 'AT_LEAST(2, interactions.SUCCESS, setup_fact.SUCCESS, fact.SUCCESS)' 
 WHERE TASK_CODE = 'source_counts' AND PIPELINE_ID =
     (SELECT PIPELINE_ID FROM CFG_PIPELINES WHERE PIPELINE_CODE = 'DEMO');
 UPDATE CFG_TASKS SET RUN_CONDITION = 'source_counts.SUCCESS'
@@ -291,13 +337,16 @@ SELECT v.column1, t.PIPELINE_ID, t.TASK_ID, v.column2, v.column3, 'fact_key',
        CAST(v.column4 AS INTEGER)
 FROM (VALUES
     ('unknown agent',
-     'SELECT t.fact_key FROM $$rows_in_scope t JOIN ds.support_areas s ON s.area_name = t.area_name AND t.team IS NULL',
+     'SELECT t.fact_key FROM $$rows_in_scope t JOIN ds.support_areas s ON s.area_name = t.area_name AND t.team IS NULL'
+         ,
      'INCOMPLETE', '1'),
     ('rating out of range',
-     'SELECT t.fact_key FROM $$rows_in_scope t JOIN ds.support_areas s ON s.area_name = t.area_name AND (t.rating < 1 OR t.rating > 5)',
+     'SELECT t.fact_key FROM $$rows_in_scope t JOIN ds.support_areas s ON s.area_name = t.area_name AND (t.rating < 1 OR t.rating > 5)'
+         ,
      'REJECT', '1'),
     ('long call',
-     'SELECT t.fact_key FROM $$rows_in_scope t JOIN ds.support_areas s ON s.area_name = t.area_name AND t.handle_seconds > 600',
+     'SELECT t.fact_key FROM $$rows_in_scope t JOIN ds.support_areas s ON s.area_name = t.area_name AND t.handle_seconds > 600'
+         ,
      'REPORT', '2')
 ) v
 JOIN CFG_PIPELINES p ON p.PIPELINE_CODE = 'DEMO'
@@ -309,39 +358,101 @@ INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME,PIPELINE_ID,TASK_ID,BUSINESS_
 SELECT v.column1,t.PIPELINE_ID,t.TASK_ID,v.column2,v.column3,NULL,
  (SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='dm' AND TABLE_NAME='support_fact'),3,'TABLE'
 FROM (VALUES
- ('fact has rows','SELECT CASE WHEN COUNT(*)>0 THEN ''Y'' ELSE ''N'' END AS PASSED, CAST(COUNT(*) AS VARCHAR) AS OBSERVED FROM dm.support_fact','REJECT'),
- ('missing teams','SELECT CASE WHEN SUM(CASE WHEN team IS NULL THEN 1 ELSE 0 END)*100.0<COUNT(*)*5 THEN ''Y'' ELSE ''N'' END AS PASSED, CAST(SUM(CASE WHEN team IS NULL THEN 1 ELSE 0 END) AS VARCHAR) AS OBSERVED, ''NULL teams; limit is under 5 percent'' AS DETAIL FROM $$rows_in_scope','REPORT')
+ ('fact has rows',
+     'SELECT CASE WHEN COUNT(*)>0 THEN ''Y'' ELSE ''N'' END AS PASSED, CAST(COUNT(*) AS VARCHAR) AS OBSERVED FROM dm.support_fact'
+     ,
+     'REJECT'),
+ ('missing teams',
+     'SELECT CASE WHEN SUM(CASE WHEN team IS NULL THEN 1 ELSE 0 END)*100.0<COUNT(*)*5 THEN ''Y'' ELSE ''N'' END AS PASSED, CAST(SUM(CASE WHEN team IS NULL THEN 1 ELSE 0 END) AS VARCHAR) AS OBSERVED, ''NULL teams; limit is under 5 percent'' AS DETAIL FROM $$rows_in_scope'
+     ,
+     'REPORT')
 ) v JOIN CFG_PIPELINES p ON p.PIPELINE_CODE='DEMO'
 JOIN CFG_TASKS t ON t.PIPELINE_ID=p.PIPELINE_ID AND t.TASK_CODE='quality';
 
 -- Source shapes the Python scripts land, available before the first run.
 
 INSERT INTO CFG_COLUMNS (TABLE_ID, COLUMN_NAME, DATA_TYPE, COLUMN_POSITION) VALUES
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'interaction_id', 'BIGINT', 1),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'agent_code', 'VARCHAR(100)', 2),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'support_area', 'VARCHAR(100)', 3),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'contact_date', 'VARCHAR(100)', 4),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'status', 'VARCHAR(100)', 5),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'duration_seconds', 'VARCHAR(100)', 6),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'rating', 'VARCHAR(100)', 7),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'pipeline_run_id', 'BIGINT', 8),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'pipeline_id', 'BIGINT', 9),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'task_run_id', 'BIGINT', 10),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'support_identifier', 'BIGINT', 1),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'agent', 'VARCHAR(100)', 2),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'regarding', 'VARCHAR(100)', 3),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'event_time', 'TIMESTAMP', 4),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'status', 'VARCHAR(100)', 5),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'handle_time', 'BIGINT', 6),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'score', 'BIGINT', 7),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'pipeline_run_id', 'BIGINT', 8),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'pipeline_id', 'BIGINT', 9),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'task_run_id', 'BIGINT', 10),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'agent_code', 'VARCHAR(100)', 1),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'agent_name', 'VARCHAR(100)', 2),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'team', 'VARCHAR(100)', 3),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'email', 'VARCHAR(100)', 4),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'left_company', 'VARCHAR(100)', 5),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'pipeline_run_id', 'BIGINT', 6),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'pipeline_id', 'BIGINT', 7),
-    ((SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'task_run_id', 'BIGINT', 8);
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'interaction_id', 'BIGINT', 1),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'agent_code', 'VARCHAR(100)', 2),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'support_area', 'VARCHAR(100)', 3),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'contact_date', 'VARCHAR(100)', 4),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'status', 'VARCHAR(100)', 5),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'duration_seconds', 'VARCHAR(100)', 6),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'rating', 'VARCHAR(100)', 7),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'pipeline_run_id', 'BIGINT', 8),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'pipeline_id', 'BIGINT', 9),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'task_run_id', 'BIGINT', 10),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'support_identifier', 'BIGINT', 1),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'agent', 'VARCHAR(100)', 2),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'regarding', 'VARCHAR(100)', 3),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'event_time', 'TIMESTAMP', 4),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'status', 'VARCHAR(100)', 5),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'handle_time', 'BIGINT', 6),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'score', 'BIGINT', 7),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'pipeline_run_id', 'BIGINT', 8),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'pipeline_id', 'BIGINT', 9),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'task_run_id', 'BIGINT', 10),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'agent_code', 'VARCHAR(100)', 1),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'agent_name', 'VARCHAR(100)', 2),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'team', 'VARCHAR(100)', 3),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'email', 'VARCHAR(100)', 4),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'left_company', 'VARCHAR(100)', 5),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'pipeline_run_id', 'BIGINT', 6),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'pipeline_id', 'BIGINT', 7),
+    ((SELECT TABLE_ID
+    FROM CFG_TABLES
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'task_run_id', 'BIGINT', 8);

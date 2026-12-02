@@ -5,14 +5,22 @@ INSERT INTO task_targets (PIPELINE_CODE,TASK_CODE,SCHEMA_NAME,TABLE_NAME) VALUES
     ('SALES_DAILY','setup_orders','sales','orders_uk'),
     ('SALES_DAILY','load_orders','sales','orders_uk');
 INSERT INTO CFG_TABLES (PROJECT_ID,SCHEMA_NAME,TABLE_NAME)
-SELECT DISTINCT (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT),v.SCHEMA_NAME,v.TABLE_NAME FROM task_targets v
-WHERE NOT EXISTS (SELECT 1 FROM CFG_TABLES o WHERE o.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
+SELECT DISTINCT (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT), v.SCHEMA_NAME, v.TABLE_NAME
+FROM task_targets v
+WHERE NOT EXISTS (SELECT 1
+FROM CFG_TABLES o
+WHERE o.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
     AND o.CATALOG_NAME IS NULL
     AND o.SCHEMA_NAME=v.SCHEMA_NAME AND o.TABLE_NAME=v.TABLE_NAME);
 
 -- The contract SETUP_TABLE creates sales.orders_uk from: its business columns in order, with
 -- their types, nullability and documentation. etl-craft adds the audit columns itself.
-INSERT INTO CFG_COLUMNS (TABLE_ID, COLUMN_NAME, DATA_TYPE, COLUMN_POSITION, IS_NULLABLE, DOCUMENTATION)
+INSERT INTO CFG_COLUMNS (TABLE_ID,
+    COLUMN_NAME,
+    DATA_TYPE,
+    COLUMN_POSITION,
+    IS_NULLABLE,
+    DOCUMENTATION)
 SELECT t.TABLE_ID, v.column1, v.column2, v.column3, v.column4, v.column5
 FROM (VALUES
     ('order_id', 'BIGINT', 1, 'N', 'The shop''s order number.'),
@@ -36,11 +44,21 @@ LEFT JOIN CFG_TABLES t ON t.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJE
 -- Pipelines. RUN_SCHEDULE is a five-field cron expression, or NULL for a pipeline that runs only
 -- when started; SCHEDULE_TIMEZONE is an IANA name, or NULL for Orchestration.Timezone. CATCHUP,
 -- MAX_CATCHUP_RUNS, OVERLAP_POLICY and SCHEDULE_START_DATE can be left out for their defaults.
-INSERT INTO CFG_PIPELINES (PROJECT_ID, PIPELINE_CODE, PIPELINE_NAME, DESCRIPTION, REFRESH_TYPE, RUN_SCHEDULE,
+INSERT INTO CFG_PIPELINES (PROJECT_ID,
+    PIPELINE_CODE,
+    PIPELINE_NAME,
+    DESCRIPTION,
+    REFRESH_TYPE,
+    RUN_SCHEDULE,
                            SCHEDULE_TIMEZONE, CATCHUP, MAX_CATCHUP_RUNS, OVERLAP_POLICY,
                            SCHEDULE_START_DATE, SLA_IN_HOURS, PIPELINE_PARAMETERS)
 VALUES
-    ((SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT), 'SALES_DAILY', 'Daily sales, UK', 'Fetches the day''s UK orders, loads them and checks them.',
+    ((SELECT PROJECT_ID
+    FROM ETL_CRAFT_PROJECT),
+        'SALES_DAILY',
+        'Daily sales, UK',
+        'Fetches the day''s UK orders, loads them and checks them.'
+        ,
      'INCREMENTAL', '0 6 * * *', 'Europe/London', 'Y', 3, 'QUEUE', '2026-11-01', 2,
      '{"TAGS": ["sales"]}');
 
@@ -67,11 +85,13 @@ INSERT INTO target_bindings (TASK_ID,TABLE_ID)
 SELECT t.TASK_ID,o.TABLE_ID FROM task_targets v
 LEFT JOIN CFG_PIPELINES p ON p.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
     AND p.PIPELINE_CODE=v.PIPELINE_CODE AND p.ACTIVE_FLAG='Y'
-LEFT JOIN CFG_TASKS t ON t.PIPELINE_ID=p.PIPELINE_ID AND t.TASK_CODE=v.TASK_CODE AND t.ACTIVE_FLAG='Y'
+LEFT JOIN CFG_TASKS t
+ON t.PIPELINE_ID=p.PIPELINE_ID AND t.TASK_CODE=v.TASK_CODE AND t.ACTIVE_FLAG='Y'
 LEFT JOIN CFG_TABLES o ON o.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
     AND o.CATALOG_NAME IS NULL AND o.SCHEMA_NAME=v.SCHEMA_NAME
     AND o.TABLE_NAME=v.TABLE_NAME;
-UPDATE CFG_TASKS SET TARGET_TABLE_ID=(SELECT b.TABLE_ID FROM target_bindings b WHERE b.TASK_ID=CFG_TASKS.TASK_ID)
+UPDATE CFG_TASKS
+SET TARGET_TABLE_ID=(SELECT b.TABLE_ID FROM target_bindings b WHERE b.TASK_ID=CFG_TASKS.TASK_ID)
 WHERE TASK_ID IN (SELECT TASK_ID FROM target_bindings);
 DROP TABLE target_bindings;
 DROP TABLE task_targets;
@@ -89,7 +109,11 @@ FROM (VALUES
     ('SALES_DAILY', 'setup_orders', 'SQL_ACTION', 'SETUP_TABLE'),
     ('SALES_DAILY', 'load_orders', 'SQL_ACTION', 'APPEND_TABLE'),
     ('SALES_DAILY', 'load_orders', 'SCRIPT_FILE', 'sql_scripts/sales/orders_uk.sql'),
-    ('SALES_DAILY', 'load_orders', 'DOCUMENTATION', 'Appends the day''s orders to the region''s table.'),
+    ('SALES_DAILY',
+        'load_orders',
+        'DOCUMENTATION',
+        'Appends the day''s orders to the region''s table.'
+        ),
     ('SALES_DAILY', 'on_failure', 'ALERT_CHANNEL', 'sales_oncall'),
     ('SALES_DAILY', 'on_failure', 'ALERT_ON', 'FAILURE'),
     ('SALES_DAILY', 'on_failure', 'ALERT_SUBJECT', '$$pipeline_code: a step failed'),
@@ -106,7 +130,8 @@ LEFT JOIN CFG_TASKS t ON t.PIPELINE_ID = p.PIPELINE_ID AND t.TASK_CODE = v.colum
 
 -- Business rules: pipeline code, task code, BUSINESS_RULE_NAME, SEQUENCE_NUMBER (the wave the
 -- rule runs in), BUSINESS_RULE_TYPE (INCOMPLETE, REJECT or REPORT), BUSINESS_RULE_KEY_COLUMN,
--- The scoped table reference, and BUSINESS_RULE_SQL: a SELECT that returns a row when the table's row t breaks
+-- The scoped table reference, and BUSINESS_RULE_SQL: a SELECT that returns a row when the table's
+-- row t breaks
 -- the rule. Bound inputs such as :pipeline_run_id are written as they are.
 INSERT INTO CFG_BUSINESS_RULES (PIPELINE_ID, TASK_ID, BUSINESS_RULE_NAME, SEQUENCE_NUMBER,
                                 BUSINESS_RULE_TYPE, BUSINESS_RULE_KEY_COLUMN, TARGET_TABLE_ID,
@@ -115,13 +140,23 @@ SELECT t.PIPELINE_ID, t.TASK_ID, v.column3, CAST(v.column4 AS INTEGER), v.column
        o.TABLE_ID, v.column8
 FROM (VALUES
     ('SALES_DAILY', 'check_orders', 'closed customer', 1, 'REJECT', 'ROW_ID', 'sales.orders_uk',
-     'SELECT t.ROW_ID FROM $$rows_in_scope t JOIN sales.customers c ON c.customer_id = t.customer_id AND c.status = ''closed'''),
+     'SELECT t.ROW_ID FROM $$rows_in_scope t JOIN sales.customers c ON c.customer_id = t.customer_id AND c.status = ''closed'''
+         ),
     ('SALES_DAILY', 'check_orders', 'missing amount', 1, 'INCOMPLETE', 'ROW_ID', 'sales.orders_uk',
-     'SELECT t.ROW_ID FROM $$rows_in_scope t JOIN sales.customers c ON c.customer_id = t.customer_id AND t.amount IS NULL'),
+     'SELECT t.ROW_ID FROM $$rows_in_scope t JOIN sales.customers c ON c.customer_id = t.customer_id AND t.amount IS NULL'
+         ),
     ('SALES_DAILY', 'check_orders', 'test customer', 1, 'REPORT', 'ROW_ID', 'sales.orders_uk',
-     'SELECT t.ROW_ID FROM $$rows_in_scope t JOIN sales.customers c ON c.customer_id = t.customer_id AND c.name LIKE ''TEST%'''),
-    ('SALES_DAILY', 'check_orders', 'large order this run', 2, 'REPORT', 'ROW_ID', 'sales.orders_uk',
-     'SELECT t.ROW_ID FROM $$rows_in_scope t JOIN sales.customers c ON c.customer_id = t.customer_id AND t.amount > c.credit_limit AND t.PIPELINE_RUN_ID = :pipeline_run_id')
+     'SELECT t.ROW_ID FROM $$rows_in_scope t JOIN sales.customers c ON c.customer_id = t.customer_id AND c.name LIKE ''TEST%'''
+         ),
+    ('SALES_DAILY',
+        'check_orders',
+        'large order this run',
+        2,
+        'REPORT',
+        'ROW_ID',
+        'sales.orders_uk',
+     'SELECT t.ROW_ID FROM $$rows_in_scope t JOIN sales.customers c ON c.customer_id = t.customer_id AND t.amount > c.credit_limit AND t.PIPELINE_RUN_ID = :pipeline_run_id'
+         )
 ) v
 LEFT JOIN CFG_TABLES o ON o.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
     AND o.SCHEMA_NAME='sales' AND o.TABLE_NAME='orders_uk'

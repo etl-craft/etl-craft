@@ -1,5 +1,7 @@
 -- Rule runs within runs started in the window, with any value a table rule observed.
-SELECT r.PIPELINE_ID AS pipeline_id, b.BUSINESS_RULE_ID AS rule_id, r.PIPELINE_RUN_ID AS pipeline_run_id,
+SELECT r.PIPELINE_ID AS pipeline_id,
+    b.BUSINESS_RULE_ID AS rule_id,
+    r.PIPELINE_RUN_ID AS pipeline_run_id,
        br.BUSINESS_RULE_RUN_ID AS rule_run_id,
        br.END_DATE AS observed_at, br.PASSED AS passed, br.OBSERVED AS observed
 FROM CFG_PIPELINES p

@@ -24,4 +24,6 @@ reaching AS (
 )
 SELECT project_id,project_code,NULL AS pipeline_id,NULL AS pipeline_code,level,'[]' AS sources
 FROM selected_projects
-UNION ALL SELECT project_id,project_code,pipeline_id,pipeline_code,level,sources FROM pipeline_levels
+UNION ALL
+SELECT project_id, project_code, pipeline_id, pipeline_code, level, sources
+FROM pipeline_levels

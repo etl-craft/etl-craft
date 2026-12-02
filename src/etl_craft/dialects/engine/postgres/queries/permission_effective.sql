@@ -8,7 +8,9 @@ reaching AS (
  FROM CFG_PIPELINES p JOIN selected_projects pr ON pr.project_id=p.PROJECT_ID
  JOIN eligible e ON e.project_id=p.PROJECT_ID
  AND ((e.pipeline_code IS NULL AND e.tag IS NULL) OR e.pipeline_code=p.PIPELINE_CODE
-  OR e.tag IN (SELECT value AS tag FROM jsonb_array_elements_text(COALESCE(CAST(p.PIPELINE_PARAMETERS AS jsonb)->'TAGS','[]'::jsonb))))
+  OR e.tag IN (SELECT value AS tag
+  FROM jsonb_array_elements_text(COALESCE(CAST(p.PIPELINE_PARAMETERS AS jsonb)->'TAGS',
+      '[]'::jsonb))))
 ), levels AS (
  SELECT x.pipeline_id AS pipeline_id,MAX(CASE x.permission WHEN 'CAN_MANAGE' THEN 4
   WHEN 'CAN_RUN' THEN 3 WHEN 'CAN_UPLOAD' THEN 2 ELSE 1 END) AS level,
@@ -22,6 +24,13 @@ reaching AS (
  FROM CFG_PIPELINES p JOIN selected_projects pr ON pr.project_id=p.PROJECT_ID
  LEFT JOIN levels l ON l.pipeline_id=p.PIPELINE_ID
 )
-SELECT project_id,project_code,NULL AS pipeline_id,NULL AS pipeline_code,level,'[]'::jsonb AS sources
+SELECT project_id,
+    project_code,
+    NULL AS pipeline_id,
+    NULL AS pipeline_code,
+    level,
+    '[]'::jsonb AS sources
 FROM selected_projects
-UNION ALL SELECT project_id,project_code,pipeline_id,pipeline_code,level,sources FROM pipeline_levels
+UNION ALL
+SELECT project_id, project_code, pipeline_id, pipeline_code, level, sources
+FROM pipeline_levels

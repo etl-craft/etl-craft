@@ -225,7 +225,7 @@ item's text, or work done early under another item.
 | S7.BK SETUP_TABLE from the table contract | Done | #497 | SETUP_TABLE builds its target from `columns.csv`, refuses a SELECT, a missing contract and engine columns; export seeds existing targets |
 | S7.BL Inactive writers and the contract comparison | Done | #506 | Only active writers shape a table in the catalog; a table without one is compared as a plain source, as `validate` does |
 | S7.BM Quality baseline to zero | Planned | | Refactors that bring every quality score to zero, apart from named process boundaries |
-| S7.BN Readable query catalog | Planned | | Every Engine DB query file formatted to 100 columns, whitespace-only, and kept that way |
+| S7.BN Readable query catalog | Done | #514, support-insights#41 | Every SQL file in both repositories fits 100 columns, proven layout-only, and `make sql-layout` keeps it |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -498,6 +498,18 @@ item's text, or work done early under another item.
   - **Acceptance availability.** Local SQLite and PostgreSQL, browser, and installed-wheel
     checks ran. The Chromium font cases and the SQLite/Trino demo passed on retry. Cloud warehouse
     suites are outside the scope of the Engine DB and execution changes.
+- **S7.BN Choices that differ from the item text.** The owner widened it to every tracked `.sql`
+  file in both repositories (schema, examples, docs and test fixtures, and the demo's SQL), done
+  between S8.F slices a and b. The golden SQL fixtures are exempt by name: they are the engine's
+  expected output, compared character for character. A lone string literal may exceed the limit
+  by rule rather than a named allowlist: breaking one changes the query. Breaks were added only
+  to lines over 100 characters; shorter one-line queries keep their layout.
+  `scripts/sql_layout.py same` compares code tokens and comment words: 327 package files and 8
+  demo files changed, all layout only.
+  - **Acceptance availability.** SQLite and DuckDB suites, unit tests and static checks ran
+    locally; PostgreSQL query plans and the service suites run in CI while the demo holds the
+    workstation.
+
 - **S8.F Choices that differ from the item text.** The owner split S8.F into four slices:
   (a) harness plus checks 1, 3, 5 and 6; (b) checks 2 and 9; (c) checks 4 and 8; (d) check 7 and
   the browser and UI checks with S8.H. SQL formatting in both repositories (S7.BN widened) comes

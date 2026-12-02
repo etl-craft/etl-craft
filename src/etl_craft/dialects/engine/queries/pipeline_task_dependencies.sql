@@ -1,9 +1,11 @@
 -- The active task dependencies of the active tasks in :pipeline_id, with both tasks' codes, the
 -- upstream's pipeline and project codes, and whether the upstream task is active.
 SELECT d.TASK_DEPENDENCY_ID AS task_dependency_id, d.TASK_ID AS task_id,
-       d.DEPENDS_ON_TASK_ID AS depends_on_task_id, d.DEPENDS_ON_PIPELINE_ID AS depends_on_pipeline_id,
+       d.DEPENDS_ON_TASK_ID AS depends_on_task_id,
+           d.DEPENDS_ON_PIPELINE_ID AS depends_on_pipeline_id,
        t.TASK_CODE AS task_code, u.TASK_CODE AS depends_on_task_code,
-       up.PIPELINE_CODE AS depends_on_pipeline_code, project.PROJECT_CODE AS depends_on_project_code,
+       up.PIPELINE_CODE AS depends_on_pipeline_code,
+           project.PROJECT_CODE AS depends_on_project_code,
        u.ACTIVE_FLAG AS depends_on_active_flag
 FROM CFG_TASK_DEPENDENCY d
 JOIN CFG_TASKS t ON t.TASK_ID = d.TASK_ID

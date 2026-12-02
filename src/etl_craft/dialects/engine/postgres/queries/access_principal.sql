@@ -19,5 +19,9 @@ AND ((a.ACCOUNT_NAME=:account AND a.ACTIVE_FLAG='Y')
  OR (b.GRANTEE_ROLE='developer' AND :role IN ('developer','admin'))
  OR (g.ACTIVE_FLAG='Y' AND (EXISTS (
    SELECT 1 AS member FROM CFG_GROUP_MEMBERS m JOIN CFG_ACCOUNTS u ON u.ACCOUNT_ID=m.ACCOUNT_ID
-   WHERE m.GROUP_ID=g.GROUP_ID AND m.ACTIVE_FLAG='Y' AND u.ACCOUNT_NAME=:account AND u.ACTIVE_FLAG='Y')
-   OR g.GROUP_ID IN (SELECT CAST(value AS bigint) AS group_id FROM jsonb_array_elements_text(CAST(:sso_group_ids AS jsonb))))))
+   WHERE m.GROUP_ID=g.GROUP_ID
+       AND m.ACTIVE_FLAG='Y'
+       AND u.ACCOUNT_NAME=:account
+       AND u.ACTIVE_FLAG='Y')
+   OR g.GROUP_ID IN (SELECT CAST(value AS bigint) AS group_id
+   FROM jsonb_array_elements_text(CAST(:sso_group_ids AS jsonb))))))

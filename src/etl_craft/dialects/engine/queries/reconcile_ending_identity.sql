@@ -1,4 +1,7 @@
-SELECT CURRENT_TIMESTAMP AS observed_now, a.ATTEMPT_ID AS attempt_id, a.STATUS AS status, a.OWNER_ID AS owner_id,
+SELECT CURRENT_TIMESTAMP AS observed_now,
+    a.ATTEMPT_ID AS attempt_id,
+    a.STATUS AS status,
+    a.OWNER_ID AS owner_id,
        a.HOST AS host, a.PID AS pid, a.PROCESS_START AS process_start,
        a.LEASE_EXPIRES_AT AS lease_expires_at, a.CLAIMED_AT AS claimed_at,
        a.AGENT_INSTANCE_ID AS agent_instance_id,

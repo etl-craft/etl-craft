@@ -1,12 +1,15 @@
 WITH definition AS (
-SELECT COALESCE(MAX(CASE WHEN v.PARAMETER_NAME='POOL' THEN v.PARAMETER_VALUE END),project.DEFAULT_POOL) AS pool,
+SELECT COALESCE(MAX(CASE WHEN v.PARAMETER_NAME='POOL' THEN v.PARAMETER_VALUE END),
+    project.DEFAULT_POOL) AS pool,
 p.PRIORITY AS priority,
 COALESCE(
  MAX(CASE WHEN v.PARAMETER_NAME='CPU_REQUEST' THEN v.PARAMETER_VALUE END),
  CAST(CASE WHEN :kind='python' THEN :python_cpu ELSE :warehouse_cpu END AS varchar)) AS cpu,
 COALESCE(
  MAX(CASE WHEN v.PARAMETER_NAME='MEMORY_REQUEST_MB' THEN v.PARAMETER_VALUE END),
- CAST(CASE WHEN :kind='python' THEN :python_memory_mb ELSE :warehouse_memory_mb END AS varchar)) AS memory_mb
+ CAST(CASE
+     WHEN :kind='python' THEN :python_memory_mb
+     ELSE :warehouse_memory_mb END AS varchar)) AS memory_mb
 FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG r ON r.TASK_RUN_ID=a.TASK_RUN_ID
 JOIN AUD_PIPELINES_RUN_LOG origin ON origin.PIPELINE_RUN_ID=r.PIPELINE_RUN_ID
 JOIN CFG_PIPELINES p ON p.PIPELINE_ID=origin.PIPELINE_ID
@@ -16,5 +19,6 @@ WHERE a.ATTEMPT_ID=:attempt_id GROUP BY p.PRIORITY,project.DEFAULT_POOL)
 UPDATE AUD_TASK_ATTEMPTS SET POOL=(SELECT pool FROM definition), SLOT_KIND=:kind,
 PRIORITY=(SELECT priority FROM definition), FORCE_FLAG=:force, RERUN_FLAG=:rerun,
 ERROR_MESSAGE=COALESCE(:reason,(SELECT 'QUEUED in pool ' || pool || ': needs ' || memory_mb
- || ' MB and ' || cpu || ' CPU; waiting for resources or a free ' || :kind || ' slot' FROM definition))
+ || ' MB and ' || cpu || ' CPU; waiting for resources or a free ' || :kind || ' slot'
+ FROM definition))
 WHERE ATTEMPT_ID=:attempt_id AND STATUS='QUEUED' AND OWNER_ID IS NULL

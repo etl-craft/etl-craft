@@ -4,8 +4,12 @@
 -- project, pipeline or tag, never deployment-wide, so a deployment-only role reveals no project.
 SELECT x.binding_id AS grant_id,pj.PROJECT_ID AS project_id,x.pipeline_code AS pipeline_code,
 x.tag AS tag,
-CASE WHEN x.role_name IN ('CAN_VIEW','CAN_UPLOAD','CAN_RUN','CAN_MANAGE') THEN x.role_name ELSE 'CAN_VIEW' END AS permission,
-CASE WHEN x.role_name IN ('CAN_VIEW','CAN_UPLOAD','CAN_RUN','CAN_MANAGE') THEN 0 ELSE 1 END AS custom,
+CASE
+    WHEN x.role_name IN ('CAN_VIEW', 'CAN_UPLOAD', 'CAN_RUN', 'CAN_MANAGE') THEN x.role_name
+    ELSE 'CAN_VIEW' END AS permission,
+CASE
+    WHEN x.role_name IN ('CAN_VIEW', 'CAN_UPLOAD', 'CAN_RUN', 'CAN_MANAGE') THEN 0
+    ELSE 1 END AS custom,
 x.source AS source
 FROM ({{access_principal}}) x LEFT JOIN CFG_ROLES r ON r.ROLE_NAME=x.role_name
 JOIN CFG_PROJECTS pj ON pj.PROJECT_ID=x.project_id

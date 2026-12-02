@@ -1,6 +1,7 @@
 WITH selected AS (
 SELECT PIPELINE_ID AS pipeline_id,PIPELINE_CODE AS pipeline_code FROM CFG_PIPELINES
-WHERE PROJECT_ID=:project_id AND (CAST(:pipeline_code AS varchar) IS NULL OR PIPELINE_CODE=:pipeline_code)
+WHERE PROJECT_ID=:project_id
+    AND (CAST(:pipeline_code AS varchar) IS NULL OR PIPELINE_CODE=:pipeline_code)
 ), records AS (
 SELECT source.*,
 LAG(METADATA_VERSION) OVER (PARTITION BY PIPELINE_ID ORDER BY REPARSE_ID) AS previous_version,
