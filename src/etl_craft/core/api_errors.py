@@ -5,6 +5,9 @@ from collections.abc import Iterator
 
 from etl_craft.core.errors import ConfirmationRequiredError, EtlCraftError, ServerError, UsageError
 
+# Statuses a proxy answers when no API copy could take the request.
+GATEWAY_STATUSES = frozenset({502, 503, 504})
+
 
 def response_error(status: int, body: bytes, url: str) -> EtlCraftError:
     """Rebuild the API's error class from its exit code, so local and remote exits match."""
@@ -25,6 +28,11 @@ def response_error(status: int, body: bytes, url: str) -> EtlCraftError:
         return cls(document["message"])
     if isinstance(document, dict) and "detail" in document:
         return UsageError(f"{url} refused the request (HTTP {status}): {document['detail']}")
+    if status in GATEWAY_STATUSES:
+        return ServerError(
+            f"{url} answered HTTP {status} from a proxy, not etl-craft: the API was unreachable or "
+            "restarting; retry, and check the API pods and the proxy if it persists"
+        )
     return ServerError(f"{url} answered HTTP {status} without an etl-craft error; check the URL")
 
 

@@ -524,12 +524,13 @@ def scd2_merge(session: Session, action: ActionContext) -> HandlerResult:
     fault_point("sql.scd2.after_versions")
     fault_point("sql.scd2.after_insert")
     session.drop(stage)
-    # Each changed key closes one version and inserts its successor: inserted counts new keys
-    # only and updated the changed keys.
+    # Each changed key closes one version and inserts its successor: inserted counts new keys,
+    # updated the changed keys, and written every row the merge wrote, closed versions included.
     return HandlerResult(
         source_count=input_counts.source_count,
         insert_count=inserted - closed,
         update_count=closed,
+        rows_written=inserted + closed,
         reject_count=input_counts.reject_count,
         duplicate_count=input_counts.duplicate_count,
     )

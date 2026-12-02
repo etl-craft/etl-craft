@@ -71,12 +71,12 @@ it.each([[3, 9, null], [3, 1, null], [0, 10, null], [3, 10, "▲"], [3, 0, "▼"
 
 const merged = {
   ...attempt, status: "SUCCESS", source_count: 1000, reject_count: 0, duplicate_count: 60,
-  insert_count: 0, update_count: 302, delete_count: null, rows_written: 302,
+  insert_count: 0, update_count: 302, delete_count: null, rows_written: 604,
 } as AttemptView;
 
 it("lists an SCD2 merge's parts under Read so they add up, with the closed versions", () => {
   render(<AttemptStatistics attempt={merged} action="SCD2_MERGE" now={0} />);
-  for (const name of ["Read 1,000", "Duplicates 60", "Inserted 0", "Updated 302", "Unchanged 638", "Deactivated 302", "Written 302"])
+  for (const name of ["Read 1,000", "Duplicates 60", "Inserted 0", "Updated 302", "Unchanged 638", "Deactivated 302", "Written 604"])
     expect(screen.getByRole("row", { name })).toBeInTheDocument();
   expect(screen.queryByRole("note")).toBeNull();
 });

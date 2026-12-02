@@ -94,7 +94,6 @@ class HandlerResult(Counts):
     together with the attempt's SUCCESS outcome, rather than by the handler.
     """
 
-    rows_written: int | None = field(default=None, init=False)
     variables: Mapping[str, object] = field(default_factory=dict)
     offset: StoredOffset | None = None
 

@@ -49,7 +49,7 @@ export function attemptCounts(attempt: AttemptView, action?: string): { rows: Co
     ] : [],
     ...action === "SCD2_MERGE" ? [{ key: "deactivated", label: "Deactivated", value: updated, hint: "Previous versions closed: one per updated key" }] : [],
     { key: "delete_count", label: "Deleted", value: attempt.delete_count, hint: "Rows deleted or flagged deleted" },
-    { key: "rows_written", label: "Written", value: attempt.rows_written, hint: merge ? "Inserted plus updated" : "Rows written to the target" },
+    { key: "rows_written", label: "Written", value: attempt.rows_written, hint: action === "SCD2_MERGE" ? "Every row written: inserted, updated and deactivated" : merge ? "Inserted plus updated" : "Rows written to the target" },
   ];
   const gap = merge
     ? unchanged != null && unchanged < 0 ? unchanged : null

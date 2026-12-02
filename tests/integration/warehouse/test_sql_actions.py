@@ -184,9 +184,10 @@ def test_scd2_merge_keeps_history(customers):
         ),
         **params,
     )
-    # One changed key and one new key: inserted counts new keys only, so the read balances.
+    # One changed key and one new key: inserted counts new keys only, so the read balances, and
+    # written counts the new key, the changed key's new version and its closed one.
     assert (changed.source_count, changed.update_count, changed.insert_count) == (2, 1, 1)
-    assert changed.rows_written == 2
+    assert changed.rows_written == 3
     assert sorted_rows(w, f"SELECT id, city, active_flag FROM {w.name('customers')}") == [
         (1, "Oslo", "N"),
         (1, "Rome", "Y"),

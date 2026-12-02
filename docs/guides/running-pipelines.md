@@ -149,7 +149,8 @@ and unrecorded locations.
 
 The attempt statistics table lists the counts the task's action reports, including counts
 of zero. A merge reads its source, inserts new keys, updates changed keys and drops
-duplicates; for SCD2, each updated key also closes its previous version. The table also
+duplicates; for SCD2, each updated key also closes its previous version, and Written counts
+those closed versions too. The table also
 reports queue and execution time, throughput when read count and positive duration are
 known, and peak memory and average CPU cores when measured. CPU cores are CPU seconds
 divided by execution seconds. Detached PYTHON child processes are outside the resource

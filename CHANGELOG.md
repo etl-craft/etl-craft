@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- An attempt that fails because the API was unreachable, or a proxy answered for it (HTTP 502,
+  503 or 504), is classified `TRANSIENT`, so `RETRY_ON=TRANSIENT` retries it. It was `UNKNOWN`,
+  and the message wrongly said to check the URL; it now says the API was unreachable or
+  restarting.
+- `SCD2_MERGE` records every row it wrote as `ROWS_WRITTEN`: new keys, the new versions of
+  changed keys and the versions it closed.
+
 - Pipeline run durations leave out the time a run waited for event deliveries: grid bars, run
   headers, overviews and Insights averages show working time, and a run shows "Waited for
   events" separately. Run JSON carries `waited_seconds`.
