@@ -15,7 +15,7 @@ from etl_craft.core.enums_lineage import DefinitionKind, LineageState
 from etl_craft.core.task_secrets import declared
 from etl_craft.services.catalog.collect import Catalog, PipelineAsset, TableAsset, TaskAsset
 from etl_craft.services.catalog.gaps import gap_snapshot
-from etl_craft.services.catalog.live import definition_problem
+from etl_craft.services.catalog.live import code_problem, definition_problem
 from etl_craft.services.catalog.mapping import lineage, mapping
 from etl_craft.services.operations.serialization import encode
 
@@ -83,6 +83,7 @@ def _task(catalog: Catalog, label: str, asset: TaskAsset) -> dict[str, Any]:
         "target": asset.target,
         "sources": list(asset.sources),
         "script": asset.script,
+        "source_problem": code_problem(catalog, label),
         "lineage": lineage(asset),
         "mapping": mapping(asset),
         "script_kind": asset.params.get("SCRIPT_KIND"),

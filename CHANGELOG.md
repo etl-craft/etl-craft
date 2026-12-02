@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- `Docs_site.Show_definition` now also governs task code in the catalog. With it off (the
+  default), task pages and the app's catalog **SQL / script** tab show neither `SELECT_QUERY` nor
+  `SCRIPT_FILE` content, business rule pages hide their condition, the SQL files are not read,
+  and each page says why. Column mapping and lineage are unchanged. Catalog JSON tasks carry
+  `source_problem`. Turn it on for development and test profiles to keep showing code.
 - UI: a fan-out task (Python work items) shows its item count on its run-grid row, as
   `task [4]`, and each cell names its items and failures. The task panel gets a "Work items" tab
   with each item's status, rows, start, duration, error and controls. History JSON grid cells

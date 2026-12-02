@@ -225,7 +225,11 @@ def test_a_tables_graph_runs_to_the_first_source_and_the_last_consumer(project):
 
 
 def test_the_site_has_a_page_per_asset_and_a_search_index(project, tmp_path):
+    from dataclasses import replace
+
     engine, config, _ = project
+    # This profile shows task code, so the page carries the script as well as its mapping.
+    config = replace(config, docs_site=replace(config.docs_site, show_definition=True))
     site = write_site(build_catalog(engine, config), config, tmp_path / "site")
     folder = site.folder
     assert (folder / MARKER).is_file()
@@ -892,3 +896,31 @@ def test_observed_source_schema_resolves_only_columns_that_exist(project, has_ra
         assert "columns ['rate']" in asset.lineage["reason"]
         assert "correct SELECT" in asset.lineage["reason"]
         assert item["lineage"]["state"] == "unavailable"
+
+
+def test_task_code_shows_only_where_the_profile_shows_definitions(project, tmp_path):
+    import json
+    from dataclasses import replace
+
+    engine, config, _ = project
+    hidden = write_site(build_catalog(engine, config), config, tmp_path / "hidden").folder
+    stage = (hidden / "tasks" / "INGEST.stage.html").read_text()
+    convert = (hidden / "tasks" / "SALES.convert.html").read_text()
+    rule = (hidden / "rules" / "1.html").read_text()
+    assert "WHERE amt &gt; 0" not in stage and "sql_scripts/convert.sql" in convert
+    assert "JOIN ref.rates r ON r.currency" not in convert  # the script; its mapping stays
+    for page in (stage, convert, rule):
+        assert "its SQL and script are not shown in this environment" in page
+        assert "set Show_definition: true under Docs_site" in page
+    document = json.loads((hidden / "catalog.json").read_text())
+    task = next(t for t in document["tasks"] if t["label"] == "INGEST.stage")
+    assert task["source_problem"].startswith("INGEST.stage: its SQL and script are not shown")
+
+    showing = replace(config, docs_site=replace(config.docs_site, show_definition=True))
+    shown = write_site(build_catalog(engine, showing), showing, tmp_path / "shown").folder
+    assert "WHERE amt &gt; 0" in (shown / "tasks" / "INGEST.stage.html").read_text()
+    assert "JOIN ref.rates r ON r.currency" in (shown / "tasks" / "SALES.convert.html").read_text()
+    document = json.loads((shown / "catalog.json").read_text())
+    assert (
+        next(t for t in document["tasks"] if t["label"] == "INGEST.stage")["source_problem"] is None
+    )
