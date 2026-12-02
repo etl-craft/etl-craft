@@ -13,14 +13,13 @@ WHERE r.RESERVATION_ID IN (
  SELECT future.RESERVATION_ID AS reservation_id FROM AUD_CONNECTION_RESERVATIONS future
  WHERE future.STOPPED_AT IS NULL AND future.EXPIRES_AT>:now
  UNION
- SELECT substring(a.APPLICATION_NAME,19) AS reservation_id FROM pg_stat_activity a
- WHERE a.DATNAME=current_database() AND a.APPLICATION_NAME LIKE 'etl-craft-process-%'
+ SELECT running.RESERVATION_ID AS reservation_id FROM AUD_CONNECTION_RESERVATIONS running
+ WHERE running.STOPPED_AT IS NULL AND running.RESERVATION_ID IN (
+  SELECT substring(a.APPLICATION_NAME,19) AS reservation_id FROM pg_stat_activity a
+  WHERE a.DATNAME=current_database() AND a.APPLICATION_NAME LIKE 'etl-craft-process-%'
+ )
  UNION
  SELECT substring(a.APPLICATION_NAME,17) AS reservation_id FROM pg_stat_activity a
  WHERE a.DATNAME=current_database() AND a.APPLICATION_NAME LIKE 'etl-craft-child-%'
 )
-AND (r.STOPPED_AT IS NULL OR r.RESERVATION_ID IN (
- SELECT substring(a.APPLICATION_NAME,17) AS reservation_id FROM pg_stat_activity a
- WHERE a.DATNAME=current_database() AND a.APPLICATION_NAME LIKE 'etl-craft-child-%'
-))
 ORDER BY r.RESERVATION_ID
