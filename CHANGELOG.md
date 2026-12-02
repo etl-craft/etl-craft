@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- In a full refresh, `HAS_DATA` on a task the refresh re-reads reads exactly as `SUCCESS`: the
+  refresh rebuilds downstream even when no new source rows arrived, while ordinary runs still
+  skip downstream work after an empty batch.
+
 - UI: accents, a new personal setting (`on` by default; `etl-craft account settings --accents
   on|off`). The run grid gives each task an icon in its kind's hue, tags take a stable hue,
   DEV/SIT/UAT/SANDBOX environments are tinted (production stays red), and the overview trends are

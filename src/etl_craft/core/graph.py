@@ -109,6 +109,8 @@ class TaskRunState:
     ended: datetime | None = None
     error_class: str | None = None
     attempt_status: str | None = None
+    full_refresh: bool = False
+    """A full refresh re-reads this task's source: ``HAS_DATA`` on it reads as ``SUCCESS``."""
 
     def facts(self) -> Facts:
         """Return what a condition can read about this task run."""
@@ -132,6 +134,7 @@ class TaskRunState:
             self.attempt_count,
             duration,
             self.error_class,
+            full_refresh=self.full_refresh,
         )
 
 
