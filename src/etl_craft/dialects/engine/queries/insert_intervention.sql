@@ -3,4 +3,10 @@ INSERT INTO AUD_RUN_INTERVENTIONS (PIPELINE_ID, PIPELINE_RUN_ID, TASK_ID, ACTION
                                    TO_STATUS, TARGET_COUNT, PREVIOUS_MESSAGE, REASON,
                                    REQUESTED_BY, REQUESTED_AT, REQUESTED_BY_KIND, ITEM_KEY)
 VALUES (:pipeline_id, :pipeline_run_id, :task_id, :action, :from_status, :to_status,
-        :target_count, :previous_message, :reason, :requested_by, :now, :requested_by_kind, :item_key)
+        :target_count,
+            :previous_message,
+            :reason,
+            :requested_by,
+            :now,
+            :requested_by_kind,
+            :item_key)

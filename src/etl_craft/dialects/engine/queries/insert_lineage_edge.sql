@@ -1,2 +1,24 @@
-INSERT INTO AUD_COLUMN_LINEAGE (TASK_ID,SOURCE_SQL_HASH,TARGET_CATALOG_NAME,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME,TARGET_COLUMN,SOURCE_CATALOG_NAME,SOURCE_SCHEMA_NAME,SOURCE_TABLE_NAME,SOURCE_COLUMN,TRANSFORMATION,COMPUTED_AT)
-VALUES (:task_id,:source_sql_hash,:target_catalog_name,:target_schema_name,:target_table_name,:target_column,:source_catalog_name,:source_schema_name,:source_table_name,:source_column,:transformation,:now)
+INSERT INTO AUD_COLUMN_LINEAGE (TASK_ID,
+    SOURCE_SQL_HASH,
+    TARGET_CATALOG_NAME,
+    TARGET_SCHEMA_NAME,
+    TARGET_TABLE_NAME,
+    TARGET_COLUMN,
+    SOURCE_CATALOG_NAME,
+    SOURCE_SCHEMA_NAME,
+    SOURCE_TABLE_NAME,
+    SOURCE_COLUMN,
+    TRANSFORMATION,
+    COMPUTED_AT)
+VALUES (:task_id,
+    :source_sql_hash,
+    :target_catalog_name,
+    :target_schema_name,
+    :target_table_name,
+    :target_column,
+    :source_catalog_name,
+    :source_schema_name,
+    :source_table_name,
+    :source_column,
+    :transformation,
+    :now)

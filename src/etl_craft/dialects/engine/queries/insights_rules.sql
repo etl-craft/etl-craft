@@ -1,6 +1,8 @@
 -- Business-rule runs within runs started in the window, per pipeline and rule: runs, failures,
 -- table-rule passes and the rows each rule flagged.
-SELECT r.PIPELINE_ID AS pipeline_id, b.BUSINESS_RULE_ID AS rule_id, b.BUSINESS_RULE_NAME AS rule_name,
+SELECT r.PIPELINE_ID AS pipeline_id,
+    b.BUSINESS_RULE_ID AS rule_id,
+    b.BUSINESS_RULE_NAME AS rule_name,
        COUNT(*) AS runs, SUM(CASE WHEN br.STATUS = 'FAILED' THEN 1 ELSE 0 END) AS failed,
        SUM(CASE WHEN br.PASSED = 'Y' THEN 1 ELSE 0 END) AS passed,
        SUM(CASE WHEN br.PASSED = 'N' THEN 1 ELSE 0 END) AS not_passed,

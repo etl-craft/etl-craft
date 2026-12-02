@@ -112,7 +112,12 @@ def schema_columns(path: Path) -> dict[str, list[str]]:
     tables: dict[str, list[str]] = {}
     for match in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", source, re.S):
         columns = []
-        for line in match[2].splitlines():
+        lines = [line for line in match[2].splitlines() if line.strip()]
+        # A column starts at the table's column indent; deeper lines continue its definition.
+        indent = len(lines[0]) - len(lines[0].lstrip()) if lines else 0
+        for line in lines:
+            if len(line) - len(line.lstrip()) != indent:
+                continue
             first = line.strip().split(" ", 1)[0]
             if (
                 first

@@ -5,18 +5,31 @@ INSERT INTO task_targets (PIPELINE_CODE,TASK_CODE,SCHEMA_NAME,TABLE_NAME) VALUES
     ('SALES_MART','region_totals','mart','region_totals'),
     ('SALES_MART','customer_totals','mart','customer_totals');
 INSERT INTO CFG_TABLES (PROJECT_ID,SCHEMA_NAME,TABLE_NAME)
-SELECT DISTINCT (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT),v.SCHEMA_NAME,v.TABLE_NAME FROM task_targets v
-WHERE NOT EXISTS (SELECT 1 FROM CFG_TABLES o WHERE o.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
+SELECT DISTINCT (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT), v.SCHEMA_NAME, v.TABLE_NAME
+FROM task_targets v
+WHERE NOT EXISTS (SELECT 1
+FROM CFG_TABLES o
+WHERE o.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
     AND o.CATALOG_NAME IS NULL
     AND o.SCHEMA_NAME=v.SCHEMA_NAME AND o.TABLE_NAME=v.TABLE_NAME);
 
 -- A pipeline that waits on another. SALES_MART starts once SALES_DAILY has succeeded, and one of
 -- its tasks also waits on a task in SALES_DAILY: it runs only when that load wrote rows.
 
-INSERT INTO CFG_PIPELINES (PROJECT_ID, PIPELINE_CODE, PIPELINE_NAME, DESCRIPTION, REFRESH_TYPE, RUN_SCHEDULE,
+INSERT INTO CFG_PIPELINES (PROJECT_ID,
+    PIPELINE_CODE,
+    PIPELINE_NAME,
+    DESCRIPTION,
+    REFRESH_TYPE,
+    RUN_SCHEDULE,
                            SCHEDULE_TIMEZONE)
 VALUES
-    ((SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT), 'SALES_MART', 'Sales mart', 'Daily, regional and customer totals of the checked orders.',
+    ((SELECT PROJECT_ID
+    FROM ETL_CRAFT_PROJECT),
+        'SALES_MART',
+        'Sales mart',
+        'Daily, regional and customer totals of the checked orders.'
+        ,
      'FULL', '30 6 * * *', 'Europe/London');
 
 UPDATE CFG_PIPELINES SET START_CONDITION='SALES_DAILY.SUCCESS'
@@ -29,7 +42,12 @@ FROM (VALUES
     ('SALES_MART', 'daily_totals', 'ETL', 'SQL', NULL),
     ('SALES_MART', 'region_totals', 'ETL', 'SQL', NULL),
     ('SALES_MART', 'customer_totals', 'ETL', 'SQL', 'SALES_DAILY.load_orders.HAS_DATA'),
-    ('SALES_MART', 'publish', 'ETL', 'PYTHON', 'AT_LEAST(2, daily_totals.SUCCESS, region_totals.SUCCESS, customer_totals.SUCCESS)'),
+    ('SALES_MART',
+        'publish',
+        'ETL',
+        'PYTHON',
+        'AT_LEAST(2, daily_totals.SUCCESS, region_totals.SUCCESS, customer_totals.SUCCESS)'
+        ),
     ('SALES_MART', 'alert', 'ETL', 'ALERT', NULL)
 ) v
 LEFT JOIN CFG_PIPELINES p ON p.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
@@ -41,11 +59,13 @@ INSERT INTO target_bindings (TASK_ID,TABLE_ID)
 SELECT t.TASK_ID,o.TABLE_ID FROM task_targets v
 LEFT JOIN CFG_PIPELINES p ON p.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
     AND p.PIPELINE_CODE=v.PIPELINE_CODE AND p.ACTIVE_FLAG='Y'
-LEFT JOIN CFG_TASKS t ON t.PIPELINE_ID=p.PIPELINE_ID AND t.TASK_CODE=v.TASK_CODE AND t.ACTIVE_FLAG='Y'
+LEFT JOIN CFG_TASKS t
+ON t.PIPELINE_ID=p.PIPELINE_ID AND t.TASK_CODE=v.TASK_CODE AND t.ACTIVE_FLAG='Y'
 LEFT JOIN CFG_TABLES o ON o.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
     AND o.CATALOG_NAME IS NULL AND o.SCHEMA_NAME=v.SCHEMA_NAME
     AND o.TABLE_NAME=v.TABLE_NAME;
-UPDATE CFG_TASKS SET TARGET_TABLE_ID=(SELECT b.TABLE_ID FROM target_bindings b WHERE b.TASK_ID=CFG_TASKS.TASK_ID)
+UPDATE CFG_TASKS
+SET TARGET_TABLE_ID=(SELECT b.TABLE_ID FROM target_bindings b WHERE b.TASK_ID=CFG_TASKS.TASK_ID)
 WHERE TASK_ID IN (SELECT TASK_ID FROM target_bindings);
 DROP TABLE target_bindings;
 DROP TABLE task_targets;
@@ -55,7 +75,8 @@ SELECT t.TASK_ID, v.column3, v.column4
 FROM (VALUES
     ('SALES_MART', 'daily_totals', 'SQL_ACTION', 'CREATE_TABLE'),
     ('SALES_MART', 'daily_totals', 'SELECT_QUERY',
-     'SELECT CAST(ordered_at AS DATE) AS order_date, SUM(amount) AS total_amount FROM sales.orders_uk GROUP BY CAST(ordered_at AS DATE)'),
+     'SELECT CAST(ordered_at AS DATE) AS order_date, SUM(amount) AS total_amount FROM sales.orders_uk GROUP BY CAST(ordered_at AS DATE)'
+         ),
     ('SALES_MART', 'region_totals', 'SQL_ACTION', 'CREATE_TABLE'),
     ('SALES_MART', 'region_totals', 'SELECT_QUERY',
      'SELECT ''uk'' AS region, SUM(amount) AS total_amount FROM sales.orders_uk'),

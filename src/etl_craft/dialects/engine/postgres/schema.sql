@@ -43,18 +43,24 @@ CREATE TABLE CFG_PROJECTS (
     CREATE_DATE            TIMESTAMPTZ NOT NULL,
     UPDATED_BY             VARCHAR NOT NULL,
     UPDATED_DATE           TIMESTAMPTZ NOT NULL,
-    ENVIRONMENT_TYPE       VARCHAR(16) NOT NULL DEFAULT 'CUSTOM' CHECK (ENVIRONMENT_TYPE IN ('DEV','SIT','UAT','PROD','SANDBOX','CUSTOM')),
+    ENVIRONMENT_TYPE       VARCHAR(16) NOT NULL DEFAULT 'CUSTOM'
+        CHECK (ENVIRONMENT_TYPE IN ('DEV', 'SIT', 'UAT', 'PROD', 'SANDBOX', 'CUSTOM')),
     ENVIRONMENT_NAME       VARCHAR,
-    GOVERNANCE             VARCHAR(16) NOT NULL DEFAULT 'STRICT' CHECK (GOVERNANCE IN ('STRICT','RELAXED') AND NOT (ENVIRONMENT_TYPE='PROD' AND GOVERNANCE='RELAXED')),
+    GOVERNANCE             VARCHAR(16) NOT NULL DEFAULT 'STRICT'
+        CHECK (GOVERNANCE IN ('STRICT',
+            'RELAXED') AND NOT (ENVIRONMENT_TYPE='PROD' AND GOVERNANCE='RELAXED')),
     SCHEMA_CHECK_SCHEDULE  VARCHAR,
-    SCHEMA_CHECK_ON_DEMAND VARCHAR(1) NOT NULL DEFAULT 'Y' CHECK (SCHEMA_CHECK_ON_DEMAND IN ('Y','N')),
-    ALLOWED_AUTO_RESTARTS  VARCHAR NOT NULL DEFAULT 'SCHEDULE|ALWAYS' CHECK (ALLOWED_AUTO_RESTARTS ~ '^[A-Z]+(\|[A-Z]+)*$'),
+    SCHEMA_CHECK_ON_DEMAND VARCHAR(1) NOT NULL DEFAULT 'Y'
+        CHECK (SCHEMA_CHECK_ON_DEMAND IN ('Y', 'N')),
+    ALLOWED_AUTO_RESTARTS  VARCHAR NOT NULL DEFAULT 'SCHEDULE|ALWAYS'
+        CHECK (ALLOWED_AUTO_RESTARTS ~ '^[A-Z]+(\|[A-Z]+)*$'),
     CONSTRAINT ck_projects_code CHECK (PROJECT_CODE ~ '^[A-Za-z][A-Za-z0-9_]{0,127}$')
 );
 
 CREATE UNIQUE INDEX ux_projects_code_identity ON CFG_PROJECTS (PROJECT_CODE);
 
--- A project's business calendars: weekend days and holidays its pipelines' schedules skip or move past.
+-- A project's business calendars: weekend days and holidays its pipelines' schedules skip or move
+-- past.
 CREATE TABLE CFG_CALENDARS (
     CALENDAR_ID   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     PROJECT_ID    BIGINT NOT NULL REFERENCES CFG_PROJECTS(PROJECT_ID),
@@ -88,30 +94,48 @@ CREATE TABLE CFG_PIPELINES (
     UPDATED_BY             VARCHAR NOT NULL,
     UPDATED_DATE           TIMESTAMPTZ NOT NULL,
     SCHEDULE_TIMEZONE      VARCHAR,
-    CATCHUP                VARCHAR(1) NOT NULL DEFAULT 'N' CONSTRAINT ck_schedule_catchup CHECK (CATCHUP IN ('Y','N')),
-    MAX_CATCHUP_RUNS       INT NOT NULL DEFAULT 1 CONSTRAINT ck_schedule_catchup_runs CHECK (MAX_CATCHUP_RUNS > 0),
-    OVERLAP_POLICY         VARCHAR NOT NULL DEFAULT 'SKIP' CONSTRAINT ck_schedule_overlap CHECK (OVERLAP_POLICY IN ('SKIP','QUEUE')),
+    CATCHUP                VARCHAR(1) NOT NULL DEFAULT 'N'
+        CONSTRAINT ck_schedule_catchup
+        CHECK (CATCHUP IN ('Y', 'N')),
+    MAX_CATCHUP_RUNS       INT NOT NULL DEFAULT 1
+        CONSTRAINT ck_schedule_catchup_runs
+        CHECK (MAX_CATCHUP_RUNS > 0),
+    OVERLAP_POLICY         VARCHAR NOT NULL DEFAULT 'SKIP'
+        CONSTRAINT ck_schedule_overlap
+        CHECK (OVERLAP_POLICY IN ('SKIP', 'QUEUE')),
     SCHEDULE_START_DATE    DATE,
     MAX_PARALLEL_TASKS     INTEGER NOT NULL DEFAULT 8 CHECK (MAX_PARALLEL_TASKS > 0),
     PRIORITY               INTEGER NOT NULL DEFAULT 0,
     PROJECT_ID             BIGINT NOT NULL DEFAULT 1 REFERENCES CFG_PROJECTS(PROJECT_ID),
-    BLOCK_ON_REPARSE_ERROR VARCHAR(1) NOT NULL DEFAULT 'N' CONSTRAINT ck_pipeline_block_reparse CHECK (BLOCK_ON_REPARSE_ERROR IN ('Y','N')),
+    BLOCK_ON_REPARSE_ERROR VARCHAR(1) NOT NULL DEFAULT 'N'
+        CONSTRAINT ck_pipeline_block_reparse
+        CHECK (BLOCK_ON_REPARSE_ERROR IN ('Y', 'N')),
     START_CONDITION        TEXT,
-    CONSUME_REPAIRS        VARCHAR(1) NOT NULL DEFAULT 'Y' CONSTRAINT ck_pipelines_consume_repairs CHECK (CONSUME_REPAIRS IN ('Y','N')),
+    CONSUME_REPAIRS        VARCHAR(1) NOT NULL DEFAULT 'Y'
+        CONSTRAINT ck_pipelines_consume_repairs
+        CHECK (CONSUME_REPAIRS IN ('Y', 'N')),
     CALENDAR_ID            BIGINT REFERENCES CFG_CALENDARS(CALENDAR_ID),
-    NON_BUSINESS_DAY       VARCHAR(17) NOT NULL DEFAULT 'SKIP' CHECK (NON_BUSINESS_DAY IN ('SKIP','NEXT_BUSINESS_DAY')),
+    NON_BUSINESS_DAY       VARCHAR(17) NOT NULL DEFAULT 'SKIP'
+        CHECK (NON_BUSINESS_DAY IN ('SKIP', 'NEXT_BUSINESS_DAY')),
     STEWARDABLE_FLAG       VARCHAR(1) NOT NULL DEFAULT 'N' CHECK (STEWARDABLE_FLAG IN ('Y','N')),
-    -- What may start a pipeline on its own: SCHEDULE (its RUN_SCHEDULE, the default), run endings, or NONE.
-    AUTO_RESTART_CONDITION VARCHAR NOT NULL DEFAULT 'SCHEDULE' CHECK (AUTO_RESTART_CONDITION ~ '^[A-Z]+(\|[A-Z]+)*$'),
+    -- What may start a pipeline on its own: SCHEDULE (its RUN_SCHEDULE, the default), run endings,
+    -- or NONE.
+    AUTO_RESTART_CONDITION VARCHAR NOT NULL DEFAULT 'SCHEDULE'
+        CHECK (AUTO_RESTART_CONDITION ~ '^[A-Z]+(\|[A-Z]+)*$'),
     CONSTRAINT ck_pipelines_code CHECK (PIPELINE_CODE ~ '^[A-Za-z][A-Za-z0-9_]{0,127}$'),
     CONSTRAINT ck_pipelines_refresh_type CHECK (REFRESH_TYPE IN ('FULL', 'INCREMENTAL')),
     CONSTRAINT ck_pipelines_active_flag CHECK (ACTIVE_FLAG IN ('Y', 'N'))
 );
 
-COMMENT ON TABLE CFG_PIPELINES IS 'One row per pipeline. PIPELINE_CODE is the key the command line uses; REFRESH_TYPE decides whether $$pipeline_run_id_filter reads the run or all rows.';
+COMMENT
+ON TABLE CFG_PIPELINES IS
+    'One row per pipeline. PIPELINE_CODE is the key the command line uses; REFRESH_TYPE decides whether $$pipeline_run_id_filter reads the run or all rows.'
+    ;
 CREATE UNIQUE INDEX ux_pipelines_code_identity ON CFG_PIPELINES (PROJECT_ID,PIPELINE_CODE);
 CREATE INDEX ix_pipelines_calendar ON CFG_PIPELINES (CALENDAR_ID) WHERE CALENDAR_ID IS NOT NULL;
-CREATE INDEX ix_pipelines_stewardable ON CFG_PIPELINES(PROJECT_ID,PIPELINE_CODE) WHERE STEWARDABLE_FLAG='Y' AND ACTIVE_FLAG='Y';
+CREATE INDEX ix_pipelines_stewardable
+ON CFG_PIPELINES(PROJECT_ID, PIPELINE_CODE)
+WHERE STEWARDABLE_FLAG='Y' AND ACTIVE_FLAG='Y';
 
 -- A pipeline named by a start condition.
 CREATE TABLE CFG_PIPELINE_DEPENDENCY (
@@ -127,8 +151,12 @@ CREATE TABLE CFG_PIPELINE_DEPENDENCY (
     CONSTRAINT ck_pipedep_no_self_dep CHECK (PIPELINE_ID <> DEPENDS_ON_PIPELINE_ID)
 );
 
-COMMENT ON TABLE CFG_PIPELINE_DEPENDENCY IS 'The pipelines a start condition names, derived by deploy and re-parse.';
-CREATE UNIQUE INDEX ux_pipedep_edge_identity ON CFG_PIPELINE_DEPENDENCY (PIPELINE_ID, DEPENDS_ON_PIPELINE_ID);
+COMMENT
+ON TABLE CFG_PIPELINE_DEPENDENCY IS
+    'The pipelines a start condition names, derived by deploy and re-parse.'
+    ;
+CREATE UNIQUE INDEX ux_pipedep_edge_identity
+ON CFG_PIPELINE_DEPENDENCY (PIPELINE_ID, DEPENDS_ON_PIPELINE_ID);
 CREATE INDEX ix_pipedep_depends_on ON CFG_PIPELINE_DEPENDENCY (DEPENDS_ON_PIPELINE_ID);
 
 -- Project-scoped object contracts; deployed warehouse structure remains authoritative.
@@ -156,9 +184,14 @@ CREATE TABLE CFG_TABLES (
     CONSTRAINT ck_tables_kind CHECK (OBJECT_KIND IS NULL OR OBJECT_KIND IN ('TABLE','VIEW'))
 );
 
-CREATE UNIQUE INDEX ux_tables_catalog_identity ON CFG_TABLES (PROJECT_ID,CATALOG_NAME,SCHEMA_NAME,TABLE_NAME) WHERE CATALOG_NAME IS NOT NULL;
-CREATE UNIQUE INDEX ux_tables_no_catalog_identity ON CFG_TABLES (PROJECT_ID,SCHEMA_NAME,TABLE_NAME) WHERE CATALOG_NAME IS NULL;
-CREATE INDEX ix_cfg_tables_warehouse_object ON CFG_TABLES(lower(SCHEMA_NAME),lower(TABLE_NAME),lower(CATALOG_NAME));
+CREATE UNIQUE INDEX ux_tables_catalog_identity
+ON CFG_TABLES (PROJECT_ID, CATALOG_NAME, SCHEMA_NAME, TABLE_NAME)
+WHERE CATALOG_NAME IS NOT NULL;
+CREATE UNIQUE INDEX ux_tables_no_catalog_identity
+ON CFG_TABLES (PROJECT_ID, SCHEMA_NAME, TABLE_NAME)
+WHERE CATALOG_NAME IS NULL;
+CREATE INDEX ix_cfg_tables_warehouse_object
+ON CFG_TABLES(lower(SCHEMA_NAME), lower(TABLE_NAME), lower(CATALOG_NAME));
 
 -- One row per task: its pipeline, handler and run condition.
 CREATE TABLE CFG_TASKS (
@@ -174,16 +207,32 @@ CREATE TABLE CFG_TASKS (
     UPDATED_BY          VARCHAR NOT NULL,
     UPDATED_DATE        TIMESTAMPTZ NOT NULL,
     TARGET_TABLE_ID     BIGINT,
-    TARGET_ACTIVE_FLAG  VARCHAR(1) NOT NULL DEFAULT 'Y' CONSTRAINT ck_tasks_target_active CHECK (TARGET_ACTIVE_FLAG IN ('Y','N')),
+    TARGET_ACTIVE_FLAG  VARCHAR(1) NOT NULL DEFAULT 'Y'
+        CONSTRAINT ck_tasks_target_active
+        CHECK (TARGET_ACTIVE_FLAG IN ('Y', 'N')),
     CONSTRAINT ck_tasks_code CHECK (TASK_CODE ~ '^[A-Za-z][A-Za-z0-9_]{0,127}$'),
     CONSTRAINT ck_tasks_task_type CHECK (TASK_TYPE IN ('INGESTION','ETL')),
-    CONSTRAINT ck_tasks_handler CHECK (HANDLER IN ('PYTHON','SQL','SQL_SCRIPT','BUSINESS_RULES','ALERT','EVENT_WAIT','RUN_PIPELINE','FILE_VALIDATION')),
+    CONSTRAINT ck_tasks_handler
+        CHECK (HANDLER IN ('PYTHON',
+            'SQL',
+            'SQL_SCRIPT',
+            'BUSINESS_RULES',
+            'ALERT',
+            'EVENT_WAIT',
+            'RUN_PIPELINE',
+            'FILE_VALIDATION')),
     CONSTRAINT ck_tasks_active_flag CHECK (ACTIVE_FLAG IN ('Y','N')),
     FOREIGN KEY (TARGET_TABLE_ID) REFERENCES CFG_TABLES(TABLE_ID)
 );
 
-COMMENT ON TABLE CFG_TASKS IS 'One row per task. HANDLER runs it; its settings are CFG_TASK_PARAMETERS rows.';
-COMMENT ON COLUMN CFG_TASKS.RUN_CONDITION IS 'When the task starts: a condition over the facts of the tasks it names, such as load.SUCCESS AND load.REJECTED = 0. NULL starts it when its run starts.';
+COMMENT
+ON TABLE CFG_TASKS IS
+    'One row per task. HANDLER runs it; its settings are CFG_TASK_PARAMETERS rows.'
+    ;
+COMMENT
+ON COLUMN CFG_TASKS.RUN_CONDITION IS
+    'When the task starts: a condition over the facts of the tasks it names, such as load.SUCCESS AND load.REJECTED = 0. NULL starts it when its run starts.'
+    ;
 CREATE INDEX ix_tasks_target ON CFG_TASKS (TARGET_TABLE_ID) WHERE TARGET_TABLE_ID IS NOT NULL;
 CREATE UNIQUE INDEX ux_tasks_code_identity ON CFG_TASKS (PIPELINE_ID, TASK_CODE);
 
@@ -200,10 +249,14 @@ CREATE TABLE CFG_TASK_DEPENDENCY (
     UPDATED_BY             VARCHAR NOT NULL,
     UPDATED_DATE           TIMESTAMPTZ NOT NULL,
     CONSTRAINT ck_taskdep_active_flag CHECK (ACTIVE_FLAG IN ('Y','N')),
-    CONSTRAINT ck_taskdep_no_self_dep CHECK (NOT (TASK_ID = DEPENDS_ON_TASK_ID AND PIPELINE_ID = DEPENDS_ON_PIPELINE_ID))
+    CONSTRAINT ck_taskdep_no_self_dep
+        CHECK (NOT (TASK_ID = DEPENDS_ON_TASK_ID AND PIPELINE_ID = DEPENDS_ON_PIPELINE_ID))
 );
 
-COMMENT ON TABLE CFG_TASK_DEPENDENCY IS 'The tasks each task''s RUN_CONDITION names, derived by deploy and re-parse; teams do not write it.';
+COMMENT
+ON TABLE CFG_TASK_DEPENDENCY IS
+    'The tasks each task''s RUN_CONDITION names, derived by deploy and re-parse; teams do not write it.'
+    ;
 CREATE UNIQUE INDEX ux_taskdep_edge_identity ON CFG_TASK_DEPENDENCY (TASK_ID, DEPENDS_ON_TASK_ID);
 CREATE INDEX ix_taskdep_depends_on ON CFG_TASK_DEPENDENCY (DEPENDS_ON_TASK_ID);
 
@@ -222,8 +275,12 @@ CREATE TABLE CFG_TASK_PARAMETERS (
     CONSTRAINT ck_taskparameters_active_flag CHECK (ACTIVE_FLAG IN ('Y','N'))
 );
 
-COMMENT ON TABLE CFG_TASK_PARAMETERS IS 'A task''s settings as name and value pairs (SQL_ACTION, SELECT_QUERY, ...); TARGET_OBJECT is derived from the task table reference. Which names each handler reads is documented in the task parameter reference.';
-CREATE UNIQUE INDEX ux_taskparameters_name_identity ON CFG_TASK_PARAMETERS (TASK_ID, PARAMETER_NAME);
+COMMENT
+ON TABLE CFG_TASK_PARAMETERS IS
+    'A task''s settings as name and value pairs (SQL_ACTION, SELECT_QUERY, ...); TARGET_OBJECT is derived from the task table reference. Which names each handler reads is documented in the task parameter reference.'
+    ;
+CREATE UNIQUE INDEX ux_taskparameters_name_identity
+ON CFG_TASK_PARAMETERS (TASK_ID, PARAMETER_NAME);
 
 -- A BUSINESS_RULES task's rules: a correlated SELECT that finds rows of the referenced target that
 -- break it, and what a failing row gets flagged as.
@@ -244,13 +301,21 @@ CREATE TABLE CFG_BUSINESS_RULES (
     TARGET_TABLE_ID          BIGINT NOT NULL,
     BUSINESS_RULE_LEVEL      VARCHAR(8) NOT NULL DEFAULT 'ROW',
     CONSTRAINT ck_br_level CHECK (BUSINESS_RULE_LEVEL IN ('ROW','TABLE')),
-    CONSTRAINT ck_br_level_key CHECK ((BUSINESS_RULE_LEVEL='ROW' AND NULLIF(trim(BUSINESS_RULE_KEY_COLUMN),'') IS NOT NULL) OR (BUSINESS_RULE_LEVEL='TABLE' AND (BUSINESS_RULE_KEY_COLUMN IS NULL OR BUSINESS_RULE_KEY_COLUMN='') AND BUSINESS_RULE_TYPE<>'INCOMPLETE')),
+    CONSTRAINT ck_br_level_key
+        CHECK ((BUSINESS_RULE_LEVEL='ROW' AND NULLIF(trim(BUSINESS_RULE_KEY_COLUMN),
+            '') IS NOT NULL)
+                OR (BUSINESS_RULE_LEVEL='TABLE'
+                    AND (BUSINESS_RULE_KEY_COLUMN IS NULL OR BUSINESS_RULE_KEY_COLUMN='')
+                    AND BUSINESS_RULE_TYPE<>'INCOMPLETE')),
     CONSTRAINT ck_br_type CHECK (BUSINESS_RULE_TYPE IN ('INCOMPLETE','REJECT','REPORT')),
     CONSTRAINT ck_br_active_flag CHECK (ACTIVE_FLAG IN ('Y','N')),
     FOREIGN KEY (TARGET_TABLE_ID) REFERENCES CFG_TABLES(TABLE_ID)
 );
 
-COMMENT ON TABLE CFG_BUSINESS_RULES IS 'Checks a BUSINESS_RULES task runs against a warehouse table. ROW rules return target keys; TABLE rules record one PASSED/OBSERVED/DETAIL result.';
+COMMENT
+ON TABLE CFG_BUSINESS_RULES IS
+    'Checks a BUSINESS_RULES task runs against a warehouse table. ROW rules return target keys; TABLE rules record one PASSED/OBSERVED/DETAIL result.'
+    ;
 CREATE UNIQUE INDEX ux_br_name_identity ON CFG_BUSINESS_RULES (TASK_ID, BUSINESS_RULE_NAME);
 CREATE INDEX ix_br_pipeline ON CFG_BUSINESS_RULES (PIPELINE_ID);
 
@@ -262,12 +327,17 @@ CREATE TABLE AUD_PROJECT_BUNDLES (
     CREATED_AT                TIMESTAMPTZ NOT NULL,
     PROJECT_ID                BIGINT NOT NULL REFERENCES CFG_PROJECTS(PROJECT_ID) DEFAULT 1,
     CONNECTIONS_SHA256        VARCHAR(64) NOT NULL DEFAULT repeat('0',64),
-    CONNECTIONS_APPROVED_FLAG VARCHAR(1) NOT NULL DEFAULT 'N' CHECK (CONNECTIONS_APPROVED_FLAG IN ('Y','N')),
-    MAX_WAREHOUSE_QUERIES     INTEGER CHECK (MAX_WAREHOUSE_QUERIES IS NULL OR MAX_WAREHOUSE_QUERIES > 0)
+    CONNECTIONS_APPROVED_FLAG VARCHAR(1) NOT NULL DEFAULT 'N'
+        CHECK (CONNECTIONS_APPROVED_FLAG IN ('Y', 'N')),
+    MAX_WAREHOUSE_QUERIES     INTEGER
+        CHECK (MAX_WAREHOUSE_QUERIES IS NULL OR MAX_WAREHOUSE_QUERIES > 0)
 );
 
-CREATE INDEX ix_project_bundles_latest ON AUD_PROJECT_BUNDLES (PROJECT_ID,CREATED_AT DESC,BUNDLE_ID DESC);
-CREATE INDEX ix_project_bundle_objects ON AUD_PROJECT_BUNDLES USING GIN (jsonb_path_query_array(MANIFEST::jsonb,'$.files.*') jsonb_path_ops);
+CREATE INDEX ix_project_bundles_latest
+ON AUD_PROJECT_BUNDLES (PROJECT_ID, CREATED_AT DESC, BUNDLE_ID DESC);
+CREATE INDEX ix_project_bundle_objects
+ON AUD_PROJECT_BUNDLES
+USING GIN (jsonb_path_query_array(MANIFEST::jsonb, '$.files.*') jsonb_path_ops);
 CREATE INDEX ix_project_bundle_age ON AUD_PROJECT_BUNDLES(PROJECT_ID,CREATED_AT,BUNDLE_ID);
 
 -- One row per task per run, updated by each attempt: the latest attempt's status, counts,
@@ -295,10 +365,14 @@ CREATE TABLE AUD_TASK_RUN_LOG (
     UPDATED_AT         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     DUPLICATE_COUNT    BIGINT,
     TASK_RUN_LABEL     VARCHAR NOT NULL DEFAULT '',
-    CONSTRAINT ck_task_run_status CHECK (STATUS IN ('IN-PROGRESS','SUCCESS','FAILED','SKIPPED','CANCELLED'))
+    CONSTRAINT ck_task_run_status
+        CHECK (STATUS IN ('IN-PROGRESS', 'SUCCESS', 'FAILED', 'SKIPPED', 'CANCELLED'))
 );
 
-COMMENT ON TABLE AUD_TASK_RUN_LOG IS 'One row per task per pipeline run. A retry updates the row and counts the attempt in ATTEMPT_COUNT; a task already SUCCESS or SKIPPED is not run again.';
+COMMENT
+ON TABLE AUD_TASK_RUN_LOG IS
+    'One row per task per pipeline run. A retry updates the row and counts the attempt in ATTEMPT_COUNT; a task already SUCCESS or SKIPPED is not run again.'
+    ;
 CREATE UNIQUE INDEX ux_task_run_one_per_pipeline_run ON AUD_TASK_RUN_LOG (TASK_ID, PIPELINE_RUN_ID);
 CREATE INDEX ix_task_run_pipeline_run ON AUD_TASK_RUN_LOG (PIPELINE_RUN_ID);
 CREATE INDEX ix_catalog_task_runs ON AUD_TASK_RUN_LOG (TASK_ID, TASK_RUN_ID DESC);
@@ -321,13 +395,35 @@ CREATE TABLE AUD_PIPELINES_RUN_LOG (
     OUTPUT_REVISION          INT NOT NULL DEFAULT 1,
     CONFIG_SHA256            VARCHAR(64),
     STARTED_BY               VARCHAR DEFAULT current_setting('etl_craft.actor', true),
-    STARTED_BY_KIND          VARCHAR DEFAULT current_setting('etl_craft.actor_kind', true) CONSTRAINT ck_aud_pipelines_run_log_started_by_kind CHECK (STARTED_BY_KIND IN ('USER','SERVICE','SYSTEM','HUMAN','SCHEDULE','ORCHESTRATOR','WORKER')),
+    STARTED_BY_KIND          VARCHAR DEFAULT current_setting('etl_craft.actor_kind', true)
+        CONSTRAINT ck_aud_pipelines_run_log_started_by_kind
+        CHECK (STARTED_BY_KIND IN ('USER',
+            'SERVICE',
+            'SYSTEM',
+            'HUMAN',
+            'SCHEDULE',
+            'ORCHESTRATOR',
+            'WORKER')),
     ENDED_BY                 VARCHAR,
-    ENDED_BY_KIND            VARCHAR CONSTRAINT ck_aud_pipelines_run_log_ended_by_kind CHECK (ENDED_BY_KIND IN ('USER','SERVICE','SYSTEM','HUMAN','SCHEDULE','ORCHESTRATOR','WORKER')),
-    REPAIR_PENDING           VARCHAR NOT NULL DEFAULT 'N' CONSTRAINT ck_run_repair_pending CHECK (REPAIR_PENDING IN ('Y','N')),
-    WRITER                   VARCHAR(128) NOT NULL DEFAULT 'etl-craft' CONSTRAINT ck_run_writer CHECK (length(trim(WRITER)) BETWEEN 1 AND 128),
+    ENDED_BY_KIND            VARCHAR
+        CONSTRAINT ck_aud_pipelines_run_log_ended_by_kind
+        CHECK (ENDED_BY_KIND IN ('USER',
+            'SERVICE',
+            'SYSTEM',
+            'HUMAN',
+            'SCHEDULE',
+            'ORCHESTRATOR',
+            'WORKER')),
+    REPAIR_PENDING           VARCHAR NOT NULL DEFAULT 'N'
+        CONSTRAINT ck_run_repair_pending
+        CHECK (REPAIR_PENDING IN ('Y', 'N')),
+    WRITER                   VARCHAR(128) NOT NULL DEFAULT 'etl-craft'
+        CONSTRAINT ck_run_writer
+        CHECK (length(trim(WRITER)) BETWEEN 1 AND 128),
     TASK_SELECTION           TEXT,
-    EXCLUSIVE_RUN            VARCHAR(1) NOT NULL DEFAULT 'Y' CONSTRAINT ck_run_exclusive CHECK (EXCLUSIVE_RUN IN ('Y','N') AND (EXCLUSIVE_RUN='Y' OR TASK_SELECTION IS NOT NULL)),
+    EXCLUSIVE_RUN            VARCHAR(1) NOT NULL DEFAULT 'Y'
+        CONSTRAINT ck_run_exclusive
+        CHECK (EXCLUSIVE_RUN IN ('Y', 'N') AND (EXCLUSIVE_RUN='Y' OR TASK_SELECTION IS NOT NULL)),
     TRIGGERED_BY_TASK_RUN_ID BIGINT,
     SSO_GROUP_IDS            TEXT NOT NULL DEFAULT '[]',
     BUNDLE_ID                VARCHAR(64) REFERENCES AUD_PROJECT_BUNDLES(BUNDLE_ID),
@@ -336,32 +432,69 @@ CREATE TABLE AUD_PIPELINES_RUN_LOG (
     UPDATED_AT               TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     SLA_BREACHED_AT          TIMESTAMP WITH TIME ZONE,
     RUN_LABEL                VARCHAR NOT NULL DEFAULT '',
-    FULL_REFRESH             VARCHAR(1) NOT NULL DEFAULT 'N' CONSTRAINT ck_run_full_refresh CHECK (FULL_REFRESH IN ('Y','N')),
-    FULL_REFRESH_PLAN        TEXT CONSTRAINT ck_run_full_refresh_plan CHECK ((FULL_REFRESH = 'Y') = (FULL_REFRESH_PLAN IS NOT NULL)),
-    CONSTRAINT ck_pipeline_run_trigger_kind CHECK (TRIGGER_KIND IN ('SCHEDULE','MANUAL','BACKFILL','ORCHESTRATOR','STAND_IN','PIPELINE_TASK','RESTART')),
+    FULL_REFRESH             VARCHAR(1) NOT NULL DEFAULT 'N'
+        CONSTRAINT ck_run_full_refresh
+        CHECK (FULL_REFRESH IN ('Y', 'N')),
+    FULL_REFRESH_PLAN        TEXT
+        CONSTRAINT ck_run_full_refresh_plan
+        CHECK ((FULL_REFRESH = 'Y') = (FULL_REFRESH_PLAN IS NOT NULL)),
+    CONSTRAINT ck_pipeline_run_trigger_kind
+        CHECK (TRIGGER_KIND IN ('SCHEDULE',
+            'MANUAL',
+            'BACKFILL',
+            'ORCHESTRATOR',
+            'STAND_IN',
+            'PIPELINE_TASK',
+            'RESTART')),
     CONSTRAINT ck_pipeline_run_backfill CHECK (BACKFILL IN ('Y','N')),
-    CONSTRAINT ck_pipeline_run_status CHECK (STATUS IN ('QUEUED','IN-PROGRESS','SUCCESS','FAILED','SKIPPED','CANCELLED')),
+    CONSTRAINT ck_pipeline_run_status
+        CHECK (STATUS IN ('QUEUED', 'IN-PROGRESS', 'SUCCESS', 'FAILED', 'SKIPPED', 'CANCELLED')),
     CONSTRAINT ck_pipeline_run_sla_status CHECK (SLA_STATUS IN ('MET','BREACHED')),
-    CONSTRAINT fk_run_trigger_task FOREIGN KEY (TRIGGERED_BY_TASK_RUN_ID) REFERENCES AUD_TASK_RUN_LOG(TASK_RUN_ID)
+    CONSTRAINT fk_run_trigger_task
+        FOREIGN KEY (TRIGGERED_BY_TASK_RUN_ID)
+        REFERENCES AUD_TASK_RUN_LOG(TASK_RUN_ID)
 );
 
-COMMENT ON TABLE AUD_PIPELINES_RUN_LOG IS 'One row per pipeline run. Tasks never receive pipeline_run_id; each resolves the pipeline''s one IN-PROGRESS run here.';
-CREATE UNIQUE INDEX ux_pipeline_run_one_active ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID) WHERE STATUS = 'IN-PROGRESS' AND EXCLUSIVE_RUN='Y';
+COMMENT
+ON TABLE AUD_PIPELINES_RUN_LOG IS
+    'One row per pipeline run. Tasks never receive pipeline_run_id; each resolves the pipeline''s one IN-PROGRESS run here.'
+    ;
+CREATE UNIQUE INDEX ux_pipeline_run_one_active
+ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID)
+WHERE STATUS = 'IN-PROGRESS' AND EXCLUSIVE_RUN='Y';
 CREATE INDEX ix_catalog_pipeline_runs ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID, PIPELINE_RUN_ID DESC);
 CREATE UNIQUE INDEX ux_pipeline_run_key ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID, RUN_KEY);
 CREATE INDEX ix_run_trigger_task ON AUD_PIPELINES_RUN_LOG (TRIGGERED_BY_TASK_RUN_ID);
-CREATE INDEX ix_pipeline_schedule_key ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID, RUN_KEY) WHERE TRIGGER_KIND = 'SCHEDULE';
+CREATE INDEX ix_pipeline_schedule_key
+ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID, RUN_KEY)
+WHERE TRIGGER_KIND = 'SCHEDULE';
 -- Scheduled keys sort by their UTC instant, byte-wise: Monitor reads a window across pipelines.
-CREATE INDEX ix_schedule_run_keys ON AUD_PIPELINES_RUN_LOG (RUN_KEY COLLATE "C") WHERE TRIGGER_KIND = 'SCHEDULE';
-CREATE INDEX ix_pipeline_runs_pending ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID, PIPELINE_RUN_ID) WHERE STATUS IN ('QUEUED', 'IN-PROGRESS');
+CREATE INDEX ix_schedule_run_keys
+ON AUD_PIPELINES_RUN_LOG (RUN_KEY COLLATE "C")
+WHERE TRIGGER_KIND = 'SCHEDULE';
+CREATE INDEX ix_pipeline_runs_pending
+ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID, PIPELINE_RUN_ID)
+WHERE STATUS IN ('QUEUED', 'IN-PROGRESS');
 CREATE INDEX ix_pipeline_runs_retention ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID, START_DATE);
-CREATE INDEX ix_metrics_runs ON AUD_PIPELINES_RUN_LOG (STATUS,PIPELINE_ID,PIPELINE_RUN_ID) WHERE STATUS IN ('QUEUED','IN-PROGRESS');
+CREATE INDEX ix_metrics_runs
+ON AUD_PIPELINES_RUN_LOG (STATUS, PIPELINE_ID, PIPELINE_RUN_ID)
+WHERE STATUS IN ('QUEUED', 'IN-PROGRESS');
 CREATE INDEX ix_pipeline_run_bundle ON AUD_PIPELINES_RUN_LOG(BUNDLE_ID);
-CREATE INDEX ix_project_health_runs_end ON AUD_PIPELINES_RUN_LOG (END_DATE,PIPELINE_ID) WHERE END_DATE IS NOT NULL;
-CREATE INDEX ix_project_health_running ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID) WHERE STATUS='IN-PROGRESS';
-CREATE INDEX ix_seed_successful_runs ON AUD_PIPELINES_RUN_LOG(END_DATE,PIPELINE_RUN_ID) WHERE STATUS='SUCCESS' AND END_DATE IS NOT NULL;
-CREATE INDEX ix_alert_source_failure ON AUD_PIPELINES_RUN_LOG(PIPELINE_ID,PIPELINE_RUN_ID) WHERE STATUS='FAILED';
-CREATE INDEX ix_alert_source_sla ON AUD_PIPELINES_RUN_LOG(PIPELINE_ID,PIPELINE_RUN_ID) WHERE SLA_STATUS='BREACHED';
+CREATE INDEX ix_project_health_runs_end
+ON AUD_PIPELINES_RUN_LOG (END_DATE, PIPELINE_ID)
+WHERE END_DATE IS NOT NULL;
+CREATE INDEX ix_project_health_running
+ON AUD_PIPELINES_RUN_LOG (PIPELINE_ID)
+WHERE STATUS='IN-PROGRESS';
+CREATE INDEX ix_seed_successful_runs
+ON AUD_PIPELINES_RUN_LOG(END_DATE, PIPELINE_RUN_ID)
+WHERE STATUS='SUCCESS' AND END_DATE IS NOT NULL;
+CREATE INDEX ix_alert_source_failure
+ON AUD_PIPELINES_RUN_LOG(PIPELINE_ID, PIPELINE_RUN_ID)
+WHERE STATUS='FAILED';
+CREATE INDEX ix_alert_source_sla
+ON AUD_PIPELINES_RUN_LOG(PIPELINE_ID, PIPELINE_RUN_ID)
+WHERE SLA_STATUS='BREACHED';
 
 -- Every change an operator made to a run: a task or a run marked, a stand-in run recorded, a run
 -- cancelled or reopened, a task reset to run again or run again, a task run without its
@@ -381,15 +514,37 @@ CREATE TABLE AUD_RUN_INTERVENTIONS (
     REASON            VARCHAR NOT NULL,
     REQUESTED_BY      VARCHAR NOT NULL,
     REQUESTED_AT      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    REQUESTED_BY_KIND VARCHAR DEFAULT current_setting('etl_craft.actor_kind', true) CONSTRAINT ck_aud_run_interventions_requested_by_kind CHECK (REQUESTED_BY_KIND IN ('USER','SERVICE','SYSTEM','HUMAN','SCHEDULE','ORCHESTRATOR','WORKER')),
+    REQUESTED_BY_KIND VARCHAR DEFAULT current_setting('etl_craft.actor_kind', true)
+        CONSTRAINT ck_aud_run_interventions_requested_by_kind
+        CHECK (REQUESTED_BY_KIND IN ('USER',
+            'SERVICE',
+            'SYSTEM',
+            'HUMAN',
+            'SCHEDULE',
+            'ORCHESTRATOR',
+            'WORKER')),
     ITEM_KEY          VARCHAR(512),
-    CONSTRAINT ck_intervention_action CHECK (ACTION IN ('MARK','NEW_RUN','CANCEL','REOPEN','RESET', 'GATE_BYPASS','IGNORE_DEPENDENCIES','RERUN','PAUSE_ADMISSION','PAUSE_APPLIED'))
+    CONSTRAINT ck_intervention_action
+        CHECK (ACTION IN ('MARK',
+            'NEW_RUN',
+            'CANCEL',
+            'REOPEN',
+            'RESET',
+            'GATE_BYPASS',
+            'IGNORE_DEPENDENCIES',
+            'RERUN',
+            'PAUSE_ADMISSION',
+            'PAUSE_APPLIED'))
 );
 
 CREATE INDEX ix_run_interventions_run ON AUD_RUN_INTERVENTIONS (PIPELINE_RUN_ID);
 CREATE INDEX ix_interventions_pipeline_run ON AUD_RUN_INTERVENTIONS (PIPELINE_ID, PIPELINE_RUN_ID);
-CREATE INDEX ix_pause_references ON AUD_RUN_INTERVENTIONS (ITEM_KEY) WHERE ACTION IN ('PAUSE_ADMISSION','PAUSE_APPLIED');
-CREATE INDEX ix_seed_reopened_runs ON AUD_RUN_INTERVENTIONS(REQUESTED_AT,PIPELINE_RUN_ID) WHERE ACTION='REOPEN' AND TASK_ID IS NULL AND FROM_STATUS='SUCCESS';
+CREATE INDEX ix_pause_references
+ON AUD_RUN_INTERVENTIONS (ITEM_KEY)
+WHERE ACTION IN ('PAUSE_ADMISSION', 'PAUSE_APPLIED');
+CREATE INDEX ix_seed_reopened_runs
+ON AUD_RUN_INTERVENTIONS(REQUESTED_AT, PIPELINE_RUN_ID)
+WHERE ACTION='REOPEN' AND TASK_ID IS NULL AND FROM_STATUS='SUCCESS';
 
 -- Each time a pipeline was paused: while a pause has no RESUMED_AT, `run` starts nothing of the
 -- pipeline, and a run in progress starts no more tasks until the pipeline is resumed.
@@ -402,23 +557,60 @@ CREATE TABLE AUD_PIPELINE_PAUSES (
     RESUMED_AT        TIMESTAMPTZ,
     RESUMED_BY        VARCHAR,
     RESUME_REASON     VARCHAR,
-    PAUSED_BY_KIND    VARCHAR DEFAULT current_setting('etl_craft.actor_kind', true) CONSTRAINT ck_aud_pipeline_pauses_paused_by_kind CHECK (PAUSED_BY_KIND IN ('USER','SERVICE','SYSTEM','HUMAN','SCHEDULE','ORCHESTRATOR','WORKER')),
-    RESUMED_BY_KIND   VARCHAR CONSTRAINT ck_aud_pipeline_pauses_resumed_by_kind CHECK (RESUMED_BY_KIND IN ('USER','SERVICE','SYSTEM','HUMAN','SCHEDULE','ORCHESTRATOR','WORKER')),
+    PAUSED_BY_KIND    VARCHAR DEFAULT current_setting('etl_craft.actor_kind', true)
+        CONSTRAINT ck_aud_pipeline_pauses_paused_by_kind
+        CHECK (PAUSED_BY_KIND IN ('USER',
+            'SERVICE',
+            'SYSTEM',
+            'HUMAN',
+            'SCHEDULE',
+            'ORCHESTRATOR',
+            'WORKER')),
+    RESUMED_BY_KIND   VARCHAR
+        CONSTRAINT ck_aud_pipeline_pauses_resumed_by_kind
+        CHECK (RESUMED_BY_KIND IN ('USER',
+            'SERVICE',
+            'SYSTEM',
+            'HUMAN',
+            'SCHEDULE',
+            'ORCHESTRATOR',
+            'WORKER')),
     UPDATED_AT        TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     TASK_ID           BIGINT REFERENCES CFG_TASKS(TASK_ID),
-    OUTCOME           VARCHAR(16) CHECK (OUTCOME IS NULL OR (OUTCOME IN ('SUCCESS','FAILED','SKIPPED') AND TASK_ID IS NOT NULL)),
+    OUTCOME           VARCHAR(16)
+        CHECK (OUTCOME IS NULL OR (OUTCOME IN ('SUCCESS',
+            'FAILED',
+            'SKIPPED') AND TASK_ID IS NOT NULL)),
     EXPIRES_AT        TIMESTAMPTZ,
     ACTIVE_RUNS       VARCHAR(8),
-    CONSTRAINT ck_pause_scope CHECK ( (TASK_ID IS NULL AND OUTCOME IS NULL AND ACTIVE_RUNS IS NOT NULL AND ACTIVE_RUNS IN ('DRAIN','FINISH')) OR (TASK_ID IS NOT NULL AND ACTIVE_RUNS IS NULL AND OUTCOME IS NOT NULL AND OUTCOME IN ('SUCCESS','FAILED','SKIPPED')) )
+    CONSTRAINT ck_pause_scope
+        CHECK ( (TASK_ID IS NULL
+            AND OUTCOME IS NULL
+            AND ACTIVE_RUNS IS NOT NULL
+            AND ACTIVE_RUNS IN ('DRAIN',
+            'FINISH'))
+                OR (TASK_ID IS NOT NULL
+                    AND ACTIVE_RUNS IS NULL
+                    AND OUTCOME IS NOT NULL
+                    AND OUTCOME IN ('SUCCESS',
+            'FAILED',
+            'SKIPPED')) )
 );
 
-CREATE UNIQUE INDEX ux_pipeline_pauses_open ON AUD_PIPELINE_PAUSES (PIPELINE_ID) WHERE RESUMED_AT IS NULL AND TASK_ID IS NULL;
-CREATE UNIQUE INDEX ux_task_pauses_open ON AUD_PIPELINE_PAUSES (TASK_ID) WHERE RESUMED_AT IS NULL AND TASK_ID IS NOT NULL;
+CREATE UNIQUE INDEX ux_pipeline_pauses_open
+ON AUD_PIPELINE_PAUSES (PIPELINE_ID)
+WHERE RESUMED_AT IS NULL AND TASK_ID IS NULL;
+CREATE UNIQUE INDEX ux_task_pauses_open
+ON AUD_PIPELINE_PAUSES (TASK_ID)
+WHERE RESUMED_AT IS NULL AND TASK_ID IS NOT NULL;
 CREATE INDEX ix_task_pauses_versions ON AUD_PIPELINE_PAUSES (TASK_ID,PIPELINE_PAUSE_ID);
 CREATE INDEX ix_pause_identity_text ON AUD_PIPELINE_PAUSES ((CAST(PIPELINE_PAUSE_ID AS varchar)));
 CREATE INDEX ix_pause_history ON AUD_PIPELINE_PAUSES (PIPELINE_ID,RESUMED_AT DESC);
-CREATE INDEX ix_pipeline_pause_resume ON AUD_PIPELINE_PAUSES (PIPELINE_ID,RESUMED_AT DESC) WHERE TASK_ID IS NULL AND RESUMED_AT IS NOT NULL;
-CREATE INDEX ix_pause_retention ON AUD_PIPELINE_PAUSES (COALESCE(RESUMED_AT,EXPIRES_AT),PIPELINE_PAUSE_ID);
+CREATE INDEX ix_pipeline_pause_resume
+ON AUD_PIPELINE_PAUSES (PIPELINE_ID, RESUMED_AT DESC)
+WHERE TASK_ID IS NULL AND RESUMED_AT IS NOT NULL;
+CREATE INDEX ix_pause_retention
+ON AUD_PIPELINE_PAUSES (COALESCE(RESUMED_AT, EXPIRES_AT), PIPELINE_PAUSE_ID);
 
 -- One row per business rule per task run: whether the rule ran, and how long it took.
 CREATE TABLE AUD_BUSINESS_RULES_RUN_LOG (
@@ -435,14 +627,19 @@ CREATE TABLE AUD_BUSINESS_RULES_RUN_LOG (
     CONSTRAINT ck_br_run_status CHECK (STATUS IN ('IN-PROGRESS','SUCCESS','FAILED','SKIPPED'))
 );
 
-COMMENT ON TABLE AUD_BUSINESS_RULES_RUN_LOG IS 'Whether each business rule ran, per task run, with TABLE evidence in PASSED/OBSERVED/DETAIL. ROW flags are in AUD_BUSINESS_RULES_RESULTS.';
-CREATE UNIQUE INDEX ux_br_run_one_per_task_run ON AUD_BUSINESS_RULES_RUN_LOG (BUSINESS_RULE_ID, TASK_RUN_ID);
+COMMENT
+ON TABLE AUD_BUSINESS_RULES_RUN_LOG IS
+    'Whether each business rule ran, per task run, with TABLE evidence in PASSED/OBSERVED/DETAIL. ROW flags are in AUD_BUSINESS_RULES_RESULTS.'
+    ;
+CREATE UNIQUE INDEX ux_br_run_one_per_task_run
+ON AUD_BUSINESS_RULES_RUN_LOG (BUSINESS_RULE_ID, TASK_RUN_ID);
 CREATE INDEX ix_rule_runs_task_run ON AUD_BUSINESS_RULES_RUN_LOG (TASK_RUN_ID);
 
 -- The rows each rule flagged, by key; a flag is cleared (ACTIVE_FLAG 'N') once its row passes.
 CREATE TABLE AUD_BUSINESS_RULES_RESULTS (
     BUSINESS_RULE_RESULT_ID BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    BUSINESS_RULE_RUN_ID    BIGINT NOT NULL REFERENCES AUD_BUSINESS_RULES_RUN_LOG(BUSINESS_RULE_RUN_ID),
+    BUSINESS_RULE_RUN_ID    BIGINT NOT NULL
+        REFERENCES AUD_BUSINESS_RULES_RUN_LOG(BUSINESS_RULE_RUN_ID),
     BUSINESS_RULE_ID        BIGINT NOT NULL REFERENCES CFG_BUSINESS_RULES(BUSINESS_RULE_ID),
     BUSINESS_RULE_KEY       VARCHAR NOT NULL,
     STATUS                  VARCHAR NOT NULL,
@@ -457,10 +654,15 @@ CREATE TABLE AUD_BUSINESS_RULES_RESULTS (
     CONSTRAINT ck_brresults_active_flag CHECK (ACTIVE_FLAG IN ('Y','N'))
 );
 
-COMMENT ON TABLE AUD_BUSINESS_RULES_RESULTS IS 'One row per record a business rule flagged. A record that passes on a later run is cleared: ACTIVE_FLAG = ''N'' and END_DATE set.';
+COMMENT
+ON TABLE AUD_BUSINESS_RULES_RESULTS IS
+    'One row per record a business rule flagged. A record that passes on a later run is cleared: ACTIVE_FLAG = ''N'' and END_DATE set.'
+    ;
 CREATE INDEX ix_brresults_run ON AUD_BUSINESS_RULES_RESULTS (BUSINESS_RULE_RUN_ID);
 CREATE INDEX ix_brresults_rule ON AUD_BUSINESS_RULES_RESULTS (BUSINESS_RULE_ID);
-CREATE UNIQUE INDEX ux_brresults_active_key ON AUD_BUSINESS_RULES_RESULTS (BUSINESS_RULE_ID, BUSINESS_RULE_KEY) WHERE ACTIVE_FLAG = 'Y';
+CREATE UNIQUE INDEX ux_brresults_active_key
+ON AUD_BUSINESS_RULES_RESULTS (BUSINESS_RULE_ID, BUSINESS_RULE_KEY)
+WHERE ACTIVE_FLAG = 'Y';
 
 -- Where each incremental Python script got to: the offset it reads from next.
 CREATE TABLE AUD_TASK_OFFSET_TRACKER (
@@ -470,12 +672,22 @@ CREATE TABLE AUD_TASK_OFFSET_TRACKER (
     LAST_UPDATED_TIMESTAMP TIMESTAMPTZ NOT NULL DEFAULT now(),
     UPDATED_AT             TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PENDING_TASK_RUN_ID    BIGINT REFERENCES AUD_TASK_RUN_LOG(TASK_RUN_ID),
-    PENDING_UPPER_BOUND    TIMESTAMPTZ CONSTRAINT ck_offset_pending CHECK ( (PENDING_TASK_RUN_ID IS NULL AND PENDING_UPPER_BOUND IS NULL) OR (PENDING_TASK_RUN_ID IS NOT NULL AND PENDING_UPPER_BOUND IS NOT NULL AND OFFSET_TYPE='TIMESTAMP') ),
+    PENDING_UPPER_BOUND    TIMESTAMPTZ
+        CONSTRAINT ck_offset_pending
+        CHECK ( (PENDING_TASK_RUN_ID IS NULL AND PENDING_UPPER_BOUND IS NULL)
+            OR (PENDING_TASK_RUN_ID IS NOT NULL
+                AND PENDING_UPPER_BOUND IS NOT NULL
+                AND OFFSET_TYPE='TIMESTAMP') ),
     CONSTRAINT ck_offset_type CHECK (OFFSET_TYPE IN ('NUMBER','TEXT','TIMESTAMP','PARTITIONS'))
 );
 
-COMMENT ON TABLE AUD_TASK_OFFSET_TRACKER IS 'The watermark an incremental Python script reads and advances.';
-CREATE INDEX ix_offset_pending_owner ON AUD_TASK_OFFSET_TRACKER (PENDING_TASK_RUN_ID) WHERE PENDING_TASK_RUN_ID IS NOT NULL;
+COMMENT
+ON TABLE AUD_TASK_OFFSET_TRACKER IS
+    'The watermark an incremental Python script reads and advances.'
+    ;
+CREATE INDEX ix_offset_pending_owner
+ON AUD_TASK_OFFSET_TRACKER (PENDING_TASK_RUN_ID)
+WHERE PENDING_TASK_RUN_ID IS NOT NULL;
 CREATE INDEX ix_offset_clock ON AUD_TASK_OFFSET_TRACKER (LAST_UPDATED_TIMESTAMP);
 CREATE INDEX ix_offset_pending_clock ON AUD_TASK_OFFSET_TRACKER (PENDING_UPPER_BOUND);
 
@@ -496,10 +708,15 @@ CREATE TABLE AUD_COLUMN_LINEAGE (
     COMPUTED_AT         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-COMMENT ON TABLE AUD_COLUMN_LINEAGE IS 'Derived SQL task lineage cache keyed by SQL, parser version and source schemas.';
+COMMENT
+ON TABLE AUD_COLUMN_LINEAGE IS
+    'Derived SQL task lineage cache keyed by SQL, parser version and source schemas.'
+    ;
 CREATE INDEX ix_column_lineage_task ON AUD_COLUMN_LINEAGE (TASK_ID, SOURCE_SQL_HASH);
-CREATE INDEX ix_column_lineage_target ON AUD_COLUMN_LINEAGE (TARGET_CATALOG_NAME, TARGET_SCHEMA_NAME, TARGET_TABLE_NAME, TARGET_COLUMN);
-CREATE INDEX ix_column_lineage_source ON AUD_COLUMN_LINEAGE (SOURCE_CATALOG_NAME, SOURCE_SCHEMA_NAME, SOURCE_TABLE_NAME, SOURCE_COLUMN);
+CREATE INDEX ix_column_lineage_target
+ON AUD_COLUMN_LINEAGE (TARGET_CATALOG_NAME, TARGET_SCHEMA_NAME, TARGET_TABLE_NAME, TARGET_COLUMN);
+CREATE INDEX ix_column_lineage_source
+ON AUD_COLUMN_LINEAGE (SOURCE_CATALOG_NAME, SOURCE_SCHEMA_NAME, SOURCE_TABLE_NAME, SOURCE_COLUMN);
 
 -- Table lineage fingerprints and validity intervals, retained when edges change.
 CREATE TABLE AUD_LINEAGE_VERSIONS (
@@ -517,9 +734,22 @@ CREATE TABLE AUD_LINEAGE_VERSIONS (
     CHECK (VALID_TO >= VALID_FROM)
 );
 
-COMMENT ON TABLE AUD_LINEAGE_VERSIONS IS 'Append-only per-target table lineage versions and validity intervals.';
-CREATE UNIQUE INDEX ux_lineage_version_number ON AUD_LINEAGE_VERSIONS (PROJECT_ID,COALESCE(TARGET_CATALOG_NAME,''),TARGET_SCHEMA_NAME,TARGET_TABLE_NAME,VERSION_NUMBER);
-CREATE UNIQUE INDEX ux_lineage_version_current ON AUD_LINEAGE_VERSIONS (PROJECT_ID,COALESCE(TARGET_CATALOG_NAME,''),TARGET_SCHEMA_NAME,TARGET_TABLE_NAME) WHERE CURRENT_FLAG='Y';
+COMMENT
+ON TABLE AUD_LINEAGE_VERSIONS IS
+    'Append-only per-target table lineage versions and validity intervals.'
+    ;
+CREATE UNIQUE INDEX ux_lineage_version_number
+ON AUD_LINEAGE_VERSIONS (PROJECT_ID,
+    COALESCE(TARGET_CATALOG_NAME, ''),
+    TARGET_SCHEMA_NAME,
+    TARGET_TABLE_NAME,
+    VERSION_NUMBER);
+CREATE UNIQUE INDEX ux_lineage_version_current
+ON AUD_LINEAGE_VERSIONS (PROJECT_ID,
+    COALESCE(TARGET_CATALOG_NAME, ''),
+    TARGET_SCHEMA_NAME,
+    TARGET_TABLE_NAME)
+WHERE CURRENT_FLAG='Y';
 
 -- Recorded column sources and writing tasks belonging to a table lineage version.
 CREATE TABLE AUD_LINEAGE_VERSION_EDGES (
@@ -534,7 +764,10 @@ CREATE TABLE AUD_LINEAGE_VERSION_EDGES (
     TRANSFORMATION          VARCHAR
 );
 
-COMMENT ON TABLE AUD_LINEAGE_VERSION_EDGES IS 'Recorded column sources and writing tasks for a table lineage version.';
+COMMENT
+ON TABLE AUD_LINEAGE_VERSION_EDGES IS
+    'Recorded column sources and writing tasks for a table lineage version.'
+    ;
 CREATE INDEX ix_lineage_version_edges ON AUD_LINEAGE_VERSION_EDGES (LINEAGE_VERSION_ID);
 
 -- The URL the catalog site is published at, one row per URL: the latest is current. A publish
@@ -559,7 +792,10 @@ CREATE TABLE AUD_TASK_DOCUMENTATION (
     CONSTRAINT ux_task_documentation_version UNIQUE (TASK_ID, VERSION)
 );
 
-COMMENT ON TABLE AUD_TASK_DOCUMENTATION IS 'Each version of a task''s DOCUMENTATION parameter. A new version is recorded only when the text changes.';
+COMMENT
+ON TABLE AUD_TASK_DOCUMENTATION IS
+    'Each version of a task''s DOCUMENTATION parameter. A new version is recorded only when the text changes.'
+    ;
 CREATE INDEX ix_task_documentation_task ON AUD_TASK_DOCUMENTATION (TASK_ID, VERSION DESC);
 
 -- Every upstream run a downstream consumed, one row each, never updated: for a dependency on a
@@ -579,14 +815,19 @@ CREATE TABLE AUD_DEPENDENCY_CONSUMPTION (
     CONSUMED_TASK_RUN_ID     BIGINT REFERENCES AUD_TASK_RUN_LOG(TASK_RUN_ID),
     CONSUMED_AT              TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSUMED_REVISION        INT NOT NULL DEFAULT 1,
-    CONSTRAINT ck_consumption_one_dependency CHECK ( (PIPELINE_DEPENDENCY_ID IS NULL) <> (TASK_DEPENDENCY_ID IS NULL) )
+    CONSTRAINT ck_consumption_one_dependency
+        CHECK ( (PIPELINE_DEPENDENCY_ID IS NULL) <> (TASK_DEPENDENCY_ID IS NULL) )
 );
 
-CREATE INDEX ix_consumption_pipeline_dependency ON AUD_DEPENDENCY_CONSUMPTION (PIPELINE_DEPENDENCY_ID, CONSUMPTION_ID);
-CREATE INDEX ix_consumption_task_dependency ON AUD_DEPENDENCY_CONSUMPTION (TASK_DEPENDENCY_ID, CONSUMPTION_ID);
+CREATE INDEX ix_consumption_pipeline_dependency
+ON AUD_DEPENDENCY_CONSUMPTION (PIPELINE_DEPENDENCY_ID, CONSUMPTION_ID);
+CREATE INDEX ix_consumption_task_dependency
+ON AUD_DEPENDENCY_CONSUMPTION (TASK_DEPENDENCY_ID, CONSUMPTION_ID);
 CREATE INDEX ix_consumption_run ON AUD_DEPENDENCY_CONSUMPTION (PIPELINE_RUN_ID);
 CREATE INDEX ix_consumption_upstream_run ON AUD_DEPENDENCY_CONSUMPTION (CONSUMED_PIPELINE_RUN_ID);
-CREATE INDEX ix_consumption_upstream_task ON AUD_DEPENDENCY_CONSUMPTION (CONSUMED_TASK_RUN_ID) WHERE CONSUMED_TASK_RUN_ID IS NOT NULL;
+CREATE INDEX ix_consumption_upstream_task
+ON AUD_DEPENDENCY_CONSUMPTION (CONSUMED_TASK_RUN_ID)
+WHERE CONSUMED_TASK_RUN_ID IS NOT NULL;
 CREATE INDEX ix_consumption_retention ON AUD_DEPENDENCY_CONSUMPTION (CONSUMED_AT);
 CREATE INDEX ix_consumed_task_retention ON AUD_DEPENDENCY_CONSUMPTION (CONSUMED_TASK_RUN_ID);
 CREATE INDEX ix_consumed_run_retention ON AUD_DEPENDENCY_CONSUMPTION (CONSUMED_PIPELINE_RUN_ID);
@@ -605,7 +846,10 @@ CREATE TABLE SCHEMA_MIGRATIONS (
     CONSTRAINT ck_schema_migrations_engine_scope CHECK (SOURCE='PROJECT' OR PROJECT_ID=1)
 );
 
-COMMENT ON TABLE SCHEMA_MIGRATIONS IS 'Every migration file applied: the packaged ENGINE stream and the team''s own PROJECT stream, each with the SHA-256 of the file as applied.';
+COMMENT
+ON TABLE SCHEMA_MIGRATIONS IS
+    'Every migration file applied: the packaged ENGINE stream and the team''s own PROJECT stream, each with the SHA-256 of the file as applied.'
+    ;
 
 -- Attempt history and the dependencies judged at admission.
 CREATE TABLE AUD_TASK_ATTEMPTS (
@@ -634,13 +878,22 @@ CREATE TABLE AUD_TASK_ATTEMPTS (
     TASK_LOG               VARCHAR,
     LOG_PATH               VARCHAR,
     REQUESTED_BY           VARCHAR DEFAULT current_setting('etl_craft.actor', true),
-    REQUESTED_BY_KIND      VARCHAR DEFAULT current_setting('etl_craft.actor_kind', true) CONSTRAINT ck_aud_task_attempts_requested_by_kind CHECK (REQUESTED_BY_KIND IN ('USER','SERVICE','SYSTEM','HUMAN','SCHEDULE','ORCHESTRATOR','WORKER')),
+    REQUESTED_BY_KIND      VARCHAR DEFAULT current_setting('etl_craft.actor_kind', true)
+        CONSTRAINT ck_aud_task_attempts_requested_by_kind
+        CHECK (REQUESTED_BY_KIND IN ('USER',
+            'SERVICE',
+            'SYSTEM',
+            'HUMAN',
+            'SCHEDULE',
+            'ORCHESTRATOR',
+            'WORKER')),
     NOT_BEFORE             TIMESTAMP,
     RETRYABLE              BOOLEAN NOT NULL DEFAULT TRUE CHECK (RETRYABLE IN (TRUE, FALSE)),
     REJECT_COUNT           BIGINT,
     WATERMARK_FROM         TEXT,
     WATERMARK_TO           TEXT,
-    FAILURE_CLASS          VARCHAR NOT NULL DEFAULT 'UNKNOWN' CHECK (FAILURE_CLASS IN ('TRANSIENT','PERMANENT','UNKNOWN')),
+    FAILURE_CLASS          VARCHAR NOT NULL DEFAULT 'UNKNOWN'
+        CHECK (FAILURE_CLASS IN ('TRANSIENT', 'PERMANENT', 'UNKNOWN')),
     FAILURE_SOURCE         VARCHAR,
     FAILURE_CODE           VARCHAR,
     FIRST_ERROR_SEQUENCE BIGINT,
@@ -659,9 +912,11 @@ CREATE TABLE AUD_TASK_ATTEMPTS (
     LAST_ERROR_FAILURE_CLASS VARCHAR,
     PEAK_RSS_BYTES         BIGINT,
     CPU_SECONDS            DOUBLE PRECISION,
-    RETRY_ON               VARCHAR CHECK (RETRY_ON IN ('NONE','TRANSIENT','TRANSIENT_AND_UNKNOWN','ANY')),
+    RETRY_ON               VARCHAR
+        CHECK (RETRY_ON IN ('NONE', 'TRANSIENT', 'TRANSIENT_AND_UNKNOWN', 'ANY')),
     POOL                   VARCHAR NOT NULL DEFAULT 'default',
-    SLOT_KIND              VARCHAR NOT NULL DEFAULT 'warehouse' CHECK (SLOT_KIND IN ('python','warehouse')),
+    SLOT_KIND              VARCHAR NOT NULL DEFAULT 'warehouse'
+        CHECK (SLOT_KIND IN ('python', 'warehouse')),
     PRIORITY               INTEGER NOT NULL DEFAULT 0,
     CANCEL_REQUESTED_AT    TIMESTAMPTZ,
     CANCEL_ACKNOWLEDGED_AT TIMESTAMPTZ,
@@ -675,19 +930,44 @@ CREATE TABLE AUD_TASK_ATTEMPTS (
     UPDATED_AT             TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     DUPLICATE_COUNT        BIGINT,
     AGENT_INSTANCE_ID      VARCHAR,
-    CONSTRAINT ck_attempt_status CHECK (STATUS IN ('QUEUED','CLAIMED','RUNNING','SUCCESS','FAILED','TIMED_OUT','CANCELLED','LOST','HANDED_OFF'))
+    CONSTRAINT ck_attempt_status
+        CHECK (STATUS IN ('QUEUED',
+            'CLAIMED',
+            'RUNNING',
+            'SUCCESS',
+            'FAILED',
+            'TIMED_OUT',
+            'CANCELLED',
+            'LOST',
+            'HANDED_OFF'))
 );
 
 CREATE UNIQUE INDEX ux_attempt_number ON AUD_TASK_ATTEMPTS (TASK_RUN_ID, ATTEMPT_NUMBER);
-CREATE UNIQUE INDEX ux_attempt_one_active ON AUD_TASK_ATTEMPTS (TASK_RUN_ID) WHERE STATUS IN ('QUEUED','CLAIMED','RUNNING');
+CREATE UNIQUE INDEX ux_attempt_one_active
+ON AUD_TASK_ATTEMPTS (TASK_RUN_ID)
+WHERE STATUS IN ('QUEUED', 'CLAIMED', 'RUNNING');
 CREATE INDEX ix_attempt_status_lease ON AUD_TASK_ATTEMPTS (STATUS, LEASE_EXPIRES_AT);
-CREATE INDEX ix_attempt_queue ON AUD_TASK_ATTEMPTS (POOL, SLOT_KIND, PRIORITY DESC, QUEUED_AT) WHERE STATUS = 'QUEUED';
-CREATE INDEX ix_attempt_live_host ON AUD_TASK_ATTEMPTS (HOST, SLOT_KIND) WHERE STATUS IN ('CLAIMED','RUNNING');
+CREATE INDEX ix_attempt_queue
+ON AUD_TASK_ATTEMPTS (POOL, SLOT_KIND, PRIORITY DESC, QUEUED_AT)
+WHERE STATUS = 'QUEUED';
+CREATE INDEX ix_attempt_live_host
+ON AUD_TASK_ATTEMPTS (HOST, SLOT_KIND)
+WHERE STATUS IN ('CLAIMED', 'RUNNING');
 CREATE INDEX ix_attempt_retention ON AUD_TASK_ATTEMPTS (ENDED_AT, ATTEMPT_ID);
-CREATE INDEX ix_attempt_log_pending ON AUD_TASK_ATTEMPTS (ATTEMPT_ID) WHERE LOG_PATH IS NULL AND LOG_REMOVED_AT IS NULL AND STATUS NOT IN ('QUEUED','CLAIMED','RUNNING');
-CREATE INDEX ix_project_health_queued_tasks ON AUD_TASK_ATTEMPTS (TASK_RUN_ID) WHERE STATUS='QUEUED';
-CREATE INDEX ix_attempt_ending_evidence ON AUD_TASK_ATTEMPTS (TASK_RUN_ID, ATTEMPT_ID) WHERE STARTED_AT IS NOT NULL AND STATUS IN ('SUCCESS','FAILED','TIMED_OUT','CANCELLED','LOST');
-CREATE INDEX ix_alert_lost_attempts ON AUD_TASK_ATTEMPTS(TASK_RUN_ID,ATTEMPT_ID) WHERE STATUS='LOST';
+CREATE INDEX ix_attempt_log_pending
+ON AUD_TASK_ATTEMPTS (ATTEMPT_ID)
+WHERE LOG_PATH IS NULL AND LOG_REMOVED_AT IS NULL AND STATUS NOT IN ('QUEUED',
+    'CLAIMED',
+    'RUNNING');
+CREATE INDEX ix_project_health_queued_tasks
+ON AUD_TASK_ATTEMPTS (TASK_RUN_ID)
+WHERE STATUS='QUEUED';
+CREATE INDEX ix_attempt_ending_evidence
+ON AUD_TASK_ATTEMPTS (TASK_RUN_ID, ATTEMPT_ID)
+WHERE STARTED_AT IS NOT NULL AND STATUS IN ('SUCCESS', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'LOST');
+CREATE INDEX ix_alert_lost_attempts
+ON AUD_TASK_ATTEMPTS(TASK_RUN_ID, ATTEMPT_ID)
+WHERE STATUS='LOST';
 
 -- Each dependency judged at admission, with the selected upstream revision and reason.
 CREATE TABLE AUD_GATE_DECISIONS (
@@ -705,7 +985,16 @@ CREATE TABLE AUD_GATE_DECISIONS (
     RESULT                   VARCHAR NOT NULL,
     REASON                   VARCHAR NOT NULL,
     DECIDED_AT               TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT ck_gate_one_dependency CHECK ( (PIPELINE_DEPENDENCY_ID IS NOT NULL AND TASK_DEPENDENCY_ID IS NULL AND CONDITION_TEXT IS NULL) OR (PIPELINE_DEPENDENCY_ID IS NULL AND TASK_DEPENDENCY_ID IS NOT NULL AND CONDITION_TEXT IS NULL) OR (PIPELINE_DEPENDENCY_ID IS NULL AND TASK_DEPENDENCY_ID IS NULL AND CONDITION_TEXT IS NOT NULL) ),
+    CONSTRAINT ck_gate_one_dependency
+        CHECK ( (PIPELINE_DEPENDENCY_ID IS NOT NULL
+            AND TASK_DEPENDENCY_ID IS NULL
+            AND CONDITION_TEXT IS NULL)
+            OR (PIPELINE_DEPENDENCY_ID IS NULL
+                AND TASK_DEPENDENCY_ID IS NOT NULL
+                AND CONDITION_TEXT IS NULL)
+            OR (PIPELINE_DEPENDENCY_ID IS NULL
+                AND TASK_DEPENDENCY_ID IS NULL
+                AND CONDITION_TEXT IS NOT NULL) ),
     CONSTRAINT ck_gate_result CHECK (RESULT IN ('SATISFIED','UNSATISFIED','BYPASSED'))
 );
 
@@ -730,17 +1019,33 @@ CREATE TABLE AUD_ACTIONS (
     OUTCOME         VARCHAR NOT NULL,
     EXIT_CODE       INT,
     PROJECT_ID      BIGINT REFERENCES CFG_PROJECTS(PROJECT_ID),
-    CONSTRAINT ck_actions_actor_kind CHECK (ACTOR_KIND IN ('USER','SERVICE','SYSTEM','HUMAN','SCHEDULE','ORCHESTRATOR','WORKER'))
+    CONSTRAINT ck_actions_actor_kind
+        CHECK (ACTOR_KIND IN ('USER',
+            'SERVICE',
+            'SYSTEM',
+            'HUMAN',
+            'SCHEDULE',
+            'ORCHESTRATOR',
+            'WORKER'))
 );
 
 CREATE INDEX ix_actions_pipeline ON AUD_ACTIONS (PIPELINE_ID, STARTED_AT);
-CREATE INDEX ix_actions_docs_requested ON AUD_ACTIONS (ACTION_ID DESC) WHERE COMMAND = 'generate-docs' AND OUTCOME = 'REQUESTED';
-CREATE INDEX ix_agent_ending_receipt ON AUD_ACTIONS ((ARGUMENTS::jsonb->>'attempt_id')) WHERE COMMAND='agent report' AND ARGUMENTS::jsonb->>'operation'='END';
+CREATE INDEX ix_actions_docs_requested
+ON AUD_ACTIONS (ACTION_ID DESC)
+WHERE COMMAND = 'generate-docs' AND OUTCOME = 'REQUESTED';
+CREATE INDEX ix_agent_ending_receipt
+ON AUD_ACTIONS ((ARGUMENTS::jsonb->>'attempt_id'))
+WHERE COMMAND='agent report' AND ARGUMENTS::jsonb->>'operation'='END';
 CREATE INDEX ix_actions_run_retention ON AUD_ACTIONS (PIPELINE_RUN_ID);
-CREATE INDEX ix_actions_catalog_success ON AUD_ACTIONS (PROJECT_ID,ACTION_ID DESC) WHERE COMMAND='generate-docs' AND OUTCOME='SUCCESS';
-CREATE INDEX ix_actions_signin_success ON AUD_ACTIONS (ACTOR,ACTION_ID DESC) WHERE COMMAND='login' AND OUTCOME='SUCCESS';
+CREATE INDEX ix_actions_catalog_success
+ON AUD_ACTIONS (PROJECT_ID, ACTION_ID DESC)
+WHERE COMMAND='generate-docs' AND OUTCOME='SUCCESS';
+CREATE INDEX ix_actions_signin_success
+ON AUD_ACTIONS (ACTOR, ACTION_ID DESC)
+WHERE COMMAND='login' AND OUTCOME='SUCCESS';
 
--- Every version of a CFG_PIPELINES row, valid from VALID_FROM until VALID_TO (the far future while it
+-- Every version of a CFG_PIPELINES row, valid from VALID_FROM until VALID_TO (the far future while
+-- it
 -- is the current one, CURRENT_FLAG 'Y'): its values after each insert and update, and its
 -- values when deleted, with who changed it and the project migration that did.
 CREATE TABLE AUD_CFG_PIPELINES_HISTORY (
@@ -781,16 +1086,24 @@ CREATE TABLE AUD_CFG_PIPELINES_HISTORY (
     NON_BUSINESS_DAY       VARCHAR(17),
     STEWARDABLE_FLAG       VARCHAR(1) DEFAULT 'N',
     AUTO_RESTART_CONDITION VARCHAR DEFAULT 'SCHEDULE',
-    CONSTRAINT ck_aud_cfg_pipelines_history_operation CHECK (OPERATION IN ('INSERT','UPDATE','DELETE')),
+    CONSTRAINT ck_aud_cfg_pipelines_history_operation
+        CHECK (OPERATION IN ('INSERT', 'UPDATE', 'DELETE')),
     CONSTRAINT ck_aud_cfg_pipelines_history_current CHECK (CURRENT_FLAG IN ('Y','N'))
 );
 
 CREATE INDEX ix_aud_cfg_pipelines_history_row ON AUD_CFG_PIPELINES_HISTORY (PIPELINE_ID, CHANGE_ID);
-CREATE INDEX ix_aud_cfg_pipelines_history_current ON AUD_CFG_PIPELINES_HISTORY (PIPELINE_ID) WHERE CURRENT_FLAG = 'Y';
-CREATE INDEX ix_sql_edits_pipelines ON AUD_CFG_PIPELINES_HISTORY(PIPELINE_ID) WHERE substr(ACTOR,1,4)='sql:';
-CREATE INDEX ix_pipeline_rename_history ON AUD_CFG_PIPELINES_HISTORY (PROJECT_ID,PIPELINE_ID,CHANGE_ID) WHERE MIGRATION='rename';
+CREATE INDEX ix_aud_cfg_pipelines_history_current
+ON AUD_CFG_PIPELINES_HISTORY (PIPELINE_ID)
+WHERE CURRENT_FLAG = 'Y';
+CREATE INDEX ix_sql_edits_pipelines
+ON AUD_CFG_PIPELINES_HISTORY(PIPELINE_ID)
+WHERE substr(ACTOR, 1, 4)='sql:';
+CREATE INDEX ix_pipeline_rename_history
+ON AUD_CFG_PIPELINES_HISTORY (PROJECT_ID, PIPELINE_ID, CHANGE_ID)
+WHERE MIGRATION='rename';
 
--- Every version of a CFG_PIPELINE_DEPENDENCY row, valid from VALID_FROM until VALID_TO (the far future while it
+-- Every version of a CFG_PIPELINE_DEPENDENCY row, valid from VALID_FROM until VALID_TO (the far
+-- future while it
 -- is the current one, CURRENT_FLAG 'Y'): its values after each insert and update, and its
 -- values when deleted, with who changed it and the project migration that did.
 CREATE TABLE AUD_CFG_PIPELINE_DEPENDENCY_HISTORY (
@@ -811,12 +1124,16 @@ CREATE TABLE AUD_CFG_PIPELINE_DEPENDENCY_HISTORY (
     UPDATED_BY             VARCHAR,
     UPDATED_DATE           TIMESTAMPTZ,
     UPDATED_AT             TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT ck_aud_cfg_pipeline_dependency_history_operation CHECK (OPERATION IN ('INSERT','UPDATE','DELETE')),
+    CONSTRAINT ck_aud_cfg_pipeline_dependency_history_operation
+        CHECK (OPERATION IN ('INSERT', 'UPDATE', 'DELETE')),
     CONSTRAINT ck_aud_cfg_pipeline_dependency_history_current CHECK (CURRENT_FLAG IN ('Y','N'))
 );
 
-CREATE INDEX ix_aud_cfg_pipeline_dependency_history_row ON AUD_CFG_PIPELINE_DEPENDENCY_HISTORY (PIPELINE_DEPENDENCY_ID, CHANGE_ID);
-CREATE INDEX ix_aud_cfg_pipeline_dependency_history_current ON AUD_CFG_PIPELINE_DEPENDENCY_HISTORY (PIPELINE_DEPENDENCY_ID) WHERE CURRENT_FLAG = 'Y';
+CREATE INDEX ix_aud_cfg_pipeline_dependency_history_row
+ON AUD_CFG_PIPELINE_DEPENDENCY_HISTORY (PIPELINE_DEPENDENCY_ID, CHANGE_ID);
+CREATE INDEX ix_aud_cfg_pipeline_dependency_history_current
+ON AUD_CFG_PIPELINE_DEPENDENCY_HISTORY (PIPELINE_DEPENDENCY_ID)
+WHERE CURRENT_FLAG = 'Y';
 
 -- Every version of a CFG_TASKS row, valid from VALID_FROM until VALID_TO (the far future while it
 -- is the current one, CURRENT_FLAG 'Y'): its values after each insert and update, and its
@@ -849,11 +1166,18 @@ CREATE TABLE AUD_CFG_TASKS_HISTORY (
 );
 
 CREATE INDEX ix_aud_cfg_tasks_history_row ON AUD_CFG_TASKS_HISTORY (TASK_ID, CHANGE_ID);
-CREATE INDEX ix_aud_cfg_tasks_history_current ON AUD_CFG_TASKS_HISTORY (TASK_ID) WHERE CURRENT_FLAG = 'Y';
-CREATE INDEX ix_sql_edits_tasks ON AUD_CFG_TASKS_HISTORY(PIPELINE_ID) WHERE substr(ACTOR,1,4)='sql:';
-CREATE INDEX ix_task_rename_history ON AUD_CFG_TASKS_HISTORY (PIPELINE_ID,TASK_ID,CHANGE_ID) WHERE MIGRATION='rename';
+CREATE INDEX ix_aud_cfg_tasks_history_current
+ON AUD_CFG_TASKS_HISTORY (TASK_ID)
+WHERE CURRENT_FLAG = 'Y';
+CREATE INDEX ix_sql_edits_tasks
+ON AUD_CFG_TASKS_HISTORY(PIPELINE_ID)
+WHERE substr(ACTOR, 1, 4)='sql:';
+CREATE INDEX ix_task_rename_history
+ON AUD_CFG_TASKS_HISTORY (PIPELINE_ID, TASK_ID, CHANGE_ID)
+WHERE MIGRATION='rename';
 
--- Every version of a CFG_TASK_DEPENDENCY row, valid from VALID_FROM until VALID_TO (the far future while it
+-- Every version of a CFG_TASK_DEPENDENCY row, valid from VALID_FROM until VALID_TO (the far future
+-- while it
 -- is the current one, CURRENT_FLAG 'Y'): its values after each insert and update, and its
 -- values when deleted, with who changed it and the project migration that did.
 CREATE TABLE AUD_CFG_TASK_DEPENDENCY_HISTORY (
@@ -876,15 +1200,22 @@ CREATE TABLE AUD_CFG_TASK_DEPENDENCY_HISTORY (
     UPDATED_BY             VARCHAR,
     UPDATED_DATE           TIMESTAMPTZ,
     UPDATED_AT             TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT ck_aud_cfg_task_dependency_history_operation CHECK (OPERATION IN ('INSERT','UPDATE','DELETE')),
+    CONSTRAINT ck_aud_cfg_task_dependency_history_operation
+        CHECK (OPERATION IN ('INSERT', 'UPDATE', 'DELETE')),
     CONSTRAINT ck_aud_cfg_task_dependency_history_current CHECK (CURRENT_FLAG IN ('Y','N'))
 );
 
-CREATE INDEX ix_aud_cfg_task_dependency_history_row ON AUD_CFG_TASK_DEPENDENCY_HISTORY (TASK_DEPENDENCY_ID, CHANGE_ID);
-CREATE INDEX ix_aud_cfg_task_dependency_history_current ON AUD_CFG_TASK_DEPENDENCY_HISTORY (TASK_DEPENDENCY_ID) WHERE CURRENT_FLAG = 'Y';
-CREATE INDEX ix_sql_edits_task_dependency ON AUD_CFG_TASK_DEPENDENCY_HISTORY(PIPELINE_ID) WHERE substr(ACTOR,1,4)='sql:';
+CREATE INDEX ix_aud_cfg_task_dependency_history_row
+ON AUD_CFG_TASK_DEPENDENCY_HISTORY (TASK_DEPENDENCY_ID, CHANGE_ID);
+CREATE INDEX ix_aud_cfg_task_dependency_history_current
+ON AUD_CFG_TASK_DEPENDENCY_HISTORY (TASK_DEPENDENCY_ID)
+WHERE CURRENT_FLAG = 'Y';
+CREATE INDEX ix_sql_edits_task_dependency
+ON AUD_CFG_TASK_DEPENDENCY_HISTORY(PIPELINE_ID)
+WHERE substr(ACTOR, 1, 4)='sql:';
 
--- Every version of a CFG_TASK_PARAMETERS row, valid from VALID_FROM until VALID_TO (the far future while it
+-- Every version of a CFG_TASK_PARAMETERS row, valid from VALID_FROM until VALID_TO (the far future
+-- while it
 -- is the current one, CURRENT_FLAG 'Y'): its values after each insert and update, and its
 -- values when deleted, with who changed it and the project migration that did.
 CREATE TABLE AUD_CFG_TASK_PARAMETERS_HISTORY (
@@ -906,15 +1237,22 @@ CREATE TABLE AUD_CFG_TASK_PARAMETERS_HISTORY (
     UPDATED_BY        VARCHAR,
     UPDATED_DATE      TIMESTAMPTZ,
     UPDATED_AT        TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT ck_aud_cfg_task_parameters_history_operation CHECK (OPERATION IN ('INSERT','UPDATE','DELETE')),
+    CONSTRAINT ck_aud_cfg_task_parameters_history_operation
+        CHECK (OPERATION IN ('INSERT', 'UPDATE', 'DELETE')),
     CONSTRAINT ck_aud_cfg_task_parameters_history_current CHECK (CURRENT_FLAG IN ('Y','N'))
 );
 
-CREATE INDEX ix_aud_cfg_task_parameters_history_row ON AUD_CFG_TASK_PARAMETERS_HISTORY (TASK_PARAMETER_ID, CHANGE_ID);
-CREATE INDEX ix_aud_cfg_task_parameters_history_current ON AUD_CFG_TASK_PARAMETERS_HISTORY (TASK_PARAMETER_ID) WHERE CURRENT_FLAG = 'Y';
-CREATE INDEX ix_sql_edits_task_parameters ON AUD_CFG_TASK_PARAMETERS_HISTORY(TASK_ID) WHERE substr(ACTOR,1,4)='sql:';
+CREATE INDEX ix_aud_cfg_task_parameters_history_row
+ON AUD_CFG_TASK_PARAMETERS_HISTORY (TASK_PARAMETER_ID, CHANGE_ID);
+CREATE INDEX ix_aud_cfg_task_parameters_history_current
+ON AUD_CFG_TASK_PARAMETERS_HISTORY (TASK_PARAMETER_ID)
+WHERE CURRENT_FLAG = 'Y';
+CREATE INDEX ix_sql_edits_task_parameters
+ON AUD_CFG_TASK_PARAMETERS_HISTORY(TASK_ID)
+WHERE substr(ACTOR, 1, 4)='sql:';
 
--- Every version of a CFG_BUSINESS_RULES row, valid from VALID_FROM until VALID_TO (the far future while it
+-- Every version of a CFG_BUSINESS_RULES row, valid from VALID_FROM until VALID_TO (the far future
+-- while it
 -- is the current one, CURRENT_FLAG 'Y'): its values after each insert and update, and its
 -- values when deleted, with who changed it and the project migration that did.
 CREATE TABLE AUD_CFG_BUSINESS_RULES_HISTORY (
@@ -943,25 +1281,34 @@ CREATE TABLE AUD_CFG_BUSINESS_RULES_HISTORY (
     TARGET_TABLE_ID          BIGINT,
     UPDATED_AT               TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     BUSINESS_RULE_LEVEL      VARCHAR(8) DEFAULT 'ROW',
-    CONSTRAINT ck_aud_cfg_business_rules_history_operation CHECK (OPERATION IN ('INSERT','UPDATE','DELETE')),
+    CONSTRAINT ck_aud_cfg_business_rules_history_operation
+        CHECK (OPERATION IN ('INSERT', 'UPDATE', 'DELETE')),
     CONSTRAINT ck_aud_cfg_business_rules_history_current CHECK (CURRENT_FLAG IN ('Y','N'))
 );
 
-CREATE INDEX ix_aud_cfg_business_rules_history_row ON AUD_CFG_BUSINESS_RULES_HISTORY (BUSINESS_RULE_ID, CHANGE_ID);
-CREATE INDEX ix_aud_cfg_business_rules_history_current ON AUD_CFG_BUSINESS_RULES_HISTORY (BUSINESS_RULE_ID) WHERE CURRENT_FLAG = 'Y';
-CREATE INDEX ix_sql_edits_business_rules ON AUD_CFG_BUSINESS_RULES_HISTORY(PIPELINE_ID) WHERE substr(ACTOR,1,4)='sql:';
+CREATE INDEX ix_aud_cfg_business_rules_history_row
+ON AUD_CFG_BUSINESS_RULES_HISTORY (BUSINESS_RULE_ID, CHANGE_ID);
+CREATE INDEX ix_aud_cfg_business_rules_history_current
+ON AUD_CFG_BUSINESS_RULES_HISTORY (BUSINESS_RULE_ID)
+WHERE CURRENT_FLAG = 'Y';
+CREATE INDEX ix_sql_edits_business_rules
+ON AUD_CFG_BUSINESS_RULES_HISTORY(PIPELINE_ID)
+WHERE substr(ACTOR, 1, 4)='sql:';
 
 -- Highest reserved computed ROW_ID for a warehouse target.
 -- The canonical hash version published after a target warehouse update commits.
 CREATE TABLE AUD_TARGET_HASH_VERSION (
-    HASH_VERSION        INTEGER NOT NULL CONSTRAINT ck_target_hash_version CHECK (HASH_VERSION IN (1,2)),
+    HASH_VERSION        INTEGER NOT NULL
+        CONSTRAINT ck_target_hash_version
+        CHECK (HASH_VERSION IN (1, 2)),
     RECOMPUTED_AT       TIMESTAMPTZ NOT NULL,
     TARGET_CATALOG_NAME VARCHAR NOT NULL,
     TARGET_SCHEMA_NAME  VARCHAR NOT NULL,
     TARGET_TABLE_NAME   VARCHAR NOT NULL,
     PROJECT_ID          BIGINT NOT NULL REFERENCES CFG_PROJECTS(PROJECT_ID) DEFAULT 1,
     UPDATED_AT          TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT pk_target_hash_version PRIMARY KEY (PROJECT_ID,TARGET_CATALOG_NAME,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME)
+    CONSTRAINT pk_target_hash_version
+        PRIMARY KEY (PROJECT_ID, TARGET_CATALOG_NAME, TARGET_SCHEMA_NAME, TARGET_TABLE_NAME)
 );
 
 -- The statement that made each CREATE_VIEW target, published after the warehouse committed it.
@@ -973,7 +1320,8 @@ CREATE TABLE AUD_TARGET_VIEW_STATEMENT (
     TARGET_TABLE_NAME   VARCHAR NOT NULL,
     PROJECT_ID          BIGINT NOT NULL REFERENCES CFG_PROJECTS(PROJECT_ID) DEFAULT 1,
     UPDATED_AT          TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT pk_target_view_statement PRIMARY KEY (PROJECT_ID,TARGET_CATALOG_NAME,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME)
+    CONSTRAINT pk_target_view_statement
+        PRIMARY KEY (PROJECT_ID, TARGET_CATALOG_NAME, TARGET_SCHEMA_NAME, TARGET_TABLE_NAME)
 );
 
 -- Controller process history; the session lock is the source of leadership.
@@ -993,10 +1341,14 @@ CREATE TABLE AUD_CONTROLLERS (
     ALLOWED_AUTO_RESTARTS VARCHAR NOT NULL DEFAULT 'SCHEDULE|ALWAYS'
 );
 
-COMMENT ON TABLE AUD_CONTROLLERS IS 'Controller process history; the session lock owns leadership and unclosed history does not block a replacement.';
+COMMENT
+ON TABLE AUD_CONTROLLERS IS
+    'Controller process history; the session lock owns leadership and unclosed history does not block a replacement.'
+    ;
 CREATE INDEX ix_controller_unclosed ON AUD_CONTROLLERS (CONTROLLER_ID) WHERE STOPPED_AT IS NULL;
 
--- Durable gate polling budget; TASK_ID is NULL for pipeline admission and NEXT_CHECK_AT is NULL when settled.
+-- Durable gate polling budget; TASK_ID is NULL for pipeline admission and NEXT_CHECK_AT is NULL
+-- when settled.
 CREATE TABLE AUD_GATE_WAITS (
     PIPELINE_RUN_ID    BIGINT NOT NULL REFERENCES AUD_PIPELINES_RUN_LOG(PIPELINE_RUN_ID),
     TASK_ID            BIGINT REFERENCES CFG_TASKS(TASK_ID),
@@ -1004,25 +1356,35 @@ CREATE TABLE AUD_GATE_WAITS (
     NEXT_CHECK_AT      TIMESTAMPTZ,
     LOOKS              INT NOT NULL,
     WAIT_UNTIL         TIMESTAMPTZ,
-    WAIT_KIND          VARCHAR NOT NULL DEFAULT 'DEPENDENCY' CHECK (WAIT_KIND IN ('DEPENDENCY','EVENT','PIPELINE_RUN')),
+    WAIT_KIND          VARCHAR NOT NULL DEFAULT 'DEPENDENCY'
+        CHECK (WAIT_KIND IN ('DEPENDENCY', 'EVENT', 'PIPELINE_RUN')),
     EVENT_OBSERVATIONS TEXT,
     UPDATED_AT         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT ck_gate_wait_deadline CHECK (WAIT_KIND IN ('EVENT','PIPELINE_RUN') OR WAIT_UNTIL IS NOT NULL),
+    CONSTRAINT ck_gate_wait_deadline
+        CHECK (WAIT_KIND IN ('EVENT', 'PIPELINE_RUN') OR WAIT_UNTIL IS NOT NULL),
     CONSTRAINT ck_gate_wait_task CHECK (TASK_ID IS NULL OR TASK_ID > 0),
     CONSTRAINT ck_gate_wait_looks CHECK (LOOKS >= 0 AND LOOKS <= 30)
 );
 
-CREATE UNIQUE INDEX ux_gate_wait ON AUD_GATE_WAITS (PIPELINE_RUN_ID, COALESCE(TASK_ID,0), WAIT_KIND);
-CREATE INDEX ix_trigger_wait_active ON AUD_GATE_WAITS (PIPELINE_RUN_ID, TASK_ID) WHERE WAIT_KIND='PIPELINE_RUN' AND NEXT_CHECK_AT IS NOT NULL;
+CREATE UNIQUE INDEX ux_gate_wait
+ON AUD_GATE_WAITS (PIPELINE_RUN_ID, COALESCE(TASK_ID, 0), WAIT_KIND);
+CREATE INDEX ix_trigger_wait_active
+ON AUD_GATE_WAITS (PIPELINE_RUN_ID, TASK_ID)
+WHERE WAIT_KIND='PIPELINE_RUN' AND NEXT_CHECK_AT IS NOT NULL;
 CREATE INDEX ix_metrics_gates ON AUD_GATE_WAITS (PIPELINE_RUN_ID) WHERE NEXT_CHECK_AT IS NOT NULL;
-CREATE INDEX ix_alert_gate_waits ON AUD_GATE_WAITS(PIPELINE_RUN_ID,FIRST_CHECK_AT) WHERE NEXT_CHECK_AT IS NOT NULL;
+CREATE INDEX ix_alert_gate_waits
+ON AUD_GATE_WAITS(PIPELINE_RUN_ID, FIRST_CHECK_AT)
+WHERE NEXT_CHECK_AT IS NOT NULL;
 
--- Deployment identities, current roles and user credentials; accounts are retired rather than deleted.
+-- Deployment identities, current roles and user credentials; accounts are retired rather than
+-- deleted.
 CREATE TABLE CFG_ACCOUNTS (
     ACCOUNT_ID           BIGSERIAL PRIMARY KEY,
-    ACCOUNT_NAME         VARCHAR(128) NOT NULL UNIQUE CHECK (length(trim(ACCOUNT_NAME)) BETWEEN 1 AND 128),
+    ACCOUNT_NAME         VARCHAR(128) NOT NULL UNIQUE
+        CHECK (length(trim(ACCOUNT_NAME)) BETWEEN 1 AND 128),
     ACCOUNT_KIND         VARCHAR(16) NOT NULL CHECK (ACCOUNT_KIND IN ('USER','SERVICE')),
-    ROLE                 VARCHAR(16) NOT NULL CHECK (ROLE IN ('viewer','operator','developer','admin')),
+    ROLE                 VARCHAR(16) NOT NULL
+        CHECK (ROLE IN ('viewer', 'operator', 'developer', 'admin')),
     EMAIL                VARCHAR(320),
     PASSWORD_HASH        TEXT,
     OIDC_SUBJECT         TEXT UNIQUE,
@@ -1061,12 +1423,16 @@ CREATE TABLE CFG_API_TOKENS (
     ATTEMPT_ID       BIGINT REFERENCES AUD_TASK_ATTEMPTS(ATTEMPT_ID) ON DELETE CASCADE,
     LAST_USED_AT     TIMESTAMPTZ,
     CONSTRAINT ck_api_token_refresh CHECK (REFRESH_TOKEN_ID IS NULL OR TOKEN_KIND='ACCESS'),
-    CONSTRAINT ck_api_token_kind CHECK (TOKEN_KIND IN ('SERVICE','ACCESS','REFRESH','AGENT','ATTEMPT')),
+    CONSTRAINT ck_api_token_kind
+        CHECK (TOKEN_KIND IN ('SERVICE', 'ACCESS', 'REFRESH', 'AGENT', 'ATTEMPT')),
     CONSTRAINT ck_api_token_attempt CHECK ((TOKEN_KIND='ATTEMPT') = (ATTEMPT_ID IS NOT NULL)),
     CONSTRAINT ck_api_token_pool CHECK (POOL IS NULL OR TOKEN_KIND='AGENT')
 );
 
-COMMENT ON TABLE CFG_API_TOKENS IS 'Opaque API credentials: SHA-256 hashes, account ownership and expiry; token values are never stored or cloned.';
+COMMENT
+ON TABLE CFG_API_TOKENS IS
+    'Opaque API credentials: SHA-256 hashes, account ownership and expiry; token values are never stored or cloned.'
+    ;
 
 -- Immutable triggering evidence for one successful event task run.
 CREATE TABLE AUD_TASK_EVENTS (
@@ -1093,11 +1459,14 @@ CREATE TABLE AUD_EVENT_FILE_DECISIONS (
     STATUS                 VARCHAR(8) NOT NULL CHECK (STATUS IN ('ACCEPTED','REFUSED')),
     REASON                 TEXT,
     DECIDED_AT             TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT fk_event_file_decision_file FOREIGN KEY (TASK_ID, FILE_PATH) REFERENCES AUD_EVENT_FILES(TASK_ID, FILE_PATH),
+    CONSTRAINT fk_event_file_decision_file
+        FOREIGN KEY (TASK_ID, FILE_PATH)
+        REFERENCES AUD_EVENT_FILES(TASK_ID, FILE_PATH),
     CONSTRAINT ck_event_file_decision_reason CHECK ((STATUS = 'REFUSED') = (REASON IS NOT NULL))
 );
 
-CREATE INDEX ix_event_file_decisions_file ON AUD_EVENT_FILE_DECISIONS (TASK_ID, FILE_PATH, DECISION_ID);
+CREATE INDEX ix_event_file_decisions_file
+ON AUD_EVENT_FILE_DECISIONS (TASK_ID, FILE_PATH, DECISION_ID);
 CREATE INDEX ix_event_file_decisions_run ON AUD_EVENT_FILE_DECISIONS (VALIDATION_TASK_RUN_ID);
 
 -- Declared columns of project object contracts, with stable identities across retirement.
@@ -1122,7 +1491,9 @@ CREATE TABLE CFG_COLUMNS (
 );
 
 CREATE UNIQUE INDEX ux_columns_identity ON CFG_COLUMNS (TABLE_ID, lower(COLUMN_NAME));
-CREATE UNIQUE INDEX ux_columns_position_active ON CFG_COLUMNS (TABLE_ID, COLUMN_POSITION) WHERE ACTIVE_FLAG = 'Y';
+CREATE UNIQUE INDEX ux_columns_position_active
+ON CFG_COLUMNS (TABLE_ID, COLUMN_POSITION)
+WHERE ACTIVE_FLAG = 'Y';
 
 -- Immutable versions of the CFG_TABLES contract.
 CREATE TABLE AUD_CFG_TABLES_HISTORY (
@@ -1152,7 +1523,9 @@ CREATE TABLE AUD_CFG_TABLES_HISTORY (
     UPDATED_AT              TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX ix_sql_edits_tables ON AUD_CFG_TABLES_HISTORY(PROJECT_ID) WHERE substr(ACTOR,1,4)='sql:';
+CREATE INDEX ix_sql_edits_tables
+ON AUD_CFG_TABLES_HISTORY(PROJECT_ID)
+WHERE substr(ACTOR, 1, 4)='sql:';
 
 -- Immutable versions of the CFG_COLUMNS contract.
 CREATE TABLE AUD_CFG_COLUMNS_HISTORY (
@@ -1179,7 +1552,9 @@ CREATE TABLE AUD_CFG_COLUMNS_HISTORY (
     UPDATED_AT      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX ix_sql_edits_columns ON AUD_CFG_COLUMNS_HISTORY(TABLE_ID) WHERE substr(ACTOR,1,4)='sql:';
+CREATE INDEX ix_sql_edits_columns
+ON AUD_CFG_COLUMNS_HISTORY(TABLE_ID)
+WHERE substr(ACTOR, 1, 4)='sql:';
 
 -- Account history excludes password hashes.
 CREATE TABLE AUD_CFG_ACCOUNTS_HISTORY (
@@ -1224,7 +1599,8 @@ CREATE TABLE AUD_CONTROL_REQUESTS (
     PIPELINE_RUN_ID   BIGINT NOT NULL REFERENCES AUD_PIPELINES_RUN_LOG(PIPELINE_RUN_ID),
     TASK_ID           BIGINT REFERENCES CFG_TASKS(TASK_ID),
     ACTION            VARCHAR(16) NOT NULL,
-    STATUS            VARCHAR(16) NOT NULL CHECK (STATUS IN ('REQUESTED','ACKNOWLEDGED','COMPLETED')),
+    STATUS            VARCHAR(16) NOT NULL
+        CHECK (STATUS IN ('REQUESTED', 'ACKNOWLEDGED', 'COMPLETED')),
     ATTEMPT_IDS       TEXT NOT NULL,
     REQUESTED_BY      VARCHAR(128) NOT NULL,
     REQUESTED_BY_KIND VARCHAR(8) NOT NULL CHECK (REQUESTED_BY_KIND IN ('USER','SERVICE','SYSTEM')),
@@ -1238,7 +1614,9 @@ CREATE TABLE AUD_CONTROL_REQUESTS (
 );
 
 CREATE INDEX ix_control_scope ON AUD_CONTROL_REQUESTS (PIPELINE_RUN_ID, TASK_ID, CONTROL_ID);
-CREATE INDEX ix_control_pending ON AUD_CONTROL_REQUESTS (PIPELINE_RUN_ID) WHERE STATUS <> 'COMPLETED';
+CREATE INDEX ix_control_pending
+ON AUD_CONTROL_REQUESTS (PIPELINE_RUN_ID)
+WHERE STATUS <> 'COMPLETED';
 
 -- Administrator-managed permission group identities; inactive names stay reserved.
 CREATE TABLE CFG_GROUPS (
@@ -1321,7 +1699,9 @@ CREATE TABLE AUD_RESOURCE_LOCKS (
     UPDATED_AT       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX ix_resource_locks_attempt ON AUD_RESOURCE_LOCKS (ATTEMPT_ID) WHERE ATTEMPT_ID IS NOT NULL;
+CREATE INDEX ix_resource_locks_attempt
+ON AUD_RESOURCE_LOCKS (ATTEMPT_ID)
+WHERE ATTEMPT_ID IS NOT NULL;
 
 -- Registry identities are derived from agent tokens, never supplied by a request.
 CREATE TABLE AUD_AGENTS (
@@ -1337,12 +1717,14 @@ CREATE TABLE AUD_AGENTS (
     RESOURCE_REPORT    TEXT NOT NULL,
     CPU_CAPACITY       REAL NOT NULL DEFAULT 0 CHECK (CPU_CAPACITY >= 0),
     MEMORY_CAPACITY_MB BIGINT NOT NULL DEFAULT 0 CHECK (MEMORY_CAPACITY_MB >= 0),
-    CAPACITY_SOURCE    VARCHAR NOT NULL DEFAULT 'MEASURED' CHECK (CAPACITY_SOURCE IN ('MEASURED','DECLARED')),
+    CAPACITY_SOURCE    VARCHAR NOT NULL DEFAULT 'MEASURED'
+        CHECK (CAPACITY_SOURCE IN ('MEASURED', 'DECLARED')),
     UPDATED_AT         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INSTANCE_ID        VARCHAR
 );
 
-CREATE INDEX ix_agents_placement ON AUD_AGENTS (POOL, STATUS, MEMORY_CAPACITY_MB DESC, CPU_CAPACITY DESC, HEARTBEAT_AT);
+CREATE INDEX ix_agents_placement
+ON AUD_AGENTS (POOL, STATUS, MEMORY_CAPACITY_MB DESC, CPU_CAPACITY DESC, HEARTBEAT_AT);
 CREATE INDEX ix_agents_status ON AUD_AGENTS (STATUS,AGENT_ID);
 CREATE INDEX ix_agent_owner_identity ON AUD_AGENTS ((CAST(AGENT_ID AS varchar)));
 
@@ -1358,7 +1740,9 @@ CREATE TABLE AUD_AGENT_COMMANDS (
     UPDATED_AT      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX ix_agent_commands_pending ON AUD_AGENT_COMMANDS (AGENT_ID, COMMAND_ID) WHERE ACKNOWLEDGED_AT IS NULL;
+CREATE INDEX ix_agent_commands_pending
+ON AUD_AGENT_COMMANDS (AGENT_ID, COMMAND_ID)
+WHERE ACKNOWLEDGED_AT IS NULL;
 
 -- Shared live logs are readable from every API copy before external log storage is configured.
 CREATE TABLE AUD_ATTEMPT_LOG_CHUNKS (
@@ -1403,7 +1787,9 @@ CREATE TABLE AUD_CFG_POOLS_HISTORY (
 );
 
 CREATE INDEX ix_aud_cfg_pools_history_row ON AUD_CFG_POOLS_HISTORY (POOL_NAME, CHANGE_ID);
-CREATE INDEX ix_aud_cfg_pools_history_current ON AUD_CFG_POOLS_HISTORY (POOL_NAME) WHERE CURRENT_FLAG='Y';
+CREATE INDEX ix_aud_cfg_pools_history_current
+ON AUD_CFG_POOLS_HISTORY (POOL_NAME)
+WHERE CURRENT_FLAG='Y';
 
 -- Immutable item starts, results and operator decisions, scoped to an exact task run.
 CREATE TABLE AUD_TASK_ITEMS (
@@ -1413,14 +1799,23 @@ CREATE TABLE AUD_TASK_ITEMS (
     ATTEMPT_ID          BIGINT NOT NULL REFERENCES AUD_TASK_ATTEMPTS(ATTEMPT_ID),
     ITEM_KEY            VARCHAR(512) NOT NULL CHECK (length(ITEM_KEY) BETWEEN 1 AND 512),
     ITEM_ATTEMPT_NUMBER INTEGER NOT NULL CHECK (ITEM_ATTEMPT_NUMBER >= 0),
-    STATUS              VARCHAR(24) NOT NULL CHECK (STATUS IN ('QUEUED','RUNNING','SUCCESS','FAILED','SKIPPED','CANCEL_REQUESTED','CANCELLED')),
+    STATUS              VARCHAR(24) NOT NULL
+        CHECK (STATUS IN ('QUEUED',
+            'RUNNING',
+            'SUCCESS',
+            'FAILED',
+            'SKIPPED',
+            'CANCEL_REQUESTED',
+            'CANCELLED')),
     STARTED_AT          TIMESTAMPTZ,
     ENDED_AT            TIMESTAMPTZ,
     ROW_COUNT           BIGINT CHECK (ROW_COUNT >= 0),
     ERROR_MESSAGE       VARCHAR,
     CREATED_BY          VARCHAR NOT NULL,
     CREATED_AT          TIMESTAMPTZ NOT NULL,
-    OFFSET_POSITION     BIGINT CHECK (OFFSET_POSITION >= 0 AND (OFFSET_POSITION IS NULL OR STATUS IN ('SUCCESS','SKIPPED')))
+    OFFSET_POSITION     BIGINT
+        CHECK (OFFSET_POSITION >= 0 AND (OFFSET_POSITION IS NULL OR STATUS IN ('SUCCESS',
+            'SKIPPED')))
 );
 
 CREATE INDEX ix_task_items_latest ON AUD_TASK_ITEMS (TASK_RUN_ID, ITEM_KEY, ITEM_RECORD_ID DESC);
@@ -1451,7 +1846,9 @@ CREATE TABLE AUD_CFG_PROJECTS_HISTORY (
 );
 
 CREATE INDEX ix_aud_cfg_projects_history_row ON AUD_CFG_PROJECTS_HISTORY (PROJECT_ID,CHANGE_ID);
-CREATE INDEX ix_aud_cfg_projects_history_current ON AUD_CFG_PROJECTS_HISTORY (PROJECT_ID) WHERE CURRENT_FLAG='Y';
+CREATE INDEX ix_aud_cfg_projects_history_current
+ON AUD_CFG_PROJECTS_HISTORY (PROJECT_ID)
+WHERE CURRENT_FLAG='Y';
 
 -- Live process connection reservations, retained after clean or expired ownership ends.
 CREATE TABLE AUD_CONNECTION_RESERVATIONS (
@@ -1474,7 +1871,9 @@ CREATE TABLE AUD_CONNECTION_RESERVATIONS (
     UPDATED_AT             TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX ix_connection_reservations_active ON AUD_CONNECTION_RESERVATIONS (EXPIRES_AT) WHERE STOPPED_AT IS NULL;
+CREATE INDEX ix_connection_reservations_active
+ON AUD_CONNECTION_RESERVATIONS (EXPIRES_AT)
+WHERE STOPPED_AT IS NULL;
 
 -- Pending canonical log deletions, committed before the filesystem is touched.
 CREATE TABLE AUD_RETENTION_FILES (
@@ -1546,13 +1945,18 @@ CREATE TABLE AUD_PIPELINE_REPARSES (
     BUNDLE_ID           VARCHAR(64) REFERENCES AUD_PROJECT_BUNDLES(BUNDLE_ID),
     FINDINGS            TEXT NOT NULL,
     UNIQUE (REPARSE_ID,PIPELINE_ID),
-    FOREIGN KEY (SNAPSHOT_REPARSE_ID,PIPELINE_ID) REFERENCES AUD_PIPELINE_REPARSES(REPARSE_ID,PIPELINE_ID),
-    CHECK ((METADATA_SNAPSHOT IS NOT NULL AND SNAPSHOT_REPARSE_ID IS NULL) OR (METADATA_SNAPSHOT IS NULL AND SNAPSHOT_REPARSE_ID IS NOT NULL)),
+    FOREIGN KEY (SNAPSHOT_REPARSE_ID, PIPELINE_ID)
+        REFERENCES AUD_PIPELINE_REPARSES(REPARSE_ID, PIPELINE_ID),
+    CHECK ((METADATA_SNAPSHOT IS NOT NULL AND SNAPSHOT_REPARSE_ID IS NULL)
+        OR (METADATA_SNAPSHOT IS NULL AND SNAPSHOT_REPARSE_ID IS NOT NULL)),
     CHECK (STATUS <> 'SUCCESS' OR BUNDLE_ID IS NOT NULL)
 );
 
-CREATE INDEX ix_pipeline_reparse_latest ON AUD_PIPELINE_REPARSES(PIPELINE_ID,REPARSE_ID DESC,PROJECT_ID);
-CREATE INDEX ix_pipeline_reparse_good ON AUD_PIPELINE_REPARSES(PIPELINE_ID,REPARSE_ID DESC) WHERE STATUS='SUCCESS';
+CREATE INDEX ix_pipeline_reparse_latest
+ON AUD_PIPELINE_REPARSES(PIPELINE_ID, REPARSE_ID DESC, PROJECT_ID);
+CREATE INDEX ix_pipeline_reparse_good
+ON AUD_PIPELINE_REPARSES(PIPELINE_ID, REPARSE_ID DESC)
+WHERE STATUS='SUCCESS';
 CREATE INDEX ix_pipeline_reparse_reference ON AUD_PIPELINE_REPARSES(SNAPSHOT_REPARSE_ID);
 CREATE INDEX ix_pipeline_reparse_bundle ON AUD_PIPELINE_REPARSES(BUNDLE_ID);
 CREATE INDEX ix_pipeline_reparse_age ON AUD_PIPELINE_REPARSES(PROJECT_ID,REPARSED_AT,REPARSE_ID);
@@ -1607,7 +2011,9 @@ CREATE TABLE AUD_CFG_CALENDARS_HISTORY (
     UPDATED_AT    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX ix_sql_edits_calendars ON AUD_CFG_CALENDARS_HISTORY(PROJECT_ID) WHERE substr(ACTOR,1,4)='sql:';
+CREATE INDEX ix_sql_edits_calendars
+ON AUD_CFG_CALENDARS_HISTORY(PROJECT_ID)
+WHERE substr(ACTOR, 1, 4)='sql:';
 
 -- Immutable versions of CFG_CALENDAR_HOLIDAYS rows.
 CREATE TABLE AUD_CFG_CALENDAR_HOLIDAYS_HISTORY (
@@ -1631,7 +2037,9 @@ CREATE TABLE AUD_CFG_CALENDAR_HOLIDAYS_HISTORY (
     UPDATED_AT   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX ix_sql_edits_calendar_holidays ON AUD_CFG_CALENDAR_HOLIDAYS_HISTORY(CALENDAR_ID) WHERE substr(ACTOR,1,4)='sql:';
+CREATE INDEX ix_sql_edits_calendar_holidays
+ON AUD_CFG_CALENDAR_HOLIDAYS_HISTORY(CALENDAR_ID)
+WHERE substr(ACTOR, 1, 4)='sql:';
 
 -- Administrator announcements, shown as a banner on every page from their start until their
 -- end, or until an administrator ends them.
@@ -1675,11 +2083,17 @@ CREATE TABLE AUD_UPLOADS (
     CHECK ((ARCHIVE_LOCATION IS NULL) = (ARCHIVED_AT IS NULL))
 );
 
-CREATE INDEX ix_uploads_pipeline_queue ON AUD_UPLOADS(PIPELINE_ID,UPLOAD_ID) WHERE STATUS='QUEUED' AND PIPELINE_RUN_ID IS NULL;
+CREATE INDEX ix_uploads_pipeline_queue
+ON AUD_UPLOADS(PIPELINE_ID, UPLOAD_ID)
+WHERE STATUS='QUEUED' AND PIPELINE_RUN_ID IS NULL;
 CREATE INDEX ix_uploads_run ON AUD_UPLOADS(PIPELINE_RUN_ID,UPLOAD_ID);
 CREATE INDEX ix_uploads_content ON AUD_UPLOADS(PIPELINE_ID,SHA256,STATUS);
-CREATE INDEX ix_uploads_retention ON AUD_UPLOADS(ENDED_AT,UPLOAD_ID) WHERE ENDED_AT IS NOT NULL AND ARCHIVE_LOCATION IS NULL AND STORED_NAME IS NOT NULL;
-CREATE INDEX ix_uploads_seed_handover ON AUD_UPLOADS(PIPELINE_RUN_ID,UPLOAD_ID) WHERE STATUS='LOADED';
+CREATE INDEX ix_uploads_retention
+ON AUD_UPLOADS(ENDED_AT, UPLOAD_ID)
+WHERE ENDED_AT IS NOT NULL AND ARCHIVE_LOCATION IS NULL AND STORED_NAME IS NOT NULL;
+CREATE INDEX ix_uploads_seed_handover
+ON AUD_UPLOADS(PIPELINE_RUN_ID, UPLOAD_ID)
+WHERE STATUS='LOADED';
 
 -- Immutable per-table seed outcomes from pinned project bundles, including masked failures.
 CREATE TABLE AUD_SEED_LOADS (
@@ -1693,10 +2107,17 @@ CREATE TABLE AUD_SEED_LOADS (
     ERROR_MESSAGE  TEXT,
     CREATED_BY     VARCHAR NOT NULL,
     CREATED_AT     TIMESTAMPTZ NOT NULL,
-    CHECK ((STATUS='FAILED' AND ERROR_MESSAGE IS NOT NULL) OR (STATUS<>'FAILED' AND ERROR_MESSAGE IS NULL))
+    CHECK ((STATUS='FAILED' AND ERROR_MESSAGE IS NOT NULL)
+        OR (STATUS<>'FAILED' AND ERROR_MESSAGE IS NULL))
 );
 
-CREATE INDEX ix_seed_loads_latest ON AUD_SEED_LOADS (PROJECT_ID,CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,CREATED_AT DESC,SEED_LOAD_ID DESC);
+CREATE INDEX ix_seed_loads_latest
+ON AUD_SEED_LOADS (PROJECT_ID,
+    CATALOG_NAME,
+    SCHEMA_NAME,
+    TABLE_NAME,
+    CREATED_AT DESC,
+    SEED_LOAD_ID DESC);
 
 -- Standing, private erasure entries; only the one-way lift may change a row.
 CREATE TABLE AUD_ERASURE_SUBJECTS (
@@ -1714,11 +2135,20 @@ CREATE TABLE AUD_ERASURE_SUBJECTS (
     LIFTED_AT   TIMESTAMPTZ,
     LIFT_REASON TEXT,
     PRIMARY KEY (PROJECT_ID,TABLE_NAME,COLUMN_NAME,KEY_HMAC,CREATED_AT),
-    CHECK ((ACTIVE_FLAG='Y' AND LIFTED_BY IS NULL AND LIFTED_AT IS NULL AND LIFT_REASON IS NULL) OR (ACTIVE_FLAG='N' AND LIFTED_BY IS NOT NULL AND LIFTED_AT IS NOT NULL AND LIFT_REASON IS NOT NULL AND length(trim(LIFT_REASON))>0))
+    CHECK ((ACTIVE_FLAG='Y' AND LIFTED_BY IS NULL AND LIFTED_AT IS NULL AND LIFT_REASON IS NULL)
+        OR (ACTIVE_FLAG='N'
+            AND LIFTED_BY IS NOT NULL
+            AND LIFTED_AT IS NOT NULL
+            AND LIFT_REASON IS NOT NULL
+            AND length(trim(LIFT_REASON))>0))
 );
 
-CREATE UNIQUE INDEX ux_erasure_active ON AUD_ERASURE_SUBJECTS (PROJECT_ID,TABLE_NAME,COLUMN_NAME,KEY_HMAC) WHERE ACTIVE_FLAG='Y';
-CREATE INDEX ix_erasure_project_active ON AUD_ERASURE_SUBJECTS(PROJECT_ID,KEY_HMAC) WHERE ACTIVE_FLAG='Y';
+CREATE UNIQUE INDEX ux_erasure_active
+ON AUD_ERASURE_SUBJECTS (PROJECT_ID, TABLE_NAME, COLUMN_NAME, KEY_HMAC)
+WHERE ACTIVE_FLAG='Y';
+CREATE INDEX ix_erasure_project_active
+ON AUD_ERASURE_SUBJECTS(PROJECT_ID, KEY_HMAC)
+WHERE ACTIVE_FLAG='Y';
 CREATE INDEX ix_erasure_privacy ON AUD_ERASURE_SUBJECTS (PROJECT_ID,KEY_CHECK);
 
 -- Hash-only write-ahead protection intents and immutable recovery outcomes.
@@ -1728,34 +2158,57 @@ CREATE TABLE AUD_PROTECTION_EVENTS (
     TARGET_ID             VARCHAR(512) NOT NULL,
     REQUEST_ID            VARCHAR(36) NOT NULL,
     ATTEMPT_ID            BIGINT,
-    KIND                  VARCHAR(16) NOT NULL CHECK (KIND IN ('ENABLE','KEY','VERSION','SOFT_DELETE','WRITE','LOCK','UNLOCK','REHASH','HARD_DELETE','ERASURE')),
+    KIND                  VARCHAR(16) NOT NULL
+        CHECK (KIND IN ('ENABLE',
+            'KEY',
+            'VERSION',
+            'SOFT_DELETE',
+            'WRITE',
+            'LOCK',
+            'UNLOCK',
+            'REHASH',
+            'HARD_DELETE',
+            'ERASURE')),
     KEY_CHECK             VARCHAR(64) NOT NULL CHECK (length(KEY_CHECK)=64),
     KEY_HASH              VARCHAR(64) CHECK (KEY_HASH IS NULL OR length(KEY_HASH)=64),
     COLUMN_NAMES          TEXT NOT NULL,
     VALUE_HASHES          TEXT NOT NULL,
-    STATUS                VARCHAR(16) NOT NULL CHECK (STATUS IN ('PENDING','COMMITTED','ABANDONED')),
+    STATUS                VARCHAR(16) NOT NULL
+        CHECK (STATUS IN ('PENDING', 'COMMITTED', 'ABANDONED')),
     CREATED_BY            VARCHAR(128) NOT NULL,
     CREATED_AT            TIMESTAMPTZ NOT NULL,
     RECOVERING_ATTEMPT_ID BIGINT,
     RECOVERY_ACTOR        VARCHAR(128),
     UPLOAD_ID             BIGINT REFERENCES AUD_UPLOADS(UPLOAD_ID),
     CHECK (UPLOAD_ID IS NULL OR KIND IN ('ENABLE','KEY','VERSION','WRITE','LOCK','UNLOCK')),
-    CHECK ((STATUS='PENDING' AND KEY_HASH IS NOT NULL AND RECOVERY_ACTOR IS NULL AND RECOVERING_ATTEMPT_ID IS NULL) OR (STATUS<>'PENDING' AND KEY_HASH IS NULL)),
+    CHECK ((STATUS='PENDING'
+        AND KEY_HASH IS NOT NULL
+        AND RECOVERY_ACTOR IS NULL
+        AND RECOVERING_ATTEMPT_ID IS NULL)
+        OR (STATUS<>'PENDING' AND KEY_HASH IS NULL)),
     CHECK (RECOVERING_ATTEMPT_ID IS NULL OR RECOVERY_ACTOR IS NOT NULL)
 );
 
 CREATE INDEX ix_protection_privacy ON AUD_PROTECTION_EVENTS (PROJECT_ID,KEY_CHECK);
-CREATE INDEX ix_protection_attempt ON AUD_PROTECTION_EVENTS (ATTEMPT_ID,PROJECT_ID,REQUEST_ID) WHERE STATUS='PENDING' AND ATTEMPT_ID IS NOT NULL;
-CREATE INDEX ix_protection_request ON AUD_PROTECTION_EVENTS (PROJECT_ID,TARGET_ID,REQUEST_ID,EVENT_ID);
+CREATE INDEX ix_protection_attempt
+ON AUD_PROTECTION_EVENTS (ATTEMPT_ID, PROJECT_ID, REQUEST_ID)
+WHERE STATUS='PENDING' AND ATTEMPT_ID IS NOT NULL;
+CREATE INDEX ix_protection_request
+ON AUD_PROTECTION_EVENTS (PROJECT_ID, TARGET_ID, REQUEST_ID, EVENT_ID);
 CREATE INDEX ix_protection_recovery ON AUD_PROTECTION_EVENTS (PROJECT_ID,TARGET_ID,STATUS,EVENT_ID);
 CREATE INDEX ix_protection_keys ON AUD_PROTECTION_EVENTS (PROJECT_ID,TARGET_ID,KEY_HASH,EVENT_ID);
-CREATE INDEX ix_protection_final_target ON AUD_PROTECTION_EVENTS (PROJECT_ID,TARGET_ID,EVENT_ID DESC,REQUEST_ID) WHERE STATUS<>'PENDING';
-CREATE UNIQUE INDEX ux_protection_final ON AUD_PROTECTION_EVENTS (PROJECT_ID,REQUEST_ID) WHERE STATUS<>'PENDING';
+CREATE INDEX ix_protection_final_target
+ON AUD_PROTECTION_EVENTS (PROJECT_ID, TARGET_ID, EVENT_ID DESC, REQUEST_ID)
+WHERE STATUS<>'PENDING';
+CREATE UNIQUE INDEX ux_protection_final
+ON AUD_PROTECTION_EVENTS (PROJECT_ID, REQUEST_ID)
+WHERE STATUS<>'PENDING';
 
 -- A run's immutable parameter overrides, read by every attempt of the run. A repeated start
 -- with the same REQUEST_KEY returns that run; a different payload (REQUEST_DIGEST) is refused.
 CREATE TABLE AUD_RUN_PARAMETER_OVERRIDES (
-    PIPELINE_RUN_ID BIGINT PRIMARY KEY REFERENCES AUD_PIPELINES_RUN_LOG(PIPELINE_RUN_ID) ON DELETE CASCADE,
+    PIPELINE_RUN_ID BIGINT PRIMARY KEY REFERENCES AUD_PIPELINES_RUN_LOG(PIPELINE_RUN_ID)
+    ON DELETE CASCADE,
     PROJECT_ID      BIGINT NOT NULL REFERENCES CFG_PROJECTS(PROJECT_ID),
     REQUEST_KEY     VARCHAR(128),
     REQUEST_DIGEST  VARCHAR(64) NOT NULL,
@@ -1766,7 +2219,8 @@ CREATE TABLE AUD_RUN_PARAMETER_OVERRIDES (
     UNIQUE (PROJECT_ID, REQUEST_KEY)
 );
 
--- Administrator-owned project routing: email recipients, or webhook and Slack secret variable names.
+-- Administrator-owned project routing: email recipients, or webhook and Slack secret variable
+-- names.
 CREATE TABLE CFG_ALERT_CHANNELS (
     CHANNEL_ID       BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     PROJECT_ID       BIGINT NOT NULL REFERENCES CFG_PROJECTS(PROJECT_ID),
@@ -1784,8 +2238,15 @@ CREATE TABLE CFG_ALERT_CHANNELS (
     UNIQUE (PROJECT_ID, CHANNEL_NAME),
     CHECK (URL_SECRET ~ '^[A-Za-z_][A-Za-z0-9_]*$'),
     CHECK (SIGNING_SECRET ~ '^[A-Za-z_][A-Za-z0-9_]*$'),
-    CHECK ((KIND='EMAIL' AND RECIPIENTS IS NOT NULL AND URL_SECRET IS NULL AND SIGNING_SECRET IS NULL)
-        OR (KIND IN ('WEBHOOK','SLACK') AND RECIPIENTS IS NULL AND URL_SECRET IS NOT NULL AND SIGNING_SECRET IS NOT NULL))
+    CHECK ((KIND='EMAIL'
+        AND RECIPIENTS IS NOT NULL
+        AND URL_SECRET IS NULL
+        AND SIGNING_SECRET IS NULL)
+        OR (KIND IN ('WEBHOOK',
+            'SLACK')
+                AND RECIPIENTS IS NULL
+                AND URL_SECRET IS NOT NULL
+                AND SIGNING_SECRET IS NOT NULL))
 );
 
 -- Immutable admission and delivery facts, without endpoint values or response bodies.
@@ -1800,7 +2261,8 @@ CREATE TABLE AUD_ALERT_DELIVERIES (
     EVENT_ID          VARCHAR NOT NULL,
     TRIGGER           VARCHAR NOT NULL,
     ATTEMPT_NUMBER    INTEGER NOT NULL CHECK (ATTEMPT_NUMBER BETWEEN 1 AND 4),
-    STATUS            VARCHAR NOT NULL CHECK (STATUS IN ('ADMITTED','STARTED','SENT','RETRY','FAILED')),
+    STATUS            VARCHAR NOT NULL
+        CHECK (STATUS IN ('ADMITTED', 'STARTED', 'SENT', 'RETRY', 'FAILED')),
     STATUS_CODE       INTEGER,
     ERROR_CLASS       VARCHAR,
     CREATED_BY        VARCHAR NOT NULL,
@@ -1810,9 +2272,14 @@ CREATE TABLE AUD_ALERT_DELIVERIES (
 
 CREATE INDEX ix_alert_delivery_run ON AUD_ALERT_DELIVERIES(PIPELINE_RUN_ID,DELIVERY_ID);
 CREATE INDEX ix_alert_delivery_source ON AUD_ALERT_DELIVERIES(SOURCE_RUN_ID,DELIVERY_ID);
-CREATE INDEX ix_alert_delivery_event ON AUD_ALERT_DELIVERIES(CHANNEL_ID,EVENT_ID,ATTEMPT_NUMBER,DELIVERY_ID);
-CREATE UNIQUE INDEX ux_alert_run_admission ON AUD_ALERT_DELIVERIES(PIPELINE_RUN_ID) WHERE STATUS='ADMITTED';
-CREATE UNIQUE INDEX ux_alert_event_admission ON AUD_ALERT_DELIVERIES(CHANNEL_ID,EVENT_ID) WHERE STATUS='ADMITTED';
+CREATE INDEX ix_alert_delivery_event
+ON AUD_ALERT_DELIVERIES(CHANNEL_ID, EVENT_ID, ATTEMPT_NUMBER, DELIVERY_ID);
+CREATE UNIQUE INDEX ux_alert_run_admission
+ON AUD_ALERT_DELIVERIES(PIPELINE_RUN_ID)
+WHERE STATUS='ADMITTED';
+CREATE UNIQUE INDEX ux_alert_event_admission
+ON AUD_ALERT_DELIVERIES(CHANNEL_ID, EVENT_ID)
+WHERE STATUS='ADMITTED';
 
 -- Actor-attributed versions of administrator-owned channel definitions.
 CREATE TABLE AUD_CFG_ALERT_CHANNELS_HISTORY (
@@ -1840,7 +2307,9 @@ CREATE TABLE AUD_CFG_ALERT_CHANNELS_HISTORY (
     UPDATED_AT       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX ix_alert_channel_history_project ON AUD_CFG_ALERT_CHANNELS_HISTORY(PROJECT_ID,VALID_TO) WHERE CURRENT_FLAG='N';
+CREATE INDEX ix_alert_channel_history_project
+ON AUD_CFG_ALERT_CHANNELS_HISTORY(PROJECT_ID, VALID_TO)
+WHERE CURRENT_FLAG='N';
 
 -- Roles are named sets of actions. The four built-in roles keep the CAN_* meaning they had as
 -- pipeline grant permissions; custom roles list their actions in CFG_ROLE_ACTIONS.
@@ -1878,7 +2347,8 @@ CREATE TABLE CFG_ACCESS_BINDINGS (
     GRANTEE_ROLE     VARCHAR(16) CHECK (GRANTEE_ROLE IN ('viewer','operator','developer')),
     ROLE_NAME        VARCHAR(64) REFERENCES CFG_ROLES(ROLE_NAME),
     ACTION_NAME      VARCHAR(64),
-    ENVIRONMENT_TYPE VARCHAR(16) CHECK (ENVIRONMENT_TYPE IN ('DEV','SIT','UAT','PROD','SANDBOX','CUSTOM')),
+    ENVIRONMENT_TYPE VARCHAR(16)
+        CHECK (ENVIRONMENT_TYPE IN ('DEV', 'SIT', 'UAT', 'PROD', 'SANDBOX', 'CUSTOM')),
     PROJECT_ID       BIGINT REFERENCES CFG_PROJECTS(PROJECT_ID),
     PIPELINE_CODE    VARCHAR,
     TAG              VARCHAR,
@@ -1887,8 +2357,15 @@ CREATE TABLE CFG_ACCESS_BINDINGS (
     CREATE_DATE      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UPDATED_BY       VARCHAR(128) NOT NULL DEFAULT 'etl-craft',
     UPDATED_DATE     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (PROJECT_ID,PIPELINE_CODE) REFERENCES CFG_PIPELINES(PROJECT_ID,PIPELINE_CODE) DEFERRABLE INITIALLY DEFERRED,
-    CHECK ((CASE WHEN GROUP_ID IS NULL THEN 0 ELSE 1 END + CASE WHEN ACCOUNT_ID IS NULL THEN 0 ELSE 1 END + CASE WHEN GRANTEE_ROLE IS NULL THEN 0 ELSE 1 END)=1),
+    FOREIGN KEY (PROJECT_ID, PIPELINE_CODE)
+        REFERENCES CFG_PIPELINES(PROJECT_ID, PIPELINE_CODE) DEFERRABLE INITIALLY DEFERRED,
+    CHECK ((CASE
+        WHEN GROUP_ID IS NULL THEN 0
+        ELSE 1 END + CASE
+        WHEN ACCOUNT_ID IS NULL THEN 0
+        ELSE 1 END + CASE
+        WHEN GRANTEE_ROLE IS NULL THEN 0
+        ELSE 1 END)=1),
     CHECK ((ROLE_NAME IS NULL) <> (ACTION_NAME IS NULL)),
     CHECK (ENVIRONMENT_TYPE IS NULL OR PROJECT_ID IS NULL),
     CHECK (PROJECT_ID IS NOT NULL OR (PIPELINE_CODE IS NULL AND TAG IS NULL)),
@@ -1896,8 +2373,29 @@ CREATE TABLE CFG_ACCESS_BINDINGS (
 );
 
 CREATE INDEX ix_access_binding_project ON CFG_ACCESS_BINDINGS (PROJECT_ID) WHERE ACTIVE_FLAG='Y';
-CREATE UNIQUE INDEX ux_access_builtin_level ON CFG_ACCESS_BINDINGS ( COALESCE(ENVIRONMENT_TYPE,''), COALESCE(PROJECT_ID,0), COALESCE(PIPELINE_CODE,''), COALESCE(TAG,''), COALESCE(GROUP_ID,0), COALESCE(ACCOUNT_ID,0), COALESCE(GRANTEE_ROLE,'') ) WHERE ACTIVE_FLAG='Y' AND ROLE_NAME IN ('CAN_VIEW','CAN_UPLOAD','CAN_RUN','CAN_MANAGE');
-CREATE UNIQUE INDEX ux_access_custom_binding ON CFG_ACCESS_BINDINGS ( COALESCE(ENVIRONMENT_TYPE,''), COALESCE(PROJECT_ID,0), COALESCE(PIPELINE_CODE,''), COALESCE(TAG,''), COALESCE(GROUP_ID,0), COALESCE(ACCOUNT_ID,0), COALESCE(GRANTEE_ROLE,''), COALESCE(ROLE_NAME,''), COALESCE(ACTION_NAME,'') ) WHERE ACTIVE_FLAG='Y' AND (ACTION_NAME IS NOT NULL OR ROLE_NAME NOT IN ('CAN_VIEW','CAN_UPLOAD','CAN_RUN','CAN_MANAGE'));
+CREATE UNIQUE INDEX ux_access_builtin_level
+ON CFG_ACCESS_BINDINGS ( COALESCE(ENVIRONMENT_TYPE, ''),
+    COALESCE(PROJECT_ID, 0),
+    COALESCE(PIPELINE_CODE, ''),
+    COALESCE(TAG, ''),
+    COALESCE(GROUP_ID, 0),
+    COALESCE(ACCOUNT_ID, 0),
+    COALESCE(GRANTEE_ROLE, '') )
+WHERE ACTIVE_FLAG='Y' AND ROLE_NAME IN ('CAN_VIEW', 'CAN_UPLOAD', 'CAN_RUN', 'CAN_MANAGE');
+CREATE UNIQUE INDEX ux_access_custom_binding
+ON CFG_ACCESS_BINDINGS ( COALESCE(ENVIRONMENT_TYPE, ''),
+    COALESCE(PROJECT_ID, 0),
+    COALESCE(PIPELINE_CODE, ''),
+    COALESCE(TAG, ''),
+    COALESCE(GROUP_ID, 0),
+    COALESCE(ACCOUNT_ID, 0),
+    COALESCE(GRANTEE_ROLE, ''),
+    COALESCE(ROLE_NAME, ''),
+    COALESCE(ACTION_NAME, '') )
+WHERE ACTIVE_FLAG='Y' AND (ACTION_NAME IS NOT NULL OR ROLE_NAME NOT IN ('CAN_VIEW',
+    'CAN_UPLOAD',
+    'CAN_RUN',
+    'CAN_MANAGE'));
 
 -- Binding history keeps every pipeline grant version under its binding identity.
 CREATE TABLE AUD_CFG_ACCESS_BINDINGS_HISTORY (
@@ -1927,7 +2425,9 @@ CREATE TABLE AUD_CFG_ACCESS_BINDINGS_HISTORY (
     UPDATED_AT       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX ix_access_bindings_history_retention ON AUD_CFG_ACCESS_BINDINGS_HISTORY (PROJECT_ID,VALID_TO) WHERE CURRENT_FLAG='N';
+CREATE INDEX ix_access_bindings_history_retention
+ON AUD_CFG_ACCESS_BINDINGS_HISTORY (PROJECT_ID, VALID_TO)
+WHERE CURRENT_FLAG='N';
 
 -- Actor-attributed versions of roles and their actions.
 CREATE TABLE AUD_CFG_ROLES_HISTORY (
@@ -1973,7 +2473,9 @@ CREATE TABLE AUD_CFG_ROLE_ACTIONS_HISTORY (
 );
 
 -- These references close a cycle, so they are added once both tables exist.
-ALTER TABLE AUD_TASK_RUN_LOG ADD FOREIGN KEY (PIPELINE_RUN_ID) REFERENCES AUD_PIPELINES_RUN_LOG(PIPELINE_RUN_ID);
+ALTER TABLE AUD_TASK_RUN_LOG ADD
+    FOREIGN KEY (PIPELINE_RUN_ID)
+    REFERENCES AUD_PIPELINES_RUN_LOG(PIPELINE_RUN_ID);
 
 -- Stamps the audit columns on every CFG_ insert and update. CREATED_BY and CREATE_DATE never
 -- change after the insert. The values mean something only when every person and service
@@ -1982,17 +2484,23 @@ CREATE OR REPLACE FUNCTION trg_set_audit_columns()
 RETURNS TRIGGER AS $$
 BEGIN
     IF NEW.ACTIVE_FLAG IS NULL OR NEW.ACTIVE_FLAG NOT IN ('Y','N') THEN
-        RAISE EXCEPTION USING MESSAGE=TG_TABLE_NAME || ': ACTIVE_FLAG=' || COALESCE(NEW.ACTIVE_FLAG, 'NULL') || '; expected Y or N', ERRCODE='23514';
+        RAISE EXCEPTION
+        USING MESSAGE=TG_TABLE_NAME || ': ACTIVE_FLAG=' || COALESCE(NEW.ACTIVE_FLAG,
+            'NULL') || '; expected Y or N',
+            ERRCODE='23514';
     END IF;
     IF TG_OP = 'INSERT' THEN
-        NEW.CREATED_BY   := COALESCE(NULLIF(current_setting('etl_craft.actor', true), ''), 'sql:' || session_user);
+        NEW.CREATED_BY   := COALESCE(NULLIF(current_setting('etl_craft.actor', true), ''),
+            'sql:' || session_user);
         NEW.CREATE_DATE  := now();
-        NEW.UPDATED_BY   := COALESCE(NULLIF(current_setting('etl_craft.actor', true), ''), 'sql:' || session_user);
+        NEW.UPDATED_BY   := COALESCE(NULLIF(current_setting('etl_craft.actor', true), ''),
+            'sql:' || session_user);
         NEW.UPDATED_DATE := now();
     ELSIF TG_OP = 'UPDATE' THEN
         NEW.CREATED_BY   := OLD.CREATED_BY;
         NEW.CREATE_DATE  := OLD.CREATE_DATE;
-        NEW.UPDATED_BY   := COALESCE(NULLIF(current_setting('etl_craft.actor', true), ''), 'sql:' || session_user);
+        NEW.UPDATED_BY   := COALESCE(NULLIF(current_setting('etl_craft.actor', true), ''),
+            'sql:' || session_user);
         NEW.UPDATED_DATE := now();
     END IF;
     RETURN NEW;
@@ -2023,76 +2531,133 @@ BEGIN
         OR COALESCE(current_setting('etl_craft.migration_project', true), '') <> ''
     ) THEN
         IF TG_TABLE_NAME = 'cfg_pipeline_dependency' THEN
-            RAISE EXCEPTION 'CFG_PIPELINE_DEPENDENCY is derived and written only by etl-craft; change CFG_PIPELINES.START_CONDITION and deploy';
+            RAISE EXCEPTION
+                'CFG_PIPELINE_DEPENDENCY is derived and written only by etl-craft; change CFG_PIPELINES.START_CONDITION and deploy'
+                ;
         END IF;
-        RAISE EXCEPTION 'CFG_TASK_DEPENDENCY is derived and written only by etl-craft; change CFG_TASKS.RUN_CONDITION and deploy';
+        RAISE EXCEPTION
+            'CFG_TASK_DEPENDENCY is derived and written only by etl-craft; change CFG_TASKS.RUN_CONDITION and deploy'
+            ;
     END IF;
     IF COALESCE(current_setting('etl_craft.actor', true), '') = '' THEN
         IF TG_OP NOT IN ('INSERT','UPDATE') THEN
-            RAISE EXCEPTION USING MESSAGE=upper(TG_TABLE_NAME) || ': direct ' || TG_OP || ' is refused: written only by etl-craft; use etl-craft commands';
+            RAISE EXCEPTION
+            USING MESSAGE=upper(TG_TABLE_NAME) || ': direct ' || TG_OP ||
+                ' is refused: written only by etl-craft; use etl-craft commands'
+                ;
         END IF;
         row_project := etl_craft_config_project(TG_TABLE_NAME, to_jsonb(NEW));
         IF row_project IS NULL THEN
-            RAISE EXCEPTION USING MESSAGE=upper(TG_TABLE_NAME) || ': admin, audit and history rows are written only by etl-craft; use the admin commands';
+            RAISE EXCEPTION
+            USING MESSAGE=upper(TG_TABLE_NAME) ||
+                ': admin, audit and history rows are written only by etl-craft; use the admin commands'
+                ;
         END IF;
         IF TG_OP = 'UPDATE' THEN
             SELECT a.attname INTO primary_key FROM pg_index i JOIN pg_attribute a
                 ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
                 WHERE i.indrelid=TG_RELID AND i.indisprimary ORDER BY a.attnum LIMIT 1;
-            IF primary_key IS NULL OR to_jsonb(NEW)->primary_key IS DISTINCT FROM to_jsonb(OLD)->primary_key THEN
-                RAISE EXCEPTION USING MESSAGE=upper(TG_TABLE_NAME) || '.' || COALESCE(upper(primary_key), 'primary key')
+            IF primary_key IS NULL OR to_jsonb(NEW)->primary_key IS DISTINCT
+            FROM to_jsonb(OLD)->primary_key THEN
+                RAISE EXCEPTION
+                USING MESSAGE=upper(TG_TABLE_NAME) || '.' || COALESCE(upper(primary_key),
+                    'primary key')
                     || '=' || COALESCE(to_jsonb(NEW)->>primary_key, 'NULL')
                     || ': direct primary-key change is refused; expected original identity '
-                    || COALESCE(to_jsonb(OLD)->>primary_key, 'NULL') || '; keep the id and edit metadata fields';
+                    || COALESCE(to_jsonb(OLD)->>primary_key,
+                        'NULL') || '; keep the id and edit metadata fields';
             END IF;
             old_project := etl_craft_config_project(TG_TABLE_NAME, to_jsonb(OLD));
             IF old_project IS DISTINCT FROM row_project THEN
-                RAISE EXCEPTION USING MESSAGE=upper(TG_TABLE_NAME) || ': moving PROJECT_ID is refused; use deploy in the correct project';
+                RAISE EXCEPTION
+                USING MESSAGE=upper(TG_TABLE_NAME) ||
+                    ': moving PROJECT_ID is refused; use deploy in the correct project'
+                    ;
             END IF;
         END IF;
         SELECT GOVERNANCE INTO policy FROM CFG_PROJECTS p WHERE p.PROJECT_ID=row_project;
         IF policy IS DISTINCT FROM 'RELAXED' THEN
-            RAISE EXCEPTION USING MESSAGE=upper(TG_TABLE_NAME) || ': project ' || row_project || ' governance ' || COALESCE(policy, 'missing') || ' refuses direct SQL: written only by etl-craft; use deploy or ask a deployment admin for RELAXED';
+            RAISE EXCEPTION
+            USING MESSAGE=upper(TG_TABLE_NAME) || ': project ' || row_project || ' governance ' ||
+                COALESCE(policy,
+                'missing') ||
+                ' refuses direct SQL: written only by etl-craft; use deploy or ask a deployment admin for RELAXED'
+                ;
         END IF;
         RETURN NEW;
     END IF;
-    IF COALESCE(current_setting('etl_craft.migration_project', true), '') <> '' AND pg_trigger_depth() = 1 THEN
+    IF COALESCE(current_setting('etl_craft.migration_project', true),
+        '') <> '' AND pg_trigger_depth() = 1 THEN
         IF TG_OP = 'TRUNCATE' THEN
-            RAISE EXCEPTION USING MESSAGE=upper(TG_TABLE_NAME) || ': a project migration cannot TRUNCATE package tables';
+            RAISE EXCEPTION
+            USING MESSAGE=upper(TG_TABLE_NAME) ||
+                ': a project migration cannot TRUNCATE package tables'
+                ;
         ELSIF TG_OP = 'DELETE' THEN
             row_project := etl_craft_config_project(TG_TABLE_NAME, to_jsonb(OLD));
         ELSE
             row_project := etl_craft_config_project(TG_TABLE_NAME, to_jsonb(NEW));
         END IF;
         IF row_project IS NULL THEN
-            RAISE EXCEPTION USING MESSAGE=upper(TG_TABLE_NAME) || ': a project migration cannot write admin, audit or history rows; use the admin commands';
+            RAISE EXCEPTION
+            USING MESSAGE=upper(TG_TABLE_NAME) ||
+                ': a project migration cannot write admin, audit or history rows; use the admin commands'
+                ;
         END IF;
         IF TG_OP = 'UPDATE' THEN
             old_project := etl_craft_config_project(TG_TABLE_NAME, to_jsonb(OLD));
         END IF;
         IF row_project::text <> current_setting('etl_craft.migration_project')
            OR old_project::text <> current_setting('etl_craft.migration_project') THEN
-            RAISE EXCEPTION USING MESSAGE=upper(TG_TABLE_NAME) || ': a project migration writes only its own project''s rows; found project '
-                || COALESCE(old_project, row_project) || CASE WHEN old_project IS DISTINCT FROM row_project AND old_project IS NOT NULL THEN ' moving to ' || row_project ELSE '' END
-                || ', migrating project ' || current_setting('etl_craft.migration_project') || '; filter on (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)';
+            RAISE EXCEPTION
+            USING MESSAGE=upper(TG_TABLE_NAME) ||
+                ': a project migration writes only its own project''s rows; found project ' 
+                || COALESCE(old_project, row_project) || CASE WHEN old_project IS DISTINCT
+                FROM row_project AND old_project IS NOT NULL THEN ' moving to ' || row_project
+                    ELSE '' END
+                || ', migrating project ' || current_setting('etl_craft.migration_project') ||
+                    '; filter on (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)'
+                    ;
         END IF;
     END IF;
-    IF COALESCE(current_setting('etl_craft.purpose', true), '') <> 'retention' AND TG_OP IN ('UPDATE','DELETE','TRUNCATE') THEN
-        IF TG_TABLE_NAME IN ('aud_run_interventions','aud_actions','aud_dependency_consumption','aud_gate_decisions','aud_task_events','aud_event_files','aud_event_file_decisions','aud_event_keys','aud_task_items','aud_project_bundles','aud_team_tables') THEN
-            RAISE EXCEPTION USING MESSAGE = upper(TG_TABLE_NAME) || ' is append-only; use etl-craft retention';
+    IF COALESCE(current_setting('etl_craft.purpose', true),
+        '') <> 'retention' AND TG_OP IN ('UPDATE',
+        'DELETE',
+        'TRUNCATE') THEN
+        IF TG_TABLE_NAME IN ('aud_run_interventions',
+            'aud_actions',
+            'aud_dependency_consumption',
+            'aud_gate_decisions',
+            'aud_task_events',
+            'aud_event_files',
+            'aud_event_file_decisions',
+            'aud_event_keys',
+            'aud_task_items',
+            'aud_project_bundles',
+            'aud_team_tables') THEN
+            RAISE EXCEPTION
+            USING MESSAGE = upper(TG_TABLE_NAME) || ' is append-only; use etl-craft retention';
         END IF;
         IF TG_TABLE_NAME ~ '^aud_cfg_.*_history$' THEN
             IF TG_OP <> 'UPDATE' THEN
-                RAISE EXCEPTION USING MESSAGE = upper(TG_TABLE_NAME) || ' is append-only; use etl-craft retention';
+                RAISE EXCEPTION
+                USING MESSAGE = upper(TG_TABLE_NAME) || ' is append-only; use etl-craft retention';
             END IF;
             IF NOT (OLD.current_flag = 'Y' AND NEW.current_flag = 'N'
-                    AND to_jsonb(NEW) - ARRAY['valid_to','current_flag'] = to_jsonb(OLD) - ARRAY['valid_to','current_flag']) THEN
-                RAISE EXCEPTION USING MESSAGE = upper(TG_TABLE_NAME) || ' is append-only: a version changes only when the next one closes it';
+                    AND to_jsonb(NEW) - ARRAY['valid_to',
+                        'current_flag'] = to_jsonb(OLD) - ARRAY['valid_to',
+                        'current_flag']) THEN
+                RAISE EXCEPTION
+                USING MESSAGE = upper(TG_TABLE_NAME) ||
+                    ' is append-only: a version changes only when the next one closes it'
+                    ;
             END IF;
         END IF;
         IF TG_TABLE_NAME = 'aud_task_attempts' THEN
             IF TG_OP = 'TRUNCATE' THEN
-                RAISE EXCEPTION 'AUD_TASK_ATTEMPTS terminal rows are immutable; queue a new attempt';
+                RAISE EXCEPTION
+                    'AUD_TASK_ATTEMPTS terminal rows are immutable; queue a new attempt'
+                    ;
             ELSIF OLD.STATUS NOT IN ('QUEUED','CLAIMED','RUNNING') AND NOT (
                 TG_OP = 'UPDATE'
                 AND (
@@ -2102,12 +2667,14 @@ BEGIN
                           OR (NEW.PEAK_RSS_BYTES IS NOT DISTINCT FROM OLD.PEAK_RSS_BYTES
                               AND NEW.CPU_SECONDS IS NOT DISTINCT FROM OLD.CPU_SECONDS))
                         AND ((OLD.FIRST_ERROR_OFFSET IS NULL AND OLD.FIRST_ERROR_LINE IS NULL
-                              AND NEW.FIRST_ERROR_OFFSET IS NOT NULL AND NEW.FIRST_ERROR_LINE IS NOT NULL
+                              AND NEW.FIRST_ERROR_OFFSET IS NOT NULL
+                                  AND NEW.FIRST_ERROR_LINE IS NOT NULL
                               AND OLD.FIRST_ERROR_SEQUENCE IS NOT NULL)
                           OR (NEW.FIRST_ERROR_OFFSET IS NOT DISTINCT FROM OLD.FIRST_ERROR_OFFSET
                               AND NEW.FIRST_ERROR_LINE IS NOT DISTINCT FROM OLD.FIRST_ERROR_LINE))
                         AND ((OLD.LAST_ERROR_OFFSET IS NULL AND OLD.LAST_ERROR_LINE IS NULL
-                              AND NEW.LAST_ERROR_OFFSET IS NOT NULL AND NEW.LAST_ERROR_LINE IS NOT NULL
+                              AND NEW.LAST_ERROR_OFFSET IS NOT NULL
+                                  AND NEW.LAST_ERROR_LINE IS NOT NULL
                               AND OLD.LAST_ERROR_SEQUENCE IS NOT NULL)
                           OR (NEW.LAST_ERROR_OFFSET IS NOT DISTINCT FROM OLD.LAST_ERROR_OFFSET
                               AND NEW.LAST_ERROR_LINE IS NOT DISTINCT FROM OLD.LAST_ERROR_LINE))
@@ -2115,11 +2682,23 @@ BEGIN
                           OR NEW.CPU_SECONDS IS DISTINCT FROM OLD.CPU_SECONDS
                           OR NEW.FIRST_ERROR_OFFSET IS DISTINCT FROM OLD.FIRST_ERROR_OFFSET
                           OR NEW.LAST_ERROR_OFFSET IS DISTINCT FROM OLD.LAST_ERROR_OFFSET)
-                        AND to_jsonb(NEW) - ARRAY['peak_rss_bytes','cpu_seconds','first_error_offset','first_error_line','last_error_offset','last_error_line']
-                          = to_jsonb(OLD) - ARRAY['peak_rss_bytes','cpu_seconds','first_error_offset','first_error_line','last_error_offset','last_error_line'])
+                        AND to_jsonb(NEW) - ARRAY['peak_rss_bytes',
+                            'cpu_seconds',
+                            'first_error_offset',
+                            'first_error_line',
+                            'last_error_offset',
+                            'last_error_line']
+                          = to_jsonb(OLD) - ARRAY['peak_rss_bytes',
+                              'cpu_seconds',
+                              'first_error_offset',
+                              'first_error_line',
+                              'last_error_offset',
+                              'last_error_line'])
                 )
             ) THEN
-                RAISE EXCEPTION 'AUD_TASK_ATTEMPTS terminal rows are immutable; queue a new attempt';
+                RAISE EXCEPTION
+                    'AUD_TASK_ATTEMPTS terminal rows are immutable; queue a new attempt'
+                    ;
             END IF;
         END IF;
     END IF;
@@ -2134,15 +2713,22 @@ DECLARE
     saved_kind text := current_setting('etl_craft.actor_kind', true);
     history text := quote_ident('aud_' || TG_TABLE_NAME || '_history');
     close_sql text := 'UPDATE ' || history || ' SET valid_to = now(), current_flag = ''N'' '
-        || 'WHERE current_flag = ''Y'' AND ' || quote_ident(TG_ARGV[0]) || ' = ($1).' || quote_ident(TG_ARGV[0]);
-    insert_sql text := 'INSERT INTO ' || history || ' SELECT * FROM jsonb_populate_record(NULL::' || history || ', $1)';
+        || 'WHERE current_flag = ''Y'' AND ' || quote_ident(TG_ARGV[0]) || ' = ($1).' ||
+            quote_ident(TG_ARGV[0]);
+    insert_sql text := 'INSERT INTO ' || history || ' SELECT * FROM jsonb_populate_record(NULL::' ||
+        history || ', $1)';
     stamp jsonb := jsonb_build_object(
         'change_id', nextval('etl_craft_change_id'), 'valid_from', now(), 'operation', TG_OP,
-        'actor', COALESCE(NULLIF(saved_actor, ''), 'sql:' || session_user), 'actor_kind', COALESCE(NULLIF(saved_kind, ''), 'USER'),
+        'actor',
+            COALESCE(NULLIF(saved_actor, ''), 'sql:' || session_user),
+            'actor_kind',
+            COALESCE(NULLIF(saved_kind, ''), 'USER'),
         'migration', NULLIF(current_setting('etl_craft.migration', true), ''));
 BEGIN
     IF TG_OP = 'UPDATE' AND to_jsonb(OLD) = to_jsonb(NEW) THEN RETURN NULL; END IF;
-    PERFORM set_config('etl_craft.actor', COALESCE(NULLIF(saved_actor, ''), 'sql:' || session_user), true);
+    PERFORM set_config('etl_craft.actor',
+        COALESCE(NULLIF(saved_actor, ''), 'sql:' || session_user),
+        true);
     PERFORM set_config('etl_craft.actor_kind', COALESCE(NULLIF(saved_kind, ''), 'USER'), true);
     IF TG_OP = 'DELETE' THEN
         EXECUTE close_sql USING OLD;
@@ -2151,7 +2737,10 @@ BEGIN
     ELSE
         EXECUTE close_sql USING NEW;
         EXECUTE insert_sql USING to_jsonb(NEW) || stamp
-            || jsonb_build_object('valid_to', '9999-12-31 23:59:59+00'::timestamptz, 'current_flag', 'Y');
+            || jsonb_build_object('valid_to',
+                '9999-12-31 23:59:59+00'::timestamptz,
+                'current_flag',
+                'Y');
     END IF;
     PERFORM set_config('etl_craft.actor', COALESCE(saved_actor, ''), true);
     PERFORM set_config('etl_craft.actor_kind', COALESCE(saved_kind, ''), true);
@@ -2165,21 +2754,26 @@ BEGIN
     IF TG_TABLE_NAME = 'aud_pipelines_run_log' THEN
         IF TG_OP = 'INSERT' THEN
             NEW.STARTED_BY := COALESCE(NEW.STARTED_BY, current_setting('etl_craft.actor'));
-            NEW.STARTED_BY_KIND := COALESCE(NEW.STARTED_BY_KIND, current_setting('etl_craft.actor_kind'));
+            NEW.STARTED_BY_KIND := COALESCE(NEW.STARTED_BY_KIND,
+                current_setting('etl_craft.actor_kind'));
         END IF;
         IF NEW.END_DATE IS NOT NULL AND (TG_OP = 'INSERT' OR OLD.END_DATE IS NULL) THEN
             NEW.ENDED_BY := COALESCE(NEW.ENDED_BY, current_setting('etl_craft.actor'));
-            NEW.ENDED_BY_KIND := COALESCE(NEW.ENDED_BY_KIND, current_setting('etl_craft.actor_kind'));
+            NEW.ENDED_BY_KIND := COALESCE(NEW.ENDED_BY_KIND,
+                current_setting('etl_craft.actor_kind'));
         END IF;
     ELSIF TG_TABLE_NAME IN ('aud_task_attempts','aud_run_interventions') AND TG_OP = 'INSERT' THEN
         NEW.REQUESTED_BY := COALESCE(NEW.REQUESTED_BY, current_setting('etl_craft.actor'));
-        NEW.REQUESTED_BY_KIND := COALESCE(NEW.REQUESTED_BY_KIND, current_setting('etl_craft.actor_kind'));
+        NEW.REQUESTED_BY_KIND := COALESCE(NEW.REQUESTED_BY_KIND,
+            current_setting('etl_craft.actor_kind'));
     ELSIF TG_TABLE_NAME = 'aud_pipeline_pauses' THEN
         IF TG_OP = 'INSERT' THEN
-            NEW.PAUSED_BY_KIND := COALESCE(NEW.PAUSED_BY_KIND, current_setting('etl_craft.actor_kind'));
+            NEW.PAUSED_BY_KIND := COALESCE(NEW.PAUSED_BY_KIND,
+                current_setting('etl_craft.actor_kind'));
         END IF;
         IF NEW.RESUMED_AT IS NOT NULL AND (TG_OP = 'INSERT' OR OLD.RESUMED_AT IS NULL) THEN
-            NEW.RESUMED_BY_KIND := COALESCE(NEW.RESUMED_BY_KIND, current_setting('etl_craft.actor_kind'));
+            NEW.RESUMED_BY_KIND := COALESCE(NEW.RESUMED_BY_KIND,
+                current_setting('etl_craft.actor_kind'));
         END IF;
     END IF;
     RETURN NEW;
@@ -2202,31 +2796,48 @@ $fn$;
 CREATE FUNCTION etl_craft_lineage_history_guard() RETURNS trigger AS $$
 BEGIN
     IF COALESCE(current_setting('etl_craft.actor', true), '') = '' THEN
-        RAISE EXCEPTION USING MESSAGE = upper(TG_TABLE_NAME) || ' is written only by etl-craft; record lineage with etl-craft lineage';
+        RAISE EXCEPTION
+        USING MESSAGE = upper(TG_TABLE_NAME) ||
+            ' is written only by etl-craft; record lineage with etl-craft lineage'
+            ;
     END IF;
     IF TG_TABLE_NAME = 'aud_lineage_versions' AND TG_OP = 'UPDATE' THEN
         IF OLD.current_flag='Y' AND NEW.current_flag='N' AND NEW.valid_to >= OLD.valid_from
-           AND to_jsonb(NEW) - ARRAY['valid_to','current_flag'] = to_jsonb(OLD) - ARRAY['valid_to','current_flag'] THEN
+           AND to_jsonb(NEW) - ARRAY['valid_to',
+               'current_flag'] = to_jsonb(OLD) - ARRAY['valid_to',
+               'current_flag'] THEN
             RETURN NEW;
         END IF;
     END IF;
-    RAISE EXCEPTION USING MESSAGE = upper(TG_TABLE_NAME) || ' rejects ' || TG_OP || ': lineage history is append-only; only closing a current version is allowed; recompute with etl-craft lineage';
+    RAISE EXCEPTION
+    USING MESSAGE = upper(TG_TABLE_NAME) || ' rejects ' || TG_OP ||
+        ': lineage history is append-only; only closing a current version is allowed; recompute with etl-craft lineage'
+        ;
 END;
 $$ LANGUAGE plpgsql;
 
 CREATE FUNCTION etl_craft_attempt_ack_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF COALESCE(current_setting('etl_craft.actor', true), '') = '' THEN
-        RAISE EXCEPTION USING MESSAGE = upper(TG_TABLE_NAME) || ' is written only by etl-craft; use scoped controls or reconciliation';
+        RAISE EXCEPTION
+        USING MESSAGE = upper(TG_TABLE_NAME) ||
+            ' is written only by etl-craft; use scoped controls or reconciliation'
+            ;
     END IF;
-    IF TG_OP = 'DELETE' AND current_setting('etl_craft.purpose', true) = 'retention' THEN RETURN OLD; END IF;
-    RAISE EXCEPTION 'attempt acknowledgement is immutable; record new evidence or use etl-craft retention';
+    IF TG_OP = 'DELETE' AND current_setting('etl_craft.purpose',
+        true) = 'retention' THEN RETURN OLD; END IF;
+    RAISE EXCEPTION
+        'attempt acknowledgement is immutable; record new evidence or use etl-craft retention'
+        ;
 END; $$;
 
 CREATE FUNCTION etl_craft_control_identity_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF COALESCE(current_setting('etl_craft.actor', true), '') = '' THEN
-        RAISE EXCEPTION USING MESSAGE = upper(TG_TABLE_NAME) || ' is written only by etl-craft; use scoped controls or reconciliation';
+        RAISE EXCEPTION
+        USING MESSAGE = upper(TG_TABLE_NAME) ||
+            ' is written only by etl-craft; use scoped controls or reconciliation'
+            ;
     END IF;
     IF TG_OP IN ('DELETE','TRUNCATE') THEN
         IF current_setting('etl_craft.purpose', true) = 'retention' THEN RETURN OLD; END IF;
@@ -2234,7 +2845,9 @@ BEGIN
         to_jsonb(NEW) - ARRAY['status','acknowledged_at','completed_at','message'] =
         to_jsonb(OLD) - ARRAY['status','acknowledged_at','completed_at','message'] THEN RETURN NEW;
     END IF;
-    RAISE EXCEPTION 'control request identity and completed outcome are immutable; submit a new control';
+    RAISE EXCEPTION
+        'control request identity and completed outcome are immutable; submit a new control'
+        ;
 END; $$;
 
 CREATE FUNCTION cfg_groups_no_delete() RETURNS trigger LANGUAGE plpgsql AS $fn$
@@ -2247,7 +2860,10 @@ $fn$;
 
 CREATE FUNCTION etl_craft_guard_run_definition() RETURNS trigger AS $$
 BEGIN
- IF OLD.METADATA_SNAPSHOT IS NOT NULL AND (NEW.BUNDLE_ID IS DISTINCT FROM OLD.BUNDLE_ID OR NEW.METADATA_VERSION IS DISTINCT FROM OLD.METADATA_VERSION OR NEW.METADATA_SNAPSHOT IS DISTINCT FROM OLD.METADATA_SNAPSHOT) THEN
+ IF OLD.METADATA_SNAPSHOT IS NOT NULL AND (NEW.BUNDLE_ID IS DISTINCT
+ FROM OLD.BUNDLE_ID OR NEW.METADATA_VERSION IS DISTINCT
+ FROM OLD.METADATA_VERSION OR NEW.METADATA_SNAPSHOT IS DISTINCT
+ FROM OLD.METADATA_SNAPSHOT) THEN
   RAISE EXCEPTION 'run definition is immutable; start a new run';
  END IF;
  RETURN NEW;
@@ -2261,13 +2877,23 @@ BEGIN
         WHEN upper(table_name) IN ('CFG_PIPELINES','CFG_TABLES','CFG_CALENDARS') THEN
             RETURN (row_data->>'project_id')::bigint;
         WHEN upper(table_name) IN ('CFG_TASKS','CFG_BUSINESS_RULES') THEN
-            RETURN (SELECT p.PROJECT_ID FROM CFG_PIPELINES p WHERE p.PIPELINE_ID=(row_data->>'pipeline_id')::bigint);
+            RETURN (SELECT p.PROJECT_ID
+            FROM CFG_PIPELINES p
+            WHERE p.PIPELINE_ID=(row_data->>'pipeline_id')::bigint);
         WHEN upper(table_name)='CFG_TASK_PARAMETERS' THEN
-            RETURN (SELECT p.PROJECT_ID FROM CFG_TASKS t JOIN CFG_PIPELINES p ON p.PIPELINE_ID=t.PIPELINE_ID WHERE t.TASK_ID=(row_data->>'task_id')::bigint);
+            RETURN (SELECT p.PROJECT_ID
+            FROM CFG_TASKS t
+            JOIN CFG_PIPELINES p
+            ON p.PIPELINE_ID=t.PIPELINE_ID
+            WHERE t.TASK_ID=(row_data->>'task_id')::bigint);
         WHEN upper(table_name)='CFG_COLUMNS' THEN
-            RETURN (SELECT t.PROJECT_ID FROM CFG_TABLES t WHERE t.TABLE_ID=(row_data->>'table_id')::bigint);
+            RETURN (SELECT t.PROJECT_ID
+            FROM CFG_TABLES t
+            WHERE t.TABLE_ID=(row_data->>'table_id')::bigint);
         WHEN upper(table_name)='CFG_CALENDAR_HOLIDAYS' THEN
-            RETURN (SELECT c.PROJECT_ID FROM CFG_CALENDARS c WHERE c.CALENDAR_ID=(row_data->>'calendar_id')::bigint);
+            RETURN (SELECT c.PROJECT_ID
+            FROM CFG_CALENDARS c
+            WHERE c.CALENDAR_ID=(row_data->>'calendar_id')::bigint);
         ELSE RETURN NULL;
     END CASE;
 END; $$;
@@ -2284,8 +2910,13 @@ $$ LANGUAGE plpgsql;
 
 CREATE OR REPLACE FUNCTION etl_craft_pipeline_calendar_project() RETURNS trigger AS $$
 BEGIN
-    IF NEW.CALENDAR_ID IS NOT NULL AND (SELECT c.PROJECT_ID FROM CFG_CALENDARS c WHERE c.CALENDAR_ID=NEW.CALENDAR_ID) IS DISTINCT FROM NEW.PROJECT_ID THEN
-        RAISE EXCEPTION 'CFG_PIPELINES: CALENDAR_ID must name a calendar of the pipeline''s own project';
+    IF NEW.CALENDAR_ID IS NOT NULL AND (SELECT c.PROJECT_ID
+    FROM CFG_CALENDARS c
+    WHERE c.CALENDAR_ID=NEW.CALENDAR_ID) IS DISTINCT
+    FROM NEW.PROJECT_ID THEN
+        RAISE EXCEPTION
+            'CFG_PIPELINES: CALENDAR_ID must name a calendar of the pipeline''s own project'
+            ;
     END IF;
     RETURN NEW;
 END; $$ LANGUAGE plpgsql;
@@ -2341,8 +2972,12 @@ $$ LANGUAGE plpgsql;
 CREATE FUNCTION etl_craft_privacy_check() RETURNS trigger AS $$
 BEGIN
  PERFORM PROJECT_ID FROM CFG_PROJECTS WHERE PROJECT_ID=NEW.PROJECT_ID FOR UPDATE;
- IF COALESCE((SELECT MIN(KEY_CHECK) FROM AUD_PROTECTION_EVENTS WHERE PROJECT_ID=NEW.PROJECT_ID)<>NEW.KEY_CHECK,FALSE)
- OR COALESCE((SELECT MIN(KEY_CHECK) FROM AUD_ERASURE_SUBJECTS WHERE PROJECT_ID=NEW.PROJECT_ID)<>NEW.KEY_CHECK,FALSE) THEN
+ IF COALESCE((SELECT MIN(KEY_CHECK)
+ FROM AUD_PROTECTION_EVENTS
+ WHERE PROJECT_ID=NEW.PROJECT_ID)<>NEW.KEY_CHECK, FALSE)
+ OR COALESCE((SELECT MIN(KEY_CHECK)
+ FROM AUD_ERASURE_SUBJECTS
+ WHERE PROJECT_ID=NEW.PROJECT_ID)<>NEW.KEY_CHECK, FALSE) THEN
  RAISE EXCEPTION 'Privacy.Hmac_secret differs from project history; restore the original secret';
  END IF;
  RETURN NEW;
@@ -2353,12 +2988,19 @@ $$ LANGUAGE plpgsql;
 CREATE OR REPLACE FUNCTION etl_craft_run_label() RETURNS trigger AS $$
 BEGIN
     IF TG_TABLE_NAME = 'aud_pipelines_run_log' THEN
-        NEW.RUN_LABEL := (SELECT p.PIPELINE_CODE FROM CFG_PIPELINES p WHERE p.PIPELINE_ID = NEW.PIPELINE_ID)
-            || '-' || to_char(NEW.START_DATE AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') || '-' || NEW.PIPELINE_RUN_ID;
+        NEW.RUN_LABEL := (SELECT p.PIPELINE_CODE
+        FROM CFG_PIPELINES p
+        WHERE p.PIPELINE_ID = NEW.PIPELINE_ID)
+            || '-' || to_char(NEW.START_DATE AT TIME ZONE 'UTC',
+                'YYYY-MM-DD HH24:MI:SS') || '-' || NEW.PIPELINE_RUN_ID;
     ELSE
-        NEW.TASK_RUN_LABEL := (SELECT p.PIPELINE_CODE || '-' || t.TASK_CODE FROM CFG_TASKS t JOIN CFG_PIPELINES p ON p.PIPELINE_ID = t.PIPELINE_ID
+        NEW.TASK_RUN_LABEL := (SELECT p.PIPELINE_CODE || '-' || t.TASK_CODE
+        FROM CFG_TASKS t
+        JOIN CFG_PIPELINES p
+        ON p.PIPELINE_ID = t.PIPELINE_ID
             WHERE t.TASK_ID = NEW.TASK_ID)
-            || '-' || to_char(NEW.START_DATE AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') || '-' || NEW.TASK_RUN_ID;
+            || '-' || to_char(NEW.START_DATE AT TIME ZONE 'UTC',
+                'YYYY-MM-DD HH24:MI:SS') || '-' || NEW.TASK_RUN_ID;
     END IF;
     RETURN NEW;
 END;
@@ -2366,13 +3008,15 @@ $$ LANGUAGE plpgsql;
 
 CREATE FUNCTION etl_craft_run_overrides_immutable() RETURNS trigger AS $$
 BEGIN
- IF TG_OP='DELETE' AND current_setting('etl_craft.purpose', true)='retention' THEN RETURN OLD; END IF;
+ IF TG_OP='DELETE' AND current_setting('etl_craft.purpose',
+     true)='retention' THEN RETURN OLD; END IF;
  RAISE EXCEPTION 'run parameter overrides are immutable; start a new run'; END;
 $$ LANGUAGE plpgsql;
 
 CREATE FUNCTION etl_craft_alert_deliveries_immutable() RETURNS trigger AS $$
 BEGIN
- IF TG_OP='DELETE' AND current_setting('etl_craft.purpose', true)='retention' THEN RETURN OLD; END IF;
+ IF TG_OP='DELETE' AND current_setting('etl_craft.purpose',
+     true)='retention' THEN RETURN OLD; END IF;
  RAISE EXCEPTION 'alert deliveries are append-only; inspect the alert run and retry it';
 END;
 $$ LANGUAGE plpgsql;
@@ -2491,7 +3135,12 @@ INSERT INTO AUD_CFG_POOLS_HISTORY (
     CHANGE_ID, VALID_FROM, VALID_TO, CURRENT_FLAG, OPERATION, ACTOR, ACTOR_KIND, MIGRATION,
     POOL_NAME, DESCRIPTION, ACTIVE_FLAG, CREATED_BY, CREATE_DATE, UPDATED_BY, UPDATED_DATE
 )
-SELECT nextval('etl_craft_change_id'), CREATE_DATE, '9999-12-31 23:59:59+00:00', 'Y', 'INSERT', CREATED_BY,
+SELECT nextval('etl_craft_change_id'),
+    CREATE_DATE,
+    '9999-12-31 23:59:59+00:00',
+    'Y',
+    'INSERT',
+    CREATED_BY,
     current_setting('etl_craft.actor_kind'), 'baseline-0.9.0',
     POOL_NAME, DESCRIPTION, ACTIVE_FLAG, CREATED_BY, CREATE_DATE, UPDATED_BY, UPDATED_DATE
 FROM CFG_POOLS;
@@ -2501,7 +3150,12 @@ INSERT INTO AUD_CFG_PROJECTS_HISTORY (
     PROJECT_ID, PROJECT_CODE, PROJECT_NAME, TIMEZONE, DEFAULT_POOL, MAX_RUNNING_TASKS,
     ACTIVE_FLAG, CREATED_BY, CREATE_DATE, UPDATED_BY, UPDATED_DATE
 )
-SELECT nextval('etl_craft_change_id'), CREATE_DATE, '9999-12-31 23:59:59+00:00', 'Y', 'INSERT', CREATED_BY,
+SELECT nextval('etl_craft_change_id'),
+    CREATE_DATE,
+    '9999-12-31 23:59:59+00:00',
+    'Y',
+    'INSERT',
+    CREATED_BY,
     current_setting('etl_craft.actor_kind'), 'baseline-0.9.0',
     PROJECT_ID, PROJECT_CODE, PROJECT_NAME, TIMEZONE, DEFAULT_POOL, MAX_RUNNING_TASKS,
     ACTIVE_FLAG, CREATED_BY, CREATE_DATE, UPDATED_BY, UPDATED_DATE
@@ -2513,7 +3167,12 @@ INSERT INTO AUD_CFG_ACCESS_BINDINGS_HISTORY (
     PROJECT_ID, PIPELINE_CODE, TAG, ACTIVE_FLAG, CREATED_BY, CREATE_DATE, UPDATED_BY,
     UPDATED_DATE
 )
-SELECT nextval('etl_craft_change_id'), CREATE_DATE, '9999-12-31 23:59:59+00:00', 'Y', 'INSERT', CREATED_BY,
+SELECT nextval('etl_craft_change_id'),
+    CREATE_DATE,
+    '9999-12-31 23:59:59+00:00',
+    'Y',
+    'INSERT',
+    CREATED_BY,
     current_setting('etl_craft.actor_kind'), 'baseline-0.9.0',
     BINDING_ID, GROUP_ID, ACCOUNT_ID, GRANTEE_ROLE, ROLE_NAME, ACTION_NAME, ENVIRONMENT_TYPE,
     PROJECT_ID, PIPELINE_CODE, TAG, ACTIVE_FLAG, CREATED_BY, CREATE_DATE, UPDATED_BY,
@@ -2526,48 +3185,86 @@ INSERT INTO AUD_CFG_ACCESS_BINDINGS_HISTORY (
     PROJECT_ID, PIPELINE_CODE, TAG, ACTIVE_FLAG, CREATED_BY, CREATE_DATE, UPDATED_BY,
     UPDATED_DATE
 )
-SELECT nextval('etl_craft_change_id'), CREATE_DATE, '9999-12-31 23:59:59+00:00', 'Y', 'INSERT', CREATED_BY,
+SELECT nextval('etl_craft_change_id'),
+    CREATE_DATE,
+    '9999-12-31 23:59:59+00:00',
+    'Y',
+    'INSERT',
+    CREATED_BY,
     current_setting('etl_craft.actor_kind'), 'baseline-0.9.0',
     BINDING_ID, GROUP_ID, ACCOUNT_ID, GRANTEE_ROLE, ROLE_NAME, ACTION_NAME, ENVIRONMENT_TYPE,
     PROJECT_ID, PIPELINE_CODE, TAG, ACTIVE_FLAG, CREATED_BY, CREATE_DATE, UPDATED_BY,
     UPDATED_DATE
 FROM CFG_ACCESS_BINDINGS WHERE BINDING_ID = 2;
 
-INSERT INTO AUD_ENGINE_IDENTITY (IDENTITY_ID, ENGINE_ID) VALUES (1, replace(gen_random_uuid()::text, '-', ''));
+INSERT INTO AUD_ENGINE_IDENTITY (IDENTITY_ID, ENGINE_ID)
+VALUES (1, replace(gen_random_uuid()::text, '-', ''));
 
 CREATE TRIGGER trg_audit_cfg_pipelines
     BEFORE INSERT OR UPDATE ON CFG_PIPELINES
     FOR EACH ROW EXECUTE FUNCTION trg_set_audit_columns();
 
-CREATE TRIGGER trg_actor_guard_cfg_pipelines BEFORE INSERT OR UPDATE OR DELETE ON CFG_PIPELINES FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_cfg_pipelines
+BEFORE INSERT OR UPDATE OR DELETE ON CFG_PIPELINES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_cfg_pipelines BEFORE TRUNCATE ON CFG_PIPELINES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_cfg_pipelines
+BEFORE TRUNCATE
+ON CFG_PIPELINES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_changes_cfg_pipelines AFTER INSERT OR UPDATE OR DELETE ON CFG_PIPELINES FOR EACH ROW EXECUTE FUNCTION etl_craft_metadata_change('pipeline_id');
+CREATE TRIGGER trg_changes_cfg_pipelines
+AFTER INSERT OR UPDATE OR DELETE ON CFG_PIPELINES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_metadata_change('pipeline_id');
 
 -- A pipeline's calendar belongs to the pipeline's own project.
-CREATE TRIGGER trg_pipelines_calendar_project BEFORE INSERT OR UPDATE OF CALENDAR_ID, PROJECT_ID ON CFG_PIPELINES
+CREATE TRIGGER trg_pipelines_calendar_project
+BEFORE INSERT OR UPDATE OF CALENDAR_ID, PROJECT_ID
+ON CFG_PIPELINES
     FOR EACH ROW EXECUTE FUNCTION etl_craft_pipeline_calendar_project();
 
 CREATE TRIGGER trg_audit_cfg_pipeline_dependency
     BEFORE INSERT OR UPDATE ON CFG_PIPELINE_DEPENDENCY
     FOR EACH ROW EXECUTE FUNCTION trg_set_audit_columns();
 
-CREATE TRIGGER trg_actor_guard_cfg_pipeline_dependency BEFORE INSERT OR UPDATE OR DELETE ON CFG_PIPELINE_DEPENDENCY FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_cfg_pipeline_dependency
+BEFORE INSERT OR UPDATE OR DELETE ON CFG_PIPELINE_DEPENDENCY
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_cfg_pipeline_dependency BEFORE TRUNCATE ON CFG_PIPELINE_DEPENDENCY FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_cfg_pipeline_dependency
+BEFORE TRUNCATE
+ON CFG_PIPELINE_DEPENDENCY
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_changes_cfg_pipeline_dependency AFTER INSERT OR UPDATE OR DELETE ON CFG_PIPELINE_DEPENDENCY FOR EACH ROW EXECUTE FUNCTION etl_craft_metadata_change('pipeline_dependency_id');
+CREATE TRIGGER trg_changes_cfg_pipeline_dependency
+AFTER INSERT OR UPDATE OR DELETE ON CFG_PIPELINE_DEPENDENCY
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_metadata_change('pipeline_dependency_id');
 
 CREATE TRIGGER trg_audit_cfg_tasks
     BEFORE INSERT OR UPDATE ON CFG_TASKS
     FOR EACH ROW EXECUTE FUNCTION trg_set_audit_columns();
 
-CREATE TRIGGER trg_actor_guard_cfg_tasks BEFORE INSERT OR UPDATE OR DELETE ON CFG_TASKS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_cfg_tasks
+BEFORE INSERT OR UPDATE OR DELETE ON CFG_TASKS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_cfg_tasks BEFORE TRUNCATE ON CFG_TASKS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_cfg_tasks
+BEFORE TRUNCATE
+ON CFG_TASKS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_changes_cfg_tasks AFTER INSERT OR UPDATE OR DELETE ON CFG_TASKS FOR EACH ROW EXECUTE FUNCTION etl_craft_metadata_change('task_id');
+CREATE TRIGGER trg_changes_cfg_tasks
+AFTER INSERT OR UPDATE OR DELETE ON CFG_TASKS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_metadata_change('task_id');
 
 CREATE TRIGGER trg_default_taskdep_pipeline
     BEFORE INSERT OR UPDATE ON CFG_TASK_DEPENDENCY
@@ -2577,166 +3274,417 @@ CREATE TRIGGER trg_audit_cfg_task_dependency
     BEFORE INSERT OR UPDATE ON CFG_TASK_DEPENDENCY
     FOR EACH ROW EXECUTE FUNCTION trg_set_audit_columns();
 
-CREATE TRIGGER trg_actor_guard_cfg_task_dependency BEFORE INSERT OR UPDATE OR DELETE ON CFG_TASK_DEPENDENCY FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_cfg_task_dependency
+BEFORE INSERT OR UPDATE OR DELETE ON CFG_TASK_DEPENDENCY
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_cfg_task_dependency BEFORE TRUNCATE ON CFG_TASK_DEPENDENCY FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_cfg_task_dependency
+BEFORE TRUNCATE
+ON CFG_TASK_DEPENDENCY
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_changes_cfg_task_dependency AFTER INSERT OR UPDATE OR DELETE ON CFG_TASK_DEPENDENCY FOR EACH ROW EXECUTE FUNCTION etl_craft_metadata_change('task_dependency_id');
+CREATE TRIGGER trg_changes_cfg_task_dependency
+AFTER INSERT OR UPDATE OR DELETE ON CFG_TASK_DEPENDENCY
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_metadata_change('task_dependency_id');
 
 CREATE TRIGGER trg_audit_cfg_task_parameters
     BEFORE INSERT OR UPDATE ON CFG_TASK_PARAMETERS
     FOR EACH ROW EXECUTE FUNCTION trg_set_audit_columns();
 
-CREATE TRIGGER trg_actor_guard_cfg_task_parameters BEFORE INSERT OR UPDATE OR DELETE ON CFG_TASK_PARAMETERS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_cfg_task_parameters
+BEFORE INSERT OR UPDATE OR DELETE ON CFG_TASK_PARAMETERS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_cfg_task_parameters BEFORE TRUNCATE ON CFG_TASK_PARAMETERS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_cfg_task_parameters
+BEFORE TRUNCATE
+ON CFG_TASK_PARAMETERS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_changes_cfg_task_parameters AFTER INSERT OR UPDATE OR DELETE ON CFG_TASK_PARAMETERS FOR EACH ROW EXECUTE FUNCTION etl_craft_metadata_change('task_parameter_id');
+CREATE TRIGGER trg_changes_cfg_task_parameters
+AFTER INSERT OR UPDATE OR DELETE ON CFG_TASK_PARAMETERS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_metadata_change('task_parameter_id');
 
 CREATE TRIGGER trg_audit_cfg_business_rules
     BEFORE INSERT OR UPDATE ON CFG_BUSINESS_RULES
     FOR EACH ROW EXECUTE FUNCTION trg_set_audit_columns();
 
-CREATE TRIGGER trg_actor_guard_cfg_business_rules BEFORE INSERT OR UPDATE OR DELETE ON CFG_BUSINESS_RULES FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_cfg_business_rules
+BEFORE INSERT OR UPDATE OR DELETE ON CFG_BUSINESS_RULES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_cfg_business_rules BEFORE TRUNCATE ON CFG_BUSINESS_RULES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_cfg_business_rules
+BEFORE TRUNCATE
+ON CFG_BUSINESS_RULES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_changes_cfg_business_rules AFTER INSERT OR UPDATE OR DELETE ON CFG_BUSINESS_RULES FOR EACH ROW EXECUTE FUNCTION etl_craft_metadata_change('business_rule_id');
+CREATE TRIGGER trg_changes_cfg_business_rules
+AFTER INSERT OR UPDATE OR DELETE ON CFG_BUSINESS_RULES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_metadata_change('business_rule_id');
 
-CREATE TRIGGER trg_truncate_aud_project_bundles BEFORE TRUNCATE ON AUD_PROJECT_BUNDLES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_project_bundles
+BEFORE TRUNCATE
+ON AUD_PROJECT_BUNDLES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_project_bundles BEFORE INSERT OR UPDATE OR DELETE ON AUD_PROJECT_BUNDLES FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_project_bundles
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_PROJECT_BUNDLES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_task_run_log BEFORE INSERT OR UPDATE OR DELETE ON AUD_TASK_RUN_LOG FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_task_run_log
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_TASK_RUN_LOG
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_task_run_log BEFORE TRUNCATE ON AUD_TASK_RUN_LOG FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_task_run_log
+BEFORE TRUNCATE
+ON AUD_TASK_RUN_LOG
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
 CREATE TRIGGER trg_run_label_aud_task_run_log BEFORE INSERT ON AUD_TASK_RUN_LOG
     FOR EACH ROW EXECUTE FUNCTION etl_craft_run_label();
 
-CREATE TRIGGER trg_actor_guard_aud_pipelines_run_log BEFORE INSERT OR UPDATE OR DELETE ON AUD_PIPELINES_RUN_LOG FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_pipelines_run_log
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_PIPELINES_RUN_LOG
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_pipelines_run_log BEFORE TRUNCATE ON AUD_PIPELINES_RUN_LOG FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_pipelines_run_log
+BEFORE TRUNCATE
+ON AUD_PIPELINES_RUN_LOG
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_attribute_aud_pipelines_run_log BEFORE INSERT OR UPDATE ON AUD_PIPELINES_RUN_LOG FOR EACH ROW EXECUTE FUNCTION etl_craft_attribute();
+CREATE TRIGGER trg_attribute_aud_pipelines_run_log
+BEFORE INSERT OR UPDATE ON AUD_PIPELINES_RUN_LOG
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_attribute();
 
-CREATE TRIGGER trg_notify_aud_pipelines_run_log AFTER INSERT OR UPDATE OR DELETE ON aud_pipelines_run_log FOR EACH ROW EXECUTE FUNCTION etl_craft_notify_execution();
+CREATE TRIGGER trg_notify_aud_pipelines_run_log
+AFTER INSERT OR UPDATE OR DELETE ON aud_pipelines_run_log
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_notify_execution();
 
-CREATE TRIGGER trg_run_definition_immutable BEFORE UPDATE ON AUD_PIPELINES_RUN_LOG FOR EACH ROW EXECUTE FUNCTION etl_craft_guard_run_definition();
+CREATE TRIGGER trg_run_definition_immutable
+BEFORE UPDATE ON AUD_PIPELINES_RUN_LOG
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard_run_definition();
 
 CREATE TRIGGER trg_run_label_aud_pipelines_run_log BEFORE INSERT ON AUD_PIPELINES_RUN_LOG
     FOR EACH ROW EXECUTE FUNCTION etl_craft_run_label();
 
-CREATE TRIGGER trg_actor_guard_aud_run_interventions BEFORE INSERT OR UPDATE OR DELETE ON AUD_RUN_INTERVENTIONS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_run_interventions
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_RUN_INTERVENTIONS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_run_interventions BEFORE TRUNCATE ON AUD_RUN_INTERVENTIONS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_run_interventions
+BEFORE TRUNCATE
+ON AUD_RUN_INTERVENTIONS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_attribute_aud_run_interventions BEFORE INSERT OR UPDATE ON AUD_RUN_INTERVENTIONS FOR EACH ROW EXECUTE FUNCTION etl_craft_attribute();
+CREATE TRIGGER trg_attribute_aud_run_interventions
+BEFORE INSERT OR UPDATE ON AUD_RUN_INTERVENTIONS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_attribute();
 
-CREATE TRIGGER trg_actor_guard_aud_pipeline_pauses BEFORE INSERT OR UPDATE OR DELETE ON AUD_PIPELINE_PAUSES FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_pipeline_pauses
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_PIPELINE_PAUSES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_pipeline_pauses BEFORE TRUNCATE ON AUD_PIPELINE_PAUSES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_pipeline_pauses
+BEFORE TRUNCATE
+ON AUD_PIPELINE_PAUSES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_attribute_aud_pipeline_pauses BEFORE INSERT OR UPDATE ON AUD_PIPELINE_PAUSES FOR EACH ROW EXECUTE FUNCTION etl_craft_attribute();
+CREATE TRIGGER trg_attribute_aud_pipeline_pauses
+BEFORE INSERT OR UPDATE ON AUD_PIPELINE_PAUSES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_attribute();
 
-CREATE TRIGGER trg_notify_aud_pipeline_pauses AFTER INSERT OR UPDATE OR DELETE ON aud_pipeline_pauses FOR EACH ROW EXECUTE FUNCTION etl_craft_notify_execution();
+CREATE TRIGGER trg_notify_aud_pipeline_pauses
+AFTER INSERT OR UPDATE OR DELETE ON aud_pipeline_pauses
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_notify_execution();
 
-CREATE TRIGGER trg_actor_guard_aud_business_rules_run_log BEFORE INSERT OR UPDATE OR DELETE ON AUD_BUSINESS_RULES_RUN_LOG FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_business_rules_run_log
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_BUSINESS_RULES_RUN_LOG
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_business_rules_run_log BEFORE TRUNCATE ON AUD_BUSINESS_RULES_RUN_LOG FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_business_rules_run_log
+BEFORE TRUNCATE
+ON AUD_BUSINESS_RULES_RUN_LOG
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_business_rules_results BEFORE INSERT OR UPDATE OR DELETE ON AUD_BUSINESS_RULES_RESULTS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_business_rules_results
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_BUSINESS_RULES_RESULTS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_business_rules_results BEFORE TRUNCATE ON AUD_BUSINESS_RULES_RESULTS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_business_rules_results
+BEFORE TRUNCATE
+ON AUD_BUSINESS_RULES_RESULTS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_task_offset_tracker BEFORE INSERT OR UPDATE OR DELETE ON AUD_TASK_OFFSET_TRACKER FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_task_offset_tracker
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_TASK_OFFSET_TRACKER
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_task_offset_tracker BEFORE TRUNCATE ON AUD_TASK_OFFSET_TRACKER FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_task_offset_tracker
+BEFORE TRUNCATE
+ON AUD_TASK_OFFSET_TRACKER
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_column_lineage BEFORE INSERT OR UPDATE OR DELETE ON AUD_COLUMN_LINEAGE FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_column_lineage
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_COLUMN_LINEAGE
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_column_lineage BEFORE TRUNCATE ON AUD_COLUMN_LINEAGE FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_column_lineage
+BEFORE TRUNCATE
+ON AUD_COLUMN_LINEAGE
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
--- Safe API token lifecycle versions with creation/update attribution; credential hashes are excluded.
-CREATE TRIGGER trg_actor_guard_aud_lineage_versions BEFORE INSERT OR UPDATE OR DELETE ON AUD_LINEAGE_VERSIONS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+-- Safe API token lifecycle versions with creation/update attribution; credential hashes are
+-- excluded.
+CREATE TRIGGER trg_actor_guard_aud_lineage_versions
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_LINEAGE_VERSIONS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_lineage_versions BEFORE TRUNCATE ON AUD_LINEAGE_VERSIONS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_lineage_versions
+BEFORE TRUNCATE
+ON AUD_LINEAGE_VERSIONS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_lineage_versions_immutable BEFORE UPDATE OR DELETE ON AUD_LINEAGE_VERSIONS FOR EACH ROW EXECUTE FUNCTION etl_craft_lineage_history_guard();
+CREATE TRIGGER trg_lineage_versions_immutable
+BEFORE UPDATE OR DELETE ON AUD_LINEAGE_VERSIONS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_lineage_history_guard();
 
-CREATE TRIGGER trg_lineage_versions_truncate BEFORE TRUNCATE ON AUD_LINEAGE_VERSIONS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_lineage_history_guard();
+CREATE TRIGGER trg_lineage_versions_truncate
+BEFORE TRUNCATE
+ON AUD_LINEAGE_VERSIONS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_lineage_history_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_lineage_version_edges BEFORE INSERT OR UPDATE OR DELETE ON AUD_LINEAGE_VERSION_EDGES FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_lineage_version_edges
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_LINEAGE_VERSION_EDGES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_lineage_version_edges BEFORE TRUNCATE ON AUD_LINEAGE_VERSION_EDGES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_lineage_version_edges
+BEFORE TRUNCATE
+ON AUD_LINEAGE_VERSION_EDGES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_lineage_edges_immutable BEFORE UPDATE OR DELETE ON AUD_LINEAGE_VERSION_EDGES FOR EACH ROW EXECUTE FUNCTION etl_craft_lineage_history_guard();
+CREATE TRIGGER trg_lineage_edges_immutable
+BEFORE UPDATE OR DELETE ON AUD_LINEAGE_VERSION_EDGES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_lineage_history_guard();
 
-CREATE TRIGGER trg_lineage_edges_truncate BEFORE TRUNCATE ON AUD_LINEAGE_VERSION_EDGES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_lineage_history_guard();
+CREATE TRIGGER trg_lineage_edges_truncate
+BEFORE TRUNCATE
+ON AUD_LINEAGE_VERSION_EDGES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_lineage_history_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_docs_publication BEFORE INSERT OR UPDATE OR DELETE ON AUD_DOCS_PUBLICATION FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_docs_publication
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_DOCS_PUBLICATION
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_docs_publication BEFORE TRUNCATE ON AUD_DOCS_PUBLICATION FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_docs_publication
+BEFORE TRUNCATE
+ON AUD_DOCS_PUBLICATION
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_task_documentation BEFORE INSERT OR UPDATE OR DELETE ON AUD_TASK_DOCUMENTATION FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_task_documentation
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_TASK_DOCUMENTATION
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_task_documentation BEFORE TRUNCATE ON AUD_TASK_DOCUMENTATION FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_task_documentation
+BEFORE TRUNCATE
+ON AUD_TASK_DOCUMENTATION
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_dependency_consumption BEFORE INSERT OR UPDATE OR DELETE ON AUD_DEPENDENCY_CONSUMPTION FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_dependency_consumption
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_DEPENDENCY_CONSUMPTION
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_dependency_consumption BEFORE TRUNCATE ON AUD_DEPENDENCY_CONSUMPTION FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_dependency_consumption
+BEFORE TRUNCATE
+ON AUD_DEPENDENCY_CONSUMPTION
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_task_attempts BEFORE INSERT OR UPDATE OR DELETE ON AUD_TASK_ATTEMPTS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_task_attempts
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_TASK_ATTEMPTS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_task_attempts BEFORE TRUNCATE ON AUD_TASK_ATTEMPTS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_task_attempts
+BEFORE TRUNCATE
+ON AUD_TASK_ATTEMPTS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_attribute_aud_task_attempts BEFORE INSERT OR UPDATE ON AUD_TASK_ATTEMPTS FOR EACH ROW EXECUTE FUNCTION etl_craft_attribute();
+CREATE TRIGGER trg_attribute_aud_task_attempts
+BEFORE INSERT OR UPDATE ON AUD_TASK_ATTEMPTS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_attribute();
 
-CREATE TRIGGER trg_notify_aud_task_attempts AFTER INSERT OR UPDATE OR DELETE ON aud_task_attempts FOR EACH ROW EXECUTE FUNCTION etl_craft_notify_execution();
+CREATE TRIGGER trg_notify_aud_task_attempts
+AFTER INSERT OR UPDATE OR DELETE ON aud_task_attempts
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_notify_execution();
 
-CREATE TRIGGER trg_actor_guard_aud_gate_decisions BEFORE INSERT OR UPDATE OR DELETE ON AUD_GATE_DECISIONS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_gate_decisions
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_GATE_DECISIONS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_gate_decisions BEFORE TRUNCATE ON AUD_GATE_DECISIONS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_gate_decisions
+BEFORE TRUNCATE
+ON AUD_GATE_DECISIONS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_actions BEFORE TRUNCATE ON AUD_ACTIONS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_actions
+BEFORE TRUNCATE
+ON AUD_ACTIONS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_actions BEFORE INSERT OR UPDATE OR DELETE ON AUD_ACTIONS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_actions
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_ACTIONS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_cfg_pipelines_history BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_PIPELINES_HISTORY FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_cfg_pipelines_history
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_PIPELINES_HISTORY
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_cfg_pipelines_history BEFORE TRUNCATE ON AUD_CFG_PIPELINES_HISTORY FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_cfg_pipelines_history
+BEFORE TRUNCATE
+ON AUD_CFG_PIPELINES_HISTORY
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_cfg_pipeline_dependency_history BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_PIPELINE_DEPENDENCY_HISTORY FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_cfg_pipeline_dependency_history
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_PIPELINE_DEPENDENCY_HISTORY
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_cfg_pipeline_dependency_history BEFORE TRUNCATE ON AUD_CFG_PIPELINE_DEPENDENCY_HISTORY FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_cfg_pipeline_dependency_history
+BEFORE TRUNCATE
+ON AUD_CFG_PIPELINE_DEPENDENCY_HISTORY
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_cfg_tasks_history BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_TASKS_HISTORY FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_cfg_tasks_history
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_TASKS_HISTORY
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_cfg_tasks_history BEFORE TRUNCATE ON AUD_CFG_TASKS_HISTORY FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_cfg_tasks_history
+BEFORE TRUNCATE
+ON AUD_CFG_TASKS_HISTORY
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_cfg_task_dependency_history BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_TASK_DEPENDENCY_HISTORY FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_cfg_task_dependency_history
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_TASK_DEPENDENCY_HISTORY
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_cfg_task_dependency_history BEFORE TRUNCATE ON AUD_CFG_TASK_DEPENDENCY_HISTORY FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_cfg_task_dependency_history
+BEFORE TRUNCATE
+ON AUD_CFG_TASK_DEPENDENCY_HISTORY
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_cfg_task_parameters_history BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_TASK_PARAMETERS_HISTORY FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_cfg_task_parameters_history
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_TASK_PARAMETERS_HISTORY
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_cfg_task_parameters_history BEFORE TRUNCATE ON AUD_CFG_TASK_PARAMETERS_HISTORY FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_cfg_task_parameters_history
+BEFORE TRUNCATE
+ON AUD_CFG_TASK_PARAMETERS_HISTORY
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_cfg_business_rules_history BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_BUSINESS_RULES_HISTORY FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_cfg_business_rules_history
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_BUSINESS_RULES_HISTORY
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_cfg_business_rules_history BEFORE TRUNCATE ON AUD_CFG_BUSINESS_RULES_HISTORY FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_cfg_business_rules_history
+BEFORE TRUNCATE
+ON AUD_CFG_BUSINESS_RULES_HISTORY
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_target_hash_version BEFORE INSERT OR UPDATE OR DELETE ON AUD_TARGET_HASH_VERSION FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_target_hash_version
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_TARGET_HASH_VERSION
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_target_hash_version BEFORE TRUNCATE ON AUD_TARGET_HASH_VERSION FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_target_hash_version
+BEFORE TRUNCATE
+ON AUD_TARGET_HASH_VERSION
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_target_view_statement BEFORE INSERT OR UPDATE OR DELETE ON AUD_TARGET_VIEW_STATEMENT FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_target_view_statement
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_TARGET_VIEW_STATEMENT
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_target_view_statement BEFORE TRUNCATE ON AUD_TARGET_VIEW_STATEMENT FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_target_view_statement
+BEFORE TRUNCATE
+ON AUD_TARGET_VIEW_STATEMENT
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_controllers BEFORE INSERT OR UPDATE OR DELETE ON AUD_CONTROLLERS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_controllers
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_CONTROLLERS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_controllers BEFORE TRUNCATE ON AUD_CONTROLLERS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_controllers
+BEFORE TRUNCATE
+ON AUD_CONTROLLERS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
 CREATE TRIGGER trg_actor_guard_aud_gate_waits BEFORE INSERT OR UPDATE OR DELETE
 ON AUD_GATE_WAITS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
@@ -2753,17 +3701,38 @@ FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
 CREATE TRIGGER trg_truncate_cfg_api_tokens BEFORE TRUNCATE ON CFG_API_TOKENS
 FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_task_events BEFORE INSERT OR UPDATE OR DELETE ON AUD_TASK_EVENTS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_task_events
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_TASK_EVENTS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_task_events BEFORE TRUNCATE ON AUD_TASK_EVENTS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_task_events
+BEFORE TRUNCATE
+ON AUD_TASK_EVENTS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_event_files BEFORE INSERT OR UPDATE OR DELETE ON AUD_EVENT_FILES FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_event_files
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_EVENT_FILES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_event_files BEFORE TRUNCATE ON AUD_EVENT_FILES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_event_files
+BEFORE TRUNCATE
+ON AUD_EVENT_FILES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_event_file_decisions BEFORE INSERT OR UPDATE OR DELETE ON AUD_EVENT_FILE_DECISIONS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_event_file_decisions
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_EVENT_FILE_DECISIONS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_event_file_decisions BEFORE TRUNCATE ON AUD_EVENT_FILE_DECISIONS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_event_file_decisions
+BEFORE TRUNCATE
+ON AUD_EVENT_FILE_DECISIONS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
 CREATE TRIGGER trg_attempt_ack_immutable BEFORE UPDATE OR DELETE ON AUD_ATTEMPT_ACKNOWLEDGEMENTS
 FOR EACH ROW EXECUTE FUNCTION etl_craft_attempt_ack_guard();
@@ -2783,54 +3752,135 @@ FOR EACH STATEMENT EXECUTE FUNCTION cfg_groups_no_delete();
 CREATE TRIGGER trg_cfg_group_members_no_delete BEFORE DELETE OR TRUNCATE ON CFG_GROUP_MEMBERS
 FOR EACH STATEMENT EXECUTE FUNCTION cfg_group_members_no_delete();
 
-CREATE TRIGGER trg_actor_guard_aud_event_keys BEFORE INSERT OR UPDATE OR DELETE ON AUD_EVENT_KEYS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_event_keys
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_EVENT_KEYS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_event_keys BEFORE TRUNCATE ON AUD_EVENT_KEYS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_event_keys
+BEFORE TRUNCATE
+ON AUD_EVENT_KEYS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_task_items BEFORE INSERT OR UPDATE OR DELETE ON AUD_TASK_ITEMS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_task_items
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_TASK_ITEMS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_task_items BEFORE TRUNCATE ON AUD_TASK_ITEMS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_task_items
+BEFORE TRUNCATE
+ON AUD_TASK_ITEMS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_connection_reservations BEFORE INSERT OR UPDATE OR DELETE ON AUD_CONNECTION_RESERVATIONS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_connection_reservations
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_CONNECTION_RESERVATIONS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_connection_reservations BEFORE TRUNCATE ON AUD_CONNECTION_RESERVATIONS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_connection_reservations
+BEFORE TRUNCATE
+ON AUD_CONNECTION_RESERVATIONS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_retention_files BEFORE INSERT OR UPDATE OR DELETE ON AUD_RETENTION_FILES FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_retention_files
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_RETENTION_FILES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_retention_files BEFORE TRUNCATE ON AUD_RETENTION_FILES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_retention_files
+BEFORE TRUNCATE
+ON AUD_RETENTION_FILES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_retention_ticks BEFORE INSERT OR UPDATE OR DELETE ON AUD_RETENTION_TICKS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_retention_ticks
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_RETENTION_TICKS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_retention_ticks BEFORE TRUNCATE ON AUD_RETENTION_TICKS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_retention_ticks
+BEFORE TRUNCATE
+ON AUD_RETENTION_TICKS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_engine_identity BEFORE INSERT OR UPDATE OR DELETE ON AUD_ENGINE_IDENTITY FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_engine_identity
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_ENGINE_IDENTITY
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_engine_identity BEFORE TRUNCATE ON AUD_ENGINE_IDENTITY FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_engine_identity
+BEFORE TRUNCATE
+ON AUD_ENGINE_IDENTITY
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_retention_archives BEFORE INSERT OR UPDATE OR DELETE ON AUD_RETENTION_ARCHIVES FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_retention_archives
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_RETENTION_ARCHIVES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_retention_archives BEFORE TRUNCATE ON AUD_RETENTION_ARCHIVES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_retention_archives
+BEFORE TRUNCATE
+ON AUD_RETENTION_ARCHIVES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_pipeline_reparses BEFORE INSERT OR UPDATE OR DELETE ON AUD_PIPELINE_REPARSES FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_pipeline_reparses
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_PIPELINE_REPARSES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_pipeline_reparses BEFORE TRUNCATE ON AUD_PIPELINE_REPARSES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_pipeline_reparses
+BEFORE TRUNCATE
+ON AUD_PIPELINE_REPARSES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_reparse_immutable BEFORE UPDATE OR DELETE ON AUD_PIPELINE_REPARSES FOR EACH ROW EXECUTE FUNCTION etl_craft_reparse_immutable();
+CREATE TRIGGER trg_reparse_immutable
+BEFORE UPDATE OR DELETE ON AUD_PIPELINE_REPARSES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_reparse_immutable();
 
-CREATE TRIGGER trg_truncate_reparse_immutable BEFORE TRUNCATE ON AUD_PIPELINE_REPARSES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_reparse_immutable();
+CREATE TRIGGER trg_truncate_reparse_immutable
+BEFORE TRUNCATE
+ON AUD_PIPELINE_REPARSES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_reparse_immutable();
 
-CREATE TRIGGER trg_actor_guard_aud_team_tables BEFORE INSERT OR UPDATE OR DELETE ON AUD_TEAM_TABLES FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_team_tables
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_TEAM_TABLES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_team_tables BEFORE TRUNCATE ON AUD_TEAM_TABLES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_team_tables
+BEFORE TRUNCATE
+ON AUD_TEAM_TABLES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_announcements BEFORE INSERT OR UPDATE OR DELETE ON AUD_ANNOUNCEMENTS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_announcements
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_ANNOUNCEMENTS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_announcements BEFORE TRUNCATE ON AUD_ANNOUNCEMENTS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_announcements
+BEFORE TRUNCATE
+ON AUD_ANNOUNCEMENTS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
 CREATE TRIGGER trg_actor_guard_aud_uploads BEFORE INSERT OR UPDATE OR DELETE
 ON AUD_UPLOADS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_uploads BEFORE TRUNCATE ON AUD_UPLOADS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_uploads
+BEFORE TRUNCATE
+ON AUD_UPLOADS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
 CREATE TRIGGER trg_upload_stored_name BEFORE UPDATE OF STORED_NAME ON AUD_UPLOADS
 FOR EACH ROW EXECUTE FUNCTION etl_craft_upload_name_guard();
@@ -2850,7 +3900,11 @@ ON AUD_ERASURE_SUBJECTS FOR EACH ROW EXECUTE FUNCTION etl_craft_erasure_guard();
 CREATE TRIGGER trg_erasure_no_truncate BEFORE TRUNCATE ON AUD_ERASURE_SUBJECTS
 FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_erasure_guard();
 
-CREATE TRIGGER trg_privacy_check_aud_erasure_subjects BEFORE INSERT ON AUD_ERASURE_SUBJECTS FOR EACH ROW EXECUTE FUNCTION etl_craft_privacy_check();
+CREATE TRIGGER trg_privacy_check_aud_erasure_subjects
+BEFORE INSERT
+ON AUD_ERASURE_SUBJECTS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_privacy_check();
 
 CREATE TRIGGER trg_actor_guard_aud_protection_events BEFORE INSERT OR UPDATE OR DELETE
 ON AUD_PROTECTION_EVENTS FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
@@ -2861,23 +3915,55 @@ ON AUD_PROTECTION_EVENTS FOR EACH ROW EXECUTE FUNCTION etl_craft_protection_even
 CREATE TRIGGER trg_protection_events_no_truncate BEFORE TRUNCATE
 ON AUD_PROTECTION_EVENTS FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_protection_event_guard();
 
-CREATE TRIGGER trg_privacy_check_aud_protection_events BEFORE INSERT ON AUD_PROTECTION_EVENTS FOR EACH ROW EXECUTE FUNCTION etl_craft_privacy_check();
+CREATE TRIGGER trg_privacy_check_aud_protection_events
+BEFORE INSERT
+ON AUD_PROTECTION_EVENTS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_privacy_check();
 
-CREATE TRIGGER trg_actor_guard_aud_run_parameter_overrides BEFORE INSERT OR UPDATE OR DELETE ON AUD_RUN_PARAMETER_OVERRIDES FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_run_parameter_overrides
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_RUN_PARAMETER_OVERRIDES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_run_parameter_overrides BEFORE TRUNCATE ON AUD_RUN_PARAMETER_OVERRIDES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_run_parameter_overrides
+BEFORE TRUNCATE
+ON AUD_RUN_PARAMETER_OVERRIDES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_run_overrides_immutable BEFORE UPDATE OR DELETE ON AUD_RUN_PARAMETER_OVERRIDES FOR EACH ROW EXECUTE FUNCTION etl_craft_run_overrides_immutable();
+CREATE TRIGGER trg_run_overrides_immutable
+BEFORE UPDATE OR DELETE ON AUD_RUN_PARAMETER_OVERRIDES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_run_overrides_immutable();
 
-CREATE TRIGGER trg_zz_run_overrides_truncate BEFORE TRUNCATE ON AUD_RUN_PARAMETER_OVERRIDES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_run_overrides_immutable();
+CREATE TRIGGER trg_zz_run_overrides_truncate
+BEFORE TRUNCATE
+ON AUD_RUN_PARAMETER_OVERRIDES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_run_overrides_immutable();
 
-CREATE TRIGGER trg_actor_guard_aud_alert_deliveries BEFORE INSERT OR UPDATE OR DELETE ON AUD_ALERT_DELIVERIES FOR EACH ROW EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_actor_guard_aud_alert_deliveries
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_ALERT_DELIVERIES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_alert_deliveries BEFORE TRUNCATE ON AUD_ALERT_DELIVERIES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_guard();
+CREATE TRIGGER trg_truncate_aud_alert_deliveries
+BEFORE TRUNCATE
+ON AUD_ALERT_DELIVERIES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_alert_delivery_immutable BEFORE UPDATE OR DELETE ON AUD_ALERT_DELIVERIES FOR EACH ROW EXECUTE FUNCTION etl_craft_alert_deliveries_immutable();
+CREATE TRIGGER trg_alert_delivery_immutable
+BEFORE UPDATE OR DELETE ON AUD_ALERT_DELIVERIES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_alert_deliveries_immutable();
 
-CREATE TRIGGER trg_zz_alert_delivery_truncate BEFORE TRUNCATE ON AUD_ALERT_DELIVERIES FOR EACH STATEMENT EXECUTE FUNCTION etl_craft_alert_deliveries_immutable();
+CREATE TRIGGER trg_zz_alert_delivery_truncate
+BEFORE TRUNCATE
+ON AUD_ALERT_DELIVERIES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_alert_deliveries_immutable();
 
 CREATE TRIGGER trg_cfg_roles_no_delete BEFORE DELETE OR TRUNCATE ON CFG_ROLES
 FOR EACH STATEMENT EXECUTE FUNCTION cfg_roles_no_delete();

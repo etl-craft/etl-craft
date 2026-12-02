@@ -74,6 +74,8 @@ jobs:
         run: make history
       - name: Regression traceability
         run: make regressions
+      - name: SQL layout
+        run: make sql-layout
       - name: Quality baseline
         run: make quality
 
