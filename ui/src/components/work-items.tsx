@@ -78,6 +78,9 @@ export function WorkItems({ code, pipeline, runId, task }: { code: string; pipel
     columns.display({
       id: "act",
       header: "Actions",
+      // Rerun, Cancel and Mark as stay readable however narrow the pane gets; the table scrolls instead.
+      size: 260,
+      minSize: 260,
       cell: (c) => <ItemActions key={c.row.original.key} code={code} pipeline={pipeline} runId={runId} task={task} item={c.row.original} />,
     }),
   ], [code, pipeline, runId, task]);
