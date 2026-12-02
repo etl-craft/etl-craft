@@ -40,6 +40,7 @@ def scene(tmp_path):
     )
     (tmp_path / "sql_scripts").mkdir()
     catalog = Catalog(AT, {}, {}, {}, {}, {}, [], [])
+    catalog.show_definition = True  # the profile shows task code, so pages carry the SQL files
     for task_id, code in enumerate(("ALPHA", "BETA"), 1):
         target, label = f"data.{code.lower()}", f"{code}.load"
         row = PipelineRow(task_id, code, code, None, None, None, "FULL", None)
