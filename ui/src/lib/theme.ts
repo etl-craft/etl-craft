@@ -48,3 +48,8 @@ export function applyDensity(density: Density, remember = false): void {
     /* the choice lasts for this page only */
   }
 }
+
+/** Accents (task kind, tag and environment hues) follow the account's setting; off makes them neutral. */
+export function applyAccents(accents: string | undefined): void {
+  document.documentElement.dataset.accents = accents === "off" ? "off" : "on";
+}

@@ -30,7 +30,7 @@ export function Settings() {
   const saved = identity.data?.settings;
   const form = edit ?? saved;
   const save = useMutation({
-    mutationFn: (body: PersonalSettings) => postJson<PersonalSettings>("/api/v1/account/settings", { ...names(), theme: body.theme, timezone: body.timezone, default_project: body.default_project ?? "", page_size: body.page_size, time_display: body.time_display }),
+    mutationFn: (body: PersonalSettings) => postJson<PersonalSettings>("/api/v1/account/settings", { ...names(), theme: body.theme, timezone: body.timezone, default_project: body.default_project ?? "", page_size: body.page_size, time_display: body.time_display, accents: body.accents }),
     onSuccess: (result) => {
       if (result.theme === "light" || result.theme === "dark") applyTheme(result.theme, true);
       toast("Settings saved.");
@@ -103,6 +103,9 @@ export function Settings() {
       </SettingRow>
       <SettingRow title="Time display" hint="Relative shows “5 min ago” with the exact time on hover.">
         {radios("time_display", form.time_display, [["relative", "Relative"], ["absolute", "Exact"]], (time_display) => set({ time_display }))}
+      </SettingRow>
+      <SettingRow title="Accents" hint="Colour marks for task kinds, tags and environments. Run status colours stay either way.">
+        {radios("accents", form.accents, [["on", "On"], ["off", "Off"]], (accents) => set({ accents }))}
       </SettingRow>
       <SettingRow title="Default project" hint="Opened after you sign in.">
         <SelectField label="Default project" hideLabel value={form.default_project ?? ""} onChange={(p) => set({ default_project: p || null })}>

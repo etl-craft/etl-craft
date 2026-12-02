@@ -20,7 +20,7 @@ import { signOut } from "@/lib/api";
 import { rememberProject } from "@/lib/project-memory";
 import { rememberVisit } from "@/lib/recent";
 import { aboutPath, homePath, passwordPath, projectsPath, projectHomePath, settingsPath, searchPath } from "@/lib/routes";
-import { applyTheme, initialTheme, type Theme } from "@/lib/theme";
+import { applyAccents, applyTheme, initialTheme, type Theme } from "@/lib/theme";
 import { isProduction } from "@/lib/environment";
 import { cn } from "@/lib/utils";
 
@@ -71,6 +71,8 @@ export function AppShell() {
   const [open, setOpen] = React.useState(false);
   const [collapsed, setCollapsed] = React.useState(() => readCollapsed());
   React.useEffect(() => applyTheme(theme), [theme]);
+  const accents = identity.data?.settings.accents;
+  React.useEffect(() => applyAccents(accents), [accents]);
   const mustChange = identity.data?.must_change_password;
   const person = [identity.data?.first_name, identity.data?.last_name].filter(Boolean).join(" ") || undefined;
   React.useEffect(() => {

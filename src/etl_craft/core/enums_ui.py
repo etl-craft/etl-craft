@@ -16,6 +16,13 @@ class Theme(StrEnum):
     DARK = "dark"
 
 
+class Accents(StrEnum):
+    """Whether the UI marks task kinds, tags and environments with hues, or keeps them neutral."""
+
+    ON = "on"
+    OFF = "off"
+
+
 class TimeDisplay(StrEnum):
     """Display an instant relatively or as an absolute zoned time."""
 

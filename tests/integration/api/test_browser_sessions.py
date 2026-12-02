@@ -87,10 +87,12 @@ def test_browser_cookie_return_to_csrf_and_shared_tab_revocation(browser_scene):
         "timezone": "Asia/Kolkata",
         "page_size": 40,
         "time_display": "absolute",
+        "accents": "off",
     }
     assert change(client, "/api/v1/account/settings", changed).status_code == 200
     settings = tab.get("/api/v1/whoami").json()["settings"]
     assert settings["theme"] == "dark" and settings["page_size"] == 40
+    assert settings["accents"] == "off"
     assert change(client, "/api/v1/login/revoke", {}).status_code == 200
     assert tab.get("/api/v1/whoami").status_code == 401
 
@@ -217,7 +219,7 @@ def test_full_settings_replacement_repairs_invalid_preferences(browser_scene):
             {"settings": '{"timezone":"Invalid/Place"}'},
         )
     partial = change(client, "/api/v1/account/settings", {"theme": "light"})
-    assert partial.status_code == 404 and "replace all five" in partial.text
+    assert partial.status_code == 404 and "replace all six" in partial.text
     result = change(
         client,
         "/api/v1/account/settings",
@@ -227,6 +229,7 @@ def test_full_settings_replacement_repairs_invalid_preferences(browser_scene):
             "default_project": "",
             "page_size": 25,
             "time_display": "relative",
+            "accents": "on",
         },
     )
     assert result.status_code == 200

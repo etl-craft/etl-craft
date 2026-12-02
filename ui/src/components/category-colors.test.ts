@@ -35,3 +35,12 @@ it("gives mapping stages distinct non-status colour identities",()=>{
   expect(new Set(values).size).toBe(stages.length);
  }
 });
+
+describe.each([["light",light],["dark",dark]])("mark palette %s",(_,source)=>{
+ it("contrasts at 3:1 with the surface and never reuses a status hue",()=>{
+  const found=tokens(source!);const accents=Object.entries(found).filter(([name])=>name.startsWith("mark-"));
+  expect(accents.map(([name])=>name)).toEqual(expect.arrayContaining(["mark-in","mark-mid","mark-join","mark-filter","mark-out"]));
+  const status=Object.entries(found).filter(([name])=>/^(ok|bad|run|warn)-/.test(name)).map(([,value])=>value);
+  accents.forEach(([,value])=>{const foreground=luminance(value),background=luminance(found.surface!);expect((Math.max(foreground,background)+0.05)/(Math.min(foreground,background)+0.05)).toBeGreaterThanOrEqual(3);expect(status).not.toContain(value);});
+ });
+});

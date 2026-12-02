@@ -330,6 +330,8 @@ class GraphView:
     pipeline_dependencies: tuple[tuple[str, str], ...]
 
     task_pauses: tuple[TaskPause, ...] = ()
+    kinds: Mapping[str, Mapping[str, str | None]] | None = None
+    """Each task's ``handler`` and ``detail`` (its SQL action or script kind), for its icon."""
 
 
 @dataclass(frozen=True)

@@ -4,8 +4,13 @@ import { handlerLabel } from "@/lib/labels";
 
 /** Task identity stays recognisable independently of its run status. */
 export function taskSymbol(task: CatalogTask): { icon: LucideIcon; label: string } {
-  if (task.handler === "SQL") {
-    const action = task.mapping.write.action;
+  return kindSymbol(task.handler, task.handler === "SQL" ? task.mapping.write.action : task.script_kind);
+}
+
+/** A task's icon and name from its handler and its SQL action or script kind. */
+export function kindSymbol(handler: string, detail?: string | null): { icon: LucideIcon; label: string } {
+  if (handler === "SQL") {
+    const action = detail?.toUpperCase();
     const actions:Record<string, {icon:LucideIcon; label:string}> = {
       CREATE_TABLE:{icon:Table2,label:"Create table"}, SETUP_TABLE:{icon:Plus,label:"Set up table"},
       OVERWRITE_TABLE:{icon:Replace,label:"Overwrite"}, APPEND_TABLE:{icon:ListPlus,label:"Append"},
@@ -15,8 +20,29 @@ export function taskSymbol(task: CatalogTask): { icon: LucideIcon; label: string
     };
     return action && actions[action] ? actions[action] : {icon:Database,label:"Managed SQL"};
   }
-  if (task.handler === "PYTHON") return task.script_kind === "INGESTION" ? {icon:Download,label:"Python ingestion"} : {icon:Code,label:task.script_kind === "UTILITY" ? "Python utility" : "Python"};
-  return {icon:({SQL_SCRIPT:Terminal,FILE_VALIDATION:FileCheck2,BUSINESS_RULES:ShieldCheck,ALERT:Bell,EVENT_WAIT:Hourglass,RUN_PIPELINE:Network} as Record<string,LucideIcon>)[task.handler] ?? Code,label:handlerLabel(task.handler)};
+  const kind = detail?.toUpperCase();
+  if (handler === "PYTHON") return kind === "INGESTION" ? {icon:Download,label:"Python ingestion"} : {icon:Code,label:kind === "UTILITY" ? "Python utility" : "Python"};
+  return {icon:({SQL_SCRIPT:Terminal,FILE_VALIDATION:FileCheck2,BUSINESS_RULES:ShieldCheck,ALERT:Bell,EVENT_WAIT:Hourglass,RUN_PIPELINE:Network} as Record<string,LucideIcon>)[handler] ?? Code,label:handlerLabel(handler)};
+}
+
+/**
+ * What a task does, as a hue: bringing data in, transforming it, checking it, or signalling out. Hues mark kinds
+ * beside the text; they never carry run status, which keeps its own colours.
+ */
+export function taskHue(handler: string, detail?: string | null): string {
+  const kind = detail?.toUpperCase();
+  if (kind === "INGESTION" || handler === "EVENT_WAIT") return "var(--mark-in)";
+  if (handler === "BUSINESS_RULES" || handler === "FILE_VALIDATION") return "var(--mark-filter)";
+  if (handler === "ALERT" || handler === "RUN_PIPELINE") return "var(--mark-out)";
+  return "var(--mark-mid)";
+}
+
+const TAG_HUES = ["in", "mid", "join", "filter", "out"] as const;
+/** The same tag always takes the same hue, so a tag is recognisable across pages. */
+export function tagHue(tag: string): string {
+  let sum = 0;
+  for (const char of tag) sum = (sum * 31 + char.charCodeAt(0)) % 9973;
+  return `var(--mark-${TAG_HUES[sum % TAG_HUES.length]})`;
 }
 
 export const kindLabels:Record<string,string> = {source:"Source",join:"Join",filter:"Filter",expression:"Expression",aggregate:"Aggregate",rules:"Rules",write:"Write",target:"Target",set:"Set operation"};

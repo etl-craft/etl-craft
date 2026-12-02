@@ -52,10 +52,10 @@ export function RunStats({ items, noun }: { items: Outcome[]; noun: "run" | "tas
     </div>
     <div className="grid gap-3 xl:grid-cols-2">
       {trend.filter((point) => point.v !== null).length >= 5 ? <Panel title="Duration per run" aside={<span className="text-xs text-muted">oldest to newest</span>}>
-        <Spark data={trend} color="var(--kind-in)" />
+        <Spark data={trend} color="var(--mark-in)" />
       </Panel> : null}
       {rows.filter((point) => point.v !== null).length >= 5 ? <Panel title="Rows in per run" aside={<span className="text-xs text-muted">oldest to newest</span>}>
-        <Spark data={rows} color="var(--kind-join)" />
+        <Spark data={rows} color="var(--mark-join)" />
       </Panel> : null}
     </div>
   </div>;

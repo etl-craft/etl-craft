@@ -1,18 +1,29 @@
 import { ShieldAlert } from "lucide-react";
-import { environmentLabel, isProduction, type EnvironmentInfo } from "@/lib/environment";
+import { environmentHue, environmentLabel, isProduction, type EnvironmentInfo } from "@/lib/environment";
 import { cn } from "@/lib/utils";
 
 /**
- * One colour rule for every place the environment appears: production is solid red with a shield, every other
- * environment a quiet raised chip. They differ in lightness, symbol and words, not in hue alone.
+ * One colour rule for every place the environment appears: production is solid red with a shield; DEV, SIT, UAT and
+ * SANDBOX are tinted chips with a dot in their own hue; any other type is a quiet raised chip. They differ in
+ * lightness, symbol and words, not in hue alone.
  */
 const tone = (env: EnvironmentInfo): string =>
   isProduction(env) ? "bg-[var(--env-prod)] text-[var(--env-prod-fg)]" : "bg-surface text-muted shadow-raised";
 
+const tint = (env: EnvironmentInfo) => {
+  const hue = environmentHue(env);
+  return hue && !isProduction(env) ? { background: `color-mix(in oklab, ${hue} 16%, var(--surface))`, color: "var(--fg)" } : undefined;
+};
+
+function Dot({ env }: { env: EnvironmentInfo }) {
+  const hue = environmentHue(env);
+  return hue && !isProduction(env) ? <span aria-hidden className="size-1.5 shrink-0 rounded-full" style={{ background: hue }} /> : null;
+}
+
 export function EnvironmentBadge({ env, className }: { env: EnvironmentInfo; className?: string }) {
   return (
-    <span className={cn("inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-sm px-2 text-[11px] font-semibold tracking-wide", tone(env), className)}>
-      {isProduction(env) ? <ShieldAlert aria-hidden className="size-3.5 shrink-0" /> : null}
+    <span style={tint(env)} className={cn("inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-sm px-2 text-[11px] font-semibold tracking-wide", tone(env), className)}>
+      {isProduction(env) ? <ShieldAlert aria-hidden className="size-3.5 shrink-0" /> : <Dot env={env} />}
       {environmentLabel(env)}
     </span>
   );
@@ -21,8 +32,8 @@ export function EnvironmentBadge({ env, className }: { env: EnvironmentInfo; cla
 /** The environment as the last segment of the project switcher: one control, one height, one border. */
 export function EnvironmentSegment({ env, className }: { env: EnvironmentInfo; className?: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-1 self-stretch whitespace-nowrap px-2.5 text-[11px] font-semibold tracking-wide", isProduction(env) ? "bg-[var(--env-prod)] text-[var(--env-prod-fg)]" : "border-l border-border-strong bg-surface-2 text-muted", className)}>
-      {isProduction(env) ? <ShieldAlert aria-hidden className="size-3.5 shrink-0" /> : null}
+    <span style={tint(env)} className={cn("inline-flex items-center gap-1 self-stretch whitespace-nowrap px-2.5 text-[11px] font-semibold tracking-wide", isProduction(env) ? "bg-[var(--env-prod)] text-[var(--env-prod-fg)]" : "border-l border-border-strong bg-surface-2 text-muted", className)}>
+      {isProduction(env) ? <ShieldAlert aria-hidden className="size-3.5 shrink-0" /> : <Dot env={env} />}
       {environmentLabel(env)}
     </span>
   );

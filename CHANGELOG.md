@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- UI: accents, a new personal setting (`on` by default; `etl-craft account settings --accents
+  on|off`). The run grid gives each task an icon in its kind's hue, tags take a stable hue,
+  DEV/SIT/UAT/SANDBOX environments are tinted (production stays red), and the overview trends are
+  coloured. `off` keeps them neutral. The graph JSON names each task's `kinds`.
+
 - UI: filters stay until cleared or sign-out. The pipeline page (per pipeline), run history,
   pipeline lists and the monitor restore the filters last used when opened without any; a link
   that names a filter keeps it. Signing out forgets them all.

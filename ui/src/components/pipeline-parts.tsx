@@ -1,3 +1,4 @@
+import { tagHue } from "@/components/task-symbol";
 import {LegendView,statusEntries} from "@/components/legend";
 import { CirclePause, X } from "lucide-react";
 import { DropdownMenu, DropdownTrigger, DropdownContent, DropdownItem } from "@/components/dropdown";
@@ -100,7 +101,9 @@ export function TagList({ tags }: { tags: string[] }) {
   return (
     <span className="flex flex-wrap gap-1">
       {tags.map((tag) => (
-        <span key={tag} className="rounded-sm bg-idle-bg px-1.5 py-0.5 text-xs text-idle">
+        <span key={tag} className="inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs text-fg"
+          style={{ borderColor: `color-mix(in oklab, ${tagHue(tag)} 55%, transparent)`, background: `color-mix(in oklab, ${tagHue(tag)} 10%, transparent)` }}>
+          <span aria-hidden className="size-1.5 rounded-full" style={{ background: tagHue(tag) }} />
           {tag}
         </span>
       ))}

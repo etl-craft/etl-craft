@@ -93,7 +93,11 @@ The profile menu shows the account, deployment role, current project permission 
 last sign-in in settings, help, About and sign-out. Local users have Change password; SSO users do not.
 
 Personal settings belong to the account: theme (`system`, `light`, `dark`), IANA timezone,
-default project, page size (1–100) and relative or absolute times. The top-bar theme switch
+default project, page size (1–100), relative or absolute times, and accents (`on` by default).
+Accents give each task kind an icon in its own hue (bringing data in, transforming, checking,
+signalling out), each tag a stable hue, and DEV, SIT, UAT and SANDBOX environments their own
+tint; production stays red. With accents `off` those marks are neutral; run status colours and
+diagram colours are unchanged either way. The top-bar theme switch
 saves to the same account setting. Home summaries, dashboard window boundaries, time-labelled
 run grids and session warnings use the same time preference: relative times show the exact time
 and timezone on hover; exact times show the relative time on hover. Calendar dates and chart
@@ -114,7 +118,7 @@ and a footer bar shows the etl-craft and Engine DB schema versions with the live
 Every button, input and dropdown has one height (larger on a phone), so rows of controls line up.
 
 ```sh
-etl-craft account settings --theme dark --timezone Asia/Kolkata --page-size 40
+etl-craft account settings --theme dark --timezone Asia/Kolkata --page-size 40 --accents off
 etl-craft account change-password
 etl-craft account unlock --name alice
 ```
