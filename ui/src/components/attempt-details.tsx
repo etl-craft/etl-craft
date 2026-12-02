@@ -1,5 +1,5 @@
 import { Disclosure, DisclosureSummary } from "@/components/dropdown";
-import { AttemptStatistics } from "@/components/attempt-triage";
+import { AttemptMetrics } from "@/components/attempt-triage";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { When, useNow } from "@/components/when";
 import { Download } from "lucide-react";
@@ -236,7 +236,7 @@ export function AttemptDetails({ code, attempt, heading, showLog = false, hideLo
           </Fact>
         ) : null}
       </FactList>
-      {hideLog ? null : <AttemptStatistics attempt={attempt} now={now} />}
+      {hideLog ? null : <AttemptMetrics attempt={attempt} now={now} />}
       {failed ? <FailureDetails failure={attempt}>
         <FactList className="mt-3 gap-3 sm:grid-cols-4 lg:grid-cols-4">
           <Fact label="Attempt id">{attempt.attempt_id}</Fact>

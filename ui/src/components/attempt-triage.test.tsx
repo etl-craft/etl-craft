@@ -1,11 +1,17 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { AttemptStatistics, FailureSummary, MedianMark } from "@/components/attempt-triage";
+import { AttemptMetrics, FailureSummary, MedianMark } from "@/components/attempt-triage";
 import type { AttemptError, AttemptView } from "@/lib/types";
 
 const anchor: AttemptError = {
   event: { sequence: 1, step: "Merge", error_class: "IntegrityError", exit_code: "SQL_GUARD", failure_class: "PERMANENT" },
   offset: 10, line: 4, state: "LIVE", text: "Duplicate key", message: null,
 };
+/** The value shown under a metric's label, or null when the metric is absent. */
+function metric(label: string) {
+  const term = [...screen.getByRole("region", { name: "Metrics" }).querySelectorAll("dt")].find(dt => dt.textContent === label);
+  return term?.nextElementSibling?.textContent ?? null;
+}
+
 const attempt = {
   attempt_number: 2, status: "FAILED", failure_code: "23505", first_error: anchor,
   last_error: anchor, source_count: 1200, reject_count: 0, rows_written: null,
@@ -38,9 +44,9 @@ it.each([
 });
 
 it("distinguishes absent from zero and derives throughput, queue time and CPU", () => {
-  render(<AttemptStatistics attempt={attempt} now={0} />);
-  expect(screen.getByRole("row", { name: "Read 1,200" })).toBeInTheDocument();
-  expect(screen.queryByRole("columnheader", { name: "Median" })).toBeNull();
+  render(<AttemptMetrics attempt={attempt} now={0} />);
+  expect(metric("Read")).toBe("1,200");
+  expect(screen.queryByText("Median")).toBeNull();
   expect(screen.queryByText("Target rows")).toBeNull();
   expect(screen.getByText("0")).toBeInTheDocument();
   expect(screen.getByText("600")).toBeInTheDocument();
@@ -51,7 +57,7 @@ it("distinguishes absent from zero and derives throughput, queue time and CPU", 
 });
 
 it("omits unknown throughput and metrics for a Python task without counts", () => {
-  render(<AttemptStatistics attempt={{...attempt, source_count: null, reject_count: null, cpu_seconds: null}} now={0} />);
+  render(<AttemptMetrics attempt={{...attempt, source_count: null, reject_count: null, cpu_seconds: null}} now={0} />);
   expect(screen.queryByText("Rows a second")).toBeNull();
   expect(screen.queryByText("Read")).toBeNull();
   expect(screen.queryByText("Rejected")).toBeNull();
@@ -75,31 +81,32 @@ const merged = {
 } as AttemptView;
 
 it("lists an SCD2 merge's parts under Read so they add up, with the closed versions", () => {
-  render(<AttemptStatistics attempt={merged} action="SCD2_MERGE" now={0} />);
-  for (const name of ["Read 1,000", "Duplicates 60", "Inserted 0", "Updated 302", "Unchanged 638", "Deactivated 302", "Written 604"])
-    expect(screen.getByRole("row", { name })).toBeInTheDocument();
+  render(<AttemptMetrics attempt={merged} action="SCD2_MERGE" now={0} />);
+  for (const [label, value] of [["Read", "1,000"], ["Duplicates", "60"], ["Inserted", "0"], ["Updated", "302"],
+    ["Unchanged", "638"], ["Deactivated", "302"], ["Written", "604"]] as const)
+    expect(metric(label)).toBe(value);
   expect(screen.queryByRole("note")).toBeNull();
 });
 
 it("shows no Deactivated row for an SCD1 merge", () => {
-  render(<AttemptStatistics attempt={merged} action="SCD1_MERGE" now={0} />);
-  expect(screen.getByRole("row", { name: "Unchanged 638" })).toBeInTheDocument();
+  render(<AttemptMetrics attempt={merged} action="SCD1_MERGE" now={0} />);
+  expect(metric("Unchanged")).toBe("638");
   expect(screen.queryByText("Deactivated")).toBeNull();
 });
 
 it("flags merge counts that exceed what was read", () => {
-  render(<AttemptStatistics attempt={{ ...merged, insert_count: 700 }} action="SCD2_MERGE" now={0} />);
+  render(<AttemptMetrics attempt={{ ...merged, insert_count: 700 }} action="SCD2_MERGE" now={0} />);
   expect(screen.getByRole("note")).toHaveTextContent("62 row(s) of Read are counted twice");
   expect(screen.queryByText("Unchanged")).toBeNull();
 });
 
 it("shows read, rejected and written for an append, and flags rows it lost", () => {
   const append = { ...attempt, status: "SUCCESS", source_count: 10, reject_count: 1, insert_count: 9, rows_written: 9 } as AttemptView;
-  const { unmount } = render(<AttemptStatistics attempt={append} action="APPEND_TABLE" now={0} />);
-  expect(screen.getByRole("row", { name: "Written 9" })).toBeInTheDocument();
+  const { unmount } = render(<AttemptMetrics attempt={append} action="APPEND_TABLE" now={0} />);
+  expect(metric("Written")).toBe("9");
   expect(screen.queryByText("Inserted")).toBeNull();
   expect(screen.queryByRole("note")).toBeNull();
   unmount();
-  render(<AttemptStatistics attempt={{ ...append, rows_written: 8 }} action="APPEND_TABLE" now={0} />);
+  render(<AttemptMetrics attempt={{ ...append, rows_written: 8 }} action="APPEND_TABLE" now={0} />);
   expect(screen.getByRole("note")).toHaveTextContent("1 row(s) of Read are unaccounted for");
 });

@@ -152,18 +152,21 @@ export function Fact({
   icon: Icon,
   valueClassName,
   inline,
+  hint,
   children,
 }: {
   label: string;
   icon?: LucideIcon;
   valueClassName?: string;
+  /** What the label means, shown when the pointer rests on it. */
+  hint?: string;
   /** Label and value on one line, as in a FactList that is `inline`. */
   inline?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div className={inline ? "flex items-baseline gap-1.5" : "grid gap-0.5"}>
-      <dt className="flex items-center gap-1.5 text-xs text-muted">
+      <dt title={hint} className="flex items-center gap-1.5 text-xs text-muted">
         {Icon ? <Icon aria-hidden className="size-3.5" /> : null}
         {label}
       </dt>

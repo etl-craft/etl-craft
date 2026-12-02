@@ -1,5 +1,5 @@
 import { RejectBreakdown } from "@/components/reject-breakdown";
-import { AttemptStatistics, FailureSummary } from "@/components/attempt-triage";
+import { AttemptMetrics, FailureSummary } from "@/components/attempt-triage";
 import { OptionalTask } from "@/components/dependency-mark";
 import { TaskDefinitionPanel } from "@/components/task-definition-panel";
 import { copyRunLabel } from "@/components/run-label";
@@ -135,19 +135,13 @@ export function TaskDetails({ code, pipeline, run, task, handler, action, cell, 
   }
   const logJump = jump && jump.attempt === attempt?.attempt_id ? jump : undefined;
   const status = attempt?.status ?? taskStatus(summary?.status ?? cell?.status ?? null, run);
-  // The shown try's evidence sits beside the logs, so the log keeps its height; closing it gives the log the width
-  // until another try is chosen.
+  // A failed try's failure summary sits beside the logs, so the log keeps its height; closing it gives the log the
+  // width until another try is chosen.
   const [hidden, setHidden] = React.useState<number | null>(null);
-  const aside = attempt !== undefined && hidden !== attempt.attempt_id;
-  const evidence = attempt ? <>
-    <FailureSummary attempt={attempt} onLine={(at) => showLog({ at })} />
-    <AttemptStatistics attempt={attempt} action={action} now={now}
-      onRejects={attempt === latest && !LIVE.has(attempt.status) ? () => setRejectAttempt(attempt.attempt_id) : undefined}
-      onTimings={handler === "SQL" || handler === "SQL_SCRIPT" ? () => showLog("timings") : undefined} />
-    {rejectAttempt === attempt.attempt_id && attempt === latest ? <RejectBreakdown code={code} run={run} task={task} close={() => setRejectAttempt(undefined)} /> : null}
-  </> : null;
-  // On a wide screen the task's heading, tabs and log toolbar stay in place; only the tab body and the try's
-  // evidence scroll. Stacked on a phone, the page flows as one column.
+  const failed = attempt !== undefined && isFailure(attempt.status);
+  const aside = failed && hidden !== attempt.attempt_id;
+  // On a wide screen the task's heading, metrics, tabs and log toolbar stay in place; only the tab body and the
+  // failure summary scroll. Stacked on a phone, the page flows as one column.
   const column = <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto [&>*:not([role=tabpanel])]:shrink-0">
     <div className="flex flex-wrap items-center gap-2">
       <h2 className="break-all text-lg font-semibold">{task}</h2>
@@ -166,7 +160,11 @@ export function TaskDetails({ code, pipeline, run, task, handler, action, cell, 
       <option value="">Latest ({latest?.attempt_number})</option>
       {attempts.filter(item => item !== latest).map(item => <option key={item.attempt_id} value={item.attempt_number}>{item.attempt_number}</option>)}
     </SelectField> : null}
-    {attempt && !aside ? <Button size="sm" variant="outline" className="self-start" onClick={() => setHidden(null)}>Show try {attempt.attempt_number} evidence</Button> : null}
+    {attempt ? <AttemptMetrics attempt={attempt} action={action} now={now}
+      onRejects={attempt === latest && !LIVE.has(attempt.status) ? () => setRejectAttempt(attempt.attempt_id) : undefined}
+      onTimings={handler === "SQL" || handler === "SQL_SCRIPT" ? () => showLog("timings") : undefined} /> : null}
+    {attempt && rejectAttempt === attempt.attempt_id && attempt === latest ? <RejectBreakdown code={code} run={run} task={task} close={() => setRejectAttempt(undefined)} /> : null}
+    {failed && !aside ? <Button size="sm" variant="outline" className="self-start" onClick={() => setHidden(null)}>Show try {attempt.attempt_number} failure</Button> : null}
     {explanation.data ? <WaitingEvidence explanation={explanation.data} /> : null}
     <Tabs tabs={tabs} value={selectedTab} onChange={onTab} panelId="task-instance-tab" />
     <div role="tabpanel" id="task-instance-tab" aria-labelledby={`tab-${selectedTab}`} className={cn("grid content-start gap-3 lg:min-h-48 lg:flex-1 lg:overscroll-contain", selectedTab === "logs" && attempt ? "lg:flex lg:flex-col lg:overflow-hidden" : "lg:overflow-auto")}>
@@ -180,7 +178,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, action, cell, 
     {selectedTab === "logs" && explanation.isSuccess && !attempt && tryNumber === null ? <p className="text-sm text-muted">This task has no stored attempt log yet.</p> : null}
     {selectedTab === "source" ? <TaskSource code={code} pipeline={pipeline} runId={runId} task={task} attemptId={attempt?.attempt_id} /> : null}
     {selectedTab === "details" ? <>
-      {attempt && !aside ? <AttemptDetails code={code} attempt={attempt} hideLog /> : null}
+      {attempt ? <AttemptDetails code={code} attempt={attempt} hideLog /> : null}
       <ScopeControls code={code} pipeline={pipeline} runId={runId} task={task} />
       {explanation.data && summary && summary.status !== "SUCCESS" ? <Why explanation={explanation.data} /> : null}
       <Disclosure>
@@ -191,13 +189,13 @@ export function TaskDetails({ code, pipeline, run, task, handler, action, cell, 
     {selectedTab === "items" ? <WorkItems code={code} pipeline={pipeline} runId={String(runId)} task={task} /> : null}
     {selectedTab === "attempts" ? <ul className="grid gap-1">
       {attempts.map(item => <li key={item.attempt_id} className="flex items-center gap-2">
-        <Button variant="ghost" size="sm" aria-pressed={aside && item === attempt} onClick={() => onTry(item.attempt_number)}>Try {item.attempt_number}</Button>
+        <Button variant="ghost" size="sm" aria-pressed={item === attempt} onClick={() => onTry(item.attempt_number)}>Try {item.attempt_number}</Button>
         <StatusBadge status={item.status} />
       </li>)}
     </ul> : null}
     </div>
     </div>;
-  // The try's evidence sits beside the task, behind a divider that resizes the two (remembered per browser).
+  // A failed try's summary sits beside the task, behind a divider that resizes the two (remembered per browser).
   return <section ref={panel} aria-label={`Task ${task}`} className="grid scroll-mt-14 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)]">
     {aside ? <SplitPane id="task-try" initial={0.6} narrowFirst="right" className="lg:flex-1" left={column} right={<aside aria-label={`Try ${attempt.attempt_number} of ${task}`} className="grid min-w-0 content-start gap-3 max-lg:border-b max-lg:border-border max-lg:pb-4 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:overscroll-contain lg:pl-3">
       <div className="flex items-center gap-2">
@@ -205,8 +203,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, action, cell, 
         <StatusBadge status={attempt.status} />
         <Button size="icon" variant="ghost" className="ml-auto" aria-label={`Close try ${attempt.attempt_number}`} onClick={() => setHidden(attempt.attempt_id)}><X className="size-4" aria-hidden /></Button>
       </div>
-      {evidence}
-      <AttemptDetails code={code} attempt={attempt} hideLog />
+      <FailureSummary attempt={attempt} onLine={(at) => showLog({ at })} />
     </aside>} /> : column}
   </section>;
 }
