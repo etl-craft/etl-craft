@@ -205,3 +205,11 @@ it("keeps one catalog gap destination while retaining distinct attention facts",
   expect(screen.getByText(/without documentation/)).toBeVisible();
   expect(screen.getByText(/no task writes/)).toBeVisible();
 });
+
+it("says why a task's code is hidden instead of fetching it", () => {
+  const run={pipeline_run_id:7,task_run_id:11,status:"SUCCESS",start:"2026-11-10T10:00:00Z",end:"2026-11-10T10:00:06Z"};
+  const hidden=task("LOAD","a",{runs:[run],source_problem:"LOAD.a: its SQL and script are not shown in this environment; set Show_definition: true under Docs_site"});
+  wrap(<TaskObject code="demo" doc={{...doc,tasks:[hidden]}} name="LOAD.a" tab="source" onTab={()=>undefined}/>);
+  expect(screen.getByText(/its SQL and script are not shown in this environment/)).toBeVisible();
+  expect(screen.queryByText(/as deployed for/)).toBeNull();
+});

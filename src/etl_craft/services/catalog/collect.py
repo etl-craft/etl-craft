@@ -172,10 +172,7 @@ class TableEdge:
 
 @dataclass
 class TaskAsset:
-    """A task definition, including inactive tasks, with lineage and recent run history.
-
-    Dependency pairs name tasks as PIPELINE_CODE.TASK_CODE and retain their dependency type.
-    """
+    """A task (inactive too), its lineage and runs; dependencies name PIPELINE_CODE.TASK_CODE."""
 
     row: TaskRow
     params: dict[str, str]
@@ -285,6 +282,8 @@ class Catalog:
     gate_wait_minutes: int = 0
     environment_label: str = ""
     project_code: str = ""
+    show_definition: bool = False
+    """``Docs_site.Show_definition``: pages show live DDL and task SQL and scripts."""
 
     @cached_property
     def lookups(self) -> CatalogLookups:

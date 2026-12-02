@@ -330,7 +330,7 @@ export function TaskObject({ code, doc, name, tab, onTab }: { code: string; doc:
         </div>
       ) : on === "mapping" ? <React.Suspense fallback={<div className="min-h-[36rem]"><Loading what="task mapping" /></div>}><TaskMapping key={task.label} doc={doc} task={task} /></React.Suspense> : on === "source" ? (
         <Section title="SQL / script">
-          {task.runs[0]
+          {task.source_problem ? <Notice info>{task.source_problem}</Notice> : task.runs[0]
             ? <TaskSource code={code} pipeline={task.pipeline} runId={task.runs[0].pipeline_run_id} task={task.code} />
             : <p className="m-0 text-sm text-muted">{task.code} has not run yet; its source shows here as deployed for its first run.</p>}
         </Section>

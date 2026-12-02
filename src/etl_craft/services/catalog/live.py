@@ -16,7 +16,7 @@ from etl_craft.core.errors import EtlCraftError
 from etl_craft.dialects.warehouse import WarehouseDialect
 
 if TYPE_CHECKING:
-    from etl_craft.services.catalog.collect import TableAsset
+    from etl_craft.services.catalog.collect import Catalog, TableAsset
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,20 @@ def warehouse_comment(row: dict[str, object]) -> str | None:
 
 HIDDEN = "the live definition is not shown in this environment"
 """Why a page has no DDL when the profile's ``Docs_site.Show_definition`` is off."""
+
+
+CODE_HIDDEN = "its SQL and script are not shown in this environment"
+"""Why a task page has no code when the profile's ``Docs_site.Show_definition`` is off."""
+
+
+def code_problem(catalog: Catalog, label: str) -> str | None:
+    """Say why a task page shows no SQL or script, naming the task and the remedy; else None."""
+    if catalog.show_definition:
+        return None
+    return (
+        f"{label}: {CODE_HIDDEN}; set Show_definition: true under Docs_site for this profile in "
+        "craft-connector.yml to show it"
+    )
 
 
 def read_definition(

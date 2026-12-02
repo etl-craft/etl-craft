@@ -35,7 +35,7 @@ from etl_craft.services.catalog.html import task_url as task_url
 from etl_craft.services.catalog.incremental import (
     SqlFiles,
 )
-from etl_craft.services.catalog.live import definition_problem
+from etl_craft.services.catalog.live import code_problem, definition_problem
 from etl_craft.services.catalog.metrics import bars as _bars
 from etl_craft.services.catalog.metrics import counts as _counts
 from etl_craft.services.catalog.metrics import duration as _duration
@@ -578,17 +578,19 @@ class Pages:
         )
 
     def _parameters(self, task: TaskAsset) -> str:
+        hidden = code_problem(self.catalog, task.label)
         rows = []
         for name, value in sorted(task.params.items()):
-            if name == "DOCUMENTATION":
+            if name == "DOCUMENTATION" or (hidden and name in SQL_PARAMETERS):
                 continue
             shown = (
                 f"<pre>{_e(value)}</pre>" if name in SQL_PARAMETERS else f"<code>{_e(value)}</code>"
             )
-            if name == "SCRIPT_FILE" and not task.script:
+            if name == "SCRIPT_FILE" and not task.script and not hidden:
                 shown += self._sql_script(value)
             rows.append([f"<code>{_e(name)}</code>", shown])
-        return "<h2>Parameters</h2>" + _table(["Parameter", "Value"], rows, "No parameters.")
+        note = f'<p class="note">{_e(hidden)}</p>' if hidden else ""
+        return "<h2>Parameters</h2>" + note + _table(["Parameter", "Value"], rows, "No parameters.")
 
     def _sql_script(self, name: str) -> str:
         value = self.sql_scripts[name]
@@ -719,7 +721,9 @@ class Pages:
                 ("Task", self._task_link(rule.task)),
             ]
         )
-        return f"{facts}<h2>Condition</h2><pre>{_e(row.sql)}</pre>"
+        hidden = code_problem(self.catalog, rule.task)
+        shown = f"<p>{_e(hidden)}</p>" if hidden else f"<pre>{_e(row.sql)}</pre>"
+        return f"{facts}<h2>Condition</h2>{shown}"
 
     def _script(self, name: str) -> str:
         script = self.catalog.scripts[name]

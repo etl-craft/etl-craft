@@ -210,6 +210,13 @@ follow the DDL in the same box, and its copy button copies both.
 With it off, etl-craft reads neither, and the page says the definition is not shown in this
 environment. Documentation and warehouse comments are shown either way.
 
+The same setting governs **task code**. With it on, a task page shows its `SELECT_QUERY` or the
+content of its `SCRIPT_FILE` (the **SQL / script** tab in the app), and a business rule page
+shows its condition. With it off, the SQL files are not read, and the pages show the script's
+file name and say the code is not shown in this environment. The column mapping and lineage
+are shown either way. The run view's **SQL / script** tab is operational and is not affected:
+the attempt logs record the statements a run executed.
+
 One `craft-connector.yml` serves every environment: each server selects its profile
 (`Secrets.Profile`), and the administrator sets the project's environment type (`DEV`, `SIT`,
 `UAT`, `PROD` and so on) to match it. See
