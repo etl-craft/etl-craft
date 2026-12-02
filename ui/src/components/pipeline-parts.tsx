@@ -8,7 +8,7 @@ import { When } from "@/components/when";
 import * as React from "react";
 import { AppLink as Link } from "@/components/navigation";
 import { isFailure, solidClass, StatusBadge, StatusMark, statusMeta } from "@/components/status";
-import { formatDuration } from "@/lib/format";
+import { runDuration } from "@/lib/format";
 import { runPath } from "@/lib/routes";
 import type { Pipeline, RunView } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 /** Dense bars share one target; the chooser gives each recorded run its own full-size link. */
 function RunChartMenu({project,runs,label,className,style,children}:{project:string;runs:(Pick<RunView,"pipeline_run_id"|"pipeline_code"|"status"> & Partial<Pick<RunView,"run_label"|"start_date"|"end_date">>)[];label:string;className?:string;style?:React.CSSProperties;children:React.ReactNode}) {
   return <DropdownMenu><DropdownTrigger asChild><Button data-run-chart variant="ghost" aria-label={label} title="Choose a run" style={style} className={cn("hit-target relative !h-auto min-h-6 min-w-6 !rounded-none !border-0 !bg-transparent !p-0 !justify-start",className)}>{children}</Button></DropdownTrigger><DropdownContent>
-    {[...runs].sort((a,b)=>b.pipeline_run_id-a.pipeline_run_id).map(run=><DropdownItem key={run.pipeline_run_id} asChild><Link to={runPath(project,run.pipeline_code,run.pipeline_run_id)} aria-label={`Run #${run.pipeline_run_id}${run.run_label?` · ${run.run_label}`:""}, ${statusMeta(run.status).label}, ${formatDuration(run.start_date ?? null,run.end_date ?? null)}`}>
+    {[...runs].sort((a,b)=>b.pipeline_run_id-a.pipeline_run_id).map(run=><DropdownItem key={run.pipeline_run_id} asChild><Link to={runPath(project,run.pipeline_code,run.pipeline_run_id)} aria-label={`Run #${run.pipeline_run_id}${run.run_label?` · ${run.run_label}`:""}, ${statusMeta(run.status).label}, ${runDuration(run)}`}>
       <span className="min-w-0 flex-1"><RunLabel id={run.pipeline_run_id} label={run.run_label}/></span><StatusBadge status={run.status} quiet/>
     </Link></DropdownItem>)}
   </DropdownContent></DropdownMenu>;

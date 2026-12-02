@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from statistics import median
 
-from sqlalchemy import Boolean
+from sqlalchemy import Boolean, bindparam
 from sqlalchemy.engine import Connection, RowMapping
 
 from etl_craft.core.enums import (
@@ -94,7 +95,7 @@ def run_view(conn: Connection, pipeline_id: int, pipeline_run_id: int) -> RunVie
     links = fetch_trigger_links(conn, [pipeline_run_id])
     parent = next((link for link in links if link.child_run_id == pipeline_run_id), None)
     return replace(
-        run_document(row._mapping),
+        with_event_waits(conn, [run_document(row._mapping)])[0],
         parameter_overrides=recorded(conn, pipeline_run_id),
         rules=fetch_rule_observations(conn, pipeline_id, pipeline_run_id),
         triggered_by_task_run_id=None if parent is None else parent.task_run_id,
@@ -103,6 +104,27 @@ def run_view(conn: Connection, pipeline_id: int, pipeline_run_id: int) -> RunVie
             link.child_run_id for link in links if link.parent_run_id == pipeline_run_id
         ),
     )
+
+
+def with_event_waits(conn: Connection, runs: Sequence[RunView]) -> tuple[RunView, ...]:
+    """Give each run the time it spent in event waits, read for all of them at once.
+
+    A wait lasts from its first check to its task's end; one that never ended (the run was
+    stopped while it waited) lasts to the run's end, or to now while the run is active.
+    """
+    if not runs:
+        return ()
+    query = statement(conn, "run_event_waits").bindparams(bindparam("run_ids", expanding=True))
+    ends = {run.pipeline_run_id: run.end_date for run in runs}
+    now = datetime.now(UTC)
+    waited: dict[int, float] = {}
+    for row in conn.execute(query, {"run_ids": sorted(ends)}):
+        ended = timestamp(row.ended_at) or ends[row.pipeline_run_id] or now
+        began = timestamp(row.first_check_at)
+        if began is not None:
+            seconds = max(0.0, (ended - began).total_seconds())
+            waited[row.pipeline_run_id] = waited.get(row.pipeline_run_id, 0.0) + seconds
+    return tuple(replace(run, waited_seconds=waited.get(run.pipeline_run_id, 0.0)) for run in runs)
 
 
 def run_document(row: RowMapping) -> RunView:

@@ -75,6 +75,8 @@ class RunView:
     """A one-time full refresh: its incremental tasks read everything again."""
     item_progress: str | None = None
     rules: tuple[RuleObservation, ...] = ()
+    waited_seconds: float = 0.0
+    """Time the run spent in event waits: waiting for a delivery is not part of its duration."""
 
     triggered_by_task_run_label: str = ""
     parent_run_label: str = ""

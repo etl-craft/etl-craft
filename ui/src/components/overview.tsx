@@ -6,7 +6,7 @@ import * as React from "react";
 import { AppLink as Link } from "@/components/navigation";
 import { StatusMark } from "@/components/status";
 import { When } from "@/components/when";
-import { formatDuration, formatSeconds, percent, seconds } from "@/lib/format";
+import { formatSeconds, percent, runDuration, seconds } from "@/lib/format";
 import { monitorPath, pipelinePath, runPath, runsPath } from "@/lib/routes";
 import type { DayInsight, Insights, PipelineInsight, RunView } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -140,7 +140,7 @@ function RunRow({ code, r }: { code: string; r: RunView }) {
       <Link to={runPath(code, r.pipeline_code, r.pipeline_run_id)} className="flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-surface-2">
         <StatusMark status={r.status} solid className="rounded-full" />
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{r.pipeline_code} <RunLabel id={r.pipeline_run_id} label={r.run_label} /></span>
-        <span className="num text-xs text-muted">{r.end_date ? formatDuration(r.start_date, r.end_date) : ""}</span>
+        <span className="num text-xs text-muted">{r.end_date ? runDuration(r) : ""}</span>
         <span className="text-right text-xs text-muted"><When iso={r.start_date} /></span>
       </Link>
     </li>

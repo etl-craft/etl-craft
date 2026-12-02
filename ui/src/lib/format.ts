@@ -15,6 +15,21 @@ export function formatDuration(start: string | null, end: string | null, now = D
   return formatSeconds(((end ? new Date(end).getTime() : now) - new Date(start).getTime()) / 1000);
 }
 
+/**
+ * How long a pipeline run worked: from start to end (or now), less the time it waited for event deliveries, which
+ * would otherwise make an event-driven run look hours long.
+ */
+export function runSeconds(run: { start_date?: string | null; end_date?: string | null; waited_seconds?: number }, now = Date.now()): number | null {
+  if (!run.start_date) return null;
+  const elapsed = ((run.end_date ? Date.parse(run.end_date) : now) - Date.parse(run.start_date)) / 1000;
+  return Math.max(0, elapsed - (run.waited_seconds ?? 0));
+}
+
+export const runDuration = (run: Parameters<typeof runSeconds>[0], now = Date.now()): string => {
+  const value = runSeconds(run, now);
+  return value === null ? "—" : formatSeconds(value);
+};
+
 /** A length of time the way every duration is written: 6.4s, 45s, 2m 06s, 1h 05m. */
 export function formatSeconds(value: number): string {
   if (value < 9.95) return `${Math.max(0, Math.round(value * 10) / 10)}s`;

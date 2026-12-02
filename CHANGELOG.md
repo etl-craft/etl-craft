@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Pipeline run durations leave out the time a run waited for event deliveries: grid bars, run
+  headers, overviews and Insights averages show working time, and a run shows "Waited for
+  events" separately. Run JSON carries `waited_seconds`.
+
 - A cleanly stopped process releases its Engine DB connection budget at once. Behind PgBouncer
   transaction pooling, its session tag stayed on shared server connections and held the budget
   until the pooler closed them (about ten minutes), so restarting every process at once left

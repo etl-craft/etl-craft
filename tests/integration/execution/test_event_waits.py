@@ -532,3 +532,31 @@ def test_a_full_refresh_does_not_wait_for_a_delivery_and_consumes_nothing(world)
     assert checked.status == "SUCCESS" and checked.message == REFRESHED
     with engine.connect() as conn:
         assert not run_event_files(conn, refresh)
+
+
+def test_the_time_a_run_spends_waiting_for_a_delivery_is_reported_apart(world):
+    from etl_craft.core.actor import SYSTEM_ACTOR, Actor, ActorKind, acting_as
+    from etl_craft.core.enums import ActionName, ApiRole
+    from etl_craft.services.operations.context import OperationContext
+    from fixtures.actions import act
+
+    engine, config, _, task, run = setup(
+        world, EVENT_FILE="inbox/*.csv", EVENT_SETTLE_SECONDS="0", EVENT_TIMEOUT_MINUTES="NONE"
+    )
+    now = datetime.now(UTC)
+    assert check_event(engine, config, run, task, now - timedelta(hours=1)).next_check_at
+    (config.project_dir / "inbox").mkdir()
+    (config.project_dir / "inbox" / "a.csv").write_text("1")
+    assert check_event(engine, config, run, task, now, force_check=True).status == "SUCCESS"
+    admin = OperationContext(engine, config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
+    [entry] = act(admin, ActionName.HISTORY, pipeline_code="P", all=True, limit=5).entries
+    assert 3590 <= entry.waited_seconds <= 3700, entry.waited_seconds
+    with acting_as(Actor("owner", ActorKind.USER)), engine.begin() as conn:
+        conn.execute(
+            text("UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE=:at WHERE PIPELINE_RUN_ID=:r"),
+            {"at": now - timedelta(hours=1), "r": run},
+        )
+        finish_run(conn, run)
+    # Insights durations leave the wait out: the run took an hour, but worked for seconds.
+    insight = act(admin, ActionName.INSIGHTS).total
+    assert insight.longest_seconds is not None and insight.longest_seconds < 600

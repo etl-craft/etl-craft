@@ -156,12 +156,12 @@
   "pipeline_grid": {
     "postgresql": {
       "engine_connections": 0,
-      "engine_statements": 21,
+      "engine_statements": 22,
       "engine_transactions": 5
     },
     "sqlite": {
       "engine_connections": 0,
-      "engine_statements": 16,
+      "engine_statements": 17,
       "engine_transactions": 5
     }
   },
@@ -233,12 +233,12 @@
   "project_history": {
     "postgresql": {
       "engine_connections": 0,
-      "engine_statements": 19,
+      "engine_statements": 20,
       "engine_transactions": 5
     },
     "sqlite": {
       "engine_connections": 0,
-      "engine_statements": 14,
+      "engine_statements": 15,
       "engine_transactions": 5
     }
   },
