@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- UI: a fan-out task (Python work items) shows its item count on its run-grid row, as
+  `task [4]`, and each cell names its items and failures. The task panel gets a "Work items" tab
+  with each item's status, rows, start, duration, error and controls. History JSON grid cells
+  carry `items_total` and `items_failed`.
+
 - Lineage of a task that runs before its table's writer (a delete ahead of the append into a
   shared stage) resolves that table from its `columns.csv` contract instead of failing with
   "column could not be resolved" when the SELECT has a subquery.

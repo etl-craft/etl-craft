@@ -82,6 +82,9 @@ export interface GridCell {
   start_date: string | null;
   end_date: string | null;
   task_run_label: string;
+  /** Work items a fan-out task run recorded; 0 for a task without items. */
+  items_total: number;
+  items_failed: number;
 }
 
 export interface History {

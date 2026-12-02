@@ -669,3 +669,20 @@ def test_provisional_partition_evidence_survives_retry_without_committing(scene)
     with scene.db.connect() as conn:
         assert fetch_task_offset(conn, task_id) == committed
         assert {r.key: r.offset_position for r in latest(conn, scene.summary)} == {"A": 15, "B": 25}
+
+
+def test_the_run_grid_counts_a_fan_out_tasks_items_and_failures(scene):
+    from etl_craft.core.enums import ActionName, ApiRole
+    from fixtures.actions import act
+
+    def item(key):
+        if key == "bad":
+            raise HandlerError("source page bad: unavailable; expected a page; retry later")
+        return ScriptResult(1)
+
+    with pytest.raises(HandlerError):
+        scene.task.fan_out(["ok", "bad", "fine"], item, max_items=3)
+    admin = replace(context(scene), role=ApiRole.ADMIN)
+    view = act(admin, ActionName.HISTORY, pipeline_code="P", all=True, limit=5, cells=True)
+    [cell] = [cell for cell in view.cells if cell.task_code == "T"]
+    assert (cell.items_total, cell.items_failed) == (3, 1)

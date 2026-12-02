@@ -395,6 +395,9 @@ class GridCell:
     start_date: datetime | None
     end_date: datetime | None
     task_run_label: str
+    items_total: int = 0
+    """Work items a fan-out task run recorded (0 for a task without items)."""
+    items_failed: int = 0
 
 
 @dataclass(frozen=True)
