@@ -102,6 +102,41 @@ def test_recovery_resumes_same_run_and_keeps_success_checkpoint_and_repair_revis
     )
 
 
+def test_recovery_runs_a_failed_task_again_whatever_its_retry_budget_said(ctx, tmp_path):
+    """A task that used up its retries still runs again when the operator recovers the run."""
+    config = replace(ctx.config, retries=1)
+    source = tmp_path / "source.csv"
+    with ctx.engine.begin() as conn:
+        p = add_pipeline(conn, "P")
+        load = add_task(
+            conn,
+            p,
+            "load",
+            "PYTHON",
+            BEHAVIOUR="source",
+            SOURCE_FILE=str(source),
+            RETRY_DELAY_SECONDS="0",
+        )
+    failed = pipeline.run_pipeline(ctx.engine, config, "P", child=ctx.child)
+    assert failed.status == RunStatus.FAILED
+    source.write_text("id\n1\n")  # the operator restores the source
+    run = failed.pipeline_run_id
+    invoke(ctx, ActionName.CONTROL, request(run, ControlAction.RECOVER, key="recover"))
+    done = pipeline.run_pipeline(
+        ctx.engine, config, "P", selector=RunSelector(run_id=run), child=ctx.child
+    )
+    assert done.status == RunStatus.SUCCESS
+    with ctx.engine.connect() as conn:
+        attempts = conn.execute(
+            text(
+                "SELECT a.STATUS AS status FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG r "
+                "ON r.TASK_RUN_ID=a.TASK_RUN_ID WHERE r.TASK_ID=:t ORDER BY a.ATTEMPT_NUMBER"
+            ),
+            {"t": load},
+        ).scalars()
+        assert list(attempts) == [RunStatus.FAILED, RunStatus.FAILED, RunStatus.SUCCESS]
+
+
 def test_restart_keeps_source_and_shared_checkpoint_and_has_durable_new_identity(ctx):
     _, run, _, b = scene(ctx)
     with ctx.engine.begin() as conn:

@@ -10,6 +10,9 @@ All notable changes are recorded here. The format follows
   503 or 504), is classified `TRANSIENT`, so `RETRY_ON=TRANSIENT` retries it. It was `UNKNOWN`,
   and the message wrongly said to check the URL; it now says the API was unreachable or
   restarting.
+- Recovering a run (`run --recover`) runs its failed tasks again even when `Retries` had been used
+  up or did not apply to the failure's class. Before, with `Retries` above 0, the recovered run
+  ended FAILED at once without a new attempt.
 - `SCD2_MERGE` records every row it wrote as `ROWS_WRITTEN`: new keys, the new versions of
   changed keys and the versions it closed.
 
