@@ -28,8 +28,6 @@ export const taskPath = (project: string, pipeline: string, task: string): strin
   `/projects/${enc(project)}/pipelines/${enc(pipeline)}/tasks/${enc(task)}`;
 export const attemptPath = (project: string, pipeline: string, runId: number | string, task: string, attemptId: number | string): string =>
   `${runBase(project, pipeline, runId)}/tasks/${enc(task)}/attempts/${attemptId}`;
-export const itemsPath = (project: string, pipeline: string, runId: number | string, task: string): string =>
-  `${runBase(project, pipeline, runId)}/tasks/${enc(task)}/items`;
 export const uploadsPath = (project: string, pipeline?: string): string =>
   `/projects/${enc(project)}/uploads` + (pipeline ? `?pipeline=${enc(pipeline)}` : "");
 export const consolePath = (project: string): string => `/projects/${enc(project)}/console`;

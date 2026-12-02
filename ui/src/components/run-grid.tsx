@@ -11,6 +11,9 @@ import { cn } from "@/lib/utils";
 
 export const DEFAULT_RUNS = 10;
 
+const itemText = (cell: GridCell) =>
+  `${cell.items_total.toLocaleString("en-GB")} work item${cell.items_total === 1 ? "" : "s"}${cell.items_failed ? `, ${cell.items_failed.toLocaleString("en-GB")} failed` : ""}`;
+
 /** The selected run's column and the selected task's row are tinted; a task in a run is where they cross. */
 const picked = "bg-[color-mix(in_oklab,var(--accent)_16%,var(--surface))]";
 
@@ -37,6 +40,15 @@ export function RunGrid({ code, pipeline, tasks, runs, cells, extra, selected, t
   const now = useNow();
   const timezone = useTimezone();
   const byRun = useMemo(() => new Map(cells.map((cell) => [JSON.stringify([cell.pipeline_run_id, cell.task_code]), cell])), [cells]);
+  // A fan-out task shows how many work items its newest run with items recorded, like a mapped task.
+  const fanOut = useMemo(() => {
+    const newest = new Map<string, GridCell>();
+    for (const cell of cells) {
+      const known = newest.get(cell.task_code);
+      if (cell.items_total > 0 && (!known || cell.pipeline_run_id > known.pipeline_run_id)) newest.set(cell.task_code, cell);
+    }
+    return newest;
+  }, [cells]);
   const shown = extra ? [...runs, extra].sort((a, b) => b.pipeline_run_id - a.pipeline_run_id).reverse() : [...runs].reverse();
   const durations = shown.map((run) => run.start_date
     ? Math.max(0, ((run.end_date ? Date.parse(run.end_date) : now) - Date.parse(run.start_date)) / 1000) : 0);
@@ -80,16 +92,19 @@ export function RunGrid({ code, pipeline, tasks, runs, cells, extra, selected, t
         </thead>
         <tbody>
           {tasks.map((name) => <tr key={name} className={cn("h-5", name === task && picked)}>
-            <th scope="row" title={name} className={cn("sticky left-0 z-10 h-5 max-w-44 truncate border-t border-border px-2 text-left font-medium", name === task ? picked : "bg-surface")}>
-              <button type="button" className="block w-full truncate text-left hover:underline"
-                aria-pressed={name === task} aria-label={`Task ${name} across runs`} onClick={() => onTask(name)}>{name}</button>
+            <th scope="row" title={fanOut.has(name) ? `${name}: ${itemText(fanOut.get(name)!)} in run #${fanOut.get(name)!.pipeline_run_id}` : name} className={cn("sticky left-0 z-10 h-5 max-w-44 truncate border-t border-border px-2 text-left font-medium", name === task ? picked : "bg-surface")}>
+              <button type="button" className="flex w-full min-w-0 items-baseline gap-1 text-left hover:underline"
+                aria-pressed={name === task} aria-label={`Task ${name} across runs${fanOut.has(name) ? `, ${itemText(fanOut.get(name)!)}` : ""}`} onClick={() => onTask(name)}>
+                <span className="truncate">{name}</span>
+                {fanOut.has(name) ? <span aria-hidden className="shrink-0 font-normal tabular-nums text-muted">[{fanOut.get(name)!.items_total}]</span> : null}
+              </button>
             </th>
             {shown.map(({ pipeline_run_id: id }) => {
               const cell = byRun.get(JSON.stringify([id, name]));
               const active = id === selected && name === task;
               return <td key={id} className={cn("h-5 w-[18px] p-0 text-center", id === selected && picked)}>
-                <button type="button" aria-pressed={active} title={cell ? statusMeta(cell.status).label : "Not started"}
-                  aria-label={`${name} in run ${id}: ${cell ? statusMeta(cell.status).label.toLowerCase() : "not started"}`}
+                <button type="button" aria-pressed={active} title={cell ? statusMeta(cell.status).label + (cell.items_total ? `, ${itemText(cell)}` : "") : "Not started"}
+                  aria-label={`${name} in run ${id}: ${cell ? statusMeta(cell.status).label.toLowerCase() + (cell.items_total ? `, ${itemText(cell)}` : "") : "not started"}`}
                   className={cn("mx-auto flex size-[18px] cursor-pointer items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-accent", active && "outline-2 -outline-offset-2 outline-accent")}
                   onClick={() => onSelect(id, name)}>
                   {cell ? <StatusMark solid status={cell.status} label={`${name} in run ${id}: ${statusMeta(cell.status).label.toLowerCase()}`} className="size-[14px] rounded-sm [&_svg]:size-[10px]" /> : <span aria-hidden className="text-muted">·</span>}

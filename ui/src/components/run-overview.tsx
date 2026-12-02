@@ -14,6 +14,7 @@ import { CopyButton } from "@/components/copy-button";
 import { AttemptDetails, AttemptLog, LIVE, type LogJump } from "@/components/attempt-details";
 import { WaitingEvidence } from "@/components/waiting-evidence";
 import { SplitPane } from "@/components/split-pane";
+import { WorkItems } from "@/components/work-items";
 import { useToast } from "@/components/toast";
 import { controlAnswers, DANGER, EFFECT, label as actionLabel, ScopeControls } from "@/components/scope-controls";
 import { isFailure, slaVerdict, StatusBadge, solidClass, taskStatus } from "@/components/status";
@@ -25,7 +26,7 @@ import { formatDuration } from "@/lib/format";
 import { Tabs } from "@/components/tabs";
 import { handlerLabel, words } from "@/lib/labels";
 import { When, useNow } from "@/components/when";
-import { catalogPath, itemsPath, runPath } from "@/lib/routes";
+import { catalogPath, runPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import type { Capabilities, ControlView, Explanation, GridCell, RunView, Steps } from "@/lib/types";
 
@@ -122,7 +123,11 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
   const attempt = tryNumber === null ? latest : attempts.find(item => item.attempt_number === tryNumber);
   const start = attempt?.started_at ?? cell?.start_date;
   const end = attempt ? attempt.ended_at : cell?.end_date;
-  const selectedTab = taskTabs.some(item => item.id === tab) ? tab : "logs";
+  // A fan-out task run adds its work items, one row per item, beside the attempts.
+  const tabs = cell?.items_total
+    ? [...taskTabs, { id: "items", label: `Work items (${cell.items_total.toLocaleString("en-GB")})` }]
+    : taskTabs;
+  const selectedTab = tabs.some(item => item.id === tab) ? tab : "logs";
   function showLog(to: LogJump) {
     if (!attempt) return;
     setJump(previous => ({ attempt: attempt.attempt_id, to, click: (previous?.click ?? 0) + 1 }));
@@ -163,7 +168,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
     </SelectField> : null}
     {attempt && !aside ? <Button size="sm" variant="outline" className="self-start" onClick={() => setHidden(null)}>Show try {attempt.attempt_number} evidence</Button> : null}
     {explanation.data ? <WaitingEvidence explanation={explanation.data} /> : null}
-    <Tabs tabs={taskTabs} value={selectedTab} onChange={onTab} panelId="task-instance-tab" />
+    <Tabs tabs={tabs} value={selectedTab} onChange={onTab} panelId="task-instance-tab" />
     <div role="tabpanel" id="task-instance-tab" aria-labelledby={`tab-${selectedTab}`} className={cn("grid content-start gap-3 lg:min-h-48 lg:flex-1 lg:overscroll-contain", selectedTab === "logs" && attempt ? "lg:flex lg:flex-col lg:overflow-hidden" : "lg:overflow-auto")}>
     {explanation.isError ? <Notice>{explanation.error.message}</Notice> : null}
     {explanation.isPending ? <Loading what="selected task" /> : null}
@@ -177,13 +182,13 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
     {selectedTab === "details" ? <>
       {attempt && !aside ? <AttemptDetails code={code} attempt={attempt} hideLog /> : null}
       <ScopeControls code={code} pipeline={pipeline} runId={runId} task={task} />
-      {handler === "PYTHON" ? <Link to={itemsPath(code, pipeline, runId, task)} className="text-accent hover:underline">Items</Link> : null}
       {explanation.data && summary && summary.status !== "SUCCESS" ? <Why explanation={explanation.data} /> : null}
       <Disclosure>
         <DisclosureSummary>Task definition and history</DisclosureSummary>
         <TaskDefinitionPanel code={code} pipeline={pipeline} task={task} />
       </Disclosure>
     </> : null}
+    {selectedTab === "items" ? <WorkItems code={code} pipeline={pipeline} runId={String(runId)} task={task} /> : null}
     {selectedTab === "attempts" ? <ul className="grid gap-1">
       {attempts.map(item => <li key={item.attempt_id} className="flex items-center gap-2">
         <Button variant="ghost" size="sm" aria-pressed={aside && item === attempt} onClick={() => onTry(item.attempt_number)}>Try {item.attempt_number}</Button>
