@@ -7,13 +7,10 @@ import { filterKey, forgetFilters, readFilters } from "@/lib/sticky-filters";
 
 const KEYS = ["status", "tag"] as const;
 const key = filterKey("owner", "runs.demo");
-let setter: ReturnType<typeof useSearchParams>[1];
-
 function Page() {
   useStickyFilters("runs.demo", KEYS);
   const [params, setParams] = useSearchParams();
-  setter = setParams;
-  return <output>{params.toString()}</output>;
+  return <><output>{params.toString()}</output><button type="button" onClick={() => setParams(new URLSearchParams(), { replace: true })}>Clear</button></>;
 }
 
 function open(at: string) {
@@ -41,7 +38,7 @@ describe("sticky filters", () => {
   it("forgets filters cleared on the page, and every filter at sign-out", () => {
     open("/runs?tag=a");
     expect(readFilters(key)).toEqual([["tag", "a"]]);
-    act(() => setter(new URLSearchParams(), { replace: true }));
+    act(() => screen.getByRole("button", { name: "Clear" }).click());
     expect(readFilters(key)).toEqual([]);
     window.localStorage.setItem(key, JSON.stringify([["tag", "a"]]));
     window.localStorage.setItem("etl-craft.split.x", "0.3");
