@@ -298,7 +298,7 @@ def test_successful_run_shows_its_tolerated_failure(site, scheme, width):
         browser.close()
 
 
-def test_details_below_the_grid_step_up_expand_and_keep_the_grid_in_place(workspace):
+def test_details_beside_the_grid_step_up_expand_and_keep_the_grid_in_place(workspace):
     url, _, _, failed, _, _ = workspace
     done = failed - 1  # every task ran once and succeeded
     base = "/ui/projects/default/pipelines/SI_SETUP"
@@ -357,12 +357,9 @@ def test_details_below_the_grid_step_up_expand_and_keep_the_grid_in_place(worksp
         details.get_by_role("tab", name="Task instances").focus()
         page.keyboard.press("Escape")
         expect(page).to_have_url(re.compile(rf"{base}$"))
-        # Collapsing returns the height and is remembered; a new selection opens the details.
-        details.get_by_role("button", name="Collapse the details").click()
-        expect(details.get_by_role("tab", name="Overview")).to_be_visible()
-        expect(details.get_by_role("tabpanel")).not_to_be_visible()
-        page.reload()
-        expect(details.get_by_role("button", name="Show the details")).to_be_visible()
+        # The details sit beside the grid; a new selection replaces the pipeline overview.
+        grid_box, details_box = grid.bounding_box(), details.bounding_box()
+        assert details_box["x"] >= grid_box["x"] + grid_box["width"] - 1
         grid.get_by_role("button", name=re.compile(rf"^setup_03 in run {done}:")).click()
         expect(details.get_by_role("heading", name="setup_03", exact=True)).to_be_visible()
         assert not problems

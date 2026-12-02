@@ -1,3 +1,4 @@
+import { RunStats } from "@/components/pipeline-tabs";
 import { TaskPauseControl } from "@/components/task-pause";
 import { RunLabel } from "@/components/run-label";
 import { useQuery } from "@tanstack/react-query";
@@ -11,7 +12,7 @@ import { ProvenanceCard } from "@/components/provenance-card";
 import { StatusBadge } from "@/components/status";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { getJson, project } from "@/lib/api";
-import { formatDuration, formatSeconds } from "@/lib/format";
+import { formatDuration } from "@/lib/format";
 import { handlerLabel } from "@/lib/labels";
 import { AppLink } from "@/components/navigation";
 import { runPath, taskPath } from "@/lib/routes";
@@ -29,8 +30,6 @@ export function TaskDefinitionPanel({ code, pipeline, task, upstream }: { code: 
   const pipe = useQuery({ queryKey: ["pipeline", code, pipeline], queryFn: () => getJson<Pipeline>(`${project(code)}/pipelines/${encodeURIComponent(pipeline)}`) });
   const history = useQuery({ queryKey: ["task-runs", code, pipeline, task], queryFn: () => getJson<TaskHistory>(`${project(code)}/history`, { ...params, all: true, limit: RUNS }), refetchInterval: 15_000 });
   const runs = history.data?.entries ?? [];
-  const took = runs.map(seconds).filter((s): s is number => s !== null);
-  const average = took.length ? took.reduce((a, b) => a + b, 0) / took.length : null;
   const paused = pipe.data?.task_pauses.find((p) => p.task_code === task);
   return (
     <div className="grid grid-cols-1 gap-5">
@@ -45,12 +44,8 @@ export function TaskDefinitionPanel({ code, pipeline, task, upstream }: { code: 
           />
         }
       >
-        <FactList className="lg:grid-cols-4">
-          <Fact label="Runs shown">{runs.length}</Fact>
-          <Fact label="Succeeded">{runs.filter((r) => r.status === "SUCCESS").length} of {runs.length}</Fact>
-          <Fact label="Average duration">{average === null ? "No finished runs" : formatSeconds(average)}</Fact>
-        </FactList>
       </PageHeader>
+      <RunStats noun="task run" items={runs.map((r) => ({ status: r.status, start: r.start_date, end: r.end_date, rows: r.source_count }))} />
       {history.isError ? <Notice>{(history.error as Error).message}</Notice> : null}
       {history.isPending ? <Loading what="runs" /> : null}
       <Card>
@@ -63,9 +58,9 @@ export function TaskDefinitionPanel({ code, pipeline, task, upstream }: { code: 
           empty={history.isSuccess ? <EmptyState title="This task has not run yet." nextStep="Run its pipeline; task history appears after the task starts." /> : undefined}
           initialSort={[{ id: "run", desc: true }]}
           columns={[
-            columns.accessor("pipeline_run_id", { id: "run", header: "Run", cell: (c) => <RunLabel id={c.getValue()} label={c.row.original.run_label} to={runPath(code, pipeline, c.getValue())} /> }),
-            columns.accessor("task_run_id", { header: "Task run", cell: (c) => <RunLabel id={c.getValue()} label={c.row.original.task_run_label} /> }),
-            columns.accessor("status", { header: "Status", cell: (c) => <StatusBadge quiet status={c.getValue()} /> }),
+            columns.accessor("pipeline_run_id", { id: "run", header: "Run", cell: (c) => <RunLabel truncate id={c.getValue()} label={c.row.original.run_label} to={runPath(code, pipeline, c.getValue())} /> }),
+            columns.accessor("task_run_id", { header: "Task run", cell: (c) => <RunLabel truncate id={c.getValue()} label={c.row.original.task_run_label} /> }),
+            columns.accessor("status", { header: "Status", minSize: 120, cell: (c) => <StatusBadge quiet status={c.getValue()} /> }),
             columns.accessor("start_date", { header: "Started", cell: (c) => <When iso={c.getValue()} empty="Not started" /> }),
             columns.display({ id: "duration", header: "Duration", cell: (c) => <span className="num">{c.row.original.start_date ? formatDuration(c.row.original.start_date, c.row.original.end_date) : "—"}</span> }),
             columns.accessor("source_count", { header: "Rows in", cell: (c) => <span className="num">{n(c.getValue())}</span> }),

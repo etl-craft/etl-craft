@@ -27,15 +27,22 @@ export function RunGrid({ code, pipeline, tasks, runs, cells, extra, selected, t
   useLayoutEffect(() => {
     const area = scroll.current;
     if (!area) return;
-    // The newest runs stay in view as the grid resizes, unless someone scrolled back to older ones.
+    // The newest runs stay in view as the grid resizes, unless someone scrolled back to older ones. Scrolls the grid
+    // makes itself, and the browser clamping the position while the pane narrows, are not someone scrolling back.
     let pinned = true;
-    const follow = () => { pinned = area.scrollLeft + area.clientWidth >= area.scrollWidth - 1; };
-    const end = () => { if (pinned) area.scrollLeft = area.scrollWidth; };
+    let settling = 0;
+    const follow = () => { if (!settling) pinned = area.scrollLeft + area.clientWidth >= area.scrollWidth - 1; };
+    const end = () => {
+      if (!pinned) return;
+      cancelAnimationFrame(settling);
+      area.scrollLeft = area.scrollWidth;
+      settling = requestAnimationFrame(() => { area.scrollLeft = area.scrollWidth; settling = 0; });
+    };
     end();
     area.addEventListener("scroll", follow, { passive: true });
     const observer = new ResizeObserver(end);
     observer.observe(area);
-    return () => { observer.disconnect(); area.removeEventListener("scroll", follow); };
+    return () => { observer.disconnect(); cancelAnimationFrame(settling); area.removeEventListener("scroll", follow); };
   }, [runs.length]);
   const now = useNow();
   const timezone = useTimezone();

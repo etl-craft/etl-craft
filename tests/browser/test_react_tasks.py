@@ -79,7 +79,7 @@ def test_a_failed_task_explains_itself_and_leads_to_its_attempt_and_history(scen
         panel.get_by_text("Process details").click()
         expect(panel.get_by_text("Attempt id", exact=True)).to_be_visible()
         panel.get_by_text("Task definition and history", exact=True).click()
-        expect(panel.get_by_text("27 of 28")).to_be_visible()
+        expect(panel.get_by_text("of 28 ended")).to_be_visible()
         shoot(page, "run-task-panel")
         assert problems == []
         browser.close()

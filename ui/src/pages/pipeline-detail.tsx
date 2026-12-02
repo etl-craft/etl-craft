@@ -301,8 +301,6 @@ export function PipelineDetail() {
       </PageHeader>
       <Workspace
         id="pipeline"
-        level={task && inSelection ? "task" : inSelection ? "run" : task ? "definition" : "pipeline"}
-        initial={task && inSelection ? 0.45 : 0.62}
         deep={deep}
         fill={task !== null}
         onUp={deep ? up : undefined}

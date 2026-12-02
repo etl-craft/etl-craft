@@ -403,7 +403,7 @@ def test_a_pipeline_keeps_task_definitions_and_catalog_links_in_the_grid(scene):
         expect(page.get_by_role("tab", name="Overview", exact=True)).to_have_attribute(
             "aria-selected", "true"
         )
-        expect(page.get_by_text("Failed runs", exact=True)).to_be_visible()
+        expect(page.get_by_text("Failed", exact=True)).to_be_visible()
         page.get_by_role("button", name="Task EXTRACT across runs", exact=True).click()
         details = page.get_by_role("region", name="Details", exact=True)
         expect(details.get_by_text("Handler", exact=True)).to_be_visible()
@@ -977,7 +977,7 @@ def test_workspace_order_breakpoint_and_run_selection_round_trip(scene, width):
             """stacked => {
                 const panes = document.querySelectorAll('[data-pane]');
                 const [left, right] = [...panes].map(el => el.getBoundingClientRect());
-                return right.top >= left.bottom - 1;
+                return stacked ? right.top >= left.bottom - 1 : right.left >= left.right - 1;
             }""",
             arg=width < 1024,
         )
@@ -985,8 +985,11 @@ def test_workspace_order_breakpoint_and_run_selection_round_trip(scene, width):
         left, right = panes.evaluate_all(
             "panes=>panes.map(element=>element.getBoundingClientRect().toJSON())"
         )
-        # The details sit below the full-width grid; only a wide screen offers the divider.
-        assert right["y"] >= left["y"] + left["height"] - 1
+        # A wide screen puts the details beside the grid with a divider; a narrow one stacks them.
+        if width < 1024:
+            assert right["y"] >= left["y"] + left["height"] - 1
+        else:
+            assert right["x"] >= left["x"] + left["width"] - 1
         divider = page.get_by_role("separator", name="Resize the panes")
         expect(divider).to_be_hidden() if width < 1024 else expect(divider).to_be_visible()
         run = ids[0]

@@ -10,6 +10,11 @@ All notable changes are recorded here. The format follows
   pipeline lists and the monitor restore the filters last used when opened without any; a link
   that names a filter keeps it. Signing out forgets them all.
 
+- UI: the pipeline and run pages put the run grid on the left and the selection on the right: the
+  pipeline overview, a run, a task across runs or one task run, with a remembered divider. They
+  stack on narrow screens. Pipeline and task overviews show runs, failures, success rate, median
+  duration, and duration and rows-in trends.
+
 - `Docs_site.Show_definition` now also governs task code in the catalog. With it off (the
   default), task pages and the app's catalog **SQL / script** tab show neither `SELECT_QUERY` nor
   `SCRIPT_FILE` content, business rule pages hide their condition, the SQL files are not read,

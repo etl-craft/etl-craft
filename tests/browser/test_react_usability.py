@@ -67,21 +67,22 @@ def test_table_and_pane_resize_targets_work_away_from_the_exact_border(scene):
         page.goto(url + "/ui/projects/default/pipelines/OPS")
         divider = page.get_by_role("separator", name="Resize the panes", exact=True)
         expect(divider).to_be_visible()
-        # The grid and the details below it load after the divider; measure once they settle.
+        # The grid and the details beside it load after the divider; measure once they settle.
         expect(page.get_by_role("table", name="Run grid", exact=True)).to_be_visible()
         expect(page.get_by_role("region", name="Details", exact=True)).to_be_visible()
         page.wait_for_load_state("networkidle")
         box = divider.bounding_box()
         before = divider.get_attribute("aria-valuenow")
-        x, y = box["x"] + box["width"] / 2, box["y"] - 4
+        # The divider's target reaches a few pixels beyond its line, beside the panes.
+        x, y = box["x"] - 4, box["y"] + box["height"] / 2
         assert divider.evaluate("(e, point) => e === document.elementFromPoint(...point)", [x, y])
         page.mouse.move(x, y)
         page.mouse.down()
-        page.mouse.move(x, y + 50, steps=8)
+        page.mouse.move(x + 50, y, steps=8)
         page.mouse.up()
         expect(divider).not_to_have_attribute("aria-valuenow", before)
         divider.focus()
-        page.keyboard.press("ArrowUp")
+        page.keyboard.press("ArrowLeft")
         expect(divider).to_be_focused()
         assert problems == []
         browser.close()
