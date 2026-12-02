@@ -23,7 +23,7 @@ def test_create_table_stamps_the_run_and_numbers_the_rows(sql_world):
         TARGET_OBJECT="orders",
         SELECT_QUERY="SELECT 1 AS id, 'a' AS name UNION ALL SELECT 2, 'b'",
     )
-    assert (result.source_count, result.target_count, result.insert_count) == (2, 2, 2)
+    assert (result.source_count, result.insert_count) == (2, 2)
     assert w.columns("orders") == [
         "id",
         "name",
@@ -62,7 +62,7 @@ def test_overwrite_table_needs_its_target_then_replaces_the_rows(sql_world):
     first = w.run("overwrite", SELECT_QUERY="SELECT 1 AS id UNION ALL SELECT 2", **params)
     assert first.insert_count == 2
     second = w.run("overwrite", SELECT_QUERY="SELECT 3 AS id", **params)
-    assert (second.source_count, second.target_count) == (1, 1)
+    assert second.source_count == 1
     assert w.rows(f"SELECT id FROM {w.name('daily')}") == [(3,)]
     row_ids = w.rows(f"SELECT row_id, update_date FROM {w.name('daily')}")
     assert row_ids[0][0] is not None and row_ids[0][1] is not None
@@ -85,7 +85,7 @@ def test_append_table_adds_rows_on_every_run(sql_world):
     first = w.run("append", SELECT_QUERY="SELECT 1 AS id UNION ALL SELECT 2", **params)
     w.new_run()
     second = w.run("append", SELECT_QUERY="SELECT 3 AS id", **params)
-    assert (first.insert_count, second.insert_count, second.target_count) == (2, 1, 3)
+    assert (first.insert_count, second.insert_count) == (2, 1)
     rows = sorted_rows(w, f"SELECT id, pipeline_run_id FROM {w.name('events')}")
     assert rows == [(1, w.pipeline_run_id - 1), (2, w.pipeline_run_id - 1), (3, w.pipeline_run_id)]
     # Each run numbers its own rows from 1, in its own task run's range; which row gets which
@@ -128,7 +128,7 @@ def test_scd1_merge_inserts_updates_and_leaves_unchanged_rows(customers):
         ),
         **SCD,
     )
-    assert (first.insert_count, first.update_count, first.target_count) == (2, 0, 2)
+    assert (first.insert_count, first.update_count) == (2, 0)
     w.new_run()
     second = w.run(
         "scd1",
@@ -151,7 +151,7 @@ def test_scd1_merge_inserts_updates_and_leaves_unchanged_rows(customers):
         SELECT_QUERY="SELECT 1 AS id, 'Ann' AS name, 'Oslo' AS city",
         **SCD,
     )
-    assert (third.insert_count, third.update_count, third.target_count) == (0, 0, 3)
+    assert (third.insert_count, third.update_count) == (0, 0)
 
 
 def test_scd1_preserve_target_keeps_values_where_the_source_is_null(customers):
@@ -184,7 +184,9 @@ def test_scd2_merge_keeps_history(customers):
         ),
         **params,
     )
-    assert (changed.update_count, changed.insert_count, changed.target_count) == (1, 2, 3)
+    # One changed key and one new key: inserted counts new keys only, so the read balances.
+    assert (changed.source_count, changed.update_count, changed.insert_count) == (2, 1, 1)
+    assert changed.rows_written == 2
     assert sorted_rows(w, f"SELECT id, city, active_flag FROM {w.name('customers')}") == [
         (1, "Oslo", "N"),
         (1, "Rome", "Y"),
@@ -431,7 +433,7 @@ def test_a_target_may_name_its_database(sql_world):
         MERGE_KEY="id",
         MERGE_COMPARE_COLUMNS="name",
     )
-    assert (result.insert_count, result.target_count) == (1, 1)
+    assert result.insert_count == 1
     assert w.rows(f"SELECT id, name FROM {target}") == [(1, "a")]
 
 
@@ -696,7 +698,7 @@ def test_rows_written_counts_what_changed_not_what_the_target_holds(customers):
     row = "SELECT 1 AS id, 'a' AS name, 'x' AS city"
     assert w.run("load", SQL_ACTION="SCD1_MERGE", SELECT_QUERY=row, **SCD).rows_written == 1
     unchanged = w.run("load", SQL_ACTION="SCD1_MERGE", SELECT_QUERY=row, **SCD)
-    assert (unchanged.rows_written, unchanged.target_count) == (0, 1)
+    assert unchanged.rows_written == 0
     changed = w.run(
         "load",
         SQL_ACTION="SCD1_MERGE",
@@ -713,7 +715,7 @@ def test_rows_written_counts_what_changed_not_what_the_target_holds(customers):
         TARGET_OBJECT="log",
         SELECT_QUERY="SELECT 1 AS id WHERE 1 = 0",
     )
-    assert (empty.rows_written, empty.target_count) == (0, 1)
+    assert empty.rows_written == 0
 
 
 @pytest.mark.parametrize(

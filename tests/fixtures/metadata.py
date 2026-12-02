@@ -168,9 +168,7 @@ def finish_run(conn, pipeline_run_id, status="SUCCESS"):
     transitions.finalize_pipeline_run(conn, pipeline_run_id, status)
 
 
-def task_run(
-    conn, task_id, pipeline_run_id, status="SUCCESS", target_count=None, rows_written=None
-):
+def task_run(conn, task_id, pipeline_run_id, status="SUCCESS", rows_written=None):
     """Bind ``task_id`` under the run and end it with ``status``; return its row id."""
     binding = transitions.find_or_create_task_run(conn, task_id, pipeline_run_id)
     if status != "IN-PROGRESS":
@@ -178,7 +176,7 @@ def task_run(
             conn,
             binding.task_run_id,
             status=status,
-            counts=Counts(target_count=target_count, rows_written=rows_written),
+            counts=Counts(rows_written=rows_written),
         )
     return binding.task_run_id
 

@@ -148,9 +148,7 @@ def overwrite_table(session: Session, action: ActionContext) -> HandlerResult:
             fault_point("sql.replace.after_publish")
     written = source - (rejected or 0)
     cleanup(session, stage)
-    return HandlerResult(
-        source_count=source, target_count=written, insert_count=written, reject_count=rejected
-    )
+    return HandlerResult(source_count=source, insert_count=written, reject_count=rejected)
 
 
 def _overwrite_ddl(
@@ -281,10 +279,8 @@ def append_table(session: Session, action: ActionContext) -> HandlerResult:
         source = session.dialect.affected_rows(result)
     fault_point("sql.append.after_insert")
     session.drop(stage)
-    target_count = session.count(f"SELECT COUNT(*) FROM {session.target}", step="target rows")
     return HandlerResult(
         source_count=source,
-        target_count=target_count,
         insert_count=source - (rejected or 0),
         reject_count=rejected,
     )
@@ -436,10 +432,8 @@ def scd1_merge(session: Session, action: ActionContext) -> HandlerResult:
         update_count = session.protection.mutating_rows - insert_count
     fault_point("sql.scd1.after_insert")
     session.drop(stage)
-    target_count = session.count(f"SELECT COUNT(*) FROM {target}", step="target rows")
     return HandlerResult(
         source_count=input_counts.source_count,
-        target_count=target_count,
         insert_count=insert_count,
         update_count=update_count,
         reject_count=input_counts.reject_count,
@@ -520,8 +514,6 @@ def scd2_merge(session: Session, action: ActionContext) -> HandlerResult:
         for name, _ in session.columns(stage)
         if name.upper() not in PROTECTION_COLUMNS and not is_upload_control(name)
     ]
-    target = session.target
-
     baseline(session, action.task, business_columns(stage_columns))
     condition = "t.HASH_KEY IS DISTINCT FROM s.HASH_KEY OR t.DELETE_FLAG = 'Y'"
     condition = edit_condition(action, business_columns(tuple(stage_columns)), condition)
@@ -532,11 +524,11 @@ def scd2_merge(session: Session, action: ActionContext) -> HandlerResult:
     fault_point("sql.scd2.after_versions")
     fault_point("sql.scd2.after_insert")
     session.drop(stage)
-    target_count = session.count(f"SELECT COUNT(*) FROM {target}", step="target rows")
+    # Each changed key closes one version and inserts its successor: inserted counts new keys
+    # only and updated the changed keys.
     return HandlerResult(
         source_count=input_counts.source_count,
-        target_count=target_count,
-        insert_count=inserted,
+        insert_count=inserted - closed,
         update_count=closed,
         reject_count=input_counts.reject_count,
         duplicate_count=input_counts.duplicate_count,

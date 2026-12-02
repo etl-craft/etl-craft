@@ -12,7 +12,7 @@ SELECT pr.RUN_LABEL AS run_label,
        CASE WHEN pr.BACKFILL = 'Y' THEN 'BACKFILL'
             WHEN pr.TRIGGER_KIND = 'SCHEDULE' THEN 'SCHEDULED' ELSE 'OTHER' END AS run_kind,
        r.ATTEMPT_COUNT AS attempts, r.START_DATE AS "start", r.END_DATE AS "end",
-       r.SOURCE_COUNT AS source_count, r.TARGET_COUNT AS target_count,
+       r.SOURCE_COUNT AS source_count, r.ROWS_WRITTEN AS rows_written,
        r.INSERT_COUNT AS insert_count, r.UPDATE_COUNT AS update_count,
        r.DELETE_COUNT AS delete_count,
            r.REJECT_COUNT AS reject_count,

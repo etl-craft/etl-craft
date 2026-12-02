@@ -22,7 +22,7 @@ functions are unavailable.
 |---|---|
 | `SUCCESS`, `FAILED`, `SKIPPED`, `FINISHED`, `HAS_DATA` | Boolean. `HAS_DATA` requires a successful task that wrote at least one row; in a full refresh that re-reads the task, it reads exactly as `SUCCESS`. |
 | `STATUS` | `SUCCESS`, `FAILED`, `SKIPPED` or `CANCELLED` |
-| `SOURCE_ROWS`, `TARGET_ROWS`, `ROWS_WRITTEN`, `INSERTED`, `UPDATED`, `DELETED`, `REJECTED`, `DUPLICATES`, `ATTEMPTS`, `DURATION_SECONDS` | Integer |
+| `SOURCE_ROWS`, `ROWS_WRITTEN`, `INSERTED`, `UPDATED`, `DELETED`, `REJECTED`, `DUPLICATES`, `ATTEMPTS`, `DURATION_SECONDS` | Integer |
 | `ERROR_CLASS` | `TRANSIENT`, `PERMANENT`, `UNKNOWN` or `NONE` |
 
 Compare numeric facts with `=`, `<>`, `<`, `<=`, `>`, or `>=`. Use `=` or `<>`

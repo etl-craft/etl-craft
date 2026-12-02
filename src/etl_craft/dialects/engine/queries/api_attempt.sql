@@ -21,7 +21,7 @@ SELECT p.PIPELINE_ID AS pipeline_id, r.PIPELINE_RUN_ID AS pipeline_run_id,
         WHERE e.ATTEMPT_ID = a.ATTEMPT_ID AND e.KIND = 'QUERIES') AS query_evidence_reason,
        (SELECT e.VERIFIED_CHECKS FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS e
         WHERE e.ATTEMPT_ID = a.ATTEMPT_ID AND e.KIND = 'QUERIES') AS query_evidence_checks,
-       a.EXIT_CODE AS exit_code, a.SOURCE_COUNT AS source_count, a.TARGET_COUNT AS target_count,
+       a.EXIT_CODE AS exit_code, a.SOURCE_COUNT AS source_count,
        a.INSERT_COUNT AS insert_count, a.UPDATE_COUNT AS update_count,
        a.DELETE_COUNT AS delete_count, a.ROWS_WRITTEN AS rows_written,
        a.REJECT_COUNT AS reject_count, a.DUPLICATE_COUNT AS duplicate_count,

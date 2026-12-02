@@ -474,7 +474,7 @@ def test_sqlite_default_artifacts_survive_restart_and_execute_the_passing_bundle
     assert outcome.status == RunStatus.SUCCESS, outcome
     with ctx.engine.connect() as conn:
         assert (
-            conn.execute(text("SELECT TARGET_COUNT AS count FROM AUD_TASK_RUN_LOG")).scalar_one()
+            conn.execute(text("SELECT ROWS_WRITTEN AS count FROM AUD_TASK_RUN_LOG")).scalar_one()
             == 1
         )
 

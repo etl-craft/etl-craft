@@ -748,14 +748,14 @@ def test_child_failure_details_transfer_without_aggregating_counts(trigger_scene
         summary = conn.execute(
             text(
                 "SELECT STATUS AS status, ERROR_MESSAGE AS message, "
-                "SOURCE_COUNT AS source_count, TARGET_COUNT AS target_count "
+                "SOURCE_COUNT AS source_count, ROWS_WRITTEN AS rows_written "
                 "FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"
             ),
             {"id": request.task_run_id},
         ).one()
         assert summary.status == ending
         assert "work" in summary.message and "source feed rejected the batch" in summary.message
-        assert summary.source_count is None and summary.target_count is None
+        assert summary.source_count is None and summary.rows_written is None
 
 
 @pytest.mark.parametrize("missing", [False, True])

@@ -384,7 +384,7 @@ def test_a_task_run_row_is_bound_once_and_retried_in_place(seeded):
             RunStatus.FAILED,
             current_actor(),
             owner="retry-test",
-            counts=Counts(source_count=10, target_count=7),
+            counts=Counts(source_count=10, rows_written=7),
             error_message="boom",
             task_log="tail",
         )
@@ -444,12 +444,12 @@ def test_run_state_and_statuses(seeded):
         run_id = start_run(conn, ids["alpha"])
         binding = transitions.find_or_create_task_run(conn, ids["extract"], run_id)
         transitions.finish_task_run(
-            conn, binding.task_run_id, status=RunStatus.SUCCESS, counts=Counts(target_count=5)
+            conn, binding.task_run_id, status=RunStatus.SUCCESS, counts=Counts(rows_written=5)
         )
         state = runlog.fetch_run_state(conn, run_id, [ids["extract"], ids["load"]])
         assert set(state) == {ids["extract"]}
         extract = state[ids["extract"]]
-        assert (extract.status, extract.target_count) == (RunStatus.SUCCESS, 5)
+        assert (extract.status, extract.rows_written) == (RunStatus.SUCCESS, 5)
         assert extract.ended is not None and extract.started is not None
         assert extract.facts().value("HAS_DATA") is True
         assert runlog.fetch_run_state(conn, run_id, []) == {}

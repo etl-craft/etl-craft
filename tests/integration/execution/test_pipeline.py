@@ -122,13 +122,13 @@ def statuses(engine, pipeline_run_id):
         rows = conn.execute(
             text(
                 "SELECT t.TASK_CODE AS code, r.STATUS AS status, r.ATTEMPT_COUNT AS attempts, "
-                "r.TARGET_COUNT AS target_count "
+                "r.ROWS_WRITTEN AS rows_written "
                 "FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t ON t.TASK_ID = r.TASK_ID "
                 "WHERE r.PIPELINE_RUN_ID = :id"
             ),
             {"id": pipeline_run_id},
         )
-        return {row.code: (row.status, row.attempts, row.target_count) for row in rows}
+        return {row.code: (row.status, row.attempts, row.rows_written) for row in rows}
 
 
 def run_row(engine, pipeline_run_id):
@@ -154,8 +154,8 @@ def test_a_pipeline_dispatches_ready_tasks_and_fails_when_a_task_fails(config, p
         "skipped because of the failure: after_broken"
     )
     assert statuses(engine, run_id) == {
-        "extract": ("SUCCESS", 1, 9),
-        "transform": ("SUCCESS", 1, 9),
+        "extract": ("SUCCESS", 1, 7),
+        "transform": ("SUCCESS", 1, 7),
         "broken": ("FAILED", 1, None),
         # No retry comes for broken in this run, so what waits on it is skipped, not left.
         "after_broken": ("SKIPPED", 1, None),
@@ -183,7 +183,7 @@ def test_an_interrupted_run_is_resumed_without_repeating_finished_tasks(config, 
     # extract kept its row from before; the rest ran.
     assert statuses(engine, run_id) == {
         "extract": ("SUCCESS", 1, 42),
-        "transform": ("SUCCESS", 1, 9),
+        "transform": ("SUCCESS", 1, 7),
         "alert": ("SKIPPED", 1, None),
     }
     assert run_row(engine, run_id).end_date is not None
@@ -201,7 +201,7 @@ def test_force_runs_every_task_again(config, pipeline):
         task_run(conn, ids["extract"], run_id, "SUCCESS", 42)
     outcome = run_pipeline(engine, config, "P", child=CHILD, force=True)
     assert outcome.status == RunStatus.SUCCESS
-    assert statuses(engine, run_id) == {"extract": ("SUCCESS", 2, 9)}
+    assert statuses(engine, run_id) == {"extract": ("SUCCESS", 2, 7)}
 
 
 def test_an_unsatisfied_pipeline_dependency_skips_the_run(config, pipeline):
@@ -288,7 +288,7 @@ def test_a_run_is_not_ended_while_another_process_runs_one_of_its_tasks(config, 
     # The other process finishes extract; the next run goes on and ends the run.
     with engine.begin() as conn:
         transitions.finish_task_run(
-            conn, elsewhere, status=RunStatus.SUCCESS, counts=Counts(target_count=1)
+            conn, elsewhere, status=RunStatus.SUCCESS, counts=Counts(rows_written=1)
         )
     done = run_pipeline(engine, config, "P", child=CHILD, clock=NO_WAIT)
     assert done.pipeline_run_id == run
@@ -569,7 +569,6 @@ def test_recorded_conditions_cover_task_facts_and_operators(config, engine_db):
         "ATTEMPTS": 1,
         "DURATION_SECONDS": 0,
         "SOURCE_ROWS": 3,
-        "TARGET_ROWS": 3,
         "ROWS_WRITTEN": 3,
         "INSERTED": 3,
         "UPDATED": 0,
@@ -588,7 +587,6 @@ def test_recorded_conditions_cover_task_facts_and_operators(config, engine_db):
         "source.ATTEMPTS = 1",
         "source.DURATION_SECONDS = 0",
         "source.SOURCE_ROWS > 2",
-        "source.TARGET_ROWS >= 3",
         "source.ROWS_WRITTEN < 4",
         "source.INSERTED <= 3",
         "source.UPDATED <> 1",
@@ -607,7 +605,6 @@ def test_recorded_conditions_cover_task_facts_and_operators(config, engine_db):
         "source.ATTEMPTS = 2",
         "source.DURATION_SECONDS = 1",
         "source.SOURCE_ROWS > 3",
-        "source.TARGET_ROWS >= 4",
         "source.ROWS_WRITTEN < 3",
         "source.INSERTED <= 2",
         "source.UPDATED <> 0",
@@ -634,7 +631,7 @@ def test_recorded_conditions_cover_task_facts_and_operators(config, engine_db):
             status=RunStatus.SUCCESS,
             counts=Counts(
                 source_count=3,
-                target_count=3,
+                rows_written=3,
                 insert_count=3,
                 update_count=0,
                 delete_count=0,

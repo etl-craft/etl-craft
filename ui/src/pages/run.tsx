@@ -167,6 +167,7 @@ export function RunPage() {
         </div>
       </section>}>
       {task ? <TaskDetails key={`${id}:${task}`} code={code} pipeline={pipeline} run={data} task={task} handler={byStep.get(task)?.handler ?? stats.data?.tasks.find(row => row.task_code === task)?.handler}
+          action={byStep.get(task)?.parameters?.SQL_ACTION?.toUpperCase()}
           tab={params.get("taskTab") ?? "logs"} tryNumber={params.has("try") ? Number(params.get("try")) : null}
           firstError={params.has("error")} onTab={(value) => change("taskTab", value)} onTry={(value) => change("try", value === null ? null : String(value))} />
       : <div className="grid gap-3">

@@ -26,7 +26,7 @@ def test_create_view_builds_a_view_and_replaces_it_on_the_next_run(orders):
             w.run("view", SELECT_QUERY=f"SELECT id FROM {w.name('orders')}", **view)
         return
     result = w.run("view", SELECT_QUERY=f"SELECT id FROM {w.name('orders')} WHERE id > 1", **view)
-    assert (result.source_count, result.target_count, result.rows_written) == (None, None, None)
+    assert (result.source_count, result.rows_written) == (None, None)
     assert w.rows(f"SELECT id FROM {w.name('named_orders')}") == [(2,)]
     w.run("view", SELECT_QUERY=f"SELECT id, name FROM {w.name('orders')}", **view)
     assert sorted(w.rows(f"SELECT id, name FROM {w.name('named_orders')}")) == [

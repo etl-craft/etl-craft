@@ -39,10 +39,10 @@ def scene(engine_db):
         sales = add_pipeline(conn, "SALES")
         load = add_task(conn, sales, "LOAD")
         loaded = sales_run(
-            conn, sales, load, RunStatus.SUCCESS, Counts(10, 9, 7, 2, 0, None, 1, duplicate_count=0)
+            conn, sales, load, RunStatus.SUCCESS, Counts(10, 7, 2, 0, None, 1, duplicate_count=0)
         )
         failed = sales_run(conn, sales, load, RunStatus.FAILED, Counts())
-        old = sales_run(conn, sales, load, RunStatus.SUCCESS, Counts(100, 100, 100, 0, 0))
+        old = sales_run(conn, sales, load, RunStatus.SUCCESS, Counts(100, 100, 0, 0))
         conn.execute(
             text("UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE=:at WHERE PIPELINE_RUN_ID=:r"),
             {"at": datetime.now(UTC) - timedelta(days=30), "r": old},

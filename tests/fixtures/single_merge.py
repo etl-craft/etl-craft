@@ -53,10 +53,9 @@ def check_single_merge(world, kind, target="single_merge_people"):
         result = w.run("atomic", SELECT_QUERY=source, **params)
     assert len(statements) == 1, statements
     assert statements[0].startswith("MERGE INTO "), statements
-    expected_inserts = 2 if kind == "SCD2_MERGE" else 1
-    assert result.insert_count == expected_inserts
+    assert result.insert_count == 1
     assert result.update_count == 1
-    assert result.rows_written == expected_inserts + 1
+    assert result.rows_written == 2
     rows = merge_rows(w, target)
     expected = [(1, "new", "Y"), (2, "same", "Y"), (3, "add", "Y")]
     if kind == "SCD2_MERGE":

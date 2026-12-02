@@ -43,8 +43,8 @@ def scene(site):
         add_dependency(conn, pipeline, load, extract)
         for _ in range(3):
             run = start_run(conn, pipeline)
-            task_run(conn, extract, run, rows_written=10, target_count=10)
-            task_run(conn, load, run, rows_written=10, target_count=10)
+            task_run(conn, extract, run, rows_written=10)
+            task_run(conn, load, run, rows_written=10)
             finish_run(conn, run)
         run = start_run(conn, pipeline)
         task_run(conn, extract, run)

@@ -119,7 +119,7 @@ def row(engine, task_run_id):
         return conn.execute(
             text(
                 "SELECT STATUS AS status, ERROR_MESSAGE AS error_message, TASK_LOG AS task_log, "
-                "SOURCE_COUNT AS source_count, TARGET_COUNT AS target_count, "
+                "SOURCE_COUNT AS source_count, "
                 "INSERT_COUNT AS insert_count, ATTEMPT_COUNT AS attempt_count "
                 "FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID = :id"
             ),
@@ -147,16 +147,14 @@ def test_a_task_succeeds_and_records_its_counts_and_output(project):
     assert (
         recorded.status,
         recorded.source_count,
-        recorded.target_count,
         recorded.insert_count,
     ) == (
         RunStatus.SUCCESS,
         10,
-        9,
         7,
     )
     # TASK_LOG holds the reported counts, then the tail of everything the process wrote.
-    assert recorded.task_log.startswith("SOURCE_COUNT = 10\nTARGET_COUNT = 9\nINSERT_COUNT = 7\n\n")
+    assert recorded.task_log.startswith("SOURCE_COUNT = 10\nINSERT_COUNT = 7\n\n")
     assert "stdout from ok" in recorded.task_log
     assert "stderr from ok" in recorded.task_log
     log = attempt_log(project, "ok")
@@ -169,14 +167,14 @@ def test_a_task_succeeds_and_records_its_counts_and_output(project):
     assert f"INFO etl_craft.handlers.task_log {context}: task P.ok: try 1, attempt " in log
     assert "parameter BEHAVIOUR = succeed" in log
     assert f"INFO etl_craft.handlers.task_log {context}: task succeeded in " in log
-    assert "s: source 10, target 9, inserted 7" in log
+    assert "s: source 10, inserted 7" in log
 
 
 def test_reported_values_are_listed_in_the_task_log(project):
     engine, _, _ = project
     outcome = run(project, "values")
     assert row(engine, outcome.task_run_id).task_log.startswith(
-        "TARGET_COUNT = 5\nINGESTION_COUNT = 5\nOFFSET = 42"
+        "INSERT_COUNT = 5\nINGESTION_COUNT = 5\nOFFSET = 42"
     )
 
 

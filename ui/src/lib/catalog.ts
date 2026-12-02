@@ -15,7 +15,6 @@ export interface CatalogRun {
   started_by?: string | null;
   attempts?: number;
   source_count?: number | null;
-  target_count?: number | null;
   insert_count?: number | null;
   update_count?: number | null;
   delete_count?: number | null;

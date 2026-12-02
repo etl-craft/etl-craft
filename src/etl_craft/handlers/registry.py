@@ -103,7 +103,6 @@ def format_task_log(result: HandlerResult) -> str | None:
     """Render ``result`` as ``NAME = value`` lines: its counts, then its variables."""
     values: Mapping[str, object | None] = {
         "SOURCE_COUNT": result.source_count,
-        "TARGET_COUNT": result.target_count,
         "INSERT_COUNT": result.insert_count,
         "UPDATE_COUNT": result.update_count,
         "DELETE_COUNT": result.delete_count,

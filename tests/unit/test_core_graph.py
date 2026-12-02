@@ -138,19 +138,12 @@ def test_ready_always_edge_not_satisfied_while_upstream_in_progress():
     assert 2 not in graph.ready({1: TaskRunState(status="IN-PROGRESS")})
 
 
-def test_ready_has_data_edge_requires_success_and_positive_target_count():
+def test_ready_has_data_edge_requires_success_and_positive_rows_written():
     graph = build_graph(nodes(1, 2), [edge(2, 1, kind="HAS_DATA")])
-    assert 2 not in graph.ready({1: TaskRunState(status="SUCCESS", target_count=0)})
-    assert 2 not in graph.ready({1: TaskRunState(status="SUCCESS", target_count=None)})
-    assert graph.ready({1: TaskRunState(status="SUCCESS", target_count=5)}) == [2]
-    assert 2 not in graph.ready({1: TaskRunState(status="FAILED", target_count=5)})
-
-
-def test_has_data_reads_the_rows_written_before_the_target_count():
-    graph = build_graph(nodes(1, 2), [edge(2, 1, kind="HAS_DATA")])
-    full_but_unchanged = TaskRunState(status="SUCCESS", target_count=5, rows_written=0)
-    assert 2 not in graph.ready({1: full_but_unchanged})
-    assert graph.ready({1: TaskRunState("SUCCESS", target_count=0, rows_written=3)}) == [2]
+    assert 2 not in graph.ready({1: TaskRunState(status="SUCCESS", rows_written=0)})
+    assert 2 not in graph.ready({1: TaskRunState(status="SUCCESS", rows_written=None)})
+    assert graph.ready({1: TaskRunState(status="SUCCESS", rows_written=5)}) == [2]
+    assert 2 not in graph.ready({1: TaskRunState(status="FAILED", rows_written=5)})
 
 
 def test_ready_task_with_multiple_edges_needs_all_satisfied():
@@ -282,7 +275,7 @@ def test_unsatisfiable_ignores_an_upstream_still_in_progress():
 
 def test_unsatisfiable_flags_a_has_data_edge_whose_upstream_wrote_nothing():
     graph = build_graph(nodes(1, 2), [edge(2, 1, kind="HAS_DATA")])
-    state = {1: TaskRunState(status="SUCCESS", target_count=0)}
+    state = {1: TaskRunState(status="SUCCESS", rows_written=0)}
     assert graph.unsatisfiable(state) == [2]
 
 
@@ -373,8 +366,8 @@ def test_enum_members_and_raw_strings_are_interchangeable():
     tasks = [TaskNode(task_id=1), conditional(2, "t1.HAS_DATA")]
     edges = [edge(2, 1, kind=EdgeKind.HAS_DATA)]
     graph = build_graph(tasks, edges)
-    assert graph.ready({1: TaskRunState(status=RunStatus.SUCCESS, target_count=1)}) == [2]
-    assert graph.ready({1: TaskRunState(status="SUCCESS", target_count=1)}) == [2]
+    assert graph.ready({1: TaskRunState(status=RunStatus.SUCCESS, rows_written=1)}) == [2]
+    assert graph.ready({1: TaskRunState(status="SUCCESS", rows_written=1)}) == [2]
 
 
 def test_dependencies_of_returns_a_copy():

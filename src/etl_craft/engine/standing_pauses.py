@@ -162,7 +162,7 @@ def apply(conn: Connection, pause: TaskPause, run_id: int) -> None:
             f"actor={pause.actor}, expiry={pause.expires_at or 'until resume'}, "
             f"reason={pause.reason}"
         ),
-        target_count=count,
+        rows_written=count,
     )
     conn.execute(
         statement(conn, "standing_pause_summary"),
@@ -175,7 +175,7 @@ def apply(conn: Connection, pause: TaskPause, run_id: int) -> None:
         task_id=pause.task_id,
         action=InterventionAction.PAUSE_APPLIED,
         to_status=pause.outcome,
-        target_count=count,
+        rows_written=count,
         reason=pause.reason,
         requested_by=SYSTEM_ACTOR.name,
         details=InterventionDetails(item_key=str(pause.pause_id)),

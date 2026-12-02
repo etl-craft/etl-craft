@@ -17,9 +17,9 @@ from etl_craft.engine.repository.pipelines import selected_project
 from etl_craft.execution.attempt_types import TaskRun
 from etl_craft.execution.pipeline import run_pipeline
 from etl_craft.services.operations.context import OperationContext
-from etl_craft.services.operations.snapshots import success_cohort, task_run_view
+from etl_craft.services.operations.snapshots import task_run_view
 from fixtures.actions import act
-from fixtures.metadata import add_pipeline, add_task, finish_run, start_run, task_run
+from fixtures.metadata import add_pipeline, add_task, start_run
 from integration.execution.test_pipeline import config as config
 
 
@@ -113,46 +113,12 @@ def test_script_failure_policy_and_historical_explanation(
         record_resources(engine, attempt.attempt_id, attempt.owner_id, AttemptResources(0, 0))
     refreshed = act(ctx, ActionName.EXPLAIN, pipeline_code="P", task_code="load", run_id=run_id)
     assert refreshed.task.attempts == explanation.task.attempts
-    with engine.connect() as conn:
-        cohort = success_cohort(conn, task_id)
-    assert cohort.run_count == int(status == RunStatus.SUCCESS)
-    assert cohort.metrics["duration_seconds"].sample_size == cohort.run_count
-    assert cohort.metrics["reject_count"].sample_size == 0
-    assert cohort.metrics["reject_count"].median is None
     reason = explanation.task.attempts[0].retry_reason
     assert f"{kind}: {exception}" in reason
     assert f"RETRY_ON={policy}" in reason
     assert reason in history.failure_reasons[0]
     status_view = act(ctx, ActionName.STATUS, pipeline_code="P", run_id=run_id)
     assert status_view.tasks[0].explanation.task.attempts[0].retry_reason == reason
-
-
-def test_selected_task_cohort_breaks_ties_and_stays_in_budget(engine_db):
-    with engine_db.engine.begin() as conn:
-        pipeline = add_pipeline(conn, "P")
-        task_id = add_task(conn, pipeline, "load", "PYTHON")
-        for value in range(21):
-            run_id = start_run(conn, pipeline)
-            task_run_id = task_run(conn, task_id, run_id, target_count=value)
-            finish_run(conn, run_id)
-        conn.execute(text("UPDATE AUD_TASK_RUN_LOG SET END_DATE = '2026-01-01 00:00:00+00:00'"))
-        reads = []
-
-        def count_read(_conn, _cursor, statement, *_args):
-            reads.append(statement)
-
-        event.listen(conn, "before_cursor_execute", count_read)
-        try:
-            with selected_project(1):
-                view = task_run_view(conn, pipeline, task_run_id=task_run_id)
-        finally:
-            event.remove(conn, "before_cursor_execute", count_read)
-    # Baseline: summary, attempts, applied pause, and trigger links.
-    assert len(reads) <= 4 + 2
-    assert view is not None and view.success_cohort is not None
-    assert view.success_cohort.run_count == 20
-    metric = view.success_cohort.metrics["target_count"]
-    assert (metric.median, metric.sample_size) == (10.5, 20)
 
 
 @pytest.mark.parametrize("failed", [False, True])
@@ -229,7 +195,6 @@ def test_validate_names_the_task_and_allowed_retry_policies(engine_db, config):
 def test_admission_fills_only_an_unrecorded_queued_policy(engine_db, config, previous_policy):
     from etl_craft.engine import transitions
     from etl_craft.execution.runner import admit_attempt
-    from fixtures.metadata import start_run
 
     engine = engine_db.engine
     with engine.begin() as conn:

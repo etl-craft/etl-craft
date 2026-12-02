@@ -144,7 +144,7 @@ def test_dump_restore_recovers_exact_interrupted_run(cli_project, restored_datab
     with p.engine.connect() as conn:
         attempts = conn.execute(
             text(
-                "SELECT a.STATUS AS status,a.TASK_RUN_ID AS task_run_id,a.TARGET_COUNT AS rows "
+                "SELECT a.STATUS AS status,a.TASK_RUN_ID AS task_run_id,a.ROWS_WRITTEN AS rows "
                 "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG t USING (TASK_RUN_ID) "
                 "JOIN CFG_TASKS c USING (TASK_ID) WHERE c.TASK_CODE='load' "
                 "ORDER BY ATTEMPT_NUMBER"

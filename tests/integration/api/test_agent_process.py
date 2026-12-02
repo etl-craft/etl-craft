@@ -79,7 +79,7 @@ def test_agent_runs_its_pinned_bundle_without_engine_or_store_credentials(
         with p.engine.connect() as conn:
             row = conn.execute(
                 text(
-                    "SELECT OWNER_ID AS owner_id, TARGET_COUNT AS target_count "
+                    "SELECT OWNER_ID AS owner_id, ROWS_WRITTEN AS rows_written "
                     "FROM AUD_TASK_ATTEMPTS"
                 )
             ).one()
@@ -98,7 +98,7 @@ def test_agent_runs_its_pinned_bundle_without_engine_or_store_credentials(
                 ).all()
                 assert [(r.key, r.rows) for r in items] == [("first", 4), ("second", 3)]
         assert row.owner_id == str(token.metadata.token_id)
-        assert row.target_count == 7
+        assert row.rows_written == 7
         code, output = p.run("agent", "health", "--project-dir", str(agent_dir))
         assert code == 0, output
         text_log = "".join(r.content for r in logs)

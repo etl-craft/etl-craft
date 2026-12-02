@@ -27,7 +27,7 @@ def check_append_retries(w, target):
             SELECT_QUERY="SELECT CAST(1 AS BIGINT) AS id UNION ALL SELECT 2",
             **params,
         )
-        assert (result.source_count, result.insert_count, result.target_count) == (2, 2, 3)
+        assert (result.source_count, result.insert_count) == (2, 2)
         assert sorted(w.rows(f"SELECT id FROM {w.name(target)}")) == [(1,), (2,), (10,)]
     loads = w.rows(f"SELECT task_run_id FROM {w.name(target)}")
     assert all(row[0] is not None for row in loads)

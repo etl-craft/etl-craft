@@ -386,7 +386,6 @@ def _uploaded_counts(results: list[HandlerResult], guard: Protection) -> Handler
         counts[name] = None if any(value is None for value in values) else sum(values)
     return HandlerResult(
         **counts,
-        target_count=results[-1].target_count if results else None,
         variables={
             "PROTECTED_ROWS": guard.prevented_rows,
             "PROTECTED_VALUES": guard.prevented_values,

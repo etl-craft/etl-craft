@@ -242,10 +242,10 @@ export function ProjectDashboard() {
                     empty="No task reported rows written."
                     nextStep="Choose a wider time range; counts appear when a handler reports them."
                     rows={d.tasks
-                      .filter((t) => t.target_rows !== null)
-                      .sort((a, b) => (b.target_rows ?? 0) - (a.target_rows ?? 0))
+                      .filter((t) => t.written !== null)
+                      .sort((a, b) => (b.written ?? 0) - (a.written ?? 0))
                       .slice(0, 12)
-                      .map((t): BarRow => ({ label: t.task_code, value: t.target_rows ?? 0, text: String(t.target_rows), to: pipelinePath(code, t.pipeline_code) }))}
+                      .map((t): BarRow => ({ label: t.task_code, value: t.written ?? 0, text: String(t.written), to: pipelinePath(code, t.pipeline_code) }))}
                   />
                 </Panel>
                 <TablePanel
@@ -255,8 +255,8 @@ export function ProjectDashboard() {
                     <CsvButton
                       size="sm"
                       name={`${code}-insights-tasks.csv`}
-                      header={["pipeline", "task", "runs", "source_rows", "target_rows", "inserted", "updated", "deleted", "rejected"]}
-                      rows={d.tasks.map((t) => [t.pipeline_code, t.task_code, t.runs, t.source_rows, t.target_rows, t.inserted, t.updated, t.deleted, t.rejected])}
+                      header={["pipeline", "task", "runs", "source_rows", "written", "inserted", "updated", "deleted", "rejected"]}
+                      rows={d.tasks.map((t) => [t.pipeline_code, t.task_code, t.runs, t.source_rows, t.written, t.inserted, t.updated, t.deleted, t.rejected])}
                     />
                   }
                 >
@@ -269,7 +269,7 @@ export function ProjectDashboard() {
                       taskCol.accessor("task_code", { header: "Task", cell: (c) => <span className="font-medium">{c.getValue()}</span> }),
                       taskCol.accessor("runs", { header: "Runs", cell: (c) => <span className="num">{c.getValue()}</span> }),
                       taskCol.accessor("source_rows", { header: "Source rows", cell: (c) => num(c.getValue()) }),
-                      taskCol.accessor("target_rows", { header: "Target rows", cell: (c) => num(c.getValue()) }),
+                      taskCol.accessor("written", { header: "Written", cell: (c) => num(c.getValue()) }),
                       taskCol.accessor("inserted", { header: "Inserted", cell: (c) => num(c.getValue()) }),
                       taskCol.accessor("updated", { header: "Updated", cell: (c) => num(c.getValue()) }),
                       taskCol.accessor("deleted", { header: "Deleted", cell: (c) => num(c.getValue()) }),

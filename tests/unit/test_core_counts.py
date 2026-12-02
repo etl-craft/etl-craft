@@ -32,7 +32,6 @@ def test_handler_counts_exclude_variables_and_offsets():
     assert replace(result, insert_count=4).rows_written == 4
     assert set(result.parameters()) == {
         "source_count",
-        "target_count",
         "insert_count",
         "update_count",
         "delete_count",

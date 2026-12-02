@@ -67,7 +67,7 @@ class TaskInsight:
     task_code: str
     runs: int
     source_rows: int | None
-    target_rows: int | None
+    written: int | None
     inserted: int | None
     updated: int | None
     deleted: int | None
@@ -318,7 +318,7 @@ def _tasks(
                     str(row["task_code"]),
                     _count(row["runs"]),
                     _measured(row, "source_rows", "source_measured"),
-                    _measured(row, "target_rows", "target_measured"),
+                    _measured(row, "written", "written_measured"),
                     _measured(row, "inserted", "insert_measured"),
                     _measured(row, "updated", "update_measured"),
                     _measured(row, "deleted", "delete_measured"),

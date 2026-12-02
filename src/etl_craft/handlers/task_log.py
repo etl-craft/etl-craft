@@ -86,11 +86,10 @@ def _bound_keys(value: str) -> str:
 def succeeded(result: HandlerResult) -> None:
     """Log the closing block of a task that ended SUCCESS."""
     logger.info(
-        "task succeeded%s: source %s, target %s, inserted %s, updated %s, deleted %s, "
+        "task succeeded%s: source %s, inserted %s, updated %s, deleted %s, "
         "rejected %s, duplicates %s",
         _elapsed(),
         result.source_count,
-        result.target_count,
         result.insert_count,
         result.update_count,
         result.delete_count,

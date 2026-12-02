@@ -8,7 +8,6 @@ class Counts:
     """Reported row counts; an absent write count stays unknown."""
 
     source_count: int | None = None
-    target_count: int | None = None
     insert_count: int | None = None
     update_count: int | None = None
     delete_count: int | None = None

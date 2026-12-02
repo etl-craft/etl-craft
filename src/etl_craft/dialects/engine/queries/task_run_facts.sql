@@ -1,7 +1,7 @@
 -- One task run's status, counts, attempts, times and latest failure class, as run conditions
 -- read an upstream in another pipeline.
 SELECT l.TASK_ID AS task_id, l.STATUS AS status, l.SOURCE_COUNT AS source_count,
-       l.TARGET_COUNT AS target_count, l.ROWS_WRITTEN AS rows_written,
+       l.ROWS_WRITTEN AS rows_written,
        l.INSERT_COUNT AS insert_count, l.UPDATE_COUNT AS update_count,
        l.DELETE_COUNT AS delete_count, l.REJECT_COUNT AS reject_count,
        l.DUPLICATE_COUNT AS duplicate_count, l.ATTEMPT_COUNT AS attempt_count,

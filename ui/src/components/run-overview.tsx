@@ -93,8 +93,8 @@ export function TaskSource({ code, pipeline, runId, task, attemptId }: {
   </div>;
 }
 
-export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, tryNumber, onTab, onTry, firstError }: {
-  code: string; pipeline: string; run: RunView; task: string; handler?: string; cell?: GridCell; firstError?: boolean;
+export function TaskDetails({ code, pipeline, run, task, handler, action, cell, tab, tryNumber, onTab, onTry, firstError }: {
+  code: string; pipeline: string; run: RunView; task: string; handler?: string; action?: string; cell?: GridCell; firstError?: boolean;
   tab: string; tryNumber: number | null; onTab: (tab: string) => void;
   onTry: (value: number | null) => void;
 }) {
@@ -141,7 +141,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, cell, tab, try
   const aside = attempt !== undefined && hidden !== attempt.attempt_id;
   const evidence = attempt ? <>
     <FailureSummary attempt={attempt} onLine={(at) => showLog({ at })} />
-    <AttemptStatistics attempt={attempt} metrics={summary?.success_cohort?.metrics} now={now}
+    <AttemptStatistics attempt={attempt} action={action} now={now}
       onRejects={attempt === latest && !LIVE.has(attempt.status) ? () => setRejectAttempt(attempt.attempt_id) : undefined}
       onTimings={handler === "SQL" || handler === "SQL_SCRIPT" ? () => showLog("timings") : undefined} />
     {rejectAttempt === attempt.attempt_id && attempt === latest ? <RejectBreakdown code={code} run={run} task={task} close={() => setRejectAttempt(undefined)} /> : null}
@@ -352,6 +352,7 @@ export function RunOverview({ code, pipeline, runId, task, taskOrder, cells, tab
   const tolerated = steps.data?.steps.filter(step => step.status === "FAILED" && step.parameters?.FAIL_PIPELINE_IF_FAILED?.toUpperCase() === "N") ?? [];
   const byCell = new Map(cells.filter(cell => cell.pipeline_run_id === runId).map(cell => [cell.task_code, cell]));
   if (task) return <TaskDetails key={`${runId}:${task}`} code={code} pipeline={pipeline} run={r} task={task} handler={byTask.get(task)?.handler}
+    action={byTask.get(task)?.parameters?.SQL_ACTION?.toUpperCase()}
     cell={byCell.get(task)} tab={tab} tryNumber={tryNumber} onTab={onTab} onTry={onTry} />;
   const active = runTabs.some(item => item.id === tab) ? tab : "instances";
   const duration = (cell?: GridCell) => cell?.start_date ? Math.max(0, (cell.end_date ? Date.parse(cell.end_date) : now) - Date.parse(cell.start_date)) : 0;

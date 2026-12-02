@@ -119,7 +119,7 @@ def test_rename_preserves_offsets_and_events(rename_project, kind, value):
         assert (
             conn.execute(
                 text(
-                    "SELECT TARGET_COUNT AS count FROM AUD_TASK_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
+                    "SELECT ROWS_WRITTEN AS count FROM AUD_TASK_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
                 ),
                 {"id": done.run.pipeline_run_id},
             ).scalar_one()

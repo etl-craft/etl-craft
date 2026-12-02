@@ -150,7 +150,6 @@ def _run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
     )
     return HandlerResult(
         source_count=checked.row_count,
-        target_count=checked.row_count,
         insert_count=checked.row_count,
         delete_count=erased or None,
         variables=variables,

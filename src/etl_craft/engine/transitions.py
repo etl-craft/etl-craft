@@ -252,7 +252,7 @@ def mark_task_run(
     *,
     status: str,
     error_message: str,
-    target_count: int | None,
+    rows_written: int | None,
 ) -> None:
     """Set a task row's status as an operator marked it."""
     active = active_attempt(conn, task_run_id)
@@ -264,7 +264,7 @@ def mark_task_run(
             "task_run_id": task_run_id,
             "status": status,
             "error_message": error_message,
-            "target_count": target_count,
+            "rows_written": rows_written,
             "sets_count": 1 if status == RunStatus.SUCCESS else 0,
             "now": datetime.now(UTC),
         },

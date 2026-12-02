@@ -121,7 +121,7 @@ def mark_task(
                 + (" (its process was gone)" if before == RunStatus.IN_PROGRESS else "")
                 + f": {reason}"
             ),
-            target_count=rows,
+            rows_written=rows,
         )
         record.record_intervention(
             conn,
@@ -131,7 +131,7 @@ def mark_task(
             action=InterventionAction.MARK,
             from_status=before,
             to_status=status,
-            target_count=rows,
+            rows_written=rows,
             details=record.InterventionDetails(previous_message=previous),
             reason=reason,
             requested_by=who,
@@ -271,7 +271,7 @@ def record_stand_in_run(
                 binding.task_run_id,
                 status=status,
                 error_message=f"stand-in run recorded {status} by {who}: {reason}",
-                target_count=rows,
+                rows_written=rows,
             )
         transitions.mark_run(conn, run_id, status, current_actor())
         record.record_intervention(
@@ -281,7 +281,7 @@ def record_stand_in_run(
             task_id=task_id,
             action=InterventionAction.NEW_RUN,
             to_status=status,
-            target_count=rows,
+            rows_written=rows,
             reason=reason,
             requested_by=who,
         )

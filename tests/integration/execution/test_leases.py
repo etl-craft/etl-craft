@@ -96,12 +96,12 @@ def test_reconciliation_fences_dead_owner_and_retry(engine_db):
                 "SUCCESS",
                 current_actor(),
                 owner=owner,
-                counts=Counts(target_count=99),
+                counts=Counts(rows_written=99),
                 task_log="zombie",
             )
         result = runlog.fetch_task_run_result(conn, summary)
         assert result.status == "IN-PROGRESS"
-        assert conn.execute(text("SELECT TARGET_COUNT FROM AUD_TASK_RUN_LOG")).scalar_one() is None
+        assert conn.execute(text("SELECT ROWS_WRITTEN FROM AUD_TASK_RUN_LOG")).scalar_one() is None
         assert result.attempt_count == 2
         assert conn.execute(text("SELECT TASK_LOG FROM AUD_TASK_RUN_LOG")).scalar_one() != "zombie"
 
@@ -253,7 +253,7 @@ def test_parent_sigkill_reconciles_and_retries_real_child(cli_project):
         assert conn.execute(
             text("SELECT STATUS FROM AUD_TASK_ATTEMPTS ORDER BY ATTEMPT_NUMBER")
         ).scalars().all() == ["LOST", "SUCCESS"]
-        assert conn.execute(text("SELECT TARGET_COUNT FROM AUD_TASK_RUN_LOG")).scalar_one() == 7
+        assert conn.execute(text("SELECT ROWS_WRITTEN FROM AUD_TASK_RUN_LOG")).scalar_one() == 7
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
     zombie = subprocess.run(
         [
@@ -276,7 +276,7 @@ def test_parent_sigkill_reconciles_and_retries_real_child(cli_project):
     )
     assert zombie.returncode == 20, zombie.stderr
     with project.engine.connect() as conn:
-        assert conn.execute(text("SELECT TARGET_COUNT FROM AUD_TASK_RUN_LOG")).scalar_one() == 7
+        assert conn.execute(text("SELECT ROWS_WRITTEN FROM AUD_TASK_RUN_LOG")).scalar_one() == 7
 
 
 @pytest.mark.chaos

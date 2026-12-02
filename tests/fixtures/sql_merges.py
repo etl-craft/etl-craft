@@ -26,7 +26,7 @@ def check_composite_merge(w, target, kind):
             "CAST('old' AS VARCHAR(20)) AS name", "CAST(NULL AS VARCHAR(20)) AS name"
         )
     changed = w.run(target, SELECT_QUERY=changed_source, **params)
-    assert (changed.update_count, changed.insert_count) == (1, 0 if kind == "SCD1_MERGE" else 1)
+    assert (changed.update_count, changed.insert_count) == (1, 0)
     assert w.rows(f"SELECT * FROM {w.name(target)} WHERE region = 'us'") == before
     if kind == "SCD1_MERGE":
         assert w.rows(f"SELECT region, name, city FROM {w.name(target)} ORDER BY region") == [

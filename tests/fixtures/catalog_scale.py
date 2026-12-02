@@ -71,7 +71,7 @@ def seed_catalog(conn, *, prefix, pipelines, tasks, runs):
         text(
             """INSERT INTO AUD_TASK_RUN_LOG
             (TASK_ID, PIPELINE_RUN_ID, STATUS, START_DATE, END_DATE, ATTEMPT_COUNT,
-             SOURCE_COUNT, TARGET_COUNT, INSERT_COUNT)
+             SOURCE_COUNT, ROWS_WRITTEN, INSERT_COUNT)
         SELECT t.TASK_ID, r.PIPELINE_RUN_ID, 'SUCCESS',
                '2026-10-01 00:00:00.000000+00:00', '2026-10-01 00:00:01.000000+00:00', 1, 1, 1, 1
         FROM CFG_TASKS t JOIN CFG_PIPELINES p ON p.PIPELINE_ID = t.PIPELINE_ID
