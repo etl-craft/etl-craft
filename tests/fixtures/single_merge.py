@@ -55,7 +55,7 @@ def check_single_merge(world, kind, target="single_merge_people"):
     assert statements[0].startswith("MERGE INTO "), statements
     assert result.insert_count == 1
     assert result.update_count == 1
-    assert result.rows_written == 2
+    assert result.rows_written == (3 if kind == "SCD2_MERGE" else 2)
     rows = merge_rows(w, target)
     expected = [(1, "new", "Y"), (2, "same", "Y"), (3, "add", "Y")]
     if kind == "SCD2_MERGE":

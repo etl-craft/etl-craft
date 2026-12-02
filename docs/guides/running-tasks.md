@@ -193,7 +193,7 @@ upgrade and stay in their existing audit rows until retention expires them.
 | `STATUS` | `SUCCESS`, `FAILED`, `SKIPPED`, or `CANCELLED` when its run was [stopped or aborted](run-control.md#stop-or-abort-a-run) |
 | `ERROR_MESSAGE` | the one-line cause of a failure or a skip |
 | `SOURCE_COUNT`, `INSERT_COUNT`, `UPDATE_COUNT`, `DELETE_COUNT` | the counts the task reported; a merge counts new keys as inserted and changed keys as updated, and an SCD2 update also closes the previous version |
-| `ROWS_WRITTEN` | the rows the attempt inserted, updated or deleted; a `HAS_DATA` dependency is met when it is above 0 |
+| `ROWS_WRITTEN` | the rows the attempt inserted, updated or deleted; for an `SCD2_MERGE`, also the versions it closed; a `HAS_DATA` dependency is met when it is above 0 |
 | `REJECT_COUNT` | the rows a SQL task with `REJECT_LIMIT` set aside in `<target>__rejects` |
 | `DUPLICATE_COUNT` | rows removed by configured merge dedupe after load rejects |
 | `TASK_LOG` | the values the task reported, one `NAME = value` per line, then the end of its log file |

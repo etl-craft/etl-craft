@@ -6,7 +6,13 @@ from sqlalchemy.exc import DBAPIError
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.enums import FailureClass
-from etl_craft.core.errors import EtlCraftError, HandlerError, PermanentError, TransientError
+from etl_craft.core.errors import (
+    EtlCraftError,
+    HandlerError,
+    PermanentError,
+    ServerError,
+    TransientError,
+)
 from etl_craft.core.failures import Failure
 from etl_craft.dialects.failure_evidence import classify
 from etl_craft.warehouse.connection import warehouse_dialect
@@ -23,7 +29,8 @@ def classify_failure(
             isinstance(error, EtlCraftError) and not error.retryable
         ):
             return Failure(FailureClass.PERMANENT, type(error).__name__)
-        if isinstance(error, TransientError):
+        # An unreachable API, or a proxy answering for it, passes; another attempt rides it out.
+        if isinstance(error, TransientError | ServerError):
             return Failure(FailureClass.TRANSIENT, type(error).__name__)
         if isinstance(error, HandlerError) and error.failure_evidence is not None:
             evidence = error.failure_evidence

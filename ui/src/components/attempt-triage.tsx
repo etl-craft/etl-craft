@@ -1,4 +1,6 @@
 import { useActionReason } from "@/components/action-reason";
+import { cn } from "@/lib/utils";
+import { Fact, FactList } from "@/components/common";
 import { Table, Td, Th } from "@/components/ui/table";
 import { isFailure } from "@/components/status";
 import { formatSeconds } from "@/lib/format";
@@ -49,7 +51,7 @@ export function attemptCounts(attempt: AttemptView, action?: string): { rows: Co
     ] : [],
     ...action === "SCD2_MERGE" ? [{ key: "deactivated", label: "Deactivated", value: updated, hint: "Previous versions closed: one per updated key" }] : [],
     { key: "delete_count", label: "Deleted", value: attempt.delete_count, hint: "Rows deleted or flagged deleted" },
-    { key: "rows_written", label: "Written", value: attempt.rows_written, hint: merge ? "Inserted plus updated" : "Rows written to the target" },
+    { key: "rows_written", label: "Written", value: attempt.rows_written, hint: action === "SCD2_MERGE" ? "Every row written: inserted, updated and deactivated" : merge ? "Inserted plus updated" : "Rows written to the target" },
   ];
   const gap = merge
     ? unchanged != null && unchanged < 0 ? unchanged : null
@@ -57,7 +59,7 @@ export function attemptCounts(attempt: AttemptView, action?: string): { rows: Co
   return { rows: rows.filter(row => row.value != null), gap };
 }
 
-export function AttemptStatistics({ attempt, action, now, onTimings, onRejects }: {
+export function AttemptMetrics({ attempt, action, now, onTimings, onRejects }: {
   attempt: AttemptView; action?: string; now: number; onTimings?: () => void; onRejects?: () => void;
 }) {
   const duration = executionSeconds(attempt, new Date(now).toISOString());
@@ -71,16 +73,19 @@ export function AttemptStatistics({ attempt, action, now, onTimings, onRejects }
     { key: "average_cores", label: "CPU", value: perSecond(attempt.cpu_seconds, interval(attempt.started_at, attempt.ended_at)), format: cores, part: false, hint: "CPU seconds divided by execution seconds" },
   ].filter(({ value }) => value != null);
   if (!facts.length) return null;
-  return <section aria-label="Attempt statistics" className="grid gap-2 rounded-md border border-border bg-surface-2 p-2">
-    <Table unwrapped aria-label="Attempt statistics" className="tabular-nums [&_:is(th,td)]:px-1.5 [&_:is(th,td)]:py-1 [&_td]:whitespace-nowrap [&_tbody_tr]:border-b [&_tbody_tr]:border-border">
-      <thead><tr><Th scope="col">Metric</Th><Th scope="col" className="text-right">This try</Th></tr></thead>
-      <tbody>{facts.map(({ key, label, value, format, part, hint }) => value == null ? null : <tr key={key}>
-        <th scope="row" title={hint} className={part ? "text-left font-normal text-muted" : "text-left font-medium"}>{part ? <span className="pl-4">{label}</span> : label}</th>
-        <Td className="text-right tabular-nums">{key === "reject_count" && value > 0 && onRejects
-          ? <button type="button" className="text-accent hover:underline" aria-label={`Reject breakdown for ${format(value)} rows`} onClick={onRejects}>{format(value)}</button>
-          : format(value)}</Td>
-      </tr>)}</tbody>
-    </Table>
+  const counted = new Set(rows.map(row => row.key));
+  const list = (items: typeof facts) => items.map(({ key, label, value, format, hint }) => value == null ? null :
+    <Fact key={key} label={label} hint={hint}>{key === "reject_count" && value > 0 && onRejects
+      ? <button type="button" className="text-accent hover:underline" aria-label={`Reject breakdown for ${format(value)} rows`} onClick={onRejects}>{format(value)}</button>
+      : format(value)}</Fact>);
+  const strip = "flex flex-wrap gap-x-5 gap-y-2";
+  const counts = facts.filter(({ key }) => counted.has(key)), ran = facts.filter(({ key }) => !counted.has(key));
+  // One line that wraps: the counts, then (after a divider) how the try ran.
+  return <section aria-label="Metrics" className="grid min-w-0 gap-1 rounded-md border border-border bg-surface-2 px-3 py-2">
+    <div className={strip}>
+      {counts.length ? <FactList className={strip}>{list(counts)}</FactList> : null}
+      {ran.length ? <FactList className={cn(strip, counts.length && "border-l border-border pl-5")}>{list(ran)}</FactList> : null}
+    </div>
     {gap != null ? <p role="note" className="text-xs text-warn">⚠ Counts do not add up: {exactCount(Math.abs(gap))} row(s) of Read are {gap > 0 ? "unaccounted for" : "counted twice"}.</p> : null}
     {onTimings ? <button type="button" className="w-fit text-left text-xs text-accent hover:underline" onClick={onTimings}>Step timings in log</button> : null}
   </section>;

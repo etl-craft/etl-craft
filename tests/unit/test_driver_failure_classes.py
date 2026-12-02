@@ -1,7 +1,10 @@
 """Classify installed drivers' real exceptions, including wrapped errors."""
 
+import io
 from dataclasses import replace
+from email.message import Message
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 
 import duckdb
 import psycopg
@@ -12,8 +15,15 @@ from sqlalchemy.exc import DBAPIError
 from trino import exceptions as trino
 
 from etl_craft.config import parse_config
+from etl_craft.core.api_errors import response_error
 from etl_craft.core.enums import FailureClass, RetryOn
-from etl_craft.core.errors import ConfigurationError, HandlerError, PermanentError, TransientError
+from etl_craft.core.errors import (
+    ConfigurationError,
+    HandlerError,
+    PermanentError,
+    ServerError,
+    TransientError,
+)
 from etl_craft.dialects.warehouse import for_key
 from etl_craft.execution.classify import classify_failure
 from etl_craft.execution.retries import task_retry_policy
@@ -215,3 +225,26 @@ def test_script_database_errors_need_an_explicit_transient_declaration():
 def test_trino_statement_timeout_is_transient_even_as_a_user_error():
     error = trino.TrinoUserError({"errorType": "USER_ERROR", "errorName": "EXCEEDED_TIME_LIMIT"})
     assert for_key("trino_iceberg").classify_failure(error).kind == FailureClass.TRANSIENT
+
+
+@pytest.mark.parametrize(
+    "cause",
+    [
+        HTTPError("https://api", 502, "Bad Gateway", Message(), io.BytesIO(b"<html>502</html>")),
+        URLError(ConnectionRefusedError("refused")),
+    ],
+)
+def test_an_unreachable_api_is_transient_even_for_a_script(cause):
+    error = (
+        response_error(cause.code, cause.read(), "https://api")
+        if isinstance(cause, HTTPError)
+        else ServerError(
+            "https://api: agent API unavailable (URLError); restore the API or network"
+        )
+    )
+    error.__cause__ = cause
+    for script in (False, True):
+        failure = classify_failure(error, CONFIG, script=script)
+        assert (failure.kind, failure.source) == (FailureClass.TRANSIENT, "ServerError")
+    if isinstance(cause, HTTPError):
+        assert "from a proxy, not etl-craft" in str(error) and "check the URL" not in str(error)

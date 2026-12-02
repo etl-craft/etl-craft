@@ -103,7 +103,7 @@ def refresh_retries(
         exhausted: set[int] = set()
         with engine.begin() as conn:
             rows = conn.execute(
-                statement(conn, "retry_attempts").columns(retryable=Boolean),
+                statement(conn, "retry_attempts").columns(retryable=Boolean, recovered=Boolean),
                 {"pipeline_run_id": pipeline_run_id},
             ).all()
             for row in rows:
@@ -131,7 +131,9 @@ def refresh_retries(
                     config,
                     fetch_task_execution_detail(conn, row.task_id).handler,
                 )
-                if row.status is None or not policy.retries:
+                # A recovery reopened the run after this failure: the operator asked for the task
+                # to run again, so the retry budget and the failure's class no longer apply.
+                if row.status is None or not policy.retries or row.recovered:
                     if not pipeline_fail_options(params)[0]:
                         exhausted.add(row.task_id)
                     continue

@@ -1,6 +1,6 @@
 """Task-count aggregation and serialization."""
 
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import FrozenInstanceError
 
 import pytest
 
@@ -29,7 +29,9 @@ def test_counts_keep_unknown_zero_and_explicit_write_totals(counts, writes):
 def test_handler_counts_exclude_variables_and_offsets():
     result = HandlerResult(insert_count=2, variables={"done": object()})
     assert result.rows_written == 2
-    assert replace(result, insert_count=4).rows_written == 4
+    # A handler that writes more rows than it inserts and updates (an SCD2 merge closing
+    # versions) states its writes.
+    assert HandlerResult(insert_count=1, update_count=2, rows_written=5).rows_written == 5
     assert set(result.parameters()) == {
         "source_count",
         "insert_count",
