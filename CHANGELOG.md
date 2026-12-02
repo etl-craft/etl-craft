@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- UI: filters stay until cleared or sign-out. The pipeline page (per pipeline), run history,
+  pipeline lists and the monitor restore the filters last used when opened without any; a link
+  that names a filter keeps it. Signing out forgets them all.
+
 - `Docs_site.Show_definition` now also governs task code in the catalog. With it off (the
   default), task pages and the app's catalog **SQL / script** tab show neither `SELECT_QUERY` nor
   `SCRIPT_FILE` content, business rule pages hide their condition, the SQL files are not read,
