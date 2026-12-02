@@ -109,7 +109,7 @@ def succeeds(context, engine):
 
     assert current_project_id() == 1
     seen.append(context)
-    return HandlerResult(source_count=3, target_count=3, insert_count=3)
+    return HandlerResult(source_count=3, insert_count=3)
 
 
 def fails(context, engine):

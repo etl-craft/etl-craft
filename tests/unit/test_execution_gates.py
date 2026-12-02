@@ -151,7 +151,6 @@ def test_pipeline_status_facts_have_three_valued_evaluations(expression, first, 
     "fact",
     [
         "SOURCE_ROWS",
-        "TARGET_ROWS",
         "ROWS_WRITTEN",
         "INSERTED",
         "UPDATED",

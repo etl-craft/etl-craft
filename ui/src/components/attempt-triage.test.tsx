@@ -38,9 +38,10 @@ it.each([
 });
 
 it("distinguishes absent from zero and derives throughput, queue time and CPU", () => {
-  render(<AttemptStatistics attempt={attempt} now={0} metrics={{source_count: {median: 1_400_000, sample_size: 12}}} />);
-  expect(screen.getByText("1,200")).toBeInTheDocument();
-  expect(screen.getByRole("row", { name: /Read 1,200.*1,400,000 12/ })).toBeInTheDocument();
+  render(<AttemptStatistics attempt={attempt} now={0} />);
+  expect(screen.getByRole("row", { name: "Read 1,200" })).toBeInTheDocument();
+  expect(screen.queryByRole("columnheader", { name: "Median" })).toBeNull();
+  expect(screen.queryByText("Target rows")).toBeNull();
   expect(screen.getByText("0")).toBeInTheDocument();
   expect(screen.getByText("600")).toBeInTheDocument();
   expect(screen.getByText("3s")).toBeInTheDocument();
@@ -67,3 +68,38 @@ it.each([[3, 9, null], [3, 1, null], [0, 10, null], [3, 10, "▲"], [3, 0, "▼"
     } else expect(screen.queryByRole("button")).toBeNull();
   },
 );
+
+const merged = {
+  ...attempt, status: "SUCCESS", source_count: 1000, reject_count: 0, duplicate_count: 60,
+  insert_count: 0, update_count: 302, delete_count: null, rows_written: 302,
+} as AttemptView;
+
+it("lists an SCD2 merge's parts under Read so they add up, with the closed versions", () => {
+  render(<AttemptStatistics attempt={merged} action="SCD2_MERGE" now={0} />);
+  for (const name of ["Read 1,000", "Duplicates 60", "Inserted 0", "Updated 302", "Unchanged 638", "Deactivated 302", "Written 302"])
+    expect(screen.getByRole("row", { name })).toBeInTheDocument();
+  expect(screen.queryByRole("note")).toBeNull();
+});
+
+it("shows no Deactivated row for an SCD1 merge", () => {
+  render(<AttemptStatistics attempt={merged} action="SCD1_MERGE" now={0} />);
+  expect(screen.getByRole("row", { name: "Unchanged 638" })).toBeInTheDocument();
+  expect(screen.queryByText("Deactivated")).toBeNull();
+});
+
+it("flags merge counts that exceed what was read", () => {
+  render(<AttemptStatistics attempt={{ ...merged, insert_count: 700 }} action="SCD2_MERGE" now={0} />);
+  expect(screen.getByRole("note")).toHaveTextContent("62 row(s) of Read are counted twice");
+  expect(screen.queryByText("Unchanged")).toBeNull();
+});
+
+it("shows read, rejected and written for an append, and flags rows it lost", () => {
+  const append = { ...attempt, status: "SUCCESS", source_count: 10, reject_count: 1, insert_count: 9, rows_written: 9 } as AttemptView;
+  const { unmount } = render(<AttemptStatistics attempt={append} action="APPEND_TABLE" now={0} />);
+  expect(screen.getByRole("row", { name: "Written 9" })).toBeInTheDocument();
+  expect(screen.queryByText("Inserted")).toBeNull();
+  expect(screen.queryByRole("note")).toBeNull();
+  unmount();
+  render(<AttemptStatistics attempt={{ ...append, rows_written: 8 }} action="APPEND_TABLE" now={0} />);
+  expect(screen.getByRole("note")).toHaveTextContent("1 row(s) of Read are unaccounted for");
+});

@@ -140,7 +140,6 @@ def counts(run: LastRun | TaskRunSummary) -> str:
     """Show each available row count, including zero."""
     counts = [
         ("source", run.source_count),
-        ("target", run.target_count),
         ("inserted", run.insert_count),
         ("updated", run.update_count),
         ("deleted", run.delete_count),
@@ -184,11 +183,11 @@ def run_kpis(runs: Sequence[RunSummary | TaskRunSummary]) -> RunKpis:
     ]
     seconds = [s for r in finished if (s := r.seconds) is not None]
     rows = [
-        r.target_count
+        r.rows_written
         for r in runs
         if isinstance(r, TaskRunSummary)
         and r.status == RunStatus.SUCCESS
-        and r.target_count is not None
+        and r.rows_written is not None
     ]
     return RunKpis(
         runs=len(runs),

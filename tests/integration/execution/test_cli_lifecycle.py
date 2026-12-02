@@ -205,7 +205,7 @@ def test_local_attempt_keeps_full_file_and_configured_tail(cli_project):
             )
         ).one()
     assert len(row.task_log.split("\n\n")[-1].encode()) <= 11
-    assert "TARGET_COUNT = 7" in row.task_log
+    assert "INSERT_COUNT = 7" in row.task_log
     ctx = OperationContext(p.engine, p.config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
     full = b"".join(invoke(ctx, ActionName.LOGS, LogInput(attempt_id=row.attempt_id)))
     assert b"full-log-start-" in full

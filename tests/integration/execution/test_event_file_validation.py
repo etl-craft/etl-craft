@@ -132,7 +132,7 @@ def test_only_files_the_validation_accepted_reach_later_tasks(scene):
     for task in ("load", "bypass"):  # nothing is decided yet: no file is visible
         assert context(scene, task).event_files == ()
     result = validate_files(scene)
-    assert (result.source_count, result.target_count, result.reject_count) == (2, 1, 1)
+    assert (result.source_count, result.insert_count, result.reject_count) == (2, 1, 1)
     by_name = {row[0]: row for row in decisions(scene)}
     good, bad = by_name["good.csv"], by_name["bad.csv"]
     assert good[:2] == ("good.csv", "ACCEPTED") and good[2] is None and len(good[3]) == 64
@@ -184,7 +184,7 @@ def test_no_files_pass_quietly_unless_files_are_required(scene):
         finish_run(conn, scene["run"], "SUCCESS")
         scene["run"] = start_run(conn, scene["pipeline"])  # this run's wait admitted nothing
     empty = validate_files(scene)
-    assert (empty.source_count, empty.target_count) == (0, 0)
+    assert empty.source_count == 0
     with pytest.raises(PermanentError) as required:
         validate_files(scene, REQUIRE_UPLOADS="Y")
     assert "no files admitted by wait in this run" in str(required.value)

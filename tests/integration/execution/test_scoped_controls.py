@@ -625,7 +625,7 @@ def test_reconcile_observes_exited_terminal_worker_without_rewriting_its_outcome
             process=attempt_starts.StartedProcess(socket.gethostname(), 12345, "old-birth"),
         )
         transitions.finish_attempt(
-            conn, attempt, outcome, current_actor(), owner="other", counts=Counts(target_count=7)
+            conn, attempt, outcome, current_actor(), owner="other", counts=Counts(rows_written=7)
         )
         if outcome == AttemptStatus.SUCCESS:
             controls.acknowledge(conn, attempt, ControlAcknowledgement.QUERIES)
@@ -645,7 +645,7 @@ def test_reconcile_observes_exited_terminal_worker_without_rewriting_its_outcome
         assert (
             conn.execute(
                 text(
-                    "SELECT TARGET_COUNT AS target_count FROM AUD_TASK_ATTEMPTS "
+                    "SELECT ROWS_WRITTEN AS rows_written FROM AUD_TASK_ATTEMPTS "
                     "WHERE ATTEMPT_ID=:id"
                 ),
                 {"id": attempt},

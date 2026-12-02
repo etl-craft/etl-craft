@@ -210,12 +210,11 @@ For example:
 ```
 
 The engine adds its own lines around it: the offset and inputs the script started from, and what
-it returned. `AUD_TASK_RUN_LOG` records the row count as the source, target and insert counts, and
+it returned. `AUD_TASK_RUN_LOG` records the row count as the source and insert counts, and
 `TASK_LOG` lists them with the new offset and the script's variables:
 
 ```
 SOURCE_COUNT = 120
-TARGET_COUNT = 120
 INSERT_COUNT = 120
 OFFSET = 1042 (NUMBER)
 ```

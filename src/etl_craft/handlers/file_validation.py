@@ -173,7 +173,7 @@ def run(context: TaskContext, backend: Engine | TaskStore) -> HandlerResult:
         logger.info("no uploaded files in this run; 0 files validated")
     # The accepted files are what this task hands on: HAS_DATA dependents skip when there are none.
     return HandlerResult(
-        source_count=len(uploads), target_count=accepted, reject_count=len(uploads) - accepted
+        source_count=len(uploads), insert_count=accepted, reject_count=len(uploads) - accepted
     )
 
 
@@ -257,5 +257,5 @@ def _run_event_files(
     if not admitted:
         logger.info("no files admitted by %s in this run; 0 files validated", wait_code)
     return HandlerResult(
-        source_count=len(admitted), target_count=accepted, reject_count=len(admitted) - accepted
+        source_count=len(admitted), insert_count=accepted, reject_count=len(admitted) - accepted
     )

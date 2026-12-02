@@ -2,7 +2,7 @@
 -- summed with how many runs reported it, so an unreported count stays "not measured".
 SELECT r.PIPELINE_ID AS pipeline_id, k.TASK_CODE AS task_code, COUNT(*) AS runs,
        SUM(t.SOURCE_COUNT) AS source_rows, COUNT(t.SOURCE_COUNT) AS source_measured,
-       SUM(t.TARGET_COUNT) AS target_rows, COUNT(t.TARGET_COUNT) AS target_measured,
+       SUM(t.ROWS_WRITTEN) AS written, COUNT(t.ROWS_WRITTEN) AS written_measured,
        SUM(t.INSERT_COUNT) AS inserted, COUNT(t.INSERT_COUNT) AS insert_measured,
        SUM(t.UPDATE_COUNT) AS updated, COUNT(t.UPDATE_COUNT) AS update_measured,
        SUM(t.DELETE_COUNT) AS deleted, COUNT(t.DELETE_COUNT) AS delete_measured,

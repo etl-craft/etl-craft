@@ -8,7 +8,7 @@ it("keeps the original failure diagnostics only in process details", () => {
     attempt_id: 9, attempt_number: 1, pipeline_run_id: 4, task_run_id: 7,
     status: "FAILED", owner_id: null, queued_at: null, claimed_at: null,
     started_at: null, ended_at: null, host: null, pid: null, exit_code: 1,
-    source_count: null, target_count: null, insert_count: null, update_count: null,
+    source_count: null, insert_count: null, update_count: null,
     delete_count: null, rows_written: null, reject_count: null, duplicate_count: null,
     watermark_from: null, watermark_to: null, error_message: "The source refused the connection.",
     failure_class: "UNKNOWN", failure_source: "PYTHON_TASK", failure_code: "RuntimeError",

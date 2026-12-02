@@ -400,7 +400,7 @@ def check_upload_controls(
                 .mappings()
                 .one()
             )
-        assert counts["inserted"] == (3 if kind == "SCD2_MERGE" else 2)
+        assert counts["inserted"] == 2
         assert counts["updated"] == 1
         reloaded = w.run(
             "source_reload",

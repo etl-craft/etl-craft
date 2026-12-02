@@ -42,8 +42,8 @@ def test_format_task_log():
         "SOURCE_COUNT = 2\nDELETE_COUNT = 0"
     )
     # The counts first, then the handler's own values.
-    assert format_task_log(HandlerResult(target_count=1, variables={"A": 1, "B": None})) == (
-        "TARGET_COUNT = 1\nA = 1"
+    assert format_task_log(HandlerResult(source_count=1, variables={"A": 1, "B": None})) == (
+        "SOURCE_COUNT = 1\nA = 1"
     )
 
 

@@ -46,7 +46,7 @@ def test_utility_counts_are_nullable_and_stored_offsets_are_never_given(project,
     done = run_task(ctx.engine, ctx.config, "P", "load")
     assert done.status == RunStatus.SUCCESS, done.message
     row = task_row(ctx.engine, done.task_run_id)
-    assert row.source == count and row.target == count and row.inserted == count
+    assert row.source == count and row.inserted == count
     with ctx.engine.connect() as conn:
         from etl_craft.engine.repository.catalog import fetch_task_runs
         from etl_craft.services.catalog.collect import run_kpis
@@ -57,10 +57,10 @@ def test_utility_counts_are_nullable_and_stored_offsets_are_never_given(project,
         assert run_kpis(summaries).average_rows == count
         if count is None:
             assert counts(summaries[0]) == ""
-            measured = replace(summaries[0], target_count=8)
+            measured = replace(summaries[0], rows_written=8)
             assert run_kpis([*summaries, measured]).average_rows == 8
         else:
-            assert f"target {count}" in counts(summaries[0])
+            assert f"inserted {count}" in counts(summaries[0])
         assert fetch_task_offset(conn, project[3]) == StoredOffset("NUMBER", "42")
         writes = conn.execute(
             text(
@@ -90,7 +90,7 @@ def test_utility_fan_out_counts_survive_storage_and_explain_reports_unmeasured_i
     )
     done = run_task(ctx.engine, ctx.config, "P", "load")
     assert done.status == RunStatus.SUCCESS, done.message
-    assert task_row(ctx.engine, done.task_run_id).target is None
+    assert task_row(ctx.engine, done.task_run_id).inserted is None
     with ctx.engine.connect() as conn:
         rows = conn.execute(
             text(
@@ -269,18 +269,13 @@ def test_standing_success_on_utility_has_unmeasured_counts_and_no_output(project
         standing_pauses.apply(conn, pause, run)
         row = conn.execute(
             text(
-                "SELECT SOURCE_COUNT AS source,TARGET_COUNT AS target,INSERT_COUNT AS inserted,"
+                "SELECT SOURCE_COUNT AS source,INSERT_COUNT AS inserted,"
                 "ROWS_WRITTEN AS writes,ATTEMPT_COUNT AS attempts FROM AUD_TASK_RUN_LOG "
                 "WHERE PIPELINE_RUN_ID=:run"
             ),
             {"run": run},
         ).one()
-        assert (
-            row.source is None
-            and row.target is None
-            and row.inserted is None
-            and row.writes is None
-        )
+        assert row.source is None and row.inserted is None and row.writes is None
         assert row.attempts == 0
         assert (
             conn.execute(text("SELECT COUNT(*) AS count FROM AUD_TASK_ATTEMPTS")).scalar_one() == 0
@@ -363,4 +358,4 @@ def test_script_cannot_change_its_admitted_kind_through_task_parameters(project)
     )
     done = run_task(ctx.engine, ctx.config, "P", "load")
     assert done.status == RunStatus.SUCCESS, done.message
-    assert task_row(ctx.engine, done.task_run_id).target is None
+    assert task_row(ctx.engine, done.task_run_id).inserted is None

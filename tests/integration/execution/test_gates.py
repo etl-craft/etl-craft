@@ -116,7 +116,7 @@ def test_has_data_needs_rows_written(world):
     for values, expected in (
         (("SUCCESS", 0), False),
         (("SUCCESS", 4), True),
-        (("SUCCESS", 4, 0), False),
+        (("SUCCESS",), False),
     ):
         with engine.begin() as conn:
             upstream_run(conn, ids["up"], {ids["publish"]: values})
@@ -223,7 +223,7 @@ def backfill_run(conn, pipeline_id, task_statuses, status="SUCCESS"):
     """A run of ``pipeline_id`` that is part of a backfill, its tasks and itself ended as given."""
     run_id = start_run(conn, pipeline_id, backfill=True)
     for task_id, task_status in task_statuses.items():
-        task_run(conn, task_id, run_id, task_status, target_count=1)
+        task_run(conn, task_id, run_id, task_status, rows_written=1)
     if status != "IN-PROGRESS":
         finish_run(conn, run_id, status)
     return run_id
@@ -318,7 +318,7 @@ def test_start_condition_records_summed_facts_and_unknown_counts(world):
             "UP.ROWS_WRITTEN": 7,
             "UP.REJECTED": 0,
         }
-        upstream_run(conn, ids["up"], {ids["publish"]: ("SUCCESS", 4, 7)})
+        upstream_run(conn, ids["up"], {ids["publish"]: ("SUCCESS", 7)})
     unknown = check_pipeline_dependencies(engine, ids["down"], wait_seconds=0)
     assert not unknown.satisfied and "UP.REJECTED=unknown" in unknown.reasons[0]
 

@@ -12,7 +12,6 @@ SELECT
     a.STATUS AS status,
     a.OWNER_ID AS owner_id,
     a.SOURCE_COUNT AS source_count,
-    a.TARGET_COUNT AS target_count,
     a.INSERT_COUNT AS insert_count,
     a.UPDATE_COUNT AS update_count,
     a.DELETE_COUNT AS delete_count,

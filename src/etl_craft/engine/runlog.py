@@ -223,7 +223,6 @@ def task_run_state(row: Row[Any], *, full_refresh: bool = False) -> TaskRunState
     return TaskRunState(
         full_refresh=full_refresh,
         status=row.status,
-        target_count=row.target_count,
         rows_written=row.rows_written,
         source_count=row.source_count,
         insert_count=row.insert_count,

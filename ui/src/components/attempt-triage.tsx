@@ -16,54 +16,72 @@ export const executionSeconds = (attempt: Pick<AttemptView, "started_at" | "ende
 export const perSecond = (value: number | null | undefined, duration: number | null) =>
   value != null && duration != null && duration > 0 ? value / duration : null;
 
-export function MedianMark({ value, sample, format, showSample = true, onValue }: { value: number; sample?: MetricMedian; format: (value: number) => string; showSample?: boolean; onValue?: () => void }) {
+export function MedianMark({ value, sample, format }: { value: number; sample?: MetricMedian; format: (value: number) => string }) {
   const median = sample?.median;
   const mark = median != null && median > 0 ? value > 3 * median ? "▲" : value < median / 3 ? "▼" : null : null;
   const tooltip = useActionReason(mark && median ? `${new Intl.NumberFormat("en-GB", { maximumSignificantDigits: 3 }).format(value / median)}× median` : undefined);
-  return <span className={showSample ? "inline-flex flex-wrap items-baseline gap-x-1 tabular-nums" : "inline-flex items-baseline justify-end gap-x-1 tabular-nums"}>
-    {onValue ? <button type="button" className="text-accent hover:underline" aria-label={`Reject breakdown for ${format(value)} rows`} onClick={onValue}>{format(value)}</button> : <span>{format(value)}</span>}
+  return <span className="inline-flex flex-wrap items-baseline gap-x-1 tabular-nums">
+    <span>{format(value)}</span>
     {mark ? <button type="button" className="hit-target relative text-warn" {...tooltip.anchor} onClick={tooltip.show} aria-label={mark === "▲" ? "Above three times the median" : "Below one third of the median"}>{mark}</button> : null}
-    {sample && showSample ? <small className="whitespace-nowrap text-muted">med {median == null ? "—" : format(median)}, n={sample.sample_size}</small> : null}
+    {sample ? <small className="whitespace-nowrap text-muted">med {median == null ? "—" : format(median)}, n={sample.sample_size}</small> : null}
     {tooltip.annotation}
   </span>;
 }
 
-const counts = [
-  ["source_count", "Read"], ["rows_written", "Written"], ["reject_count", "Rejected"],
-  ["insert_count", "Inserted"], ["update_count", "Updated"], ["delete_count", "Deleted"],
-  ["duplicate_count", "Duplicates"], ["target_count", "Target rows"],
-] as const;
+type Count = { key: string; label: string; value: number | null | undefined; part?: boolean; hint: string };
 
-export function AttemptStatistics({ attempt, metrics, now, onTimings, onRejects }: {
-  attempt: AttemptView; metrics?: Record<string, MetricMedian>; now: number; onTimings?: () => void; onRejects?: () => void;
+/** The counts an attempt's action reports, its parts indented under Read, and the rows Read leaves unaccounted. */
+export function attemptCounts(attempt: AttemptView, action?: string): { rows: Count[]; gap: number | null } {
+  const merge = action === "SCD1_MERGE" || action === "SCD2_MERGE";
+  const known = (...values: (number | null | undefined)[]) => values.every(value => value != null);
+  const { source_count: read, reject_count: rejected, duplicate_count: duplicates, insert_count: inserted, update_count: updated } = attempt;
+  const accounted = merge ? null : (attempt.rows_written ?? 0) + (rejected ?? 0);
+  const unchanged = merge && known(read, inserted, updated)
+    ? read! - (rejected ?? 0) - (duplicates ?? 0) - inserted! - updated! : null;
+  const rows: Count[] = [
+    { key: "source_count", label: "Read", value: read, hint: "Rows the task's source returned" },
+    { key: "reject_count", label: "Rejected", value: rejected, part: true, hint: "Rows that failed a REJECT rule, set aside in the target's rejects table" },
+    { key: "duplicate_count", label: "Duplicates", value: duplicates, part: true, hint: "Extra copies of a key, dropped by MERGE_DEDUPE_ORDER" },
+    ...merge ? [
+      { key: "insert_count", label: "Inserted", value: inserted, part: true, hint: "New keys" },
+      { key: "update_count", label: "Updated", value: updated, part: true, hint: "Keys whose compared values changed" },
+      { key: "unchanged", label: "Unchanged", value: unchanged != null && unchanged >= 0 ? unchanged : null, part: true, hint: "Keys identical to what is stored; nothing written" },
+    ] : [],
+    ...action === "SCD2_MERGE" ? [{ key: "deactivated", label: "Deactivated", value: updated, hint: "Previous versions closed: one per updated key" }] : [],
+    { key: "delete_count", label: "Deleted", value: attempt.delete_count, hint: "Rows deleted or flagged deleted" },
+    { key: "rows_written", label: "Written", value: attempt.rows_written, hint: merge ? "Inserted plus updated" : "Rows written to the target" },
+  ];
+  const gap = merge
+    ? unchanged != null && unchanged < 0 ? unchanged : null
+    : read != null && attempt.rows_written != null && attempt.delete_count == null && accounted !== read ? read - accounted! : null;
+  return { rows: rows.filter(row => row.value != null), gap };
+}
+
+export function AttemptStatistics({ attempt, action, now, onTimings, onRejects }: {
+  attempt: AttemptView; action?: string; now: number; onTimings?: () => void; onRejects?: () => void;
 }) {
   const duration = executionSeconds(attempt, new Date(now).toISOString());
+  const { rows, gap } = attemptCounts(attempt, action);
   const facts = [
-    ...counts.map(([key, label]) => ({ key, label, value: attempt[key], format: exactCount })),
-    { key: "queue_seconds", label: "Queue time", value: interval(attempt.queued_at, attempt.started_at), format: formatSeconds },
-    { key: "duration_seconds", label: "Execution time", value: duration, format: formatSeconds },
-    { key: "rows_per_second", label: "Rows a second", value: perSecond(attempt.source_count, duration), format: exactCount },
-    { key: "peak_rss_bytes", label: "Peak memory", value: attempt.peak_rss_bytes, format: memory },
-    { key: "average_cores", label: "CPU", value: perSecond(attempt.cpu_seconds, interval(attempt.started_at, attempt.ended_at)), format: cores },
+    ...rows.map(row => ({ ...row, format: exactCount })),
+    { key: "queue_seconds", label: "Queue time", value: interval(attempt.queued_at, attempt.started_at), format: formatSeconds, part: false, hint: "From queued to started" },
+    { key: "duration_seconds", label: "Execution time", value: duration, format: formatSeconds, part: false, hint: "From started to ended" },
+    { key: "rows_per_second", label: "Rows a second", value: perSecond(attempt.source_count, duration), format: exactCount, part: false, hint: "Read divided by execution time" },
+    { key: "peak_rss_bytes", label: "Peak memory", value: attempt.peak_rss_bytes, format: memory, part: false, hint: "Largest resident memory of the task process" },
+    { key: "average_cores", label: "CPU", value: perSecond(attempt.cpu_seconds, interval(attempt.started_at, attempt.ended_at)), format: cores, part: false, hint: "CPU seconds divided by execution seconds" },
   ].filter(({ value }) => value != null);
   if (!facts.length) return null;
   return <section aria-label="Attempt statistics" className="grid gap-2 rounded-md border border-border bg-surface-2 p-2">
-    <Table unwrapped aria-label="Attempt statistics" className="stacked-table evidence-table tabular-nums [&_td]:whitespace-nowrap">
-      <thead><tr>
-        <Th scope="col">Metric</Th><Th scope="col" className="text-right">This try</Th>
-        <Th scope="col" className="text-right">Median</Th><Th scope="col" className="whitespace-nowrap text-right">Samples</Th>
-      </tr></thead>
-      <tbody>{facts.map(({ key, label, value, format }) => {
-        if (value == null) return null;
-        const sample = metrics?.[key];
-        return <tr key={key}>
-          <th scope="row" className="text-left font-medium">{label}</th>
-          <Td data-label="This try" className="text-right"><MedianMark value={value} sample={sample} format={format} showSample={false} onValue={key === "reject_count" && value > 0 ? onRejects : undefined} /></Td>
-          <Td data-label="Median" className="text-right">{sample?.median == null ? "—" : format(sample.median)}</Td>
-          <Td data-label="Samples" className="text-right">{sample?.sample_size ?? "—"}</Td>
-        </tr>;
-      })}</tbody>
+    <Table unwrapped aria-label="Attempt statistics" className="tabular-nums [&_:is(th,td)]:px-1.5 [&_:is(th,td)]:py-1 [&_td]:whitespace-nowrap [&_tbody_tr]:border-b [&_tbody_tr]:border-border">
+      <thead><tr><Th scope="col">Metric</Th><Th scope="col" className="text-right">This try</Th></tr></thead>
+      <tbody>{facts.map(({ key, label, value, format, part, hint }) => value == null ? null : <tr key={key}>
+        <th scope="row" title={hint} className={part ? "text-left font-normal text-muted" : "text-left font-medium"}>{part ? <span className="pl-4">{label}</span> : label}</th>
+        <Td className="text-right tabular-nums">{key === "reject_count" && value > 0 && onRejects
+          ? <button type="button" className="text-accent hover:underline" aria-label={`Reject breakdown for ${format(value)} rows`} onClick={onRejects}>{format(value)}</button>
+          : format(value)}</Td>
+      </tr>)}</tbody>
     </Table>
+    {gap != null ? <p role="note" className="text-xs text-warn">⚠ Counts do not add up: {exactCount(Math.abs(gap))} row(s) of Read are {gap > 0 ? "unaccounted for" : "counted twice"}.</p> : null}
     {onTimings ? <button type="button" className="w-fit text-left text-xs text-accent hover:underline" onClick={onTimings}>Step timings in log</button> : null}
   </section>;
 }

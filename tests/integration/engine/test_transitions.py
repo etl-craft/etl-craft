@@ -80,7 +80,6 @@ def apply(conn, operation, attempt, *, owner=OWNER):
             owner=owner,
             counts=Counts(
                 source_count=10,
-                target_count=9,
                 insert_count=7,
                 update_count=2,
                 delete_count=1,
@@ -168,12 +167,12 @@ def test_queue_retries_keep_immutable_outcomes_and_all_counts(engine_db):
         apply(conn, "finish_attempt", first)
         summary = conn.execute(
             text(
-                "SELECT SOURCE_COUNT, TARGET_COUNT, INSERT_COUNT, UPDATE_COUNT, "
+                "SELECT SOURCE_COUNT, INSERT_COUNT, UPDATE_COUNT, "
                 "DELETE_COUNT, ROWS_WRITTEN, REJECT_COUNT, DUPLICATE_COUNT, TASK_LOG "
                 "FROM AUD_TASK_RUN_LOG"
             )
         ).one()
-        assert tuple(summary) == (10, 9, 7, 2, 1, 9, 3, 2, "values")
+        assert tuple(summary) == (10, 7, 2, 1, 9, 3, 2, "values")
         second = tr.queue_attempt(conn, task, ACTOR)
         assert second != first
         assert runlog.fetch_task_run_result(conn, task).attempt_count == 2
@@ -417,16 +416,16 @@ def test_cancelled_attempt_cannot_overwrite_an_operator_mark(engine_db):
         _, _, _, task = scene(conn)
         attempt = seed_attempt(conn, task, "RUNNING")
         tr.mark_task_run(
-            conn, task, status="SUCCESS", error_message="loaded by hand", target_count=12
+            conn, task, status="SUCCESS", error_message="loaded by hand", rows_written=12
         )
         with pytest.raises(StaleTransitionError):
             tr.finish_attempt(
-                conn, attempt, "SUCCESS", ACTOR, owner=OWNER, counts=Counts(target_count=1)
+                conn, attempt, "SUCCESS", ACTOR, owner=OWNER, counts=Counts(rows_written=1)
             )
         with pytest.raises(StaleTransitionError):
             tr.set_task_log(conn, task, attempt, OWNER, "old process output")
         assert conn.execute(
-            text("SELECT STATUS, TARGET_COUNT, ERROR_MESSAGE FROM AUD_TASK_RUN_LOG")
+            text("SELECT STATUS, ROWS_WRITTEN, ERROR_MESSAGE FROM AUD_TASK_RUN_LOG")
         ).one() == ("SUCCESS", 12, "loaded by hand")
 
 
@@ -478,7 +477,7 @@ def test_operator_mark_refuses_an_attempt_admitted_after_its_read(engine_db, mon
         apply(conn, "claim_attempt", attempt)
         monkeypatch.setattr(tr, "active_attempt", lambda *_: None)
         with pytest.raises(StaleTransitionError, match=r"no active attempt.*active attempt"):
-            tr.mark_task_run(conn, task, status="SUCCESS", error_message="manual", target_count=99)
+            tr.mark_task_run(conn, task, status="SUCCESS", error_message="manual", rows_written=99)
         assert runlog.fetch_task_run_result(conn, task).status == "IN-PROGRESS"
         assert conn.execute(text("SELECT STATUS FROM AUD_TASK_ATTEMPTS")).scalar_one() == "CLAIMED"
 

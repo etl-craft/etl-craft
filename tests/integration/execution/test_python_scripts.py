@@ -116,7 +116,7 @@ def task_row(engine, task_run_id):
     with engine.connect() as conn:
         return conn.execute(
             text(
-                "SELECT STATUS AS status, SOURCE_COUNT AS source, TARGET_COUNT AS target, "
+                "SELECT STATUS AS status, SOURCE_COUNT AS source, "
                 "INSERT_COUNT AS inserted, TASK_LOG AS task_log, ERROR_MESSAGE AS error "
                 "FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID = :id"
             ),
@@ -129,9 +129,9 @@ def test_a_script_runs_in_the_task_process_and_resumes_from_its_offset(project):
     first = run_task(engine, config, "P", "load")
     assert first.status == RunStatus.SUCCESS, first.message
     row = task_row(engine, first.task_run_id)
-    assert (row.source, row.target, row.inserted) == (2, 2, 2)
+    assert (row.source, row.inserted) == (2, 2)
     assert row.task_log.startswith(
-        "SOURCE_COUNT = 2\nTARGET_COUNT = 2\nINSERT_COUNT = 2\nOFFSET = 2 (NUMBER)\nREGION = eu"
+        "SOURCE_COUNT = 2\nINSERT_COUNT = 2\nOFFSET = 2 (NUMBER)\nREGION = eu"
     )
     # What the script printed and logged is in the attempt's log, with the task's context.
     log = next(config.log_dir.glob("project-1/P/run-*/load.attempt-1.log")).read_text("utf-8")
@@ -376,7 +376,7 @@ def test_an_offset_keeps_its_type(project):
 
 def test_a_script_that_needs_nothing_from_the_task(project):
     result = run_in_process(project, RESULT + "def run():\n    return ScriptResult(3)\n")
-    assert (result.source_count, result.target_count, result.insert_count) == (3, 3, 3)
+    assert (result.source_count, result.insert_count) == (3, 3)
 
 
 def test_a_backfill_run_gives_the_date_and_neither_reads_nor_stores_an_offset(project):
@@ -922,7 +922,7 @@ def test_local_children_never_receive_deployment_credentials(project, monkeypatc
     )
     outcome = run_task(engine, config, "P", "load")
     assert outcome.status == RunStatus.SUCCESS
-    assert task_row(engine, outcome.task_run_id).target == 1
+    assert task_row(engine, outcome.task_run_id).inserted == 1
 
 
 @pytest.mark.parametrize("project", [False], indirect=True)

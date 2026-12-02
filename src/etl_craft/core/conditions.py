@@ -48,7 +48,6 @@ STATUSES = (RunStatus.SUCCESS, RunStatus.FAILED, RunStatus.SKIPPED, RunStatus.CA
 ERROR_CLASSES = ("TRANSIENT", "PERMANENT", "UNKNOWN", "NONE")
 COUNTS = (
     "SOURCE_ROWS",
-    "TARGET_ROWS",
     "ROWS_WRITTEN",
     "INSERTED",
     "UPDATED",
@@ -138,10 +137,8 @@ class Facts:
             return False
         written = self.counts.get("ROWS_WRITTEN")
         if written is None:
-            if self.scope == Scope.PIPELINE:
-                return None
-            written = self.counts.get("TARGET_ROWS")
-        return bool(written and written > 0)
+            return None if self.scope == Scope.PIPELINE else False
+        return written > 0
 
 
 # The tree

@@ -10,6 +10,16 @@ All notable changes are recorded here. The format follows
   headers, overviews and Insights averages show working time, and a run shows "Waited for
   events" separately. Run JSON carries `waited_seconds`.
 
+- Tasks no longer count the whole target table after each write: the `SELECT COUNT(*)` is
+  gone, with the `TARGET_COUNT` columns, the `TARGET_ROWS` run-condition fact (`validate` names
+  the facts to use instead, such as `ROWS_WRITTEN`) and the "Target rows" statistic. A marked
+  run's `--rows` is recorded as `ROWS_WRITTEN`, also in `AUD_RUN_INTERVENTIONS`; `history`
+  lists `ROWS_WRITTEN`. Insights and the catalog's row charts show rows written.
+- `SCD2_MERGE` counts new keys as inserted and changed keys as updated, as `SCD1_MERGE` does;
+  a changed key's new version is no longer counted as an insert as well.
+- The attempt statistics show this try's values only: the Median and Samples columns, the
+  ▲/▼ marks and the task response's `success_cohort` are gone.
+
 - A cleanly stopped process releases its Engine DB connection budget at once. Behind PgBouncer
   transaction pooling, its session tag stayed on shared server connections and held the budget
   until the pooler closed them (about ten minutes), so restarting every process at once left

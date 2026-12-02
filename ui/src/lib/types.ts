@@ -168,7 +168,6 @@ export interface AttemptView {
   pid: number | null;
   exit_code: number | null;
   source_count: number | null;
-  target_count: number | null;
   insert_count: number | null;
   update_count: number | null;
   delete_count: number | null;
@@ -209,7 +208,6 @@ export interface TaskRunView {
   end_date: string | null;
   attempt_count: number;
   source_count: number | null;
-  target_count: number | null;
   insert_count: number | null;
   update_count: number | null;
   delete_count: number | null;
@@ -218,7 +216,6 @@ export interface TaskRunView {
   duplicate_count: number | null;
   error_message: string | null;
   attempts: AttemptView[];
-  success_cohort?: { run_count: number; metrics: Record<string, MetricMedian> } | null;
   item_progress: string | null;
   run_label?: string;
   task_run_label?: string;
@@ -438,7 +435,7 @@ export interface TaskInsight {
   task_code: string;
   runs: number;
   source_rows: number | null;
-  target_rows: number | null;
+  written: number | null;
   inserted: number | null;
   updated: number | null;
   deleted: number | null;

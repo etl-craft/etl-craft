@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
-from statistics import median
 
 from sqlalchemy import Boolean, bindparam
 from sqlalchemy.engine import Connection, RowMapping
@@ -23,7 +22,7 @@ from etl_craft.core.error_anchors import ErrorEvent
 from etl_craft.core.errors import RunStateError, UsageError
 from etl_craft.core.failures import retry_reason
 from etl_craft.core.restart import restart_note
-from etl_craft.core.time import as_utc, elapsed_seconds
+from etl_craft.core.time import as_utc
 from etl_craft.engine.logs import LIVE_ATTEMPTS, LogAttempt
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.business_rules import fetch_rule_observations
@@ -37,11 +36,9 @@ from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.models import (
     AttemptError,
     AttemptView,
-    MetricMedian,
     PipelineView,
     RunView,
     TaskRunView,
-    TaskSuccessCohort,
 )
 
 
@@ -175,72 +172,7 @@ def task_run_view(
     ).one_or_none()
     if row is None:
         return None
-    return replace(
-        task_document(conn, row._mapping, ctx=ctx), success_cohort=success_cohort(conn, row.task_id)
-    )
-
-
-def success_cohort(conn: Connection, task_id: int) -> TaskSuccessCohort:
-    """Calculate medians from one bounded read, excluding absent metric values."""
-    rows = (
-        conn.execute(
-            statement(conn, "operation_task_success_cohort"),
-            {"task_id": task_id, "status": RunStatus.SUCCESS},
-        )
-        .mappings()
-        .all()
-    )
-    samples: dict[str, list[int | float]] = {
-        name: []
-        for name in (
-            "source_count",
-            "target_count",
-            "insert_count",
-            "update_count",
-            "delete_count",
-            "rows_written",
-            "reject_count",
-            "duplicate_count",
-            "duration_seconds",
-            "queue_seconds",
-            "rows_per_second",
-            "peak_rss_bytes",
-            "average_cores",
-        )
-    }
-    for row in rows:
-        for name, value in row.items():
-            if name in samples and value is not None:
-                samples[name].append(value)
-        for name, value in _attempt_samples(row).items():
-            if value is not None:
-                samples[name].append(value)
-    return TaskSuccessCohort(
-        len(rows),
-        {
-            key: MetricMedian(median(values) if values else None, len(values))
-            for key, values in samples.items()
-        },
-    )
-
-
-def _attempt_samples(row: RowMapping) -> dict[str, float | None]:
-    if row.attempt_id is None:
-        started, ended = timestamp(row.start_date), timestamp(row.end_date)
-    else:
-        started, ended = timestamp(row.started_at), timestamp(row.ended_at)
-    duration = elapsed_seconds(started, ended)
-    queue = elapsed_seconds(timestamp(row.queued_at), started)
-    return {
-        "duration_seconds": duration,
-        "queue_seconds": queue,
-        "rows_per_second": row.source_count / duration
-        if duration and row.source_count is not None
-        else None,
-        "average_cores": row.cpu_seconds / duration
-        if duration and row.cpu_seconds is not None
-        else None,
-    }
+    return task_document(conn, row._mapping, ctx=ctx)
 
 
 def task_document(

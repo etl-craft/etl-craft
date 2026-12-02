@@ -192,9 +192,7 @@ def test_task_triage_and_run_statistics(triage, scheme, width):
             expect(metrics).to_be_visible()
             if width == 390:
                 assert metrics.evaluate("(table) => table.scrollWidth <= table.clientWidth")
-                expect(metrics.locator("thead")).to_be_hidden()
-            else:
-                expect(metrics.get_by_role("columnheader", name="This try")).to_be_visible()
+            expect(metrics.get_by_role("columnheader", name="This try")).to_be_visible()
             failure = panel.get_by_role("region", name="Failure summary")
             if task in {"LOAD", "EXPIRED"}:
                 expect(failure.get_by_role("row").filter(has_text="Native code")).to_contain_text(
@@ -211,9 +209,7 @@ def test_task_triage_and_run_statistics(triage, scheme, width):
             if task == "PYTHON_JOB":
                 expect(panel.get_by_text("Read", exact=True)).to_have_count(0)
             if task == "COMPACT":
-                expect(
-                    panel.get_by_role("button", name="Above three times the median")
-                ).to_be_visible()
+                expect(metrics.get_by_role("columnheader", name="Median")).to_have_count(0)
             if task == "RETRY":
                 expect(panel.get_by_text("Try 2", exact=True)).to_be_visible()
             expect(page.get_by_role("table", name="Run tasks")).to_be_visible()

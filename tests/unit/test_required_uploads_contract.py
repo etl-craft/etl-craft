@@ -58,6 +58,6 @@ def test_required_upload_names_the_task_and_remedy_and_keeps_default_empty_behav
         assert part in str(caught.value)
     store.validation_result.assert_not_called()
     params["REQUIRE_UPLOADS"] = "N"
-    assert run(context, store).target_count == 0
+    assert run(context, store).insert_count == 0
     params.pop("REQUIRE_UPLOADS")
-    assert run(context, store).target_count == 0
+    assert run(context, store).insert_count == 0

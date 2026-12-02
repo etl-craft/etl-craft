@@ -46,7 +46,7 @@ def create_table(session: Session, action: ActionContext) -> HandlerResult:
     replace_select(session, select_sql, source)
     session.clear_hash_version = True
     cleanup(session, stage)
-    return HandlerResult(source_count=source, target_count=source, insert_count=source)
+    return HandlerResult(source_count=source, insert_count=source)
 
 
 def replace_select(session: Session, select_sql: str, count: int) -> None:
@@ -107,7 +107,7 @@ def setup_table(session: Session, action: ActionContext) -> HandlerResult:
     """
     if session.target_columns():
         logger.info("%s exists; SETUP_TABLE leaves it as it is", session.target)
-        return HandlerResult(source_count=0, target_count=0, insert_count=0)
+        return HandlerResult(source_count=0, insert_count=0)
     assert action.state is not None
     writer = writer_action(action.task.setup_for, list(action.state.peers), session.target)
     business = contract_columns(session, action.state.declared)
@@ -115,7 +115,7 @@ def setup_table(session: Session, action: ActionContext) -> HandlerResult:
     if writer in {SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE}:
         session.publish_hash_version = 2
     logger.info("created %s from its contract with the audit columns of %s", session.target, writer)
-    return HandlerResult(source_count=0, target_count=0, insert_count=0)
+    return HandlerResult(source_count=0, insert_count=0)
 
 
 def contract_columns(

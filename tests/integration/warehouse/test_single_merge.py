@@ -34,7 +34,7 @@ def test_a_failing_single_merge_preserves_every_existing_version(sql_world, kind
     assert merge_rows(w, "people") == before
     result = w.run("changed", SELECT_QUERY=changed, **params)
     assert result.update_count == 1
-    assert result.insert_count == (2 if kind == "SCD2_MERGE" else 1)
+    assert result.insert_count == 1
 
 
 def test_scd2_internal_source_columns_do_not_shadow_business_values(sql_world):

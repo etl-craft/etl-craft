@@ -427,11 +427,11 @@ class Pages:
         chart = _bars(
             [
                 (
-                    float(r.target_count) if r.target_count is not None else None,
+                    float(r.rows_written) if r.rows_written is not None else None,
                     r.status,
                     f"run {r.pipeline_run_id} {r.status}: "
                     + (
-                        f"{r.target_count} row(s)" if r.target_count is not None else "Not measured"
+                        f"{r.rows_written} row(s)" if r.rows_written is not None else "Not measured"
                     ),
                     "../" + run_url(r.pipeline_run_id),
                 )

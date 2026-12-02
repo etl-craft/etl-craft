@@ -28,7 +28,6 @@ class LastRun:
     end: datetime | None
     sla_status: str | None = None
     source_count: int | None = None
-    target_count: int | None = None
     insert_count: int | None = None
     update_count: int | None = None
     delete_count: int | None = None
@@ -135,7 +134,6 @@ def fetch_catalog_tasks(conn: Connection) -> list[TaskRow]:
                 r.run_start,
                 r.run_end,
                 source_count=r.source_count,
-                target_count=r.target_count,
                 insert_count=r.insert_count,
                 update_count=r.update_count,
                 delete_count=r.delete_count,
@@ -206,7 +204,7 @@ class TaskRunSummary:
     start: datetime | None
     end: datetime | None
     source_count: int | None
-    target_count: int | None
+    rows_written: int | None
     insert_count: int | None
     update_count: int | None
     delete_count: int | None

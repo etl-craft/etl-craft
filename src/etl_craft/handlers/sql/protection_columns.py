@@ -84,7 +84,6 @@ def metadata_result(session: Session, stage: str, counts: Counts) -> HandlerResu
     session.drop(stage)
     return HandlerResult(
         source_count=counts.source_count,
-        target_count=session.count(f"SELECT COUNT(*) FROM {session.target}", step="target rows"),
         insert_count=0,
         update_count=0,
         reject_count=counts.reject_count,

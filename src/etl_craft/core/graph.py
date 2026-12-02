@@ -96,7 +96,6 @@ class TaskRunState:
     """
 
     status: str | None = None
-    target_count: int | None = None
     rows_written: int | None = None
     source_count: int | None = None
     insert_count: int | None = None
@@ -123,7 +122,6 @@ class TaskRunState:
             str(self.status),
             {
                 "SOURCE_ROWS": self.source_count,
-                "TARGET_ROWS": self.target_count,
                 "ROWS_WRITTEN": self.rows_written,
                 "INSERTED": self.insert_count,
                 "UPDATED": self.update_count,

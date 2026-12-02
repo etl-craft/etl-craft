@@ -193,7 +193,7 @@ def test_task_mark_preserves_failed_attempt_history_and_canonical_ids(ctx):
     assert done.task.pipeline_id == pipeline_id
     assert done.task.task_id == task_id
     assert done.task.status == "SUCCESS"
-    assert done.task.target_count == 7
+    assert done.task.rows_written == 7
     assert done.task.attempts[0].status == "FAILED"
     assert done.task.attempts[0].task_run_id == task_run_id
     assert done.task.attempts[0].pipeline_run_id == run_id

@@ -642,7 +642,7 @@ def test_an_admitted_dependency_wait_finishes_during_drain_without_dispatching(c
             up_task.task_run_id,
             status=RunStatus.SUCCESS,
             error_message="source completed",
-            target_count=1,
+            rows_written=1,
         )
         finish_run(conn, up_run)
 

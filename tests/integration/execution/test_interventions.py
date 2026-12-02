@@ -141,13 +141,13 @@ def statuses(engine, pipeline_run_id):
     with engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT t.TASK_CODE AS code, r.STATUS AS status, r.TARGET_COUNT AS target_count "
+                "SELECT t.TASK_CODE AS code, r.STATUS AS status, r.ROWS_WRITTEN AS rows_written "
                 "FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t ON t.TASK_ID = r.TASK_ID "
                 "WHERE r.PIPELINE_RUN_ID = :id"
             ),
             {"id": pipeline_run_id},
         )
-        return {row.code: (row.status, row.target_count) for row in rows}
+        return {row.code: (row.status, row.rows_written) for row in rows}
 
 
 def run_status(engine, pipeline_run_id):
@@ -164,7 +164,7 @@ def interventions(engine):
             text(
                 "SELECT i.PIPELINE_RUN_ID AS run_id, t.TASK_CODE AS task, i.ACTION AS action, "
                 "i.FROM_STATUS AS from_status, i.TO_STATUS AS to_status, "
-                "i.TARGET_COUNT AS target_count, i.PREVIOUS_MESSAGE AS previous, "
+                "i.ROWS_WRITTEN AS rows_written, i.PREVIOUS_MESSAGE AS previous, "
                 "i.REASON AS reason, i.REQUESTED_BY AS who "
                 "FROM AUD_RUN_INTERVENTIONS i LEFT JOIN CFG_TASKS t ON t.TASK_ID = i.TASK_ID "
                 "ORDER BY i.INTERVENTION_ID"
@@ -236,10 +236,10 @@ def test_a_failed_task_marked_success_lets_its_dependents_run(config, pipeline):
     resumed = run_pipeline(engine, config, "P", child=CHILD)
     assert (resumed.status, resumed.pipeline_run_id) == (RunStatus.SUCCESS, run_id)
     assert statuses(engine, run_id) == {
-        "extract": ("SUCCESS", 9),
-        "transform": ("SUCCESS", 9),
+        "extract": ("SUCCESS", 7),
+        "transform": ("SUCCESS", 7),
         "broken": ("SUCCESS", None),
-        "after_broken": ("SUCCESS", 9),
+        "after_broken": ("SUCCESS", 7),
         "alert": ("SKIPPED", None),
     }
     with engine.connect() as conn:
@@ -287,7 +287,7 @@ def test_a_marked_success_satisfies_has_data_only_with_a_row_count(config, pipel
     )
     assert run_pipeline(engine, config, "P", child=CHILD).status == RunStatus.SUCCESS
     assert statuses(engine, run_id)["broken"] == ("SUCCESS", 12)
-    assert statuses(engine, run_id)["after_broken"] == ("SUCCESS", 9)
+    assert statuses(engine, run_id)["after_broken"] == ("SUCCESS", 7)
 
 
 def test_a_run_marked_success_satisfies_a_downstream_gate(config, pipeline):

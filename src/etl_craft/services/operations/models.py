@@ -132,7 +132,6 @@ class AttemptView:
     process_start: str | None
     exit_code: int | None
     source_count: int | None
-    target_count: int | None
     insert_count: int | None
     update_count: int | None
     delete_count: int | None
@@ -181,14 +180,6 @@ class MetricMedian:
 
 
 @dataclass(frozen=True)
-class TaskSuccessCohort:
-    """Statistics over the most recent successful runs of one task."""
-
-    run_count: int
-    metrics: dict[str, MetricMedian]
-
-
-@dataclass(frozen=True)
 class TaskRunView:
     """A stored task summary and its ordered attempts; a skipped task may have none."""
 
@@ -203,7 +194,6 @@ class TaskRunView:
     end_date: datetime | None
     attempt_count: int
     source_count: int | None
-    target_count: int | None
     insert_count: int | None
     update_count: int | None
     delete_count: int | None
@@ -224,7 +214,6 @@ class TaskRunView:
 
     run_label: str = ""
     child_run_labels: tuple[str, ...] = ()
-    success_cohort: TaskSuccessCohort | None = None
 
 
 @dataclass(frozen=True)

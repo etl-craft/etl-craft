@@ -32,15 +32,15 @@ def handler(context, engine):
     if behaviour == "source":
         if not Path(context.task_params["SOURCE_FILE"]).exists():
             raise HandlerError("the source file is missing")
-        return HandlerResult(source_count=10, target_count=9, insert_count=7)
+        return HandlerResult(source_count=10, insert_count=7)
     if behaviour == "succeed":
-        return HandlerResult(source_count=10, target_count=9, insert_count=7)
+        return HandlerResult(source_count=10, insert_count=7)
     if behaviour == "variables":
-        return HandlerResult(target_count=5, variables={"INGESTION_COUNT": 5, "OFFSET": "42"})
+        return HandlerResult(insert_count=5, variables={"INGESTION_COUNT": 5, "OFFSET": "42"})
     if behaviour == "retry":
         if context.attempt <= 2:
             raise HandlerError("temporary source failure")
-        return HandlerResult(target_count=1)
+        return HandlerResult(insert_count=1)
     if behaviour == "guard":
         raise SqlGuardError("NULL merge key; correct source rows")
     if behaviour == "fail":
@@ -63,10 +63,10 @@ def handler(context, engine):
                     f"release file {release} did not arrive before the test deadline"
                 )
             time.sleep(0.05)
-        return HandlerResult(target_count=1)
+        return HandlerResult(insert_count=1)
     if behaviour == "brief":
         time.sleep(2)
-        return HandlerResult(target_count=1)
+        return HandlerResult(insert_count=1)
     raise AssertionError(behaviour)  # pragma: no cover
 
 

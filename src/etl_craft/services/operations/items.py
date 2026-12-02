@@ -301,6 +301,6 @@ def change(
         requested_by=current_actor().name,
         from_status=old.status,
         to_status=status,
-        target_count=request.rows,
+        rows_written=request.rows,
         details=InterventionDetails(item_key=old.key),
     )

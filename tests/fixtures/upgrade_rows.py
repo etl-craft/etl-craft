@@ -53,7 +53,6 @@ COMMON = {
     "ATTEMPT_COUNT": 2,
     "ATTEMPT_NUMBER": 1,
     "SOURCE_COUNT": 17,
-    "TARGET_COUNT": 11,
     "INSERT_COUNT": 7,
     "UPDATE_COUNT": 3,
     "DELETE_COUNT": 5,

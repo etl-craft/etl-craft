@@ -400,7 +400,7 @@ of the immutable attempt outcome:
 | `PIPELINE_RUN_ID`, `TASK_ID` | the run, and the task (`NULL` for a change to the run itself) |
 | `ACTION` | `MARK`, `NEW_RUN`, `CANCEL`, `REOPEN` (a run a mark or a rerun reopened), `RESET` (a skipped task reset to run again), `RERUN`, `IGNORE_DEPENDENCIES`, or `GATE_BYPASS` |
 | `FROM_STATUS`, `TO_STATUS` | the status before and after; `TO_STATUS` is `NULL` for a reset |
-| `TARGET_COUNT` | the row count stated with `--rows` |
+| `ROWS_WRITTEN` | the row count stated with `--rows` |
 | `PREVIOUS_MESSAGE` | the row's `ERROR_MESSAGE` before the change |
 | `REASON`, `REQUESTED_BY`, `REQUESTED_AT` | why (for a bypass, the dependencies let through), who (`user@host`) and when |
 

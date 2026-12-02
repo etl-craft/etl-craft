@@ -135,7 +135,7 @@ def project(engine_db, tmp_path, monkeypatch):
         insert_row(
             conn,
             "INSERT INTO AUD_TASK_RUN_LOG (TASK_ID, PIPELINE_RUN_ID, STATUS, END_DATE, "
-            "SOURCE_COUNT, TARGET_COUNT, INSERT_COUNT) VALUES (:t, :r, 'SUCCESS', "
+            "SOURCE_COUNT, ROWS_WRITTEN, INSERT_COUNT) VALUES (:t, :r, 'SUCCESS', "
             "CURRENT_TIMESTAMP, 12, 12, 12)",
             "TASK_RUN_ID",
             t=stage,
@@ -178,7 +178,7 @@ def test_the_catalog_joins_tasks_tables_and_rules(project):
     ]
     stage = catalog.tasks["INGEST.stage"]
     assert stage.documentation == "Stages positive orders."
-    assert stage.row.last_run.status == "SUCCESS" and stage.row.last_run.target_count == 12
+    assert stage.row.last_run.status == "SUCCESS" and stage.row.last_run.insert_count == 12
     assert catalog.tasks["INGEST.pull"].row.last_run is None
     assert catalog.tasks["INGEST.stage"].row.has_successful_run
     # The SELECT * task keeps its table edge and says why its columns are unknown.
@@ -732,7 +732,7 @@ def test_runs_have_pages_with_what_they_were_built_from_and_used_by(project, tmp
     assert '<h2 id="runs">Runs</h2>' in pipeline and 'class="bars"' in pipeline
     assert f'href="../runs/{ingest_run}.html"' in pipeline
     upstream = (folder / f"runs/{ingest_run}.html").read_text("utf-8")
-    assert "INGEST.stage" in upstream and "source 12, target 12, inserted 12" in upstream
+    assert "INGEST.stage" in upstream and "source 12, inserted 12" in upstream
     assert f'<a href="../runs/{sales_run}.html">SALES run {sales_run}</a> (convert)' in upstream
     downstream = (folder / f"runs/{sales_run}.html").read_text("utf-8")
     assert f'<a href="../runs/{ingest_run}.html">INGEST run {ingest_run}</a> (stage)' in downstream

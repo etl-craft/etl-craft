@@ -27,7 +27,7 @@ class Intervention:
     action: str
     from_status: str | None
     to_status: str | None
-    target_count: int | None
+    rows_written: int | None
     previous_message: str | None
     reason: str
     requested_by: str
@@ -74,7 +74,7 @@ def record_intervention(
     task_id: int | None = None,
     from_status: str | None = None,
     to_status: str | None = None,
-    target_count: int | None = None,
+    rows_written: int | None = None,
     details: InterventionDetails = NO_DETAILS,
 ) -> None:
     """Record one change an operator made to a run, or to a task under it."""
@@ -88,7 +88,7 @@ def record_intervention(
             "action": str(action),
             "from_status": from_status,
             "to_status": to_status,
-            "target_count": target_count,
+            "rows_written": rows_written,
             "previous_message": details.previous_message,
             "reason": reason,
             "requested_by": requested_by,
