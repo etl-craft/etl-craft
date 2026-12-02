@@ -341,7 +341,8 @@ def postgres_creator(profile: ConnectionProfile, secret: str, url: JdbcUrl) -> C
             **url.query,
         }
         if identity := os.environ.get("ETL_CRAFT_PROCESS_RESERVATION"):
-            settings["application_name"] = f"etl-craft-process-{identity}"
+            # A task child's own tag keeps its parent's task allowance after the parent stops.
+            settings["application_name"] = f"etl-craft-child-{identity}"
         if profile.schema:
             # Every Engine DB table is created and read in the profile's schema.
             options = f"{settings.get('options', '')} -c search_path={profile.schema}"

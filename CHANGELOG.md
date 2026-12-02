@@ -6,6 +6,12 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A cleanly stopped process releases its Engine DB connection budget at once. Behind PgBouncer
+  transaction pooling, its session tag stayed on shared server connections and held the budget
+  until the pooler closed them (about ten minutes), so restarting every process at once left
+  the controller and agents crash-looping. Task children now carry their own
+  `etl-craft-child-<reservation id>` tag, which keeps only their allowance charged.
+
 - In a full refresh, `HAS_DATA` on a task the refresh re-reads reads exactly as `SUCCESS`: the
   refresh rebuilds downstream even when no new source rows arrived, while ordinary runs still
   skip downstream work after an empty batch.
