@@ -6,6 +6,7 @@ import { AppLink as Link } from "@/components/navigation";
 import { EmptyState, Loading, Notice, SelectField } from "@/components/common";
 import { columnsOf, DataTable } from "@/components/data-table";
 import { getJson, project } from "@/lib/api";
+import { KpiTile, Panel, Spark } from "@/components/charts";
 import { formatSeconds } from "@/lib/format";
 import { catalogPath, pipelinePath, scheduledPath } from "@/lib/routes";
 import type { AuditRecords, Pipeline, RunView } from "@/lib/types";
@@ -23,15 +24,41 @@ const WINDOWS: Record<string, { label: string; hours: number }> = {
   "30d": { label: "Last 30 days", hours: 24 * 30 },
 };
 
-const seconds = (run: RunView) => (run.start_date && run.end_date ? (new Date(run.end_date).getTime() - new Date(run.start_date).getTime()) / 1000 : null);
+/** One run of a pipeline or of a task: what the overview statistics are computed from. */
+export interface Outcome { status: string; start: string | null; end: string | null; rows?: number | null }
 
-function Tile({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "bad" }) {
-  return (
-    <div data-card className="grid gap-1 rounded-sm border border-border bg-surface p-3">
-      <span className="text-xs text-muted">{label}</span>
-      <span className={tone === "bad" ? "text-2xl font-semibold text-bad" : "text-2xl font-semibold"}>{value}</span>
+const seconds = (item: Outcome) => (item.start && item.end ? (Date.parse(item.end) - Date.parse(item.start)) / 1000 : null);
+const FAILED = new Set(["FAILED", "LOST"]);
+
+/**
+ * How runs went: how many, how many failed, the success rate of those that ended and the median duration, with the
+ * duration of each run in time order. The pipeline overview and a task's overview both show this.
+ */
+export function RunStats({ items, noun }: { items: Outcome[]; noun: "run" | "task run" }) {
+  const failed = items.filter((item) => FAILED.has(item.status)).length;
+  const ended = items.filter((item) => item.end);
+  const rate = ended.length ? Math.round((ended.filter((item) => item.status === "SUCCESS").length / ended.length) * 100) : null;
+  const durations = items.map(seconds).filter((s): s is number => s !== null).sort((a, b) => a - b);
+  const median = durations.length ? durations[Math.floor(durations.length / 2)]! : null;
+  const ordered = [...items].filter((item) => item.start).sort((a, b) => Date.parse(a.start!) - Date.parse(b.start!));
+  const trend = ordered.map((item) => ({ v: seconds(item) }));
+  const rows = ordered.map((item) => ({ v: item.rows ?? null }));
+  return <div className="grid gap-3">
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <KpiTile label={`${noun.charAt(0).toUpperCase()}${noun.slice(1)}s`} value={items.length.toLocaleString("en-GB")} />
+      <KpiTile label="Failed" value={failed.toLocaleString("en-GB")} tone={failed ? "bad" : undefined} />
+      <KpiTile label="Success rate" value={rate === null ? "—" : `${rate}%`} hint={ended.length ? `of ${ended.length.toLocaleString("en-GB")} ended` : undefined} />
+      <KpiTile label="Median duration" value={median === null ? "—" : formatSeconds(median)} hint={durations.length ? `longest ${formatSeconds(durations.at(-1)!)}` : undefined} />
     </div>
-  );
+    <div className="grid gap-3 xl:grid-cols-2">
+      {trend.filter((point) => point.v !== null).length >= 5 ? <Panel title="Duration per run" aside={<span className="text-xs text-muted">oldest to newest</span>}>
+        <Spark data={trend} color="var(--kind-in)" />
+      </Panel> : null}
+      {rows.filter((point) => point.v !== null).length >= 5 ? <Panel title="Rows in per run" aside={<span className="text-xs text-muted">oldest to newest</span>}>
+        <Spark data={rows} color="var(--kind-join)" />
+      </Panel> : null}
+    </div>
+  </div>;
 }
 
 /** The pipeline over a window: how many runs, how many failed, how long they took, with links to the canonical run history. */
@@ -39,12 +66,8 @@ export function OverviewTab({ code, pipeline, runs }: { code: string; pipeline: 
   const [window, setWindow] = React.useState("24h");
   const [now] = React.useState(() => Date.now());
   const since = now - WINDOWS[window]!.hours * 3_600_000;
-  const inWindow = runs.filter((run) => run.start_date && new Date(run.start_date).getTime() >= since);
-  const failed = inWindow.filter((run) => run.status === "FAILED" || run.status === "LOST");
-  const done = inWindow.map(seconds).filter((s): s is number => s !== null).sort((a, b) => a - b);
-  const median = done.length ? done[Math.floor(done.length / 2)]! : null;
-  const finished = inWindow.filter((run) => run.end_date);
-  const rate = finished.length ? Math.round((finished.filter((run) => run.status === "SUCCESS").length / finished.length) * 100) : null;
+  const inWindow = runs.filter((run) => run.start_date && new Date(run.start_date).getTime() >= since)
+    .map((run) => ({ status: run.status, start: run.start_date, end: run.end_date }));
   return (
     <div className="grid gap-4">
       <SelectField compact label="Window" value={window} onChange={setWindow}>
@@ -54,12 +77,7 @@ export function OverviewTab({ code, pipeline, runs }: { code: string; pipeline: 
           </option>
         ))}
       </SelectField>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Tile label="Runs" value={inWindow.length} />
-        <Tile label="Failed runs" value={failed.length} tone={failed.length ? "bad" : undefined} />
-        <Tile label="Success rate" value={rate === null ? "—" : `${rate}%`} />
-        <Tile label="Median duration" value={median === null ? "—" : formatSeconds(median)} />
-      </div>
+      <RunStats items={inWindow} noun="run" />
       <AlertDeliveries code={code} rows={pipeline.alert_deliveries} />
       <p className="m-0 text-[13px] text-muted">
         <Link className="text-accent hover:underline" to={pipelinePath(code,pipeline.pipeline_code,"runs")}>Open run history</Link>

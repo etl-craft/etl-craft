@@ -141,7 +141,7 @@ export function RunPage() {
       </div>}>
       <RunFacts run={data} />
     </PageHeader>
-    <Workspace id="run" level={task ? "task" : "run"} initial={task ? 0.45 : 0.62} deep={task !== null} onUp={task ? up : undefined} fill={task !== null}
+    <Workspace id="run" initial={0.45} deep={task !== null} onUp={task ? up : undefined} fill={task !== null}
       upLabel={params.has("try") && task ? `Back to ${task}` : `Back to run #${id}`}
       trail={<nav aria-label="Selection" className="flex flex-wrap items-center gap-1 text-sm">
         {task ? <Button size="sm" variant="ghost" onClick={() => selectTask(null)}>Run #{id}</Button> : <span aria-current="page" className="px-2 font-medium">Run #{id}</span>}
