@@ -9,16 +9,20 @@ import { PageHeader, SelectField, Loading, Notice } from "@/components/common";
 import { RunsPanel } from "@/components/runs-panel";
 import { TagFilter } from "@/components/tag-filter";
 import { Button } from "@/components/ui/button";
-import { useProjectInfo } from "@/hooks";
+import { useProjectInfo, useStickyFilters } from "@/hooks";
 import { getJson, project } from "@/lib/api";
 import type { Pipeline } from "@/lib/types";
 import { useDocumentTitle } from "@/title";
 
 const STATUSES = ["FAILED", "IN-PROGRESS", "SUCCESS", "SKIPPED", "LOST"];
 
+/** The run history's filters, remembered per project. */
+const RUN_FILTERS = ["pipeline", "status", "tag"] as const;
+
 export function Runs() {
   const { project: code = "" } = useParams();
   const [params, setParams] = useSearchParams();
+  useStickyFilters(`runs.${code}`, RUN_FILTERS);
   const calendar = params.get("view") === "calendar";
   const pipeline = params.get("pipeline") ?? "";
   const status = params.get("status") ?? "";

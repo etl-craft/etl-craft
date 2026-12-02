@@ -13,7 +13,7 @@ import { StatusBadge } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { When } from "@/components/when";
-import { useProjectInfo } from "@/hooks";
+import { useProjectInfo, useStickyFilters } from "@/hooks";
 import { getJson, project } from "@/lib/api";
 import { pipelinePath, runPath, scheduledPath } from "@/lib/routes";
 import type { MonitorBucket, MonitorRow, MonitorView, Pipeline, SchedulePreview } from "@/lib/types";
@@ -34,12 +34,15 @@ const columns = createColumnHelper<MonitorRow>();
 const rowKey = (row: MonitorRow) => `${row.project_code}.${row.pipeline_code}.${row.pipeline_run_id ?? ""}.${row.facet}`;
 const badge = (row: MonitorRow) => <StatusBadge status={row.facet === "RUNNING" ? "IN-PROGRESS" : row.facet} />;
 
+const MONITOR_FILTERS = ["scope", "bucket", "window"] as const;
+
 /** Failing, late, waiting and running work, in this project or across every project the reader can see. */
 export function Monitor() {
   const { project: code = "" } = useParams();
   const info = useProjectInfo(code);
   useDocumentTitle("Monitor", code, info.project && { type: info.project.environment_type, name: info.project.environment_name });
   const [params, setParams] = useSearchParams();
+  useStickyFilters(`monitor.${code}`, MONITOR_FILTERS);
   const everywhere = params.get("scope") === "all";
   const bucket = BUCKETS.find(([id]) => id === params.get("bucket"))?.[0] ?? null;
   const hours = WINDOWS.find(([id]) => id === params.get("window"))?.[0] ?? "24";

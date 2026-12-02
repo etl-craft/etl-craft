@@ -36,13 +36,16 @@ import { Tabs } from "@/components/tabs";
 import { Workspace } from "@/components/workspace";
 import { Card } from "@/components/ui/card";
 import { autoStarts } from "@/lib/auto-starts";
-import { unavailableAction, useActionAvailability, useAutoStarts, useProjectInfo, useRunReference } from "@/hooks";
+import { unavailableAction, useActionAvailability, useAutoStarts, useProjectInfo, useRunReference, useStickyFilters } from "@/hooks";
 import { describeCron, formatDuration } from "@/lib/format";
 import { ApiError, getJson, project } from "@/lib/api";
 import { pipelinesPath, projectHomePath, runPath, scheduledPath, taskPath, uploadsPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import type { Graph, Pipeline, RunView, Steps } from "@/lib/types";
 import { useDocumentTitle } from "@/title";
+
+/** The pipeline page's filters, remembered per pipeline: the grid's and the runs list's. */
+const PIPELINE_FILTERS = ["tasks", "task_status", "run_status", "runs", "bars", "status", "pool", "agent", "failure_class"] as const;
 
 export function PipelineDetail() {
   const { project: code = "", pipeline = "" } = useParams();
@@ -78,16 +81,10 @@ export function PipelineDetail() {
     refetchInterval: 15_000,
   });
   const graph = useQuery({ queryKey: ["graph", code, pipeline], queryFn: () => getJson<Graph>(`${project(code)}/graph`, { pipeline_code: pipeline }) });
-  const runsKey = `etl-craft-runs:${code}:${pipeline}`;
-  const remembered = (() => {
-    try {
-      return Number(window.localStorage.getItem(runsKey));
-    } catch {
-      return 0;
-    }
-  })();
-  // The address wins, then what this pipeline's grid was last set to, then the default.
-  const wanted = Math.min(200, Math.max(1, Number(params.get("runs")) || remembered || DEFAULT_RUNS));
+  const runsKey = `${code}:${pipeline}`;
+  // The grid's filters and run count stay until cleared or sign-out, for this pipeline.
+  useStickyFilters(`pipeline.${code}.${pipeline}`, PIPELINE_FILTERS);
+  const wanted = Math.min(200, Math.max(1, Number(params.get("runs")) || DEFAULT_RUNS));
   const [gridSelection, setGridSelection] = React.useState<{ scope: string; run: number; extra?: number }>();
   const gridExtra = gridSelection?.scope === runsKey && gridSelection?.run === chosen ? gridSelection?.extra : chosen;
   const list = useRuns(code, pipeline, { run_status: runStates.length ? runStates : undefined }, { limit: Math.min(wanted, 100), selected: gridExtra });
@@ -171,13 +168,8 @@ export function PipelineDetail() {
   };
   const apply = (value: string) => {
     const n = Math.min(200, Math.max(1, Math.round(Number(value)) || DEFAULT_RUNS));
-    try {
-      window.localStorage.setItem(runsKey, String(n));
-    } catch {
-      /* the count lasts for this page only */
-    }
     setGridPage(0);
-    choose("runs", null);
+    choose("runs", n === DEFAULT_RUNS ? null : String(n));
   };
   const choose = (key: string, value: string | null) => {
     const next = new URLSearchParams(params);

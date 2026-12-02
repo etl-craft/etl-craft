@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
+import { useStickyFilters } from "@/hooks";
 import { Segmented } from "@/components/segmented";
 import { TagFilter } from "@/components/tag-filter";
 import { pausedPath, pipelinesPath, scheduledPath, uploadsPath } from "@/lib/routes";
@@ -22,8 +23,13 @@ export function PipelineListViews() {
   return <Segmented label="Show" value={views.find(view => view.at === pathname)?.id ?? null} options={views} />;
 }
 
+const LIST_FILTERS = ["q", "tag"] as const;
+
 export function usePipelineListFilters(all: Pipeline[]) {
   const [params, setParams] = useSearchParams();
+  const { pathname } = useLocation();
+  // Each list (pipelines, paused, scheduled) keeps its own search and tags until cleared or sign-out.
+  useStickyFilters(`list.${pathname}`, LIST_FILTERS);
   const text = params.get("q") ?? "";
   const tags = useMemo(() => params.getAll("tag"), [params]);
   const known = useMemo(() => [...new Set(all.flatMap(p => p.tags))].sort(), [all]);
