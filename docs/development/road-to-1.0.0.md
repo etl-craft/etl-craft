@@ -236,7 +236,7 @@ item's text, or work done early under another item.
 | S8.C Configuration through CI | Done | support-insights#5, #7, #8, #11, #14, #18, #19, #31; etl-craft#451 | Secretless local DuckDB validation and reviewed developer-only deployment of one pinned project commit |
 | S8.D Views | Done | #455, #456, #464, #466, #467, support-insights#32, #35 | Fact and data-metrics views reconciled live with independent reference queries; the acceptance found reused ROW_IDs (#456) and a stale cluster pin; follow-ups fixed idle agent load, task-start logs and slow first bundle loads, and the demo scripts log through `task.logger` |
 | S8.E The CI pipelines | Done | support-insights#39, #509, #510 | Manual `e2e.yml` recreates the demo from a verified candidate wheel, runs batches and checks, and writes the results manifest |
-| S8.F Acceptance checks | Planned | | Rows, provenance, faults, UI and memory checks against the candidate |
+| S8.F Acceptance checks | In progress | support-insights#40, #512, #513 | Slice a: run outcomes, incremental pickup, views against reference queries and catalog lineage |
 | S8.G The release gate | Planned | | Validate demo wheel/commit/scenario evidence through S7.O without running the external demo in package CI |
 | S8.H Support Insights scenario coverage | Planned | | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
@@ -498,6 +498,19 @@ item's text, or work done early under another item.
   - **Acceptance availability.** Local SQLite and PostgreSQL, browser, and installed-wheel
     checks ran. The Chromium font cases and the SQLite/Trino demo passed on retry. Cloud warehouse
     suites are outside the scope of the Engine DB and execution changes.
+- **S8.F Choices that differ from the item text.** The owner split S8.F into four slices:
+  (a) harness plus checks 1, 3, 5 and 6; (b) checks 2 and 9; (c) checks 4 and 8; (d) check 7 and
+  the browser and UI checks with S8.H. SQL formatting in both repositories (S7.BN widened) comes
+  between slices a and b. In slice a, check 1 covers run and task outcomes; Gamma's idle-deadline
+  SKIP, SI_DM's empty window and injected failures arrive with slices b and c. Check 5 runs the live
+  reference queries that need no planted rows; planted rejected and steward rows belong to S8.H.
+  Check 3 proves Gamma's pickup by landed rows; its exact consumed keys are check 9. Slice a found
+  a lineage defect (#512): a task ordered before its table's writer lost the table's contract.
+  - **Acceptance availability.** On the rebuilt demo `s8f-incremental`, `s8f-views` and
+    `s8f-catalog` passed. `s8f-runs` has not yet passed over an uninterrupted window: it flagged
+    the one run a package update stopped, which e2e cannot do. Its first clean pass is the first
+    e2e run.
+
 - **S8.E Choices that differ from the item text.** Owner decisions: `e2e.yml` recreates the
   k3d demo from nothing (clean-install evidence, replacing the running demo), and a host runner
   container with the Docker socket replaces the in-cluster ARC runner and its GitHub App, since a
