@@ -5,6 +5,8 @@ import { ActionButton } from "@/components/action-button";
 import { EmptyState, Loading, Notice, SelectField } from "@/components/common";
 import { DataTable } from "@/components/data-table";
 import { StatusBadge } from "@/components/status";
+import { When } from "@/components/when";
+import { formatDuration } from "@/lib/format";
 import { getJson, project } from "@/lib/api";
 import type { ItemRecord, Items as ItemsView } from "@/lib/types";
 
@@ -45,7 +47,7 @@ function ItemActions({ code, pipeline, runId, task, item }: { code: string; pipe
       size="sm"
     />
   );
-  return <span className="flex flex-wrap gap-1">
+  return <span className="flex flex-nowrap gap-1">
     {act("RERUN", "Runs this item again.")}
     {act("CANCEL", "Asks the running attempt to stop this item; acknowledged when execution ends.")}
     {act("MARK", "Records the chosen status for this item.")}
@@ -70,8 +72,8 @@ export function WorkItems({ code, pipeline, runId, task }: { code: string; pipel
     columns.accessor("key", { header: "Item", cell: (c) => <span className="font-mono text-xs">{c.getValue()}</span> }),
     columns.accessor("status", { header: "Status", cell: (c) => <StatusBadge quiet status={c.getValue()} /> }),
     columns.accessor("row_count", { header: "Rows", cell: (c) => { const v = c.getValue(); return <span className="num whitespace-nowrap">{v == null ? "Not measured" : v.toLocaleString("en-GB")}</span>; } }),
-    columns.accessor("started", { header: "Started", cell: (c) => <span className="num whitespace-nowrap">{c.getValue() ?? ""}</span> }),
-    columns.accessor("ended", { header: "Ended", cell: (c) => <span className="num whitespace-nowrap">{c.getValue() ?? ""}</span> }),
+    columns.accessor("started", { header: "Started", cell: (c) => <span className="whitespace-nowrap"><When iso={c.getValue()} /></span> }),
+    columns.display({ id: "duration", header: "Duration", cell: (c) => <span className="num whitespace-nowrap">{c.row.original.started ? formatDuration(c.row.original.started, c.row.original.ended ?? null) : "—"}</span> }),
     columns.accessor("error", { header: "Error", cell: (c) => <span className="break-words text-bad">{c.getValue() ?? ""}</span> }),
     columns.display({
       id: "act",
