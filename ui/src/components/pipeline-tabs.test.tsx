@@ -33,7 +33,7 @@ describe("the pipeline overview tab", () => {
     shown(<OverviewTab code="demo" pipeline={pipeline} runs={[run(4, "FAILED", 2), run(3, "SUCCESS", 5), run(2, "FAILED", 30), run(1, "SUCCESS", 60)]} />);
     const tile = (label: string) => screen.getByText(label).parentElement!;
     expect(within(tile("Runs")).getByText("2")).toBeTruthy(); // the last 24 hours
-    expect(within(tile("Failed runs")).getByText("1")).toBeTruthy();
+    expect(within(tile("Failed")).getByText("1")).toBeTruthy();
     expect(within(tile("Success rate")).getByText("50%")).toBeTruthy();
     expect(screen.queryByRole("region",{name:"Recent failures"})).toBeNull();
     expect(screen.queryByRole("region",{name:"Latest run durations"})).toBeNull();
