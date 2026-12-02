@@ -84,3 +84,13 @@ def test_status_facts_are_true_false_or_unknown(text, yes, no):
         is True
     )
     assert evaluate(expression, lambda _: Facts(no, error_class="NONE")) is False
+
+
+def test_has_data_reads_as_success_for_a_task_a_full_refresh_re_reads():
+    expression = parse("load.HAS_DATA", Scope.TASK)
+    empty = Facts(RunStatus.SUCCESS, {"ROWS_WRITTEN": 0})
+    assert evaluate(expression, lambda _: empty) is False
+    refreshed = Facts(RunStatus.SUCCESS, {"ROWS_WRITTEN": 0}, full_refresh=True)
+    assert evaluate(expression, lambda _: refreshed) is True
+    failed = Facts(RunStatus.FAILED, full_refresh=True)
+    assert evaluate(expression, lambda _: failed) is False

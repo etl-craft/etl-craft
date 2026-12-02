@@ -142,6 +142,19 @@ def test_the_run_records_its_plan_and_each_task_sees_only_its_own_scope(scene):
     assert seen["report"].refresh_type == RefreshType.INCREMENTAL
 
 
+def test_run_state_marks_the_tasks_a_full_refresh_re_reads(scene):
+    ctx, pipeline, tasks = scene
+    with ctx.engine.begin() as conn:
+        run = create(
+            conn, pipeline, SYSTEM_ACTOR, RunCreation(full_refresh=FullRefresh(("load",), ()))
+        )
+        for task in tasks.values():
+            task_run(conn, task, run)
+        state = runlog.fetch_run_state(conn, run, list(tasks.values()))
+    marked = {code: state[task].full_refresh for code, task in tasks.items()}
+    assert marked == {"ingest": False, "load": True, "merge": False, "report": False}
+
+
 def test_a_run_without_a_plan_is_an_ordinary_run(scene):
     ctx, pipeline, tasks = scene
     with ctx.engine.begin() as conn:

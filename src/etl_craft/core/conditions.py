@@ -89,6 +89,8 @@ class Facts:
     error_class: str | None = None
     assumed: bool = False
     scope: Scope = Scope.TASK
+    full_refresh: bool = False
+    """The task is re-read by a full refresh: it read everything, so ``HAS_DATA`` is ``SUCCESS``."""
 
     @classmethod
     def delivered(cls) -> Facts:
@@ -118,7 +120,7 @@ class Facts:
         if fact == "STATUS":
             return self.status
         if fact == EdgeKind.HAS_DATA:
-            return self._has_data()
+            return self.status == RunStatus.SUCCESS if self.full_refresh else self._has_data()
         if fact in COUNTS:
             if self.scope == Scope.TASK and self.status in (RunStatus.SKIPPED, RunStatus.CANCELLED):
                 return 0

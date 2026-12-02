@@ -17,6 +17,7 @@ from sqlalchemy.engine import Connection, Row
 from etl_craft.core.cron import timezone
 from etl_craft.core.enums import RunStatus, SlaStatus, YesNo
 from etl_craft.core.errors import RunStateError
+from etl_craft.core.full_refresh import FullRefresh
 from etl_craft.core.graph import TaskRunState
 from etl_craft.core.time import as_utc
 from etl_craft.engine.queries import statement
@@ -205,12 +206,22 @@ def fetch_run_state(
         return {}
     query = statement(conn, "run_state").bindparams(bindparam("task_ids", expanding=True))
     rows = conn.execute(query, {"pipeline_run_id": pipeline_run_id, "task_ids": list(task_ids)})
-    return {row.task_id: task_run_state(row) for row in rows}
+    states = {}
+    for row in rows:
+        plan = row.full_refresh_plan and FullRefresh.deserialize(row.full_refresh_plan)
+        states[row.task_id] = task_run_state(
+            row, full_refresh=bool(plan and plan.covers(row.task_code))
+        )
+    return states
 
 
-def task_run_state(row: Row[Any]) -> TaskRunState:
-    """Read a ``run_state``-shaped row: status, counts, attempts, times and failure class."""
+def task_run_state(row: Row[Any], *, full_refresh: bool = False) -> TaskRunState:
+    """Read a ``run_state``-shaped row: status, counts, attempts, times and failure class.
+
+    ``full_refresh`` marks a task a full refresh re-reads: its ``HAS_DATA`` reads as ``SUCCESS``.
+    """
     return TaskRunState(
+        full_refresh=full_refresh,
         status=row.status,
         target_count=row.target_count,
         rows_written=row.rows_written,
