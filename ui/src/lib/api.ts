@@ -1,3 +1,4 @@
+import { forgetFilters } from "@/lib/sticky-filters";
 /** The SPA calls only /api/v1, as the signed-in browser session. */
 export class ApiError extends Error {
   status: number;
@@ -107,6 +108,7 @@ export async function postForm<T>(path: string, body: FormData, params?: Params)
 }
 
 export async function signOut(): Promise<void> {
+  forgetFilters();
   const answer = await postJson<{ redirect: string | null; message: string }>("/api/v1/login/revoke", {});
   window.location.assign(answer.redirect ?? "/ui/signin?signed_out=local");
 }

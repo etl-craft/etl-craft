@@ -219,10 +219,27 @@ def test_checklist_filters_pick_tasks_task_states_and_run_states(workspace):
         expect(grid.get_by_role("rowheader")).to_have_text(["b"])
         assert "task_status=FAILED" in page.url
 
+        # Filters stay: leaving the pipeline and opening it again from a plain link restores them.
+        page.goto(url + "/ui/projects/default/pipelines")
+        page.goto(url + f"/ui/projects/default/pipelines/SI_SETUP?run={failed}")
+        expect(grid.get_by_role("rowheader")).to_have_text(["b"])
+        assert "task_status=FAILED" in page.url
+
         # Run status is applied by the server: only the failed run remains as a column.
         page.goto(url + "/ui/projects/default/pipelines/SI_SETUP?run_status=FAILED")
         expect(grid.locator("thead a[title]")).to_have_count(1)
         expect(grid.get_by_role("link", name=re.compile(rf"^Run #{failed}(?: |$)"))).to_be_visible()
+
+        # Signing out forgets them.
+        page.get_by_role("button", name=re.compile("^Account menu")).click()
+        page.get_by_role("menuitem", name="Sign out").click()
+        page.wait_for_url(re.compile("/ui/signin"))
+        assert (
+            page.evaluate(
+                "() => Object.keys(localStorage).filter(k => k.startsWith('etl-craft.filters.'))"
+            )
+            == []
+        )
         assert not problems
         browser.close()
 

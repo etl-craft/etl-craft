@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useParams } from "react-router-dom";
+import * as React from "react";
+import { useParams, useSearchParams } from "react-router-dom";
 import { ApiError, getJson, postJson, project } from "@/lib/api";
 import { readProject } from "@/lib/project-memory";
+import { filterKey, readFilters, writeFilters } from "@/lib/sticky-filters";
 import type { About, Identity, ProjectHealth, RunView } from "@/lib/types";
 
 export function useIdentity(code?: string) {
@@ -119,4 +121,31 @@ export function useRunReference(code: string, value: string) {
     enabled: value !== "",
     retry: false,
   });
+}
+
+/**
+ * Keep a page's filters (the address parameters in `keys`) until the person clears them or signs out. Opening the
+ * page with none of them in the address restores the last ones used there; an address that names any keeps them.
+ */
+export function useStickyFilters(scope: string, keys: readonly string[]): void {
+  const [params, setParams] = useSearchParams();
+  const account = useIdentity().data?.name;
+  const key = account ? filterKey(account, scope) : null;
+  const restored = React.useRef<string | null>(null);
+  const current = JSON.stringify(keys.flatMap((name) => params.getAll(name).map((value) => [name, value])));
+  React.useEffect(() => {
+    if (!key || restored.current === key) return;
+    restored.current = key;
+    if (current !== "[]") return;
+    const saved = readFilters(key).filter(([name]) => keys.includes(name));
+    if (!saved.length) return;
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      for (const [name, value] of saved) next.append(name, value);
+      return next;
+    }, { replace: true });
+  }, [key, current, keys, setParams]);
+  React.useEffect(() => {
+    if (key && restored.current === key) writeFilters(key, JSON.parse(current) as [string, string][]);
+  }, [key, current]);
 }
