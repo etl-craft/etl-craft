@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Lineage of a task that runs before its table's writer (a delete ahead of the append into a
+  shared stage) resolves that table from its `columns.csv` contract instead of failing with
+  "column could not be resolved" when the SELECT has a subquery.
+
 - UI: row counts show in full with thousands separators (1,234,567) everywhere, never abbreviated
   to "1k" or "1.4M", and no longer wrap. The try pane beside a task resizes with a divider that is
   remembered per browser.

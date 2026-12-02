@@ -338,8 +338,9 @@ def _collect(
     schemas, invalid = _source_schemas(defined, dialect, catalog)
     ordered, processed, writers = ordered_tasks(engine, config, tasks)
     owned = engine_columns(tasks, catalog)
-    for target in writers:
-        schemas.pop(target, None)
+    # A written table's columns are its writer's output; until a writer is traced (a task ordered
+    # before it, such as a delete that runs first), the declared contract stands in.
+    declared = {target: schemas.pop(target) for target in writers if target in schemas}
     results: list[TaskLineage] = []
     for ref, params in ordered:
         name = f"{ref.pipeline_code}.{ref.task_code}"
@@ -364,7 +365,11 @@ def _collect(
                 if source in invalid:
                     raise MetadataError(f"source {source}: {invalid[source]}")
             used_schemas = with_named_engine_columns(
-                {source: schemas[source] for source in sources if source in schemas},
+                {
+                    source: schemas.get(source) or declared[source]
+                    for source in sources
+                    if source in schemas or source in declared
+                },
                 owned,
                 named,
             )

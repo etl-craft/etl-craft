@@ -588,3 +588,40 @@ def test_failed_collection_without_confirmed_keys_closes_history(engine_db):
     assert "history not updated" in result[0].error
     versions = version_rows(db.engine)
     assert len(versions) == 1 and versions[0].current_flag == "N"
+
+
+def test_a_task_ordered_before_its_tables_writer_reads_the_declared_contract(project):
+    """A delete that runs before the stage's append still resolves the stage from columns.csv."""
+    from fixtures.metadata import add_dependency
+
+    engine, config = project
+    with engine.begin() as conn:
+        for position, column in enumerate(("load_source", "source_id"), start=1):
+            add_source_column(conn, "pre_ods.stage", column, "VARCHAR", position)
+        add_source_column(conn, "lnd.steward", "source_id", "VARCHAR", 1)
+        add_source_column(conn, "lnd.steward", "upload_id", "BIGINT", 2)
+        steward = add_pipeline(conn, "STEWARD")
+        delete = add_task(
+            conn,
+            steward,
+            "stage_delete",
+            SQL_ACTION="DELETE_ROWS",
+            TARGET_OBJECT="pre_ods.stage",
+            MERGE_KEY="load_source|source_id",
+            SELECT_QUERY=(
+                "SELECT load_source, source_id, "
+                "(SELECT MIN(upload_id) FROM lnd.steward) AS upload_id "
+                "FROM pre_ods.stage WHERE load_source = 'STEWARD'"
+            ),
+        )
+        append = add_task(
+            conn,
+            steward,
+            "stage_append",
+            SQL_ACTION="APPEND_TABLE",
+            TARGET_OBJECT="pre_ods.stage",
+            SELECT_QUERY="SELECT 'STEWARD' AS load_source, source_id FROM lnd.steward",
+        )
+        add_dependency(conn, steward, append, delete)
+    traced = {lineage.task: lineage for lineage in collect(engine, config)}
+    assert traced["STEWARD.stage_delete"].error is None, traced["STEWARD.stage_delete"].error
