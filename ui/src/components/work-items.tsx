@@ -70,7 +70,7 @@ export function WorkItems({ code, pipeline, runId, task }: { code: string; pipel
   }, [capabilities]);
   const tableColumns = React.useMemo(() => [
     columns.accessor("key", { header: "Item", cell: (c) => <span className="font-mono text-xs">{c.getValue()}</span> }),
-    columns.accessor("status", { header: "Status", cell: (c) => <StatusBadge quiet status={c.getValue()} /> }),
+    columns.accessor("status", { header: "Status", minSize: 120, cell: (c) => <StatusBadge quiet status={c.getValue()} /> }),
     columns.accessor("row_count", { header: "Rows", cell: (c) => { const v = c.getValue(); return <span className="num whitespace-nowrap">{v == null ? "Not measured" : v.toLocaleString("en-GB")}</span>; } }),
     columns.accessor("started", { header: "Started", cell: (c) => <span className="whitespace-nowrap"><When iso={c.getValue()} /></span> }),
     columns.display({ id: "duration", header: "Duration", cell: (c) => <span className="num whitespace-nowrap">{c.row.original.started ? formatDuration(c.row.original.started, c.row.original.ended ?? null) : "—"}</span> }),
