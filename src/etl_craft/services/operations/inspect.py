@@ -77,6 +77,7 @@ from etl_craft.services.operations.snapshots import (
     run_view,
     task_document,
     timestamp,
+    with_event_waits,
 )
 
 
@@ -338,9 +339,12 @@ def _history_runs(
     query = statement(conn, "pipeline_run_history").bindparams(
         bindparam("pipeline_ids", expanding=True), bindparam("statuses", expanding=True)
     )
-    return tuple(
-        run_document(row._mapping)
-        for row in conn.execute(query, parameters | {"pipeline_ids": pipeline_ids})
+    return with_event_waits(
+        conn,
+        [
+            run_document(row._mapping)
+            for row in conn.execute(query, parameters | {"pipeline_ids": pipeline_ids})
+        ],
     )
 
 

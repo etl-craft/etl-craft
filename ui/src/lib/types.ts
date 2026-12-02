@@ -35,6 +35,8 @@ export interface ProjectHealth {
 }
 
 export interface RunView {
+  /** Time spent waiting for event deliveries; run durations leave it out. */
+  waited_seconds?: number;
   selected_task_ids?: number[];
   parameter_overrides?: Record<string, Record<string, string>>;
   pipeline_code: string;

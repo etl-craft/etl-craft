@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Pipeline run durations leave out the time a run waited for event deliveries: grid bars, run
+  headers, overviews and Insights averages show working time, and a run shows "Waited for
+  events" separately. Run JSON carries `waited_seconds`.
+
 - UI: accents, a new personal setting (`on` by default; `etl-craft account settings --accents
   on|off`). The run grid gives each task an icon in its kind's hue, tags take a stable hue,
   DEV/SIT/UAT/SANDBOX environments are tinted (production stays red), and the overview trends are

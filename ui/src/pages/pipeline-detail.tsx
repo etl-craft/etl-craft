@@ -37,7 +37,7 @@ import { Workspace } from "@/components/workspace";
 import { Card } from "@/components/ui/card";
 import { autoStarts } from "@/lib/auto-starts";
 import { unavailableAction, useActionAvailability, useAutoStarts, useProjectInfo, useRunReference, useStickyFilters } from "@/hooks";
-import { describeCron, formatDuration } from "@/lib/format";
+import { describeCron, runDuration } from "@/lib/format";
 import { ApiError, getJson, project } from "@/lib/api";
 import { pipelinesPath, projectHomePath, runPath, scheduledPath, taskPath, uploadsPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -385,7 +385,7 @@ export function PipelineDetail() {
                   <RunLabel id={selectedRun.pipeline_run_id} label={selectedRun.run_label} />
                   <StatusBadge status={selectedRun.status} />
                   <span className="text-muted"><When iso={selectedRun.start_date} /></span>
-                  <span className="num text-muted">{formatDuration(selectedRun.start_date, selectedRun.end_date)}</span>
+                  <span className="num text-muted">{runDuration(selectedRun)}</span>
                 </div>
               ) : null}
               {selected !== undefined && !steps.isSuccess ? (

@@ -5,7 +5,7 @@ import { StatusMark, solidClass, statusMeta } from "@/components/status";
 import { kindSymbol, taskHue } from "@/components/task-symbol";
 import { useNow } from "@/components/when";
 import { useTimezone } from "@/hooks";
-import { formatDuration, formatSeconds, formatTime } from "@/lib/format";
+import { formatSeconds, formatTime, runDuration, runSeconds } from "@/lib/format";
 import { runPath } from "@/lib/routes";
 import type { GridCell, RunView } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -67,7 +67,7 @@ export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, sele
   }, [cells]);
   const shown = extra ? [...runs, extra].sort((a, b) => b.pipeline_run_id - a.pipeline_run_id).reverse() : [...runs].reverse();
   const durations = shown.map((run) => run.start_date
-    ? Math.max(0, ((run.end_date ? Date.parse(run.end_date) : now) - Date.parse(run.start_date)) / 1000) : 0);
+    ? runSeconds(run, now) ?? 0 : 0);
   const longest = Math.max(0, ...durations);
   return (
     <div tabIndex={0} className="relative flex h-full min-h-0 flex-col" onKeyDown={legend.onKeyDown}>
@@ -86,7 +86,7 @@ export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, sele
             </th>
             {shown.map((run, index) => {
               const id = run.pipeline_run_id;
-              const title = [`#${id}`, run.run_label, run.start_date && formatTime(run.start_date, timezone), formatDuration(run.start_date, run.end_date, now)].filter(Boolean).join(" · ");
+              const title = [`#${id}`, run.run_label, run.start_date && formatTime(run.start_date, timezone), runDuration(run, now), run.waited_seconds ? `waited ${formatSeconds(run.waited_seconds)} for events` : null].filter(Boolean).join(" · ");
               return <th scope="col" key={id} className={cn("w-[18px] min-w-[18px] p-0 align-bottom", id === selected && picked)}>
                 <Link to={runPath(code, pipeline, id)} title={title} aria-label={`Run ${title}`}
                   aria-current={id === selected && !task ? "true" : undefined}
