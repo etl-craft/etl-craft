@@ -6,7 +6,7 @@ from etl_craft.cli.commands.common import Command, call, configure_output, reque
 from etl_craft.cli.output import Output
 from etl_craft.cli.prompts import can_prompt, password, piped_password
 from etl_craft.core.enums import AccountKind, ActionName, ApiRole
-from etl_craft.core.enums_ui import Theme, TimeDisplay
+from etl_craft.core.enums_ui import Accents, Theme, TimeDisplay
 from etl_craft.core.errors import UsageError
 from etl_craft.services.operations import accounts, personal
 from etl_craft.services.operations.requests import NoInput
@@ -70,6 +70,12 @@ def _configure(parser: argparse.ArgumentParser) -> None:
     settings.add_argument("--default-project")
     settings.add_argument("--page-size", type=int)
     settings.add_argument("--time-display", type=TimeDisplay, choices=tuple(TimeDisplay))
+    settings.add_argument(
+        "--accents",
+        type=Accents,
+        choices=tuple(Accents),
+        help="Mark task kinds, tags and environments with hues in the web UI (default on).",
+    )
     settings.add_argument("--first-name", help="Your first name; needs Auth.Names_editable.")
     settings.add_argument("--last-name", help="Your last name; needs Auth.Names_editable.")
     configure_output(settings)

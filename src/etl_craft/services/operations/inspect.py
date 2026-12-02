@@ -164,6 +164,12 @@ def pipeline_graph(ctx: OperationContext, request: PipelineInput) -> GraphView:
                 for edge in fetch_pipeline_dependency_edges(conn, pipeline_id)
             ),
             view.task_pauses,
+            {
+                row.task_code: {"handler": row.handler, "detail": row.detail}
+                for row in conn.execute(
+                    statement(conn, "pipeline_task_kinds"), {"pipeline_id": pipeline_id}
+                )
+            },
         )
 
 

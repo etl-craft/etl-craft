@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { statusEntries, useLegend } from "@/components/legend";
 import { AppLink as Link } from "@/components/navigation";
 import { StatusMark, solidClass, statusMeta } from "@/components/status";
+import { kindSymbol, taskHue } from "@/components/task-symbol";
 import { useNow } from "@/components/when";
 import { useTimezone } from "@/hooks";
 import { formatDuration, formatSeconds, formatTime } from "@/lib/format";
@@ -11,14 +12,22 @@ import { cn } from "@/lib/utils";
 
 export const DEFAULT_RUNS = 10;
 
+function KindIcon({ kind }: { kind: { handler: string; detail: string | null } }) {
+  const symbol = kindSymbol(kind.handler, kind.detail);
+  const Icon = symbol.icon;
+  return <Icon aria-label={symbol.label} role="img" className="size-3.5 shrink-0 self-center" style={{ color: taskHue(kind.handler, kind.detail) }} />;
+}
+
 const itemText = (cell: GridCell) =>
   `${cell.items_total.toLocaleString("en-GB")} work item${cell.items_total === 1 ? "" : "s"}${cell.items_failed ? `, ${cell.items_failed.toLocaleString("en-GB")} failed` : ""}`;
 
 /** The selected run's column and the selected task's row are tinted; a task in a run is where they cross. */
 const picked = "bg-[color-mix(in_oklab,var(--accent)_16%,var(--surface))]";
 
-export function RunGrid({ code, pipeline, tasks, runs, cells, extra, selected, task, onSelect, onTask, bars = true }: {
+export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, selected, task, onSelect, onTask, bars = true }: {
   code: string; pipeline: string; tasks: string[]; runs: RunView[]; cells: GridCell[];
+  /** Each task's handler and SQL action or script kind: its icon, in its kind's hue. */
+  kinds?: Record<string, { handler: string; detail: string | null }>;
   extra?: RunView; selected?: number; task?: string | null;
   onSelect: (runId: number, taskCode?: string) => void; onTask: (taskCode: string) => void; bars?: boolean;
 }) {
@@ -102,6 +111,7 @@ export function RunGrid({ code, pipeline, tasks, runs, cells, extra, selected, t
             <th scope="row" title={fanOut.has(name) ? `${name}: ${itemText(fanOut.get(name)!)} in run #${fanOut.get(name)!.pipeline_run_id}` : name} className={cn("sticky left-0 z-10 h-5 max-w-44 truncate border-t border-border px-2 text-left font-medium", name === task ? picked : "bg-surface")}>
               <button type="button" className="flex w-full min-w-0 items-baseline gap-1 text-left hover:underline"
                 aria-pressed={name === task} aria-label={`Task ${name} across runs${fanOut.has(name) ? `, ${itemText(fanOut.get(name)!)}` : ""}`} onClick={() => onTask(name)}>
+                {kinds?.[name] ? <KindIcon kind={kinds[name]} /> : null}
                 <span className="truncate">{name}</span>
                 {fanOut.has(name) ? <span aria-hidden className="shrink-0 font-normal tabular-nums text-muted">[{fanOut.get(name)!.items_total}]</span> : null}
               </button>

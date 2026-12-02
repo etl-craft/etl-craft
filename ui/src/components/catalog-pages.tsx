@@ -1,3 +1,4 @@
+import { TagList } from "@/components/pipeline-parts";
 import { ColumnSources } from "@/components/column-sources";
 import { TaskSource } from "@/components/run-overview";
 import {TableLineage} from "@/components/table-lineage";
@@ -232,15 +233,7 @@ export function PipelineObject({ code, doc, name, tab, onTab }: { code: string; 
               <Fact label="Refresh">{pipeline.refresh_type.toLowerCase()}</Fact>
               {pipeline.sla_in_hours ? <Fact label="SLA">{pipeline.sla_in_hours} h</Fact> : null}
               {pipeline.tags.length ? (
-                <Fact label="Tags">
-                  <span className="flex flex-wrap gap-1">
-                    {pipeline.tags.map((tag) => (
-                      <span key={tag} className="rounded-sm bg-idle-bg px-1.5 py-0.5 text-xs text-idle">
-                        {tag}
-                      </span>
-                    ))}
-                  </span>
-                </Fact>
+                <Fact label="Tags"><TagList tags={pipeline.tags} /></Fact>
               ) : null}
               {pipeline.paused ? <Fact label="Paused">{`${pipeline.paused.paused_by}: ${pipeline.paused.reason}`}</Fact> : null}
               {pipeline.depends_on.length ? <Fact label="Waits for">{pipeline.depends_on.map(([p]) => p).join(", ")}</Fact> : null}

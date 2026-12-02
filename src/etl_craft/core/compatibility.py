@@ -350,6 +350,7 @@ INTRODUCED: dict[InputKind, dict[str, str]] = {
             "--audience",
             "--deployment",
             "--action",
+            "--accents",
             "--active-runs",
             "--admin-name",
             "--after",

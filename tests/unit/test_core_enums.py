@@ -12,6 +12,7 @@ EXPECTED = {
     enums.RuleFlagType: {"REJECT", "INCOMPLETE", "REPORT"},
     enums_ui.Theme: {"system", "light", "dark"},
     enums_ui.TimeDisplay: {"relative", "absolute"},
+    enums_ui.Accents: {"on", "off"},
     enums_ui.SearchKind: {"PIPELINE", "TASK", "TABLE", "RUN"},
     enums_ui.AnnouncementLevel: {"INFO", "WARNING", "CRITICAL"},
     enums_logs.LogSeverity: {"ERROR", "WARNING", "INFO", "DEBUG", "UNKNOWN"},

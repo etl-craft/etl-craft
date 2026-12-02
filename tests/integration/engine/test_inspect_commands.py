@@ -137,6 +137,18 @@ def test_graph(project, capsys):
     ]
 
 
+def test_graph_json_names_each_tasks_kind_for_its_icon(project, capsys):
+    import json
+
+    code, out = run(capsys, "graph", "--pipeline-code", "SALES", "--format", "json")
+    assert code == ExitCode.SUCCESS
+    assert json.loads(out)["kinds"] == {
+        "extract": {"handler": "PYTHON", "detail": "INGESTION"},
+        "load": {"handler": "SQL", "detail": "SCD1_MERGE"},
+        "alert": {"handler": "ALERT", "detail": None},
+    }
+
+
 def test_steps(project, capsys):
     code, out = run(capsys, "steps", "--pipeline-code", "SALES")
     assert code == ExitCode.SUCCESS

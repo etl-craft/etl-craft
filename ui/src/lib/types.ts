@@ -12,7 +12,7 @@ export interface Identity {
   email?: string | null;
   names_editable?: boolean;
   project_permission: string | null;
-  settings: { theme: string; timezone: string; default_project: string | null; page_size: number; time_display: string };
+  settings: { theme: string; timezone: string; default_project: string | null; page_size: number; time_display: string; accents: string };
 }
 
 export interface ProjectCounts {
@@ -115,6 +115,8 @@ export interface Graph {
   waves: string[][];
   conditional: string[];
   depends_on: Record<string, [string, string][]>;
+  /** Each task's handler and its SQL action or script kind, for its icon. */
+  kinds?: Record<string, { handler: string; detail: string | null }> | null;
 }
 
 export interface AttemptError {
@@ -594,6 +596,7 @@ export interface PersonalSettings {
   default_project: string | null;
   page_size: number;
   time_display: string;
+  accents: string;
 }
 
 export interface SearchHit {

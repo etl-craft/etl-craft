@@ -23,7 +23,7 @@ const RUN_STATES = ["IN-PROGRESS", "QUEUED", "FAILED", "SUCCESS", "SKIPPED", "CA
 const TASK_STATES = [...RUN_STATES, "NOT_STARTED"];
 /** The run counts the grid offers. */
 const RUN_COUNTS = [1, 5, 10, 25, 50];
-import { PauseState } from "@/components/pipeline-parts";
+import { PauseState, TagList } from "@/components/pipeline-parts";
 import { RunGraph } from "@/components/lazy-run-graph";
 import { DEFAULT_RUNS, RunGrid } from "@/components/run-grid";
 import { PipelineReparse, ReparseMenuItem } from "@/components/pipeline-reparse";
@@ -293,7 +293,7 @@ export function PipelineDetail() {
             <Fact inline label="SLA">{p.sla_in_hours?`${p.sla_in_hours} h`:"None"}</Fact>
             <Fact inline label="Restarts">{p.restart_note??"On its schedule only"}</Fact>
             <Fact inline label="Tasks">{graph.data?.waves.flat().length??"…"}</Fact>
-            <Fact inline label="Tags">{p.tags.length?p.tags.join(", "):"None"}</Fact>
+            <Fact inline label="Tags">{p.tags.length?<TagList tags={p.tags} />:"None"}</Fact>
           </FactList>
         ) : (
           <Loading what="pipeline" />
@@ -377,7 +377,7 @@ export function PipelineDetail() {
               </section>
             ) : view !== "graph" ? (
               readError ? <Notice>{readError.message}</Notice> : list.runs.isPending ? <Loading what="run history" className="p-3" /> :
-              <RunGrid code={code} pipeline={pipeline} tasks={taskOrder} runs={gridRuns} cells={cells} extra={outside ? extraRun ?? undefined : undefined} selected={chosen} task={task} onSelect={select} onTask={selectRow} bars={!hideBars} />
+              <RunGrid code={code} pipeline={pipeline} kinds={graph.data?.kinds ?? undefined} tasks={taskOrder} runs={gridRuns} cells={cells} extra={outside ? extraRun ?? undefined : undefined} selected={chosen} task={task} onSelect={select} onTask={selectRow} bars={!hideBars} />
             ) : (
               <div className="absolute inset-0 flex flex-col">
               {selectedRun ? (

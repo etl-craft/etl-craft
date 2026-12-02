@@ -9,7 +9,7 @@ from sqlalchemy.engine import Row
 
 from etl_craft.core.actor import ActorKind
 from etl_craft.core.enums import AccountKind, ActionName, YesNo
-from etl_craft.core.enums_ui import Theme, TimeDisplay
+from etl_craft.core.enums_ui import Accents, Theme, TimeDisplay
 from etl_craft.core.errors import MetadataError, PermissionDeniedError, UsageError
 from etl_craft.core.text import is_metadata_code
 from etl_craft.engine import locks
@@ -30,11 +30,18 @@ class Settings(Request):
     default_project: str | None = None
     page_size: int = 25
     time_display: TimeDisplay = TimeDisplay.RELATIVE
+    accents: Accents = Accents.ON
 
     def __post_init__(self) -> None:
         """Refuse invalid preferences or unbounded requests before database work."""
-        if self.theme not in tuple(Theme) or self.time_display not in tuple(TimeDisplay):
-            raise UsageError("settings: invalid theme or time display; choose a listed option")
+        if (
+            self.theme not in tuple(Theme)
+            or self.time_display not in tuple(TimeDisplay)
+            or self.accents not in tuple(Accents)
+        ):
+            raise UsageError(
+                "settings: invalid theme, time display or accents; choose a listed option"
+            )
         try:
             ZoneInfo(self.timezone)
         except (ValueError, ZoneInfoNotFoundError) as error:
@@ -61,6 +68,7 @@ class SettingsPatch(Request):
     default_project: str | None = None
     page_size: int | None = None
     time_display: TimeDisplay | None = None
+    accents: Accents | None = None
     first_name: str | None = None
     last_name: str | None = None
 
@@ -97,12 +105,15 @@ def settings_from(value: str) -> Settings:
             fields["theme"] = Theme(fields["theme"])
         if "time_display" in fields:
             fields["time_display"] = TimeDisplay(fields["time_display"])
+        if "accents" in fields:
+            fields["accents"] = Accents(fields["accents"])
         return Settings(**fields)
     except (TypeError, ValueError, UsageError) as error:
         raise MetadataError(
             f"UI_SETTINGS={value!r}: expected validated personal settings; "
-            "replace all five preferences with `etl-craft account settings --theme system "
-            "--timezone UTC --default-project '' --page-size 25 --time-display relative`"
+            "replace all six preferences with `etl-craft account settings --theme system "
+            "--timezone UTC --default-project '' --page-size 25 --time-display relative "
+            "--accents on`"
         ) from error
 
 

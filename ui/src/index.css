@@ -8,6 +8,12 @@
   --kind-out: #805b3c;
   --kind-join: #7146a0;
   --kind-filter: #9a4278;
+  /* Accents: brighter hues that mark task kinds, tags and environments; never a status hue. */
+  --mark-in: #0e7fa6;
+  --mark-mid: #0d8a74;
+  --mark-join: #7c4ddb;
+  --mark-filter: #c03a83;
+  --mark-out: #78801a;
 
   color-scheme: light;
   --bg: #f3f5f7;
@@ -43,6 +49,11 @@
   --kind-out: #d4b394;
   --kind-join: #b9a0ee;
   --kind-filter: #e69fc8;
+  --mark-in: #45c2ea;
+  --mark-mid: #34d2b0;
+  --mark-join: #ad8cff;
+  --mark-filter: #f07bbd;
+  --mark-out: #c9d24f;
 
   color-scheme: dark;
   --bg: #0d1115;
@@ -77,6 +88,12 @@
 }
 @media (max-width: 639px) {
   :root { --spacing-control: 44px; }
+}
+
+/* A user can turn accents off (Settings, Accents); diagrams keep the kind colours, which carry meaning there. */
+:root[data-accents="off"] {
+  --mark-in: var(--muted); --mark-mid: var(--muted); --mark-join: var(--muted);
+  --mark-filter: var(--muted); --mark-out: var(--muted);
 }
 
 @theme inline {
