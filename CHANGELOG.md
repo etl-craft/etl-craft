@@ -9,6 +9,7 @@ All notable changes are recorded here. The format follows
 - UI: filters stay until cleared or sign-out. The pipeline page (per pipeline), run history,
   pipeline lists and the monitor restore the filters last used when opened without any; a link
   that names a filter keeps it. Signing out forgets them all.
+
 - UI: the pipeline and run pages put the run grid on the left and the selection on the right: the
   pipeline overview, a run, a task across runs or one task run, with a remembered divider. They
   stack on narrow screens. Pipeline and task overviews show runs, failures, success rate, median
