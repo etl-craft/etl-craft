@@ -138,4 +138,16 @@ describe("log columns", () => {
     expect(messageOf("printed by the script", null)).toBe("printed by the script");
     expect(shortSource("etl_craft.handlers.business_rules")).toBe("business_rules");
   });
+
+  it("names every recognised level in the Level column and leaves an unrecognised one empty", async () => {
+    answer = () => view([event(1, "INFO", "info line"), event(2, "DEBUG", "debug line"), event(3, "WARNING", "warn line"), event(4, "ERROR", "error line"), event(5, "UNKNOWN", "printed")]);
+    show();
+    const rows = await screen.findAllByRole("row");
+    const level = (text: string) => within(rows.find((row) => row.textContent?.includes(text))!).getAllByRole("cell")[2]!.textContent;
+    expect(level("info line")).toBe("Info");
+    expect(level("debug line")).toBe("Debug");
+    expect(level("warn line")).toBe("Warn");
+    expect(level("error line")).toBe("Error");
+    expect(level("printed")).toBe("");
+  });
 });

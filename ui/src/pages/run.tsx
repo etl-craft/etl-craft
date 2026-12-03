@@ -7,13 +7,14 @@ import { ActionButton } from "@/components/action-button";
 import { copyRunLabel } from "@/components/run-label";
 import { controlAnswers } from "@/components/scope-controls";
 import { useToast } from "@/components/toast";
-import { Breadcrumbs, Loading, Notice, PageHeader, SelectField } from "@/components/common";
+import { Breadcrumbs, Loading, Notice, PageHeader } from "@/components/common";
 import { OptionalTask } from "@/components/dependency-mark";
 import { columnsOf, DataTable } from "@/components/data-table";
 import { RunGraph } from "@/components/lazy-run-graph";
 import { IncidentHandoff } from "@/components/incident-handoff";
 import { RunRecovery } from "@/components/run-recovery";
 import { RunFacts, TaskDetails } from "@/components/run-overview";
+import { RunLog } from "@/components/run-log";
 import { RunTimeline } from "@/components/run-timeline";
 import { StatusBadge, isFailure, statusMeta, taskStatus } from "@/components/status";
 import { ChecklistFilter } from "@/components/tag-filter";
@@ -22,7 +23,7 @@ import { Workspace } from "@/components/workspace";
 import { Button } from "@/components/ui/button";
 import { When, useNow } from "@/components/when";
 import { useProjectInfo } from "@/hooks";
-import { getJson, getText, project } from "@/lib/api";
+import { getJson, project } from "@/lib/api";
 import { dependencyWaves } from "@/lib/dependency-waves";
 import { formatDuration } from "@/lib/format";
 import { handlerLabel } from "@/lib/labels";
@@ -32,15 +33,8 @@ import { useDocumentTitle } from "@/title";
 
 const views = [
   { id: "graph", label: "Graph" }, { id: "list", label: "List" },
-  { id: "gantt", label: "Gantt" }, { id: "events", label: "Events" }, { id: "statistics", label: "Statistics" },
+  { id: "gantt", label: "Gantt" }, { id: "events", label: "Log" }, { id: "statistics", label: "Statistics" },
 ];
-const eventLabels: Record<string, string> = {
-  RUN_STARTED: "Run started", RUN_ENDED: "Run ended",
-  TASK_QUEUED: "Task queued", TASK_ADMITTED: "Task admitted", TASK_STARTED: "Task started",
-  TASK_RETRY_DUE: "Task retried", TASK_ENDED: "Task ended", TASK_LOST: "Task lost",
-  CONTROL_REQUESTED: "Control requested", CONTROL_ACKNOWLEDGED: "Control acknowledged",
-  CONTROL_COMPLETED: "Control completed", INTERVENTION: "Operator intervention",
-};
 const live = (run?: RunView) => run && !run.end_date && ["QUEUED", "IN-PROGRESS"].includes(run.status) ? 5_000 : false;
 
 type RunStatusView = {
@@ -170,7 +164,7 @@ export function RunPage() {
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={critical} onChange={(event) => setCritical(event.target.checked)} /> Critical path</label>
             <RunTimeline run={data} order={order} selected={task} onTask={selectTask} critical={critical && graph ? criticalPath(graph, byTask) : undefined} />
           </> : null}
-          {view === "events" ? <RunEvents code={code} run={data} /> : null}
+          {view === "events" ? <RunLog code={code} run={data} /> : null}
           {view === "statistics" ? <RunStatistics code={code} run={data} stats={stats} onTask={selectTask} /> : null}
         </div>
       </section>}>
@@ -287,37 +281,3 @@ function CancelRun({ code, run, onDone }: { code: string; run: RunView; onDone: 
     describe={(result) => result.message} onDone={onDone} />;
 }
 
-function RunEvents({ code, run }: { code: string; run: RunView }) {
-  const [task, setTask] = useState("");
-  const [kind, setKind] = useState("");
-  const log = useQuery({
-    queryKey: ["run-events", code, run.pipeline_run_id, run.end_date],
-    queryFn: () => getText(`${project(code)}/run-log`, { pipeline_code: run.pipeline_code, run_id: run.pipeline_run_id }),
-    refetchInterval: live(run),
-  });
-  if (log.error) return <Notice>{log.error.message}</Notice>;
-  if (log.isPending) return <Loading what="run events" />;
-  const events = log.data.split("\n").flatMap((line) => {
-    const match = /^(\S+)\s+(\w+)\s+run=\d+ task=(\S+) actor=(.*)$/.exec(line);
-    if (!match) return [];
-    const [, at, code, task, details] = match;
-    const kind = eventLabels[code!];
-    if (!kind) return [];
-    return [{ at: at!, kind, task: task!, details: details!.replace(/^-(?: |$)/, "") }];
-  });
-  const options = (values: string[]) => [...new Set(values)].sort();
-  const names = options(events.map((event) => event.task)).filter((name) => name !== "-");
-  const kinds = options(events.map((event) => event.kind));
-  return <>
-    <div className="flex flex-wrap items-center gap-3">
-      <SelectField compact label="Task" value={task} onChange={setTask}><option value="">All tasks</option>{names.map((name) => <option key={name}>{name}</option>)}</SelectField>
-      <SelectField compact label="Kind" value={kind} onChange={setKind}><option value="">All kinds</option>{kinds.map((name) => <option key={name} value={name}>{name}</option>)}</SelectField>
-    </div>
-    <ol aria-label="Run events" className="grid gap-2 text-sm">
-      {events.filter((event) => (!task || event.task === task) && (!kind || event.kind === kind)).map((event, index) => <li key={index} className="grid gap-1 rounded-md border border-border p-2">
-        <span><When iso={event.at} /> · {event.kind}{event.task === "-" ? "" : ` · ${event.task}`}</span>
-        {event.details ? <span className="break-words text-muted">{event.details}</span> : null}
-      </li>)}
-    </ol>
-  </>;
-}

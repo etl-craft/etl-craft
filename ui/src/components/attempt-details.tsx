@@ -19,6 +19,8 @@ const evidence = (kind: string | null, actor: string | null, reason: string | nu
 export const LIVE = new Set(["QUEUED", "CLAIMED", "RUNNING"]);
 const LEVELS: [string, string][] = [["", "All levels"], ["ERROR", "Errors"], ["WARNING", "Warnings"], ["INFO", "Info"], ["DEBUG", "Debug"], ["UNKNOWN", "Unknown"]];
 const SEVERITY_CLASS: Partial<Record<LogSeverity, string>> = { ERROR: "text-bad", WARNING: "text-warn" };
+/** Each line's level as its column shows it; a line with no recognised level leaves the cell empty. */
+const LEVEL_LABEL: Partial<Record<LogSeverity, string>> = { ERROR: "Error", WARNING: "Warn", INFO: "Info", DEBUG: "Debug" };
 type Window = Pick<LogEventsView, "window"> & LogCursor;
 const TAIL: Window = { window: "TAIL", offset: 0, line: 1 };
 /** Where a log opens instead of its end: a recorded position, or its step timings. */
@@ -206,7 +208,7 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
                     <tr key={event.offset} data-offset={event.offset} id={`attempt-${id}-line-${event.line}`} className={cn("align-top", (match === event.offset || focusAt?.offset === event.offset) && "bg-surface")}>
                       <td className="px-2 text-muted" title={event.time ?? undefined}><a className="hover:underline" href={`#attempt-${id}-at-${event.offset}-${event.line}`} aria-label={`Line ${event.line}`}>{event.line}</a></td>
                       <td className="px-2 text-muted max-sm:hidden" title={event.time ?? undefined}>{clockOf(event.time)}</td>
-                      <td className="px-2">{event.severity === "ERROR" || event.severity === "WARNING" ? <span className={cn("rounded-sm px-1 font-sans font-medium", SEVERITY_CLASS[event.severity])}>{event.severity === "WARNING" ? "Warn" : "Error"}</span> : null}</td>
+                      <td className="px-2">{LEVEL_LABEL[event.severity] ? <span className={cn("rounded-sm px-1 font-sans font-medium", SEVERITY_CLASS[event.severity] ?? "text-muted")}>{LEVEL_LABEL[event.severity]}</span> : null}</td>
                       <td className="truncate px-2 text-muted max-sm:hidden" title={event.logger ?? undefined}>{event.logger ? shortSource(event.logger) : ""}</td>
                       <td className={cn("px-2", wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre", SEVERITY_CLASS[event.severity])}>{[messageOf(first, event.logger), ...more].join("\n") || " "}</td>
                     </tr>
