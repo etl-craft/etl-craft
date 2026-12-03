@@ -165,7 +165,11 @@ newest on the right, with duration bars above the same columns when enough runs 
 switches views. The right pane contains Overview, the selected run, Runs, Audit log and Access.
 Selecting a run or task persists `?run=ID&task=CODE`. **Open run**, run number links, and opening a
 grid column in a new tab lead to the full-width run page. It shows the run's recorded inputs,
-failed tasks, Graph, List, Gantt and Events. Select a task to open its log and try history.
+failed tasks, Graph, List, Gantt and Log. The run's **Log**, also a tab of the selected run beside
+the grid, is the run's own log (starts, queues, endings and controls) as a table to sort, filter
+by task or event, and search; its **Details** tab holds the run key, label, status, SLA, who ended
+it and its parent and child runs. Select a task to open its log and try history; the task log's
+Level column names each line's level.
 Choose **Recover failed tasks**, **Recover from a task** or **Rerun the whole run** in **Recover**.
 Enter a reason and ask for a preview. The dialog lists tasks that will run, tasks that will skip,
 and tasks whose dependencies resolve during execution. Confirm to record the actual request.
