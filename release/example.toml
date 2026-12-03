@@ -1,4 +1,4 @@
 repository = "https://github.com/etl-craft/support-insights"
-commit = "123fe9d0026468cf2a69c4f2e40d1e9c34420642"
-checks = ["s8f-catalog", "s8f-incremental", "s8f-runs", "s8f-views"]
+commit = "3980a8778350b30212597808c4c2c95ace79170f"
+checks = ["s8f-catalog", "s8f-events", "s8f-incremental", "s8f-partitions", "s8f-reconcile", "s8f-runs", "s8f-views"]
 scenarios = []

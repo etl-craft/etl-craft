@@ -236,7 +236,7 @@ item's text, or work done early under another item.
 | S8.C Configuration through CI | Done | support-insights#5, #7, #8, #11, #14, #18, #19, #31; etl-craft#451 | Secretless local DuckDB validation and reviewed developer-only deployment of one pinned project commit |
 | S8.D Views | Done | #455, #456, #464, #466, #467, support-insights#32, #35 | Fact and data-metrics views reconciled live with independent reference queries; the acceptance found reused ROW_IDs (#456) and a stale cluster pin; follow-ups fixed idle agent load, task-start logs and slow first bundle loads, and the demo scripts log through `task.logger` |
 | S8.E The CI pipelines | Done | support-insights#39, #509, #510 | Manual `e2e.yml` recreates the demo from a verified candidate wheel, runs batches and checks, and writes the results manifest |
-| S8.F Acceptance checks | In progress | support-insights#40, #512, #513 | Slice a: run outcomes, incremental pickup, views against reference queries and catalog lineage |
+| S8.F Acceptance checks | In progress | support-insights#40, #43, #512, #513, #525 | Slices a and b: run outcomes, incremental pickup, views, catalog lineage, row reconciliation, Beta partition recovery and Gamma event keys |
 | S8.G The release gate | Planned | | Validate demo wheel/commit/scenario evidence through S7.O without running the external demo in package CI |
 | S8.H Support Insights scenario coverage | Planned | | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
@@ -522,6 +522,20 @@ item's text, or work done early under another item.
     `s8f-catalog` passed. `s8f-runs` has not yet passed over an uninterrupted window: it flagged
     the one run a package update stopped, which e2e cannot do. Its first clean pass is the first
     e2e run.
+  - **Slice b.** Check 2 reconciles one fresh client run from landing through history, its changes
+    and the stage to ODS: read = inserted + updated + unchanged + duplicates, REJECT-flagged keys
+    stay out of ODS and count once, INCOMPLETE and REPORT rows stay in. S8.H's planted truth
+    (expected reasons, steward corrections) extends this check; it does not exist yet. Check 9
+    injects a record Beta refuses at partition 2's committed position; the remedy is
+    `mark --offset` past it and `run --recover`, because `run --run-id` is refused for a FAILED run
+    (check 4's text names it). Gamma's repeated notification is a duplicate signal row. Gamma's
+    idle-deadline SKIP is not checked: S7.AR made Gamma wait without a limit and restart itself,
+    so no idle deadline exists; the package's EVENT_TIMEOUT tests cover the SKIP. Slice b found
+    three package defects (#525): a proxy's 502 was UNKNOWN and never retried, a recovered run with
+    `Retries` above 0 ended FAILED without rerunning its failed task, and SCD2's `ROWS_WRITTEN`
+    left out the versions it closed.
+  - **Acceptance availability (slice b).** On the demo running #525, `s8f-reconcile`,
+    `s8f-partitions` and `s8f-events` passed. No cloud suites: no warehouse SQL changed.
 
 - **S8.E Choices that differ from the item text.** Owner decisions: `e2e.yml` recreates the
   k3d demo from nothing (clean-install evidence, replacing the running demo), and a host runner
