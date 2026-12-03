@@ -86,7 +86,7 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
   const events = pages.flatMap((page) => page.events);
   const expired = pages[0]?.expired_on;
   const [match, setMatch] = React.useState<number | null>(null);
-  const box = React.useRef<HTMLPreElement>(null);
+  const box = React.useRef<HTMLDivElement>(null);
   const scrollTo = React.useCallback((offset: number) => {
     const node = box.current?.querySelector(`[data-offset="${offset}"]`);
     if (!box.current || !node) return false;
@@ -133,6 +133,10 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
     revealed.current = true;
   }, [focusAt, log.isSuccess, scrollTo, jump, revealError, id]);
   const errorLabel = filtered && recorded ? "Clear filters and go to first error" : "First error";
+  // The Source filter narrows the events already read, by the part of the engine that wrote them.
+  const [source, setSource] = React.useState("");
+  const sources = React.useMemo(() => [...new Set(events.map((event) => event.logger).filter((name): name is string => !!name))].sort(), [events]);
+  const rows = source ? events.filter((event) => event.logger === source) : events;
   const firstEvent = events[0];
   const lastEvent = events.at(-1);
   const range = firstEvent && lastEvent ? `lines ${firstEvent.line}–${lastEvent.line + lastEvent.lines - 1}` : "";
@@ -156,6 +160,12 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
             <SelectField compact label="Level" value={level} onChange={(value) => refilter(() => setLevel(value))}>
               {LEVELS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </SelectField>
+            {sources.length > 1 ? (
+              <SelectField compact label="Source" value={source} onChange={setSource}>
+                <option value="">All sources</option>
+                {sources.map((name) => <option key={name} value={name}>{shortSource(name)}</option>)}
+              </SelectField>
+            ) : null}
             <label className="flex items-center gap-1.5 text-xs text-muted">
               <input type="checkbox" checked={timed} onChange={(event) => { const value = event.target.checked; refilter(() => setTimed(value)); }} /> Step timings
             </label>
@@ -184,24 +194,48 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
             <span>{!events.length ? (filtered ? (log.hasNextPage ? `No matching events through line ${scanned ? scanned - 1 : 1} yet.` : "No matching events.") : "The log is empty.")
               : filtered ? `${events.length} matching ${events.length === 1 ? "event" : "events"}, ${range}` : `Showing ${range}`}</span>
           </div>
-          {events.length ? <pre ref={box} tabIndex={0} aria-label="Attempt log" className={cn("m-0 rounded-sm border border-border bg-surface-2 p-3 font-mono text-xs leading-5", "max-h-96 overflow-auto overscroll-contain", embedded && "lg:max-h-none lg:min-h-0 lg:flex-1", wrap && "whitespace-pre-wrap break-words")}>
-            {events.map((event) => (
-              <span key={event.offset} data-offset={event.offset} id={`attempt-${id}-line-${event.line}`} className={cn("block", SEVERITY_CLASS[event.severity], (match === event.offset || focusAt?.offset === event.offset) && "bg-surface")}>
-                {event.text.split("\n").map((text, index) => <span key={index} className="block">
-                  {index === 0
-                    ? <a className="mr-2 text-muted hover:underline" href={`#attempt-${id}-at-${event.offset}-${event.line}`} aria-label={`Line ${event.line}`}>{event.line}</a>
-                    : <span className="mr-2 text-muted" aria-hidden>{event.line + index}</span>}
-                  <span>{text || " "}</span>
-                </span>)}
-              </span>
-            ))}
-          </pre> : null}
+          {events.length ? <div ref={box} tabIndex={0} role="region" aria-label="Attempt log" className={cn("rounded-sm border border-border bg-surface-2 text-xs", "max-h-96 overflow-auto overscroll-contain", embedded && "lg:max-h-none lg:min-h-0 lg:flex-1")}>
+            <table className={cn("w-full border-separate border-spacing-0 font-mono leading-5", wrap ? "table-fixed" : "w-max")}>
+              <colgroup><col className="w-14" /><col className="w-28" /><col className="w-20" /><col className="w-32" /><col /></colgroup>
+              <thead className="sticky top-0 z-10 bg-surface-2 text-left font-sans text-[11px] text-muted">
+                <tr>{["Line", "Time", "Level", "Source", "Message"].map((name) => <th key={name} scope="col" className="border-b border-border px-2 py-1 font-medium">{name}</th>)}</tr>
+              </thead>
+              <tbody>
+                {rows.map((event) => {
+                  const [first = "", ...more] = event.text.split("\n");
+                  return (
+                    <tr key={event.offset} data-offset={event.offset} id={`attempt-${id}-line-${event.line}`} className={cn("align-top", (match === event.offset || focusAt?.offset === event.offset) && "bg-surface")}>
+                      <td className="px-2 text-muted"><a className="hover:underline" href={`#attempt-${id}-at-${event.offset}-${event.line}`} aria-label={`Line ${event.line}`}>{event.line}</a></td>
+                      <td className="px-2 text-muted" title={event.time ?? undefined}>{clockOf(event.time)}</td>
+                      <td className="px-2">{event.severity === "ERROR" || event.severity === "WARNING" ? <span className={cn("rounded-sm px-1 font-sans font-medium", SEVERITY_CLASS[event.severity])}>{event.severity === "WARNING" ? "Warn" : "Error"}</span> : null}</td>
+                      <td className="truncate px-2 text-muted" title={event.logger ?? undefined}>{event.logger ? shortSource(event.logger) : ""}</td>
+                      <td className={cn("px-2", wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre", SEVERITY_CLASS[event.severity])}>{[messageOf(first, event.logger), ...more].join("\n") || " "}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div> : null}
           {log.hasNextPage ? <Button size="sm" className="w-fit" disabled={log.isFetchingNextPage} onClick={() => void log.fetchNextPage()}>Load more</Button> : null}
         </>
       ) : null}
     </div>
   );
 }
+
+/** The part of the engine a log line came from, without the package path: "etl_craft.handlers.task_log" is "task_log". */
+export const shortSource = (logger: string) => logger.split(".").at(-1) ?? logger;
+
+/** A line's time of day to the millisecond; the date is the attempt's. */
+const clockOf = (time: string | null) => time?.match(/\d\d:\d\d:\d\d[.,]\d{3}/)?.[0]?.replace(",", ".") ?? "";
+
+/** A line's message: its text after the time, level and logger the other columns show. */
+export const messageOf = (line: string, logger: string | null) => {
+  if (!logger) return line;
+  const at = line.indexOf(logger);
+  if (at < 0) return line;
+  return line.slice(at + logger.length).replace(/^(\s*\[[^\]]*\])?:?\s?/, "");
+};
 
 /** Raw failure diagnostics belong behind the same disclosure on lists and attempt pages. */
 export function FailureDetails({ failure, children }: { failure: { failure_class: string | null; failure_source?: string | null; failure_code?: string | null }; children?: React.ReactNode }) {
