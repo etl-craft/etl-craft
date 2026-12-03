@@ -84,18 +84,20 @@ def _bound_keys(value: str) -> str:
 
 
 def succeeded(result: HandlerResult) -> None:
-    """Log the closing block of a task that ended SUCCESS."""
-    logger.info(
-        "task succeeded%s: source %s, inserted %s, updated %s, deleted %s, "
-        "rejected %s, duplicates %s",
-        _elapsed(),
-        result.source_count,
-        result.insert_count,
-        result.update_count,
-        result.delete_count,
-        result.reject_count,
-        result.duplicate_count,
-    )
+    """Log the closing block of a task that ended SUCCESS: the counts the task recorded."""
+    counts = [
+        f"{name} {value:,}"
+        for name, value in (
+            ("source", result.source_count),
+            ("inserted", result.insert_count),
+            ("updated", result.update_count),
+            ("deleted", result.delete_count),
+            ("rejected", result.reject_count),
+            ("duplicates", result.duplicate_count),
+        )
+        if value is not None
+    ]
+    logger.info("task succeeded%s%s", _elapsed(), ": " + ", ".join(counts) if counts else "")
 
 
 def failed(error: BaseException, failure: Failure) -> None:
