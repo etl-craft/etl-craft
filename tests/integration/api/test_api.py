@@ -561,6 +561,8 @@ def test_grid_reads_extra_run_and_cells_without_moving_cursor(api):
     (cell,) = body["cells"]
     assert (cell["task_code"], cell["pipeline_run_id"], cell["attempt_id"]) == ("T", first, attempt)
     assert cell["task_run_label"]
+    # Its only attempt waits for an agent: the grid shows it queued, not running.
+    assert cell["status"] == "QUEUED"
 
 
 def test_run_status_filter_pages_through_matching_runs_only(api):

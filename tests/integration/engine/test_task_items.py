@@ -686,3 +686,6 @@ def test_the_run_grid_counts_a_fan_out_tasks_items_and_failures(scene):
     view = act(admin, ActionName.HISTORY, pipeline_code="P", all=True, limit=5, cells=True)
     [cell] = [cell for cell in view.cells if cell.task_code == "T"]
     assert (cell.items_total, cell.items_failed) == (3, 1)
+    # The grid opens a fan-out task into its items: each one's latest status.
+    assert cell.items["bad"] == "FAILED" and cell.items["ok"] == "SUCCESS"
+    assert set(cell.items) == {"ok", "bad", "fine"}
