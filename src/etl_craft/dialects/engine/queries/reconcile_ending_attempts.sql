@@ -6,7 +6,8 @@ JOIN CFG_PIPELINES p ON p.PIPELINE_ID = r.PIPELINE_ID
 WHERE p.PROJECT_ID = :project_id
   AND (CAST(:pipeline_id AS bigint) IS NULL OR p.PIPELINE_ID = :pipeline_id)
   AND (CAST(:task_id AS bigint) IS NULL OR t.TASK_ID = :task_id)
-  AND (a.STARTED_AT IS NOT NULL OR :attest_ended)
+  AND (a.STARTED_AT IS NOT NULL OR (:attest_ended
+       AND (a.CLAIMED_AT IS NOT NULL OR a.STATUS IN ('QUEUED','CLAIMED','RUNNING'))))
   AND (a.STATUS IN ('SUCCESS', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'LOST')
        OR (:attest_ended AND a.STATUS IN ('QUEUED','CLAIMED','RUNNING')))
   AND (:attest_ended OR a.STATUS <> 'SUCCESS'

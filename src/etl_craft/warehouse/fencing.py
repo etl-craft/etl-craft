@@ -82,7 +82,8 @@ def confirm_stopped(config: ConnectorConfig, tag: str) -> None:
     except SQLAlchemyError as error:
         raise LockTimeoutError(
             f"cannot confirm that statements tagged {tag} stopped: {type(error).__name__}: "
-            f"{error}; check the warehouse connection, then retry"
+            f"{error}; check the warehouse connection and that its login may stop its own "
+            "statements (Deploying agents lists the right per warehouse), then retry"
         ) from error
     finally:
         engine.dispose()

@@ -170,6 +170,29 @@ def test_attested_legacy_ending_advances_the_window_and_names_operator(
     assert after > before
 
 
+def test_attestation_passes_over_attempts_cancelled_before_any_agent_claimed_them(legacy_writer):
+    """A queued attempt cancelled before a claim ran nothing; it has no ending to attest."""
+    ctx, attempt, source, task = legacy_writer
+    with ctx.engine.begin() as conn:
+        run = start_run(conn, source)
+        summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
+        never = transitions.queue_attempt(conn, summary, SYSTEM_ACTOR)
+        transitions.cancel_attempt(conn, never, SYSTEM_ACTOR, error_message="cancelled in queue")
+    result = invoke(
+        ctx,
+        ActionName.RECONCILE,
+        ReconcileInput(
+            pipeline_code="SOURCE", attest_ended=True, reason="Deleted pod ending attested by owner"
+        ),
+    )
+    assert "1 ending evidence" in result.message
+    with ctx.engine.connect() as conn:
+        attested = conn.execute(
+            text("SELECT DISTINCT ATTEMPT_ID AS id FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS")
+        ).scalars()
+        assert set(attested) == {attempt}
+
+
 @pytest.mark.parametrize("condition", ["lease", "query", "instance", "unverified"])
 def test_attestation_refuses_unverified_endings_without_writes(
     legacy_writer, monkeypatch, condition

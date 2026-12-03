@@ -9,7 +9,7 @@ from sqlalchemy.engine import Connection
 
 from etl_craft.core.agent_resources import AgentResources, capacity
 from etl_craft.core.enums import CapacitySource, SlotKind
-from etl_craft.core.resources import MIB
+from etl_craft.core.resources import MIB, Allocation
 from etl_craft.engine.queries import statement
 from etl_craft.services.operations.serialization import from_json
 
@@ -24,6 +24,22 @@ class AgentUsage:
     cpu_used: float
     memory_used_mb: int
     used: int
+
+
+def _shared(other: Allocation, own: Allocation) -> tuple[bool, bool]:
+    """Whether ``other``'s CPU and memory reservations come out of ``own``'s cgroup limits.
+
+    Cgroup paths and limit files name the same cgroup only within one cgroup namespace:
+    containers on one node each see their own cgroup as ``/``.
+    """
+    if other.namespace != own.namespace:
+        return False, False
+    first, second = PurePosixPath(other.scope), PurePosixPath(own.scope)
+    overlaps = first.is_relative_to(second) or second.is_relative_to(first)
+    return (
+        overlaps or other.cpus.source == own.cpus.source,
+        overlaps or other.memory.source == own.memory.source,
+    )
 
 
 def available(
@@ -62,15 +78,9 @@ def available(
         cpu, memory = float(row.cpu_used), int(row.memory_used_mb) * MIB
         host_cpu += cpu
         host_memory += memory
-        first, second = (
-            PurePosixPath(report.allocation.scope),
-            PurePosixPath(resources.allocation.scope),
-        )
-        overlaps = first.is_relative_to(second) or second.is_relative_to(first)
-        if overlaps or report.allocation.cpus.source == resources.allocation.cpus.source:
-            scope_cpu += cpu
-        if overlaps or report.allocation.memory.source == resources.allocation.memory.source:
-            scope_memory += memory
+        shares_cpu, shares_memory = _shared(report.allocation, resources.allocation)
+        scope_cpu += cpu if shares_cpu else 0
+        scope_memory += memory if shares_memory else 0
         if row.agent_id == agent_id:
             used[SlotKind(row.slot_kind)] += int(row.used)
     sizing, allocation = resources.sizing, resources.allocation

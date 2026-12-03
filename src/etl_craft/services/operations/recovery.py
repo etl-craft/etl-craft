@@ -18,6 +18,7 @@ from etl_craft.engine.repository.dependencies import (
 from etl_craft.engine.repository.tasks import resolve_task_id
 from etl_craft.engine.run_definitions import for_admission
 from etl_craft.engine.transition_guards import reopen_status
+from etl_craft.execution.interventions import engine_skipped, reset_skipped
 from etl_craft.execution.recovery_preview import RecoveryPreview, plan_tasks
 from etl_craft.execution.run_start import load_pipeline
 from etl_craft.services.operations.context import OperationContext
@@ -153,6 +154,10 @@ def preview_recovery(
         reopen_status(conn, run_id, None)
     _, graph, codes = load_pipeline(conn, pipeline_id, run_id=run_id)
     state = runlog.fetch_run_state(conn, run_id, graph.task_ids)
+    if task_id is None:
+        # Recovery resets these, so the resumed run decides them again.
+        for row in engine_skipped(conn, run_id)[0]:
+            state.pop(row.task_id, None)
     return plan_tasks(graph, codes, state, scope_only=task_id)
 
 
@@ -164,13 +169,17 @@ def prepare_recovery(
     control_id: int,
 ) -> None:
     """Commit the new context or reopen the old one with its control in one transaction."""
-    if request.action == ControlAction.RECOVER:
-        if selected.status != RunStatus.IN_PROGRESS:
-            transitions.reopen_run(conn, selected.pipeline_run_id, ctx.actor, reason=request.reason)
-        return
     row = conn.execute(
         statement(conn, "transition_row_run"), {"row_id": selected.pipeline_run_id}
     ).one()
+    if request.action == ControlAction.RECOVER:
+        if selected.status != RunStatus.IN_PROGRESS:
+            transitions.reopen_run(conn, selected.pipeline_run_id, ctx.actor, reason=request.reason)
+            # A task skipped because a failed task gave it no data runs once that task succeeds.
+            reset_skipped(
+                conn, row.pipeline_id, selected.pipeline_run_id, request.reason, ctx.actor.name
+            )
+        return
     scope = restart_selection(
         conn,
         selected,

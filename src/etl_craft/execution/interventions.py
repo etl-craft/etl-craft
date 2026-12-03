@@ -143,7 +143,7 @@ def mark_task(
         if run_status in FINISHED_RUN_STATUSES:
             _reopen(conn, pipeline_id, pipeline_code, run_id, run_status, reason, who)
             message += f"; the run was {run_status} and is IN-PROGRESS again"
-        reset, kept = _reset_skipped(conn, pipeline_id, run_id, reason, who)
+        reset, kept = reset_skipped(conn, pipeline_id, run_id, reason, who)
         if reset:
             message += f"; reset to run again: {', '.join(reset)}"
         if kept:
@@ -517,10 +517,32 @@ def reset_engine_skipped(
     because a downstream consumed them.
     """
     with engine.begin() as conn:
-        return _reset_skipped(conn, pipeline_id, run_id, reason, current_actor().name, only=only)
+        return reset_skipped(conn, pipeline_id, run_id, reason, current_actor().name, only=only)
 
 
-def _reset_skipped(
+def engine_skipped(
+    conn: Connection, run_id: int, *, only: Collection[int] | None = None
+) -> tuple[list[record.TaskRow], list[str]]:
+    """List the tasks the engine skipped without running, and a line per one kept as it is.
+
+    A skipped row that another pipeline's run consumed, through an ``ALWAYS`` dependency, is
+    part of that run's history, so it is kept. ``only`` limits the search to those task ids.
+    """
+    rows = []
+    kept = []
+    for row in record.fetch_task_rows(conn, run_id):
+        if row.status != RunStatus.SKIPPED or row.marked or row.has_rule_runs or row.has_attempts:
+            continue
+        if only is not None and row.task_id not in only:
+            continue
+        if row.consumed_by is not None:
+            kept.append(f"{row.task_code} (consumed by {row.consumed_by})")
+            continue
+        rows.append(row)
+    return rows, kept
+
+
+def reset_skipped(
     conn: Connection,
     pipeline_id: int,
     run_id: int,
@@ -531,20 +553,10 @@ def _reset_skipped(
 ) -> tuple[list[str], list[str]]:
     """Reset the tasks the engine skipped without running, so the resumed run decides again.
 
-    A skipped row that another pipeline's run consumed, through an ``ALWAYS`` dependency, is
-    part of that run's history, so it is kept as it is. Return the tasks reset, and a line per
-    task kept.
+    Return the tasks reset, and a line per task kept (see ``engine_skipped``).
     """
-    reset = []
-    kept = []
-    for row in record.fetch_task_rows(conn, run_id):
-        if row.status != RunStatus.SKIPPED or row.marked or row.has_rule_runs or row.has_attempts:
-            continue
-        if only is not None and row.task_id not in only:
-            continue
-        if row.consumed_by is not None:
-            kept.append(f"{row.task_code} (consumed by {row.consumed_by})")
-            continue
+    rows, kept = engine_skipped(conn, run_id, only=only)
+    for row in rows:
         record.record_intervention(
             conn,
             pipeline_id=pipeline_id,
@@ -557,8 +569,7 @@ def _reset_skipped(
             requested_by=who,
         )
         transitions.delete_skipped_task_run(conn, row.task_run_id)
-        reset.append(row.task_code)
-    return reset, kept
+    return [row.task_code for row in rows], kept
 
 
 @dataclass(frozen=True)

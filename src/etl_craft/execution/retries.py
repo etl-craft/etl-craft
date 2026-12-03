@@ -137,10 +137,11 @@ def refresh_retries(
                     if not pipeline_fail_options(params)[0]:
                         exhausted.add(row.task_id)
                     continue
-                if not row.retryable or row.attempt_number > policy.retries:
+                # Retries bound automatic attempts since the run last started or was recovered.
+                if not row.retryable or row.tries > policy.retries:
                     exhausted.add(row.task_id)
                     continue
-                due = datetime.now(UTC) + timedelta(seconds=policy.delay(row.attempt_number))
+                due = datetime.now(UTC) + timedelta(seconds=policy.delay(row.tries))
                 context = conn.execute(
                     statement(conn, "control_run_context"), {"run_id": pipeline_run_id}
                 ).one()

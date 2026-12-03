@@ -106,6 +106,9 @@ class TrinoIcebergWarehouse(WarehouseDialect):
             return replace(failure, kind=FailureClass.PERMANENT)
         if type(error).__name__ in {"Http502Error", "Http503Error", "Http504Error"}:
             return replace(failure, kind=FailureClass.TRANSIENT)
+        # The coordinator abandoned the query after its client stopped polling for a while.
+        if type(error).__name__ == "HttpError" and "Query not found" in str(error):
+            return replace(failure, kind=FailureClass.TRANSIENT)
         if getattr(error, "error_name", None) in {
             "EXCEEDED_TIME_LIMIT",
             "SERVER_STARTING_UP",

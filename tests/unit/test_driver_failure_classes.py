@@ -197,6 +197,12 @@ def test_postgres_specific_states_precede_broad_driver_types(state, kind):
         (trino.TrinoAuthError("refused"), FailureClass.PERMANENT),
         (trino.Http503Error("unavailable"), FailureClass.TRANSIENT),
         (trino.TrinoConnectionError("network"), FailureClass.TRANSIENT),
+        # The coordinator dropped a query whose client stopped polling; running it again works.
+        (
+            trino.HttpError("error 404: b'Error 404 Not Found: Query not found'"),
+            FailureClass.TRANSIENT,
+        ),
+        (trino.HttpError("error 404: b'Error 404 Not Found: /v1/other'"), FailureClass.UNKNOWN),
     ],
 )
 def test_trino_auth_and_transport_errors(error, kind):
