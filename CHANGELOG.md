@@ -6,6 +6,26 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- The browser never stalls on a long list: a table draws at most 200 rows and offers more, and a
+  row's action asks whether it is available when it is reached (pointer, focus or open), not
+  when it is drawn. The Tokens page sent one request per token and froze the browser.
+- Tokens: task-attempt credentials are hidden unless asked for, a token past its expiry reads
+  Expired, and an attempt's credentials are revoked once its process has ended.
+  `etl-craft token create --token-stdin` registers a token etl-craft issued before, for an Engine
+  DB rebuilt under a secret store that keeps it.
+- Projects are listed as one sortable table, failing first, with each project's last failure.
+  Administration sections are a grouped list instead of a tab bar that ran off the page.
+- The run grid fills its pane as it is widened ("Fit the width" in Options, the default); a
+  fan-out task opens into its work items, and an item a run did not use shows Not used; a task
+  whose attempt waits for an agent shows Queued, not Running.
+- An attempt log is a table of line, time, level, source and message, with a Source filter. Agent
+  log lines carry their level and time, so the Level filter works on them; the closing line lists
+  only the counts the task recorded instead of printing `None`.
+- A task chosen in a run's task list opens its task run, and a failed try's failure is a tab of
+  its own: no panel opens inside another.
+- `OVERLAP_POLICY=SKIP`: a schedule tick due while the pipeline's run is still active starts
+  nothing and leaves no run row; the new `AUD_SCHEDULE_CURSORS` table remembers it so it is not
+  started late.
 - `run --rerun` (with or without `--with-downstream`) prepares the rerun and returns: it reopens
   the run, records a `RERUN` request per task and resets what the engine skipped after the task,
   in one transaction. The controller runs the tasks, as it does a started run; on a host without

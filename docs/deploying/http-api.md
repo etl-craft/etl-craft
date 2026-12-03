@@ -63,6 +63,18 @@ boundary until that rollout.
 A token has no role of its own; join `CFG_API_TOKENS.ACCOUNT_ID` to `CFG_ACCOUNTS` to read the
 current role.
 
+A rebuilt Engine DB knows none of the tokens issued before it, since only their SHA-256 is
+stored. To keep a token a secret store or a CI system already holds, register it again instead
+of issuing a new one:
+
+```sh
+etl-craft token create --name ci-deploy --role developer --token-stdin < deploy-token
+```
+
+The value must be a token etl-craft issued (43 or more URL-safe characters); a chosen password
+is refused, as is a value already registered. It is never printed back, logged or recorded in
+the audit trail.
+
 Except for sign-in, `/health` and `/metrics`, every resource endpoint requires `Authorization: Bearer <token>`.
 `viewer` can read, `operator` can also trigger, cancel, pause, resume, mark, rerun and backfill,
 `developer` includes operator access, and `admin` can also create, list and revoke tokens

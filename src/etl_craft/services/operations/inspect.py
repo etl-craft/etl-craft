@@ -10,7 +10,7 @@ from sqlalchemy import Boolean, bindparam
 from sqlalchemy.engine import Connection
 
 from etl_craft.core.conditions import edge_kind, is_plain, pipeline_edge_kind
-from etl_craft.core.enums import ActionName, ApiRole, EdgeKind, RunStatus
+from etl_craft.core.enums import ActionName, ApiRole, AttemptStatus, EdgeKind, RunStatus
 from etl_craft.core.errors import ConfigurationError, ResourceNotFoundError
 from etl_craft.core.graph import TaskNode, build_graph
 from etl_craft.core.restart import restart_note
@@ -351,17 +351,21 @@ def _history_runs(
 def _history_cells(conn: Connection, run_ids: set[int]) -> tuple[GridCell, ...]:
     if not run_ids:
         return ()
-    from etl_craft.engine.items import summaries
+    from etl_craft.engine.items import item_states, summaries
 
     query = statement(conn, "history_cells").bindparams(bindparam("run_ids", expanding=True))
     rows = conn.execute(query, {"run_ids": sorted(run_ids)}).all()
     items = summaries(conn, [row.task_run_id for row in rows])
+    states = item_states(conn, [run for run, progress in items.items() if progress.total])
     return tuple(
         GridCell(
             row.task_code,
             row.task_run_id,
             row.pipeline_run_id,
-            RunStatus(row.status),
+            # A task whose latest attempt waits for an agent is queued, not running.
+            RunStatus.QUEUED
+            if row.status == RunStatus.IN_PROGRESS and row.attempt_status == AttemptStatus.QUEUED
+            else RunStatus(row.status),
             row.attempt_count,
             row.attempt_id,
             timestamp(row.start_date),
@@ -369,6 +373,7 @@ def _history_cells(conn: Connection, run_ids: set[int]) -> tuple[GridCell, ...]:
             row.task_run_label,
             items[row.task_run_id].total if row.task_run_id in items else 0,
             items[row.task_run_id].failed if row.task_run_id in items else 0,
+            states.get(row.task_run_id, {}),
         )
         for row in rows
     )

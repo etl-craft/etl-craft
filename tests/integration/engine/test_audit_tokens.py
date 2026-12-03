@@ -147,3 +147,33 @@ def test_token_telemetry_never_takes_a_request_connection(engine_db, monkeypatch
         assert done.wait(5)
     finally:
         request_engine.dispose()
+
+
+def test_a_token_held_elsewhere_is_registered_again_without_being_recorded(engine_db):
+    """A rebuilt Engine DB registers the deploy token a secret store still holds."""
+    from secrets import token_urlsafe
+
+    ctx = OperationContext(engine_db.engine, engine_db.config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
+    held = token_urlsafe(32)
+    registered = invoke(
+        ctx,
+        ActionName.TOKEN_CREATE,
+        tokens.TokenCreate(name="ci-deploy", role=ApiRole.DEVELOPER, token=held),
+    )
+    assert registered.token == held
+    assert tokens.authenticate(ctx, held).name == "ci-deploy"
+    with engine_db.engine.connect() as conn:
+        audited = " ".join(
+            str(value)
+            for value in conn.execute(text("SELECT ARGUMENTS AS a FROM AUD_ACTIONS")).scalars()
+        )
+    assert held not in audited
+    with pytest.raises(UsageError, match="already registered"):
+        invoke(
+            ctx,
+            ActionName.TOKEN_CREATE,
+            tokens.TokenCreate(name="ci-deploy", role=ApiRole.DEVELOPER, token=held),
+        )
+    with pytest.raises(UsageError, match="43 or more URL-safe characters"):
+        tokens.TokenCreate(name="ci-deploy", role=ApiRole.DEVELOPER, token="chosen-password")
+    assert "token=" not in repr(tokens.TokenCreate(name="x", role=ApiRole.VIEWER, token=held))

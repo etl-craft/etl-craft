@@ -1,5 +1,6 @@
 """Real stored runs and logs in the run and pipeline task panels across themes."""
 
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -193,7 +194,10 @@ def test_task_triage_and_run_statistics(triage, scheme, width):
             # The metrics strip wraps instead of scrolling; the page never scrolls sideways.
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             failure = panel.get_by_role("region", name="Failure summary")
+            # A failed try's failure is a tab of its own, present only when the try failed.
+            failure_tab = panel.get_by_role("tab", name=re.compile(r"Try \d+ failure"))
             if task in {"LOAD", "EXPIRED"}:
+                failure_tab.click()
                 expect(failure.get_by_role("row").filter(has_text="Native code")).to_contain_text(
                     "23505"
                 )
@@ -202,9 +206,9 @@ def test_task_triage_and_run_statistics(triage, scheme, width):
                 else:
                     link = failure.get_by_role("button", name="Go to line 3 for last error")
                     expect(link).to_be_visible()
-                    expect(panel.locator("pre[aria-label='Attempt log']")).to_be_visible()
+                panel.get_by_role("tab", name="Logs").click()
             else:
-                expect(failure).to_have_count(0)
+                expect(failure_tab).to_have_count(0)
             if task == "PYTHON_JOB":
                 expect(panel.get_by_text("Read", exact=True)).to_have_count(0)
             if task == "COMPACT":
@@ -216,7 +220,7 @@ def test_task_triage_and_run_statistics(triage, scheme, width):
                 expired = panel.locator("p").filter(has_text="Attempt 1 log expired on")
                 expect(expired).to_be_visible()
             else:
-                expect(panel.locator("pre[aria-label='Attempt log']")).to_be_visible()
+                expect(panel.get_by_role("region", name="Attempt log")).to_be_visible()
             if width == 390:
                 panel.evaluate("(node) => node.scrollIntoView({block: 'start'})")
             shoot(page, f"task-{task.lower()}-{scheme}-{width}")
@@ -227,14 +231,19 @@ def test_task_triage_and_run_statistics(triage, scheme, width):
                 metrics.get_by_role("button", name="Reject breakdown for 10 rows").click()
                 expect(page.get_by_role("table", name="Rejected rows by reason")).to_be_visible()
                 page.get_by_role("dialog").get_by_role("button", name="Close").click()
+                failure_tab.click()
                 link.click()
-                expect(panel.locator("pre[aria-label='Attempt log']")).to_be_focused()
+                expect(panel.get_by_role("region", name="Attempt log")).to_be_focused()
                 expect(
-                    panel.locator("pre").get_by_text("merge aborted", exact=False)
+                    panel.get_by_role("region", name="Attempt log").get_by_text(
+                        "merge aborted", exact=False
+                    )
                 ).to_be_visible()
         page.goto(url + f"/ui/projects/default/pipelines/TRIAGE?run={run}&task=LOAD")
         pipeline_task = page.get_by_role("region", name="Task LOAD", exact=True)
-        expect(pipeline_task.get_by_role("region", name="Failure summary")).to_be_visible()
+        expect(
+            pipeline_task.get_by_role("tab", name=re.compile(r"Try \d+ failure"))
+        ).to_be_visible()
         expect(pipeline_task.get_by_role("tab", name="Logs")).to_have_attribute(
             "aria-selected", "true"
         )

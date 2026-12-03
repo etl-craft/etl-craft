@@ -1,6 +1,6 @@
 import { createColumnHelper } from "@tanstack/react-table";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { columnsOf, DataTable, saveWrap } from "@/components/data-table";
 
 interface Row {
@@ -89,4 +89,21 @@ describe("the shared table", () => {
 it("forwards the caller's next step when a table is empty", () => {
   render(<DataTable label="Things" data={[]} columns={columnsOf<Row>([{ id: "name", header: "Name", value: (row) => row.name }])} empty="No things yet." nextStep="Add a thing in Administration." />);
   expect(screen.getByRole("status")).toHaveTextContent("Add a thing in Administration.");
+});
+
+describe("a long list", () => {
+  type Item = { id: number };
+  const items = Array.from({ length: 1000 }, (_, index) => ({ id: index + 1 }));
+  const itemColumns = columnsOf<Item>([{ id: "id", header: "Id", value: (row) => row.id }]);
+
+  it("draws at most 200 rows at a time, offers more, and always draws the row a link points to", () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<DataTable label="Items" data={items} columns={itemColumns} highlight={(row) => row.id === 900} />);
+    const body = () => screen.getAllByRole("row").slice(1);
+    expect(body()).toHaveLength(201);
+    expect(screen.getByRole("cell", { name: "900" })).toBeInTheDocument();
+    expect(screen.getByText("200 of 1,000 shown")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show 200 more" }));
+    expect(body()).toHaveLength(401);
+  });
 });

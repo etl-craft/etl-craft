@@ -695,6 +695,13 @@ WHERE PENDING_TASK_RUN_ID IS NOT NULL;
 CREATE INDEX ix_offset_clock ON AUD_TASK_OFFSET_TRACKER (LAST_UPDATED_TIMESTAMP);
 CREATE INDEX ix_offset_pending_clock ON AUD_TASK_OFFSET_TRACKER (PENDING_UPPER_BOUND);
 
+-- The last schedule tick a pipeline skipped because its run was still active: no run row is kept.
+CREATE TABLE AUD_SCHEDULE_CURSORS (
+    PIPELINE_ID   BIGINT PRIMARY KEY REFERENCES CFG_PIPELINES(PIPELINE_ID),
+    LAST_TICK_KEY VARCHAR NOT NULL,
+    UPDATED_AT    TIMESTAMP NOT NULL
+);
+
 -- Column lineage traced from each SQL task's SELECT, stored by a hash of what it depends on.
 CREATE TABLE AUD_COLUMN_LINEAGE (
     COLUMN_LINEAGE_ID   INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3250,6 +3257,33 @@ BEGIN
     SELECT CASE
         WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
             'AUD_BUSINESS_RULES_RESULTS is written only by etl-craft; use etl-craft mark, cancel or run, or a project migration (etl-craft migrate)'
+            ) END;
+END;
+
+CREATE TRIGGER trg_actor_guard_aud_schedule_cursors_insert
+BEFORE INSERT ON AUD_SCHEDULE_CURSORS
+BEGIN
+    SELECT CASE
+        WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
+            'AUD_SCHEDULE_CURSORS is written only by etl-craft; its controller records the schedule ticks it skips'
+            ) END;
+END;
+
+CREATE TRIGGER trg_actor_guard_aud_schedule_cursors_update
+BEFORE UPDATE ON AUD_SCHEDULE_CURSORS
+BEGIN
+    SELECT CASE
+        WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
+            'AUD_SCHEDULE_CURSORS is written only by etl-craft; its controller records the schedule ticks it skips'
+            ) END;
+END;
+
+CREATE TRIGGER trg_actor_guard_aud_schedule_cursors_delete
+BEFORE DELETE ON AUD_SCHEDULE_CURSORS
+BEGIN
+    SELECT CASE
+        WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
+            'AUD_SCHEDULE_CURSORS is written only by etl-craft; its controller records the schedule ticks it skips'
             ) END;
 END;
 

@@ -296,7 +296,8 @@ make services-up          # local PostgreSQL, MinIO, Iceberg REST, Trino, Mailpi
 
 - **Tests:** locally, run the tests for the code the change touches. CI runs the complete
   suite once on Linux 3.11, plus unit tests and SQLite transitions on every other supported
-  Python/Linux combination and the newest Python on macOS, and the installed-wheel demos
+  Python/Linux combination and the newest Python on macOS (skipped when GitHub has no macOS
+  runner for it), and the installed-wheel demos
   on every pull request, in under ten minutes, and is the authority for them. `make test` and `make check` run in parallel;
   service suites default to four workers.
   The release gate retains every Python × OS combination. CI always runs the complete suite

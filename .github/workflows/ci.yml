@@ -314,7 +314,23 @@ jobs:
     if: always()
     needs: [prepare, static, ui, test, service, e2e, package, browser]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - name: Ask whether the macOS job was given a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          unplaced=$(gh api --paginate "$jobs" --jq '.jobs[]
+            | select(.name | endswith("macos-latest)"))
+            | select(.conclusion == "cancelled" and ((.runner_name // "") == ""))
+            | .name')
+          if [ -n "$unplaced" ]; then
+            echo "ETL_CRAFT_MACOS_RUNNER=unavailable" >> "$GITHUB_ENV"
+            echo "::notice::macOS was skipped: GitHub gave its job no runner"
+          fi
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:

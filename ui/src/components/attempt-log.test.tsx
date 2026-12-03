@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AttemptLog } from "@/components/attempt-details";
 import type { AttemptError, LogEvent, LogEventsView } from "@/lib/types";
@@ -55,11 +55,14 @@ describe("AttemptLog", () => {
     show();
     const log = await screen.findByLabelText("Attempt log");
     expect(calls[0]).toMatchObject({ window: "TAIL" });
-    expect(log.className).toContain("whitespace-pre-wrap");
+    // The log is a table of events: each message in its cell, wrapping until told not to.
+    const message = () => within(log).getByText(/^failed/);
+    expect(message().closest("td")!.className).toContain("whitespace-pre-wrap");
     fireEvent.click(screen.getByLabelText("Wrap lines"));
-    expect(log.className).not.toContain("whitespace-pre-wrap");
+    expect(message().closest("td")!.className).not.toContain("whitespace-pre-wrap");
     expect(screen.getByText("Showing lines 5–7")).toBeInTheDocument();
-    expect(screen.getByText("failed").closest("[data-offset]")).toHaveClass("text-bad");
+    expect(message().closest("td")).toHaveClass("text-bad");
+    expect(within(log).getByText("Error")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Load earlier" }));
     await waitFor(() => expect(screen.getByText("Showing lines 1–7")).toBeInTheDocument());
     expect(calls.at(-1)).toMatchObject({ window: "BEFORE", offset: 500, line: 5 });
@@ -124,5 +127,15 @@ describe("AttemptLog", () => {
     await screen.findByText("1+ matching events");
     expect(calls.at(-1)).toMatchObject({ window: "AFTER", find: "line 12" });
     expect(screen.getByRole("button", { name: "Load more" })).toBeInTheDocument();
+  });
+});
+
+describe("log columns", () => {
+  it("shows a line's message without the time, level and logger the other columns hold", async () => {
+    const { messageOf, shortSource } = await import("@/components/attempt-details");
+    expect(messageOf("2026-12-03T05:19:04.245Z INFO etl_craft.agent.loop: attempt claimed", "etl_craft.agent.loop")).toBe("attempt claimed");
+    expect(messageOf("2026-12-03 05:19:04,245 INFO etl_craft.handlers.task_log [task_run_id=1 pipeline=P]: task succeeded", "etl_craft.handlers.task_log")).toBe("task succeeded");
+    expect(messageOf("printed by the script", null)).toBe("printed by the script");
+    expect(shortSource("etl_craft.handlers.business_rules")).toBe("business_rules");
   });
 });

@@ -33,8 +33,11 @@ PAGE_TEXT_BYTES = 512 * 1024
 LINE_BYTES = 16 * 1024
 EVENT_LINES = 400
 
+# A text line starts with its time, local ("2026-12-03 05:19:04,245") or UTC as an agent writes it
+# ("2026-12-03T05:19:04.245Z"), then its level and its logger.
 _TEXT = re.compile(
-    rb"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} (DEBUG|INFO|WARNING|ERROR|CRITICAL) ([^\s\[:]+)"
+    rb"(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d[,.]\d{3}Z?) "
+    rb"(DEBUG|INFO|WARNING|ERROR|CRITICAL) ([^\s\[:]+)"
 )
 _TIMED = re.compile(rb"\(\d+(?:\.\d+)?s\)\s*$")
 _TRACEBACK = b"Traceback ("
@@ -331,8 +334,8 @@ def _continues(content: bytes, *, traceback: bool) -> bool:
 
 def _header(content: bytes) -> tuple[LogSeverity, str | None, str | None] | None:
     if match := _TEXT.match(content):
-        logger = match[2].decode(errors="replace")
-        return _SEVERITY[match[1].decode()], content[:23].decode(), logger
+        logger = match[3].decode(errors="replace")
+        return _SEVERITY[match[2].decode()], match[1].decode(), logger
     if not content.startswith(b"{"):
         return None
     try:

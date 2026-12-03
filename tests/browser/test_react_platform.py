@@ -148,7 +148,9 @@ def test_administrators_manage_accounts_and_tokens_through_confirmations(scene):
         expect(page.get_by_role("status").filter(has_text="Account added.")).to_be_visible()
         expect(page.get_by_role("table", name="Accounts").get_by_text("bob")).to_be_visible()
         shoot(page, "admin-accounts")
-        page.get_by_role("tab", name="Tokens").click()
+        page.get_by_role("navigation", name="Administration sections").get_by_role(
+            "link", name="Tokens", exact=True
+        ).click()
         page.get_by_role("button", name="Create token").click()
         dialog = page.get_by_role("dialog")
         dialog.get_by_label("Name").fill("ci")
@@ -156,7 +158,9 @@ def test_administrators_manage_accounts_and_tokens_through_confirmations(scene):
         expect(page.get_by_text("This token is shown once")).to_be_visible()
         tokens = page.get_by_role("table", name="API tokens")
         expect(tokens.get_by_text("ci", exact=True)).to_be_visible()
-        page.get_by_role("tab", name="Projects").click()
+        page.get_by_role("navigation", name="Administration sections").get_by_role(
+            "link", name="Projects", exact=True
+        ).click()
         expect(page.get_by_role("button", name="Add project")).to_be_enabled()
         expect(
             page.get_by_role("table", name="Projects").get_by_text("default", exact=True).first
@@ -177,7 +181,9 @@ def test_a_viewer_sees_why_administration_actions_are_unavailable(scene):
         add = page.get_by_role("button", name="Add account")
         expect(add).to_be_disabled()
         expect(add).to_have_accessible_description(re.compile("admin role is required"))
-        page.get_by_role("tab", name="Projects").click()
+        page.get_by_role("navigation", name="Administration sections").get_by_role(
+            "link", name="Projects", exact=True
+        ).click()
         add_project = page.get_by_role("button", name="Add project")
         expect(add_project).to_be_disabled()
         expect(add_project).to_have_accessible_description(re.compile("admin role is required"))
@@ -252,7 +258,9 @@ def test_platform_forms_keep_actions_visible_for_each_role(scene, role):
             ),
             ("Announcements", (("Post announcement", ActionName.ANNOUNCE_ADD),)),
         ):
-            page.get_by_role("tab", name=tab, exact=True).click()
+            page.get_by_role("navigation", name="Administration sections").get_by_role(
+                "link", name=tab, exact=True
+            ).click()
             for label, action in labels:
                 required = ACTIONS[action].role
                 enabled = has_role(role, required)

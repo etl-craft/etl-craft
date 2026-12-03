@@ -34,8 +34,13 @@ SELECT p.PROJECT_ID AS project_id, p.PIPELINE_ID AS pipeline_id, p.PIPELINE_CODE
            CASE
            WHEN :reparse_required THEN old.NON_BUSINESS_DAY
            ELSE p.NON_BUSINESS_DAY END AS non_business_day,
-       (SELECT MAX(r.RUN_KEY) FROM AUD_PIPELINES_RUN_LOG r
-        WHERE r.PIPELINE_ID=p.PIPELINE_ID AND r.TRIGGER_KIND='SCHEDULE') AS last_run_key,
+       (SELECT MAX(tick.run_key) FROM (
+            SELECT MAX(r.RUN_KEY) AS run_key FROM AUD_PIPELINES_RUN_LOG r
+            WHERE r.PIPELINE_ID=p.PIPELINE_ID AND r.TRIGGER_KIND='SCHEDULE'
+            UNION ALL
+            SELECT c.LAST_TICK_KEY AS run_key FROM AUD_SCHEDULE_CURSORS c
+            WHERE c.PIPELINE_ID=p.PIPELINE_ID
+        ) tick) AS last_run_key,
        EXISTS (SELECT 1 FROM AUD_PIPELINES_RUN_LOG a WHERE a.PIPELINE_ID=p.PIPELINE_ID
                AND a.EXCLUSIVE_RUN='Y' AND a.STATUS IN ('QUEUED','IN-PROGRESS')) AS pending,
        project.PROJECT_CODE AS project_code, project.ENVIRONMENT_TYPE AS environment_type,

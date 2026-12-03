@@ -222,7 +222,14 @@ def observe_exit(
     reason: str = "owning supervisor observed process exit",
     checks: tuple[str, ...] = ("process_exit",),
 ) -> None:
-    """Record physical process exit only after the owning supervisor observed it."""
+    """Record physical process exit only after the owning supervisor observed it.
+
+    The attempt's own credentials are revoked with it: an ended process uses them no more.
+    """
+    conn.execute(
+        statement(conn, "attempt_token_revoke"),
+        {"attempt_id": attempt_id, "now": datetime.now(UTC)},
+    )
     kinds = [ControlAcknowledgement.PROCESS]
     if queries_ended:
         kinds.append(ControlAcknowledgement.QUERIES)

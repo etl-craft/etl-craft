@@ -93,8 +93,9 @@ With `CATCHUP = 'N'` (default), only the latest due tick is queued. With `CATCHU
 `SKIPPED`, with reason `missed while no controller was running`. Each tick commits separately,
 so long catch-up histories release the database writer lock between records.
 
-`OVERLAP_POLICY = 'SKIP'` (default) records a due tick `SKIPPED` with reason
-`previous run still active` when the pipeline already has queued or active work. `QUEUE`
+`OVERLAP_POLICY = 'SKIP'` (default) starts nothing for a due tick while the pipeline already
+has queued or active work: no run is recorded, and the controller remembers the tick in
+`AUD_SCHEDULE_CURSORS` so the schedule moves past it (its log says the tick was skipped). `QUEUE`
 preserves the tick for later admission. Only one run per pipeline can be `IN-PROGRESS`.
 You can inspect or cancel a queued run by its exact `--run-id` or `--run-key`.
 These columns govern the controller's catch-up.

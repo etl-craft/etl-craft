@@ -2,6 +2,8 @@ import { words } from "@/lib/labels";
 import { createColumnHelper } from "@tanstack/react-table";
 import { When } from "@/components/when";
 import * as React from "react";
+import { useSearchParams } from "react-router-dom";
+import { useStickyFilters } from "@/hooks";
 import { EmptyState, Notice } from "@/components/common";
 import { ActionButton } from "@/components/action-button";
 import { DataTable } from "@/components/data-table";
@@ -13,9 +15,21 @@ import type { TokenRow } from "@/lib/types";
 import { done, ListState, ROLES, useAdminList } from "./shared";
 
 const columns = createColumnHelper<TokenRow>();
+const FILTERS = ["attempts"] as const;
+
+/** A token's state: revoked, past its expiry, or usable. */
+export const tokenState = (token: TokenRow, now = Date.now()) =>
+  token.revoked_at ? "REVOKED" : token.expires_at && Date.parse(token.expires_at) <= now ? "EXPIRED" : "ACTIVE";
 
 export function TokensTab() {
   const list = useAdminList<{ tokens: TokenRow[] }>("/api/v1/tokens");
+  useStickyFilters("admin.tokens", FILTERS);
+  const [params, setParams] = useSearchParams();
+  // Task-attempt credentials are issued per attempt by the engine; people manage the rest.
+  const withAttempts = params.get("attempts") === "1";
+  const all = list.data?.tokens ?? [];
+  const attemptCount = all.filter((t) => t.token_kind === "ATTEMPT").length;
+  const shown = withAttempts ? all : all.filter((t) => t.token_kind !== "ATTEMPT");
   const [created, setCreated] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
 
@@ -26,7 +40,7 @@ export function TokensTab() {
             columns.display({ id: "created", header: "Created", cell: (c) => <>{<When iso={c.row.original.created_at} empty="" />} <span className="text-muted">by {c.row.original.created_by}</span></> }),
             columns.accessor("expires_at", { header: "Expires", cell: (c) => <When iso={c.getValue()} empty="Never" /> }),
             columns.accessor("last_used_at", { header: "Last used", cell: (c) => <When iso={c.getValue()} empty="Never" /> }),
-            columns.display({ id: "state", header: "State", cell: (c) => <StatusBadge quiet status={c.row.original.revoked_at ? "REVOKED" : "ACTIVE"} /> }),
+            columns.display({ id: "state", header: "State", cell: (c) => <StatusBadge quiet status={tokenState(c.row.original)} /> }),
             columns.display({
               id: "act",
               header: "Actions",
@@ -58,7 +72,7 @@ export function TokensTab() {
       ) : null}
       <Card>
         <CardHeader>
-          <CardTitle>API tokens · {list.data?.tokens.length ?? 0}</CardTitle>
+          <CardTitle>API tokens · {list.isSuccess ? shown.length : "…"}</CardTitle>
           <FormAction<{ token: string }>
             label="Create token"
             title="Create an API token"
@@ -78,10 +92,25 @@ export function TokensTab() {
             ]}
           />
         </CardHeader>
+        {attemptCount ? (
+          <label className="flex items-center gap-2 px-4 pb-2 text-sm text-muted">
+            <input
+              type="checkbox"
+              checked={withAttempts}
+              onChange={(e) => setParams((previous) => {
+                const next = new URLSearchParams(previous);
+                if (e.target.checked) next.set("attempts", "1");
+                else next.delete("attempts");
+                return next;
+              }, { replace: true })}
+            />
+            Show task-attempt credentials ({attemptCount.toLocaleString()})
+          </label>
+        ) : null}
         <DataTable
           find
           label="API tokens"
-          data={list.data?.tokens ?? []}
+          data={shown}
           empty={list.isSuccess ? <EmptyState title="No tokens." nextStep="Create a token for a registered account to authenticate a client." /> : undefined}
           columns={tableColumns0}
         />

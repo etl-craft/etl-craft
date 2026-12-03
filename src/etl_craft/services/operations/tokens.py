@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from threading import BoundedSemaphore, Thread
 from typing import ClassVar
@@ -105,10 +105,20 @@ class TokenCreate(Request):
     role: ApiRole
     expires: str = "365d"
     pool: str | None = None
+    token: str | None = field(default=None, repr=False, metadata={"audit": False})
+    """A token value the caller already holds, registered instead of a new one (an Engine DB
+    rebuilt for a deployment whose secret store keeps the old token). Never audited or shown."""
 
     def __post_init__(self) -> None:
-        """Check the name and the lifetime before any account is created."""
+        """Check the name, the lifetime and any supplied token before an account is created."""
         Actor(self.name, ActorKind.SERVICE)
+        if self.token is not None and re.fullmatch(r"[A-Za-z0-9_-]{43,256}", self.token) is None:
+            raise UsageError(
+                f"token for {self.name!r}: the supplied value has {len(self.token)} character(s) "
+                "or characters outside A-Z, a-z, 0-9, '-' and '_'; expected a token as "
+                "`etl-craft token create` issues one (43 or more URL-safe characters); register a "
+                "token etl-craft generated, never a chosen value"
+            )
         if (self.role == ApiRole.AGENT) != (self.pool is not None):
             raise UsageError(
                 f"--role={self.role}, --pool={self.pool!r}; --pool P is required only for "
@@ -152,6 +162,16 @@ def create_token(ctx: OperationContext, request: TokenCreate) -> CreatedToken:
                 "use its current role or ask "
                 "an administrator to use `etl-craft account set-role`"
             )
+        if (
+            request.token is not None
+            and conn.execute(
+                statement(conn, "api_token_find"), {"digest": sha256_hex(request.token.encode())}
+            ).first()
+        ):
+            raise UsageError(
+                f"token for {name!r}: the supplied value is already registered; it works as it "
+                "is, so register nothing, or revoke it first to register it again"
+            )
         return issue_token(
             conn,
             ctx.actor.name,
@@ -162,6 +182,7 @@ def create_token(ctx: OperationContext, request: TokenCreate) -> CreatedToken:
                 expires_at,
                 pool=request.pool,
             ),
+            token=request.token,
         )
 
 
@@ -306,9 +327,14 @@ def _write_use(ctx: OperationContext, view: TokenView, now: datetime) -> None:
         _USAGE_SLOT.release()
 
 
-def issue_token(conn: Connection, actor: str, grant: TokenGrant) -> CreatedToken:
-    """Issue a credential inside its caller's account-validation transaction."""
-    token = secrets.token_urlsafe(32)
+def issue_token(
+    conn: Connection, actor: str, grant: TokenGrant, *, token: str | None = None
+) -> CreatedToken:
+    """Issue a credential inside its caller's account-validation transaction.
+
+    ``token`` registers a value the caller already holds instead of generating one.
+    """
+    token = token or secrets.token_urlsafe(32)
     digest = sha256_hex(token.encode())
     conn.execute(
         statement(conn, "api_token_create"),

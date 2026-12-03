@@ -6,6 +6,7 @@ import argparse
 
 from etl_craft.cli.commands.common import Command, call, configure_output, request_from
 from etl_craft.cli.output import Output
+from etl_craft.cli.prompts import piped_password
 from etl_craft.core.enums import ActionName, ApiRole
 from etl_craft.core.errors import ExitCode
 from etl_craft.services.operations.requests import NoInput
@@ -25,6 +26,11 @@ def _configure(parser: argparse.ArgumentParser) -> None:
     )
     create.add_argument("--expires", default="365d", help="Lifetime in days (default 365d).")
     create.add_argument("--pool", help="Required pool binding for an agent token.")
+    create.add_argument(
+        "--token-stdin",
+        action="store_true",
+        help="Register the token piped on stdin, one etl-craft issued before, not a new one.",
+    )
     configure_output(create)
     revoke = verbs.add_parser("revoke", help="Revoke a token immediately.")
     revoke.add_argument("--token-id", type=int, required=True)
@@ -34,9 +40,15 @@ def _configure(parser: argparse.ArgumentParser) -> None:
 
 def _run(args: argparse.Namespace, out: Output) -> int:
     if args.token_verb == "create":
-        done = call(args, ActionName.TOKEN_CREATE, request_from(args, TokenCreate))
+        supplied = (
+            piped_password("token create", "--token-stdin", "token") if args.token_stdin else None
+        )
+        done = call(args, ActionName.TOKEN_CREATE, request_from(args, TokenCreate, token=supplied))
         assert isinstance(done, CreatedToken)
-        if args.output_format == "text":
+        if args.output_format == "text" and supplied is not None:
+            # The caller holds the value already; it is not printed again.
+            out.line(f"registered token {done.metadata.token_id} for {done.metadata.name}")
+        elif args.output_format == "text":
             out.line(done.token)
         else:
             out.document(done)

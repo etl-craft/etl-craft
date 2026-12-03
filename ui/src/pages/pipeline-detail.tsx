@@ -84,10 +84,13 @@ export function PipelineDetail() {
   const runsKey = `${code}:${pipeline}`;
   // The grid's filters and run count stay until cleared or sign-out, for this pipeline.
   useStickyFilters(`pipeline.${code}.${pipeline}`, PIPELINE_FILTERS);
-  const wanted = Math.min(200, Math.max(1, Number(params.get("runs")) || DEFAULT_RUNS));
+  // Without a chosen count, the grid shows as many runs as fit its width, never fewer than the default.
+  const explicit = Number(params.get("runs")) || 0;
+  const [fit, setFit] = React.useState(DEFAULT_RUNS);
+  const wanted = explicit ? Math.min(200, Math.max(1, explicit)) : Math.min(100, Math.max(DEFAULT_RUNS, fit));
   const [gridSelection, setGridSelection] = React.useState<{ scope: string; run: number; extra?: number }>();
   const gridExtra = gridSelection?.scope === runsKey && gridSelection?.run === chosen ? gridSelection?.extra : chosen;
-  const list = useRuns(code, pipeline, { run_status: runStates.length ? runStates : undefined }, { limit: Math.min(wanted, 100), selected: gridExtra });
+  const list = useRuns(code, pipeline, { run_status: runStates.length ? runStates : undefined }, { limit: explicit ? Math.min(wanted, 100) : 50, selected: gridExtra });
   const all = list.all;
   const pages = list.runs.data?.pages;
   const readError = list.runs.error;
@@ -155,9 +158,17 @@ export function PipelineDetail() {
     next.set("task", taskCode);
     setParams(next, { replace: true });
   };
+  /** A try is chosen or dropped with the tab it had open: a try's failure tab is its own. */
+  const chooseTry = (value: number | null) => {
+    const next = new URLSearchParams(params);
+    if (value === null) next.delete("try");
+    else next.set("try", String(value));
+    next.delete("instance");
+    setParams(next, { replace: true });
+  };
   /** One level up: the chosen try, then the task, then the run. */
   const up = () => {
-    if (params.has("try") && task) choose("try", null);
+    if (params.has("try") && task) chooseTry(null);
     else if (task && inSelection) select(selected, undefined);
     else clearSelection();
   };
@@ -169,7 +180,7 @@ export function PipelineDetail() {
   const apply = (value: string) => {
     const n = Math.min(200, Math.max(1, Math.round(Number(value)) || DEFAULT_RUNS));
     setGridPage(0);
-    choose("runs", n === DEFAULT_RUNS ? null : String(n));
+    choose("runs", String(n));
   };
   const choose = (key: string, value: string | null) => {
     const next = new URLSearchParams(params);
@@ -339,9 +350,12 @@ export function PipelineDetail() {
                   </DropdownTrigger>
                   <DropdownContent>
                     <DropdownLabel>Runs shown</DropdownLabel>
+                    <DropdownItem onSelect={() => { setGridPage(0); choose("runs", null); }}>
+                      <Check className={cn("size-4", explicit !== 0 && "invisible")} aria-hidden /> Fit the width
+                    </DropdownItem>
                     {RUN_COUNTS.map((count) => (
                       <DropdownItem key={count} onSelect={() => apply(String(count))}>
-                        <Check className={cn("size-4", wanted !== count && "invisible")} aria-hidden /> {count} runs
+                        <Check className={cn("size-4", explicit !== count && "invisible")} aria-hidden /> {count} runs
                       </DropdownItem>
                     ))}
                     <DropdownSeparator />
@@ -377,7 +391,7 @@ export function PipelineDetail() {
               </section>
             ) : view !== "graph" ? (
               readError ? <Notice>{readError.message}</Notice> : list.runs.isPending ? <Loading what="run history" className="p-3" /> :
-              <RunGrid code={code} pipeline={pipeline} kinds={graph.data?.kinds ?? undefined} tasks={taskOrder} runs={gridRuns} cells={cells} extra={outside ? extraRun ?? undefined : undefined} selected={chosen} task={task} onSelect={select} onTask={selectRow} bars={!hideBars} />
+              <RunGrid code={code} pipeline={pipeline} kinds={graph.data?.kinds ?? undefined} tasks={taskOrder} runs={gridRuns} cells={cells} extra={outside ? extraRun ?? undefined : undefined} selected={chosen} task={task} onSelect={select} onTask={selectRow} onFit={setFit} bars={!hideBars} />
             ) : (
               <div className="absolute inset-0 flex flex-col">
               {selectedRun ? (
@@ -416,13 +430,7 @@ export function PipelineDetail() {
                 taskOrder={taskOrder} cells={cells} tab={params.get("instance") ?? ""}
                 tryNumber={params.has("try") ? Number(params.get("try")) : null}
                 onTask={(name) => select(selected, name ?? undefined)}
-                onTab={(next) => choose("instance", next)} onTry={(value) => {
-                  const next = new URLSearchParams(params);
-                  if (value === null) next.delete("try");
-                  else next.set("try", String(value));
-                  next.delete("instance");
-                  setParams(next, { replace: true });
-                }} />
+                onTab={(next) => choose("instance", next)} onTry={chooseTry} />
             ) : tab === "runs" ? (
               <RunsPanel
                 code={code}

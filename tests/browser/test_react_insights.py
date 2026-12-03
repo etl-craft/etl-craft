@@ -263,7 +263,13 @@ def test_home_times_follow_the_account_display_and_timezone(scene, display):
         for name, path in pages.items():
             page.goto(url + path)
             if name == "projects":
-                check_time(page.get_by_role("list").filter(has_text="ORDERS").locator("time").first)
+                check_time(
+                    page.get_by_role("table", name="Projects")
+                    .get_by_role("row")
+                    .filter(has_text="ORDERS")
+                    .locator("time")
+                    .first
+                )
             if name == "grid":
                 # A run column's time is in its hover text, in the account's time zone.
                 header = page.get_by_role("table", name="Run grid").locator("thead a[title]").last

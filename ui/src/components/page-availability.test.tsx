@@ -213,3 +213,23 @@ it("keeps an incomplete confirmation focusable and describes the missing input",
   fireEvent.change(screen.getByLabelText(/Type/), { target: { value: "default" } });
   expect(button).not.toHaveAttribute("aria-disabled", "true");
 });
+
+it("asks a row action's availability only when someone reaches for it", async () => {
+  vi.mocked(getJson).mockImplementation(async path => path.endsWith("/capabilities")
+    ? { actions: [{ endpoint: "/api/v1/tokens/revoke", method: "POST", available: false, reason: "admin role is required" }] }
+    : { tokens: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(["whoami", null], { name: "reader", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+  client.setQueryData(["health"], { projects: [] });
+  const rows = [1, 2, 3].map(id => (
+    <ActionButton key={id} label={`Revoke ${id}`} title="Revoke" effect="Revoke" endpoint="/tokens/revoke" availabilityTarget={{ token_id: id }} askReason={false} body={() => ({ token_id: id })} describe={() => "Done"} />
+  ));
+  render(<QueryClientProvider client={client}><MemoryRouter><ToastProvider>{rows}</ToastProvider></MemoryRouter></QueryClientProvider>);
+  const asked = () => vi.mocked(getJson).mock.calls.filter(([path]) => String(path).endsWith("/capabilities"));
+  expect(screen.getByRole("button", { name: "Revoke 2" })).not.toHaveAttribute("aria-disabled");
+  expect(asked()).toHaveLength(0);
+  fireEvent.pointerEnter(screen.getByRole("button", { name: "Revoke 2" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Revoke 2" })).toHaveAccessibleDescription("admin role is required"));
+  expect(asked()).toHaveLength(1);
+  expect(asked()[0]?.[1]).toEqual({ token_id: 2 });
+});

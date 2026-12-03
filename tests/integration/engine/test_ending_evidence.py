@@ -193,6 +193,32 @@ def test_attestation_passes_over_attempts_cancelled_before_any_agent_claimed_the
         assert set(attested) == {attempt}
 
 
+def test_an_attempts_credential_is_revoked_once_its_process_has_ended(legacy_writer):
+    """A task attempt's token stops working when the attempt's process ending is recorded."""
+    from etl_craft.core.enums import TokenKind
+    from etl_craft.engine import controls
+    from etl_craft.services.operations.tokens import TokenGrant, issue_token
+
+    ctx, attempt, _, _ = legacy_writer
+    with ctx.engine.begin() as conn:
+        account = conn.execute(
+            text("SELECT ACCOUNT_ID AS id FROM CFG_ACCOUNTS WHERE ACCOUNT_NAME='writer-agent'")
+        ).scalar_one()
+        issue_token(
+            conn,
+            "etl-craft",
+            TokenGrant(account, "writer-agent", TokenKind.ATTEMPT, None, attempt_id=attempt),
+        )
+        state = text(
+            "SELECT REVOKED_AT AS revoked, ACTIVE_FLAG AS active FROM CFG_API_TOKENS "
+            "WHERE ATTEMPT_ID=:id"
+        )
+        assert conn.execute(state, {"id": attempt}).one().revoked is None
+        controls.observe_exit(conn, attempt, queries_ended=True)
+        row = conn.execute(state, {"id": attempt}).one()
+        assert row.revoked is not None and row.active == "N"
+
+
 @pytest.mark.parametrize("condition", ["lease", "query", "instance", "unverified"])
 def test_attestation_refuses_unverified_endings_without_writes(
     legacy_writer, monkeypatch, condition

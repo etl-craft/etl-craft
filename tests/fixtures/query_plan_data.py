@@ -279,6 +279,12 @@ SEEDS = [
         TASKS,
     ),
     (
+        "AUD_SCHEDULE_CURSORS",
+        "PIPELINE_ID,LAST_TICK_KEY,UPDATED_AT",
+        f"p,'schedule:2025-01-01T00:00:00+00:00',{STAMP}",
+        "generate_series(1,:pipelines) p",
+    ),
+    (
         "AUD_COLUMN_LINEAGE",
         "TASK_ID,SOURCE_SQL_HASH,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME,TARGET_COLUMN",
         f"{TASK_ID},'plan','plan','table_'||p,'column_'||t",
