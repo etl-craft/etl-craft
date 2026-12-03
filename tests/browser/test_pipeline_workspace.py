@@ -101,8 +101,14 @@ def test_grid_order_alignment_and_exact_selection(workspace, scheme, width):
         sign_in(page, url, base)
         grid = page.get_by_role("table", name="Run grid")
         expect(grid.get_by_role("rowheader")).to_have_text(order)
-        # Ten runs by default; the newest sits at the right edge, scrolled into view.
-        expect(grid.locator("thead th")).to_have_count(11)
+        # As many runs as fit the grid's width, never fewer than ten; the newest sits at the
+        # right edge, scrolled into view.
+        fits = grid.evaluate(
+            "(table) => Math.floor((table.parentElement.clientWidth"
+            " - table.querySelector('thead th').offsetWidth) / 18)"
+        )
+        runs = grid.get_by_role("link", name=re.compile(r"^Run #\d+"))
+        expect(runs).to_have_count(max(fits, 10))
         assert grid.evaluate(
             "(table) => { const area = table.parentElement; "
             "return area.scrollLeft + area.clientWidth >= area.scrollWidth - 1; }"
@@ -144,11 +150,7 @@ def test_grid_order_alignment_and_exact_selection(workspace, scheme, width):
         expect(page.get_by_role("combobox", name="Try")).to_have_value("1")
         page.reload()
         expect(page.get_by_role("combobox", name="Try")).to_have_value("1")
-        expect(
-            page.get_by_role("complementary", name="Try 1 of b")
-            .get_by_text("Failed", exact=True)
-            .first
-        ).to_be_visible()
+        expect(page.get_by_role("tab", name="Try 1 failure")).to_be_visible()
         expect(page.get_by_text("ERROR first warehouse refusal")).to_be_in_viewport()
         shoot(page, f"si-setup-failed-{scheme}-{width}")
         assert not problems
@@ -338,17 +340,21 @@ def test_details_beside_the_grid_step_up_expand_and_keep_the_grid_in_place(works
         expect(grid).to_be_visible()
         expect(expand).to_be_focused()
         assert area.evaluate("(a) => [a.scrollTop, a.scrollLeft]") == place
-        # A chosen try opens beside the task; Escape steps up one level at a time.
+        # A chosen try shows in the task itself, with its failure as a tab: no panel within a
+        # panel. Escape steps up one level at a time.
         area.evaluate("(a) => { a.scrollTop = 0; }")
         grid.get_by_role("button", name=re.compile(rf"^b in run {failed}:")).click()
         expect(details.get_by_role("heading", name="b", exact=True)).to_be_visible()
         details.get_by_role("tab", name="Attempts").click()
         details.get_by_role("button", name="Try 1", exact=True).click()
-        attempt_pane = details.get_by_role("complementary", name="Try 1 of b")
-        expect(attempt_pane.get_by_text("Failed", exact=True).first).to_be_visible()
-        attempt_pane.get_by_role("heading", name="Try 1").click()
+        failure = details.get_by_role("tab", name="Try 1 failure")
+        expect(failure).to_be_visible()
+        expect(details.get_by_role("complementary")).to_have_count(0)
+        failure.click()
+        expect(details.get_by_role("tabpanel")).to_contain_text("first warehouse refusal")
+        details.get_by_role("heading", name="b", exact=True).click()
         page.keyboard.press("Escape")
-        expect(attempt_pane).to_have_count(0)
+        expect(failure).to_have_count(0)
         expect(page).to_have_url(re.compile(rf"run={failed}&task=b$"))
         details.get_by_role("tab", name="Logs").focus()
         page.keyboard.press("Escape")

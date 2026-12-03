@@ -196,19 +196,18 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
           </div>
           {events.length ? <div ref={box} tabIndex={0} role="region" aria-label="Attempt log" className={cn("rounded-sm border border-border bg-surface-2 text-xs", "max-h-96 overflow-auto overscroll-contain", embedded && "lg:max-h-none lg:min-h-0 lg:flex-1")}>
             <table className={cn("w-full border-separate border-spacing-0 font-mono leading-5", wrap ? "table-fixed" : "w-max")}>
-              <colgroup><col className="w-14" /><col className="w-28" /><col className="w-20" /><col className="w-32" /><col /></colgroup>
               <thead className="sticky top-0 z-10 bg-surface-2 text-left font-sans text-[11px] text-muted">
-                <tr>{["Line", "Time", "Level", "Source", "Message"].map((name) => <th key={name} scope="col" className="border-b border-border px-2 py-1 font-medium">{name}</th>)}</tr>
+                <tr>{COLUMNS.map(([name, width]) => <th key={name} scope="col" className={cn("border-b border-border px-2 py-1 font-medium", width)}>{name}</th>)}</tr>
               </thead>
               <tbody>
                 {rows.map((event) => {
                   const [first = "", ...more] = event.text.split("\n");
                   return (
                     <tr key={event.offset} data-offset={event.offset} id={`attempt-${id}-line-${event.line}`} className={cn("align-top", (match === event.offset || focusAt?.offset === event.offset) && "bg-surface")}>
-                      <td className="px-2 text-muted"><a className="hover:underline" href={`#attempt-${id}-at-${event.offset}-${event.line}`} aria-label={`Line ${event.line}`}>{event.line}</a></td>
-                      <td className="px-2 text-muted" title={event.time ?? undefined}>{clockOf(event.time)}</td>
+                      <td className="px-2 text-muted" title={event.time ?? undefined}><a className="hover:underline" href={`#attempt-${id}-at-${event.offset}-${event.line}`} aria-label={`Line ${event.line}`}>{event.line}</a></td>
+                      <td className="px-2 text-muted max-sm:hidden" title={event.time ?? undefined}>{clockOf(event.time)}</td>
                       <td className="px-2">{event.severity === "ERROR" || event.severity === "WARNING" ? <span className={cn("rounded-sm px-1 font-sans font-medium", SEVERITY_CLASS[event.severity])}>{event.severity === "WARNING" ? "Warn" : "Error"}</span> : null}</td>
-                      <td className="truncate px-2 text-muted" title={event.logger ?? undefined}>{event.logger ? shortSource(event.logger) : ""}</td>
+                      <td className="truncate px-2 text-muted max-sm:hidden" title={event.logger ?? undefined}>{event.logger ? shortSource(event.logger) : ""}</td>
                       <td className={cn("px-2", wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre", SEVERITY_CLASS[event.severity])}>{[messageOf(first, event.logger), ...more].join("\n") || " "}</td>
                     </tr>
                   );
@@ -222,6 +221,11 @@ export function AttemptLog({ code, attempt, open = false, embedded = false, jump
     </div>
   );
 }
+
+/** The log table's columns and widths; a phone keeps line, level and message (a line's time is its hover text). */
+const COLUMNS: [string, string][] = [
+  ["Line", "w-14"], ["Time", "w-28 max-sm:hidden"], ["Level", "w-16"], ["Source", "w-32 max-sm:hidden"], ["Message", ""],
+];
 
 /** The part of the engine a log line came from, without the package path: "etl_craft.handlers.task_log" is "task_log". */
 export const shortSource = (logger: string) => logger.split(".").at(-1) ?? logger;

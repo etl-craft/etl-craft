@@ -158,9 +158,17 @@ export function PipelineDetail() {
     next.set("task", taskCode);
     setParams(next, { replace: true });
   };
+  /** A try is chosen or dropped with the tab it had open: a try's failure tab is its own. */
+  const chooseTry = (value: number | null) => {
+    const next = new URLSearchParams(params);
+    if (value === null) next.delete("try");
+    else next.set("try", String(value));
+    next.delete("instance");
+    setParams(next, { replace: true });
+  };
   /** One level up: the chosen try, then the task, then the run. */
   const up = () => {
-    if (params.has("try") && task) choose("try", null);
+    if (params.has("try") && task) chooseTry(null);
     else if (task && inSelection) select(selected, undefined);
     else clearSelection();
   };
@@ -422,13 +430,7 @@ export function PipelineDetail() {
                 taskOrder={taskOrder} cells={cells} tab={params.get("instance") ?? ""}
                 tryNumber={params.has("try") ? Number(params.get("try")) : null}
                 onTask={(name) => select(selected, name ?? undefined)}
-                onTab={(next) => choose("instance", next)} onTry={(value) => {
-                  const next = new URLSearchParams(params);
-                  if (value === null) next.delete("try");
-                  else next.set("try", String(value));
-                  next.delete("instance");
-                  setParams(next, { replace: true });
-                }} />
+                onTab={(next) => choose("instance", next)} onTry={chooseTry} />
             ) : tab === "runs" ? (
               <RunsPanel
                 code={code}

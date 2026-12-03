@@ -103,7 +103,8 @@ export function ActionButton<TResult>(props: {
       <Button
         variant={variant}
         size={size}
-        unavailableReason={unavailableReason}
+        // A row action still being checked stays clickable: the dialog waits for the answer.
+        unavailableReason={target !== undefined && availability.isPending ? undefined : unavailableReason}
         onPointerEnter={() => setReached(true)}
         onFocus={() => setReached(true)}
         onClick={() => {

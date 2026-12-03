@@ -21,8 +21,9 @@ def test_administration_roles_create_bind_and_revoke(site, scheme, width):
         if width < 640:  # a phone picks the section from its groups
             expect(page.get_by_role("combobox", name="Section")).to_have_value("roles")
         else:
-            expect(page.get_by_role("tab", name="Roles", exact=True)).to_have_attribute(
-                "aria-selected", "true"
+            sections = page.get_by_role("navigation", name="Administration sections")
+            expect(sections.get_by_role("link", name="Roles", exact=True)).to_have_attribute(
+                "aria-current", "page"
             )
         table = page.get_by_role("table", name="Roles", exact=True)
         manage = table.get_by_role("row").filter(has_text="CAN_MANAGE")

@@ -125,7 +125,15 @@ export function RunPage() {
   const optional = steps.data?.steps.filter(step => step.parameters?.FAIL_PIPELINE_IF_FAILED?.toUpperCase() === "N").map(step => step.task_code);
   const blocked = blockedTasks(status.data, order);
   const error = steps.error ?? status.error;
-  const up = () => (params.has("try") ? change("try", null) : selectTask(null));
+  /** A try is chosen or dropped with the tab it had open: a try's failure tab is its own. */
+  const chooseTry = (value: number | null) => {
+    const next = new URLSearchParams(params);
+    if (value === null) next.delete("try");
+    else next.set("try", String(value));
+    next.delete("taskTab");
+    setParams(next, { replace: true });
+  };
+  const up = () => (params.has("try") ? chooseTry(null) : selectTask(null));
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
     <Breadcrumbs separator="›" trail={[{ label: pipeline, to: pipelineRunPath(code, pipeline, data.pipeline_run_id) }, { label: `Run #${id}` }]} />
     <PageHeader compact title={<span title={data.run_label}>Run #{id}</span>}
@@ -169,7 +177,7 @@ export function RunPage() {
       {task ? <TaskDetails key={`${id}:${task}`} code={code} pipeline={pipeline} run={data} task={task} handler={byStep.get(task)?.handler ?? stats.data?.tasks.find(row => row.task_code === task)?.handler}
           action={byStep.get(task)?.parameters?.SQL_ACTION?.toUpperCase()}
           tab={params.get("taskTab") ?? "logs"} tryNumber={params.has("try") ? Number(params.get("try")) : null}
-          firstError={params.has("error")} onTab={(value) => change("taskTab", value)} onTry={(value) => change("try", value === null ? null : String(value))} />
+          firstError={params.has("error")} onTab={(value) => change("taskTab", value)} onTry={chooseTry} />
       : <div className="grid gap-3">
         {failures.length ? <section aria-label={failureTitle} className={`grid gap-2 rounded-md border p-3 ${tolerated ? "border-warn bg-warn-bg" : "border-bad bg-surface"}`}>
           <h2 className={`text-sm font-semibold ${tolerated ? "text-warn" : "text-bad"}`}>{failureTitle}</h2>
