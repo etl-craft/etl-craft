@@ -61,7 +61,7 @@ def test_slow_sql_event_does_not_block_other_events_or_scheduler_shutdown(sql_wo
         child=ChildOptions(),
         pool=FullPool(),
         paused=lambda: False,
-        settle=lambda failures: [],
+        settle=lambda *_: [],
     )
     children = {child.pid for child in multiprocessing.active_children()}
     try:

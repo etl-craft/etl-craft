@@ -1,18 +1,26 @@
 """Durable child admission, immutable handoff and explicit trigger generations."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
 
 from etl_craft.core.actor import Actor, ActorKind
-from etl_craft.core.enums import ActionName, ApiRole, AttemptStatus, Handler, RunStatus
+from etl_craft.core.enums import (
+    ActionName,
+    ApiRole,
+    AttemptStatus,
+    DeploymentProfile,
+    Handler,
+    RunStatus,
+)
 from etl_craft.engine import transitions
-from etl_craft.engine.runlog import RunSelector
+from etl_craft.engine.runlog import RunSelector, fetch_rerun_requests
 from etl_craft.execution import leases
 from etl_craft.execution.attempt_types import ChildOptions, TaskRun
-from etl_craft.execution.runner import admit_attempt, execute_attempt
+from etl_craft.execution.runner import admit_attempt, execute_attempt, run_task
 from etl_craft.services.operations import OperationContext
 from etl_craft.services.operations.actions import invoke
 from fixtures.actions import act
@@ -841,8 +849,12 @@ def test_explicit_rerun_of_ended_parent_keeps_controller_wait_open(trigger_scene
     check_trigger_waits(project.engine, run, datetime.now(UTC))
     with project.engine.begin() as conn:
         transitions.finalize_pipeline_run(conn, run, RunStatus.SUCCESS)
+    # Under a controller the rerun only prepares: the run reopens with the request pending.
+    controlled = replace(
+        ctx, config=replace(ctx.config, deployment=DeploymentProfile.CONTROLLER_AGENTS)
+    )
     result = invoke(
-        ctx,
+        controlled,
         ActionName.RUN,
         RunRequest(
             pipeline_code="PARENT",
@@ -863,6 +875,17 @@ def test_explicit_rerun_of_ended_parent_keeps_controller_wait_open(trigger_scene
             ).scalar_one()
             == RunStatus.IN_PROGRESS
         )
+        trigger_id = conn.execute(
+            text("SELECT TASK_ID AS id FROM CFG_TASKS WHERE TASK_CODE='trigger'")
+        ).scalar_one()
+        assert fetch_rerun_requests(conn, run, [trigger_id]) == {trigger_id}
+    # The controller runs the requested task: the child launches again and the parent waits.
+    waiting = run_task(
+        project.engine, ctx.config, "PARENT", "trigger", selector=RunSelector(run_id=run)
+    )
+    assert waiting.waiting
+    with project.engine.connect() as conn:
+        assert fetch_rerun_requests(conn, run, [trigger_id]) == set()
         assert (
             conn.execute(
                 text(

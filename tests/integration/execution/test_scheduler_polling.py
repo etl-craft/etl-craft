@@ -64,7 +64,7 @@ def test_a_running_attempt_is_watched_without_reading_the_engine_db_every_tick(
         child=ChildOptions(),
         pool=pool,
         paused=lambda: False,
-        settle=lambda failures: [],
+        settle=lambda *_: [],
     )
     scheduler.attempted.add(task)
     scheduler.jobs[task] = ExecutionHandle("local", 1)
@@ -114,7 +114,7 @@ def test_a_lifted_stop_does_not_keep_an_event_probe_cancelled(engine_db):
         child=ChildOptions(),
         pool=pool,
         paused=lambda: False,
-        settle=lambda failures: [],
+        settle=lambda *_: [],
     )
     scheduler.attempted.add(slow)
     scheduler.jobs[slow] = ExecutionHandle("local", 1)

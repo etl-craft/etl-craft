@@ -503,23 +503,6 @@ def _reopen(
     transitions.reopen_run(conn, run_id, Actor(who, current_actor().kind), reason=reason)
 
 
-def reset_engine_skipped(
-    engine: Engine,
-    pipeline_id: int,
-    run_id: int,
-    reason: str,
-    *,
-    only: Collection[int] | None = None,
-) -> tuple[list[str], list[str]]:
-    """Reset, in a transaction of its own, the tasks the engine skipped without running.
-
-    ``only`` limits it to those task ids. Return the tasks reset and, one line each, those kept
-    because a downstream consumed them.
-    """
-    with engine.begin() as conn:
-        return reset_skipped(conn, pipeline_id, run_id, reason, current_actor().name, only=only)
-
-
 def engine_skipped(
     conn: Connection, run_id: int, *, only: Collection[int] | None = None
 ) -> tuple[list[record.TaskRow], list[str]]:

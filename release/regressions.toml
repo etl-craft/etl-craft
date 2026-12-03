@@ -58,7 +58,7 @@ B24 = [
     "tests/integration/execution/test_pipeline.py::test_a_run_is_not_ended_while_another_process_runs_one_of_its_tasks",
 ]
 B25 = [
-    "tests/integration/execution/test_interventions.py::test_a_rerun_of_a_failed_task_leaves_what_its_failure_skipped_to_run",
+    "tests/integration/execution/test_interventions.py::test_a_rerun_of_a_failed_task_runs_what_its_failure_skipped",
 ]
 B26 = [
     "tests/integration/execution/test_leases.py::test_parent_sigkill_reconciles_and_retries_real_child",

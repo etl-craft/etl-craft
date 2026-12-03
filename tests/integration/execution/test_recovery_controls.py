@@ -8,7 +8,14 @@ from sqlalchemy import text
 
 from etl_craft.cli import main
 from etl_craft.core.actor import current_actor
-from etl_craft.core.enums import ActionName, ApiRole, ControlAction, ControlStatus, RunStatus
+from etl_craft.core.enums import (
+    ActionName,
+    ApiRole,
+    ControlAction,
+    ControlStatus,
+    DeploymentProfile,
+    RunStatus,
+)
 from etl_craft.core.errors import RunRefusedError, UsageError
 from etl_craft.engine import controls, run_scopes, runlog, transitions
 from etl_craft.engine.repository.offsets import StoredOffset, fetch_task_offset, save_task_offset
@@ -519,17 +526,22 @@ def test_preview_predicts_recovery_admissions_without_writing(ctx, choice, upstr
         + "it depends on how b ends"
     )
 
-    result = invoke(ctx, action, operation)
-    execution_id = run
-    if choice != "TASK":
+    # Every choice only prepares here (a rerun does so under a controller); the run is then
+    # driven the same way.
+    if choice == "TASK":
+        controlled = replace(ctx.config, deployment=DeploymentProfile.CONTROLLER_AGENTS)
+        result = invoke(replace(ctx, config=controlled), action, operation)
+        execution_id = run
+    else:
+        result = invoke(ctx, action, operation)
         execution_id = result.execution_run_id
-        pipeline.run_pipeline(
-            ctx.engine,
-            ctx.config,
-            "P",
-            selector=RunSelector(run_id=execution_id),
-            child=ctx.child,
-        )
+    pipeline.run_pipeline(
+        ctx.engine,
+        ctx.config,
+        "P",
+        selector=RunSelector(run_id=execution_id),
+        child=ctx.child,
+    )
     with ctx.engine.connect() as conn:
         attempted = set(
             conn.execute(

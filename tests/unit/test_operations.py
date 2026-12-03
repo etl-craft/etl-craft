@@ -276,7 +276,7 @@ def test_task_result_uses_the_returned_task_id_not_another_pipelines_active_run(
     assert done.task.task_id == task_id
 
 
-@pytest.mark.parametrize("method", ["force_task", "rerun_task"])
+@pytest.mark.parametrize("method", ["force_task", "prepare_rerun"])
 def test_task_overrides_return_the_selected_run_and_stored_summary(ctx, monkeypatch, method):
     _, run_id, _, task_run_id = seed(ctx, active=True, task=True)
 
@@ -285,7 +285,9 @@ def test_task_overrides_return_the_selected_run_and_stored_summary(ctx, monkeypa
         return run_types.PipelineOutcome(RunStatus.FAILED, "still failed", run_id)
 
     monkeypatch.setattr(reruns, method, override)
-    keywords = {"rerun": True, "reason": "verified"} if method == "rerun_task" else {"force": True}
+    keywords = (
+        {"rerun": True, "reason": "verified"} if method == "prepare_rerun" else {"force": True}
+    )
     done = run(ctx, task_code="load", run_id=run_id, **keywords)
     assert done.task.task_run_id == task_run_id
     assert done.run.pipeline_run_id == run_id

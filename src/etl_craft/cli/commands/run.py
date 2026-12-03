@@ -137,7 +137,8 @@ def _run(args: argparse.Namespace, out: Output) -> int:
     if args.output_format != "json":
         _recovery_hint(done, out)
     one_task = args.task_code and not args.full_refresh  # a refresh's task only narrows its scope
-    started_only = args.init_only or (args.api and not (one_task or args.backfill))
+    # A rerun is prepared, and a controller runs it: like --init-only, starting it is the result.
+    started_only = args.init_only or args.rerun or (args.api and not (one_task or args.backfill))
     return _exit_code(done, started_only=bool(started_only))
 
 

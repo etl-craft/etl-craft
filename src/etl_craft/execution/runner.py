@@ -411,7 +411,7 @@ def preflight(
             run_state = runlog.fetch_run_state(
                 conn, pipeline_run_id, [task.task_id for task in graph_data.tasks]
             )
-        if status in SETTLED_STATUSES:
+        if status in SETTLED_STATUSES and task_id in run_state:  # a pending rerun is not in it
             return _skipped(
                 f"{task_code}: already {status} under pipeline_run_id={pipeline_run_id}"
             ), NO_CROSS

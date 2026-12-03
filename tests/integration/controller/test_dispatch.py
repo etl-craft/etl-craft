@@ -112,7 +112,7 @@ def test_one_hundred_waiting_tasks_create_no_worker_jobs_and_resume_the_same_bud
         child=ChildOptions(),
         pool=None,
         paused=lambda: False,
-        settle=lambda _: [],
+        settle=lambda *_: [],
     )
     try:
         with selected_project(1):

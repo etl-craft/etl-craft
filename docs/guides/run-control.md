@@ -356,13 +356,20 @@ etl-craft run --pipeline-code SALES_DAILY --run-id 42 --task-code load_orders --
     --reason "the source resent the file"
 ```
 
-The task runs again under the selected run, although it already ended, as a new attempt
-on its row that skips nothing (a business-rules task checks every rule again), without its
-dependencies being checked. With `--with-downstream`, every task after it runs again too, in
-dependency order, each once its own dependencies are satisfied; those whose dependencies are not
-(an alert that waits for a failure, say) keep their rows. A run that had ended is reopened for
-this and ended again from its tasks' statuses; a run still in progress is left for
-`run --pipeline-code` to finish.
+The command asks the run to run the task again and returns: in one transaction it reopens a run
+that had ended, records a `RERUN` request for the task (and, with `--with-downstream`, for every
+task after it that has a row), and resets the tasks the engine skipped after it so they are
+decided again. Whatever drives the run then runs them: the controller, in a deployment with one
+(and always over `--api`), or, on a host without a controller, this same command, which resumes
+the run in the foreground. Only one process ever drives a run.
+
+The task runs again under the selected run, although it already ended, as a new attempt on its
+row that skips nothing (a business-rules task checks every rule again), without its
+dependencies being checked. The tasks after it run again in dependency order, each once its own
+dependencies are satisfied; those whose dependencies are not (an alert that waits for a failure,
+say), or that cannot be admitted, keep their rows, and a `RERUN` row with an outcome records why.
+`etl-craft status` shows the run while it goes; the command's exit code is 0 once the rerun is
+prepared.
 
 ## Relax dependency gates
 

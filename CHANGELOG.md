@@ -6,6 +6,15 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- `run --rerun` (with or without `--with-downstream`) prepares the rerun and returns: it reopens
+  the run, records a `RERUN` request per task and resets what the engine skipped after the task,
+  in one transaction. The controller runs the tasks, as it does a started run; on a host without
+  a controller the command resumes the run itself. Before, the command ran the tasks in its own
+  process while the controller also drove the reopened run, and the controller could end it
+  between two of them, refusing the rest. A rerun request answered without running (its
+  condition is not met, or it is refused at admission) is a `RERUN` row with an outcome.
+- A run reopened after it met its SLA keeps `MET`: the SLA watch marks a breach only while the
+  run's SLA is undecided. Before, recovering or rerunning an old run flipped it to `BREACHED`.
 - An attempt that fails because the API was unreachable, or a proxy answered for it (HTTP 502,
   503 or 504), is classified `TRANSIENT`, so `RETRY_ON=TRANSIENT` retries it. It was `UNKNOWN`,
   and the message wrongly said to check the URL; it now says the API was unreachable or

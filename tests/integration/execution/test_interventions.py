@@ -34,7 +34,7 @@ from etl_craft.execution.interventions import (
     skip_run,
 )
 from etl_craft.execution.pipeline import backfill, run_pipeline
-from etl_craft.execution.reruns import force_task, rerun_task
+from etl_craft.execution.reruns import force_task
 from etl_craft.execution.run_start import init_pipeline_run
 from etl_craft.execution.run_types import RunHooks
 from etl_craft.execution.runner import run_task
@@ -49,6 +49,7 @@ from fixtures.metadata import (
     add_task,
     start_run,
 )
+from fixtures.reruns import rerun_task
 
 TESTS_DIR = Path(__file__).parents[2]
 CHILD = ChildOptions(module="fixtures.task_child", kill_grace_seconds=2, cancel_poll_seconds=0.2)
@@ -656,7 +657,9 @@ def test_a_rerun_runs_a_task_and_what_follows_it_again(config, pipeline):
         selector=runlog.RunSelector(run_id=run_id),
     )
     assert alone.status == RunStatus.SUCCESS and alone.pipeline_run_id == run_id
-    assert alone.message.startswith(f"P: pipeline_run_id={run_id} SUCCESS")
+    assert alone.message.startswith(
+        f"P: pipeline_run_id={run_id} is IN-PROGRESS; to run again: extract"
+    )
     assert attempts(engine, run_id) == {"extract": 2, "transform": 1, "alert": 1}
 
     both = rerun_task(
@@ -670,17 +673,21 @@ def test_a_rerun_runs_a_task_and_what_follows_it_again(config, pipeline):
         selector=runlog.RunSelector(run_id=run_id),
     )
     assert both.status == RunStatus.SUCCESS
-    # alert waits for extract to fail, so it is left as it was.
-    assert "not run again, their dependencies are not met: alert" in both.message
+    assert "to run again: extract, transform" in both.message
     assert attempts(engine, run_id) == {"extract": 3, "transform": 2, "alert": 1}
     assert run_status(engine, run_id) == "SUCCESS"
+    # Each rerun is recorded as a request; alert, which the engine skipped, is decided again
+    # and, since extract did not fail, skipped again.
     assert [(task, action, frm, to) for _, task, action, frm, to, *_ in interventions(engine)] == [
         (None, "REOPEN", "SUCCESS", "IN-PROGRESS"),
-        ("extract", "RERUN", "SUCCESS", "SUCCESS"),
+        ("alert", "RESET", "SKIPPED", None),
+        ("extract", "RERUN", "SUCCESS", None),
         (None, "REOPEN", "SUCCESS", "IN-PROGRESS"),
-        ("extract", "RERUN", "SUCCESS", "SUCCESS"),
-        ("transform", "RERUN", "SUCCESS", "SUCCESS"),
+        ("alert", "RESET", "SKIPPED", None),
+        ("extract", "RERUN", "SUCCESS", None),
+        ("transform", "RERUN", "SUCCESS", None),
     ]
+    assert statuses(engine, run_id)["alert"][0] == "SKIPPED"
 
 
 def test_the_run_options(config, pipeline, capsys, monkeypatch, engine_db):
@@ -1074,9 +1081,7 @@ def test_a_task_left_running_by_a_dead_process_is_released_with_stale(config, pi
     assert statuses(engine, run)["transform"][0] == "SUCCESS"
 
 
-def test_a_rerun_of_a_failed_task_leaves_what_its_failure_skipped_to_run(
-    config, engine_db, tmp_path
-):
+def test_a_rerun_of_a_failed_task_runs_what_its_failure_skipped(config, engine_db, tmp_path):
     engine = engine_db.engine
     with engine.begin() as conn:
         q = add_pipeline(conn, "Q")
@@ -1097,13 +1102,10 @@ def test_a_rerun_of_a_failed_task_leaves_what_its_failure_skipped_to_run(
         child=CHILD,
         selector=runlog.RunSelector(run_id=failed.pipeline_run_id),
     )
-    assert (fixed.status, fixed.pipeline_run_id) == (RunStatus.IN_PROGRESS, failed.pipeline_run_id)
-    assert "1 task(s) still need to run: c" in fixed.message
-    assert run_status(engine, failed.pipeline_run_id) == "IN-PROGRESS"
-
-    done = run_pipeline(engine, config, "Q", child=CHILD)
-    assert (done.status, done.pipeline_run_id) == (RunStatus.SUCCESS, failed.pipeline_run_id)
-    assert statuses(engine, done.pipeline_run_id)["c"][0] == "SUCCESS"
+    # The run resumes with a again, and c, which a's failure skipped, is decided again.
+    assert (fixed.status, fixed.pipeline_run_id) == (RunStatus.SUCCESS, failed.pipeline_run_id)
+    assert "reset to be decided again: c" in fixed.message
+    assert statuses(engine, failed.pipeline_run_id)["c"][0] == "SUCCESS"
 
 
 def test_mark_keeps_a_skipped_task_another_pipeline_consumed(config, engine_db):

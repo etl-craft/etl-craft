@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy import Boolean, bindparam
 from sqlalchemy.engine import Connection
 
-from etl_craft.core.actor import current_actor
+from etl_craft.core.actor import SYSTEM_ACTOR, acting_as, current_actor
 from etl_craft.core.enums import InterventionAction
 from etl_craft.engine.queries import statement
 
@@ -96,6 +96,34 @@ def record_intervention(
             "now": datetime.now(UTC),
         },
     )
+
+
+def resolve_rerun(conn: Connection, *, pipeline_run_id: int, task_id: int, why: str) -> str:
+    """Record that a requested rerun does not run: the task keeps its row, and ``why`` says why.
+
+    Return the status the task keeps.
+    """
+    from etl_craft.engine.runlog import fetch_task_run_status
+
+    status = fetch_task_run_status(conn, task_id, pipeline_run_id)
+    pipeline_id = (
+        conn.execute(statement(conn, "transition_row_run"), {"row_id": pipeline_run_id})
+        .one()
+        .pipeline_id
+    )
+    with acting_as(SYSTEM_ACTOR):
+        record_intervention(
+            conn,
+            pipeline_id=pipeline_id,
+            pipeline_run_id=pipeline_run_id,
+            action=InterventionAction.RERUN,
+            reason=f"not run again: {why}",
+            requested_by=SYSTEM_ACTOR.name,
+            task_id=task_id,
+            from_status=status,
+            to_status=status,
+        )
+    return str(status)
 
 
 def fetch_task_rows(conn: Connection, pipeline_run_id: int) -> list[TaskRow]:

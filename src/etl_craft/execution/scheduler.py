@@ -6,7 +6,7 @@ import contextvars
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timedelta
 
@@ -27,6 +27,7 @@ from etl_craft.core.outage import OutageBudget
 from etl_craft.engine import controls, runlog, standing_pauses
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository import trackers
+from etl_craft.engine.repository.intervention_rows import resolve_rerun
 from etl_craft.engine.repository.tasks import fetch_task_execution_detail, fetch_task_parameters
 from etl_craft.engine.retry import TRANSIENT_ERRORS
 from etl_craft.execution import control_flow, leases
@@ -70,7 +71,7 @@ class Scheduler:
         child: ChildOptions,
         pool: Pool | None,
         paused: Callable[[], bool],
-        settle: Callable[[bool], list[int]],
+        settle: Callable[[bool, Collection[int]], list[int]],
     ) -> None:
         """Keep run state; a pool of its own is made when none is given."""
         self.engine, self.config = engine, config
@@ -100,6 +101,7 @@ class Scheduler:
         self.event_checks: dict[int, Future[EventCheck]] = {}
         self.event_executor: ThreadPoolExecutor | None = None
         self.attempted: set[int] = set()
+        self.reruns: set[int] = set()
         self.completed: set[int] = set()
         self.failures_final = False
         self.after_failure: list[int] = []
@@ -150,13 +152,10 @@ class Scheduler:
         ):
             return False
         retries = self._refresh_retries()
-        skipped = [] if self.force else self.settle(self.failures_final)
+        skipped = [] if self.force else self.settle(self.failures_final, self.jobs.keys())
         if self.failures_final:
             self.after_failure.extend(skipped)
-        with self.engine.connect() as conn:
-            state = runlog.fetch_run_state(conn, self.pipeline_run_id, self.graph.task_ids)
-            backfill = runlog.fetch_run_kind(conn, self.pipeline_run_id).backfill
-        state.update({t: TaskRunState(status=RunStatus.IN_PROGRESS) for t in self.jobs})
+        state, backfill = self._load_state()
         pending = [
             t
             for t in self.graph.task_ids
@@ -176,50 +175,9 @@ class Scheduler:
                 and self.pool.capacity().free[slot_kind(self._handler(task_id))] == 0
             ):
                 continue
-            admission = CrossPipelineCheck() if not self.force else None
-            decisions: tuple[trackers.GateDecision, ...] = ()
-            if not self.force:
-                if (
-                    self.graph.evaluate(task_id, state, failures_final=failures_final) is None
-                    and self.graph.node(task_id).cross
-                    and not backfill
-                ):
-                    result = check_gate(
-                        self.engine,
-                        self.pipeline_run_id,
-                        self.pipeline_id,
-                        task_id=task_id,
-                        clock=self.clock,
-                        policy=self.config.dependency_gates,
-                        wait_seconds=self.config.limits.gate_wait_minutes * 60,
-                    )
-                    if result.next_check_at is not None:
-                        waiting.append(result.next_check_at)
-                        continue
-                    assert isinstance(result.check, CrossPipelineCheck)
-                    admission = result.check
-                blocked, cross = preflight(
-                    self.engine,
-                    self.gate,
-                    self.pipeline_id,
-                    self._task_run(task_id),
-                    admission,
-                    failures_final=failures_final,
-                )
-                if blocked is not None:
-                    self.attempted.add(task_id)
-                    self.completed.add(task_id)
-                    continue
-                decisions = cross.decisions
-                if cross.bypassed:
-                    record_gate_bypass(
-                        self.engine,
-                        self.pipeline_id,
-                        self.pipeline_run_id,
-                        self.config.dependency_gates,
-                        cross.reasons,
-                        task_id=task_id,
-                    )
+            decisions = self._admitted(task_id, state, backfill, failures_final, waiting)
+            if decisions is None:
+                continue
             if self._handler(task_id) == Handler.EVENT_WAIT:
                 event = self._event_check(task_id, decisions)
                 if event.next_check_at is not None:
@@ -234,6 +192,76 @@ class Scheduler:
             self._dispatch(task_id, decisions)
         self.next_check_at = min(waiting) if waiting else None
         return self._settled(pending, waiting, bool(fences), bool(skipped or ready))
+
+    def _load_state(self) -> tuple[dict[int, TaskRunState], bool]:
+        """Read the run as the graph sees it, with this scheduler's jobs in progress."""
+        with self.engine.connect() as conn:
+            state = runlog.fetch_run_state(conn, self.pipeline_run_id, self.graph.task_ids)
+            backfill = runlog.fetch_run_kind(conn, self.pipeline_run_id).backfill
+            self.reruns = runlog.fetch_rerun_requests(
+                conn, self.pipeline_run_id, self.graph.task_ids
+            )
+        # An operator asked these to run again: they read as not run until admitted.
+        self.attempted -= self.reruns - self.jobs.keys()
+        self.completed -= self.reruns - self.jobs.keys()
+        state.update({t: TaskRunState(status=RunStatus.IN_PROGRESS) for t in self.jobs})
+        return state, backfill
+
+    def _admitted(
+        self,
+        task_id: int,
+        state: dict[int, TaskRunState],
+        backfill: bool,
+        failures_final: bool,
+        waiting: list[datetime],
+    ) -> tuple[trackers.GateDecision, ...] | None:
+        """Check gates and preflight; return the decisions that admit the task, or ``None``."""
+        if self.force:
+            return ()
+        admission = CrossPipelineCheck()
+        if (
+            self.graph.evaluate(task_id, state, failures_final=failures_final) is None
+            and self.graph.node(task_id).cross
+            and not backfill
+        ):
+            result = check_gate(
+                self.engine,
+                self.pipeline_run_id,
+                self.pipeline_id,
+                task_id=task_id,
+                clock=self.clock,
+                policy=self.config.dependency_gates,
+                wait_seconds=self.config.limits.gate_wait_minutes * 60,
+            )
+            if result.next_check_at is not None:
+                waiting.append(result.next_check_at)
+                return None
+            assert isinstance(result.check, CrossPipelineCheck)
+            admission = result.check
+        blocked, cross = preflight(
+            self.engine,
+            self.gate,
+            self.pipeline_id,
+            self._task_run(task_id),
+            admission,
+            failures_final=failures_final,
+        )
+        if blocked is not None:
+            if task_id in self.reruns and not blocked.waiting:
+                self._resolve_rerun(task_id, blocked.message)
+            self.attempted.add(task_id)
+            self.completed.add(task_id)
+            return None
+        if cross.bypassed:
+            record_gate_bypass(
+                self.engine,
+                self.pipeline_id,
+                self.pipeline_run_id,
+                self.config.dependency_gates,
+                cross.reasons,
+                task_id=task_id,
+            )
+        return cross.decisions
 
     def _settled(
         self, pending: list[int], waiting: list[datetime], fenced: bool, made_progress: bool
@@ -422,6 +450,10 @@ class Scheduler:
             raise
         except (EtlCraftError, OSError, SQLAlchemyError) as error:
             logger.error("%s: could not run: %s: %s", code, type(error).__name__, error)
+            if task_id in self.reruns:
+                self._resolve_rerun(
+                    task_id, f"refused at admission: {type(error).__name__}: {error}"
+                )
             with self.engine.connect() as conn:
                 fences = controls.blocked(conn, self.pipeline_run_id)
             with self.engine.connect() as conn:
@@ -432,6 +464,11 @@ class Scheduler:
                 self.completed.add(task_id)
             return
         self.jobs[task_id] = self.pool.submit(spec)
+
+    def _resolve_rerun(self, task_id: int, why: str) -> None:
+        """Answer a rerun request that will not run, so it is not tried again every step."""
+        with self.engine.begin() as conn:
+            resolve_rerun(conn, pipeline_run_id=self.pipeline_run_id, task_id=task_id, why=why)
 
     def _quiet(self) -> bool:
         """Whether attempts run, nothing this process sees changed and no Engine DB read is due."""

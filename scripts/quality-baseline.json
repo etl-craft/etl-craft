@@ -32,7 +32,7 @@
       "src/etl_craft/execution/gates.py": 2,
       "src/etl_craft/execution/interventions.py": 11,
       "src/etl_craft/execution/pipeline.py": 10,
-      "src/etl_craft/execution/reruns.py": 4,
+      "src/etl_craft/execution/reruns.py": 2,
       "src/etl_craft/execution/run_start.py": 1,
       "src/etl_craft/execution/runner.py": 7,
       "src/etl_craft/execution/scheduler.py": 7,
@@ -45,8 +45,7 @@
       "src/etl_craft/services/operations/status.py": 3
     },
     "branches": {
-      "src/etl_craft/core/text.py": 2,
-      "src/etl_craft/execution/scheduler.py": 2
+      "src/etl_craft/core/text.py": 2
     },
     "broad-except": {
       "src/etl_craft/api/serve.py": 1,
@@ -76,7 +75,6 @@
     "function-lines": {
       "src/etl_craft/core/text.py": 3,
       "src/etl_craft/execution/pipeline.py": 2,
-      "src/etl_craft/execution/scheduler.py": 26,
       "src/etl_craft/services/catalog/collect.py": 16
     },
     "inline-sql": {
@@ -92,9 +90,6 @@
     },
     "noqa": {
       "src/etl_craft/core/filelock.py": 1
-    },
-    "statements": {
-      "src/etl_craft/execution/scheduler.py": 3
     },
     "type-ignore": {
       "src/etl_craft/execution/run_types.py": 1,

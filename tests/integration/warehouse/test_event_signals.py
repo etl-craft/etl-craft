@@ -281,10 +281,11 @@ def test_retry_and_recovery_keep_the_successful_waits_original_keys(signal_world
         ),
     )
     assert prepared.execution_run_id == w.pipeline_run_id
-    from etl_craft.execution.reruns import rerun_task
+    from fixtures.reruns import rerun_task
 
     retried = rerun_task(w.engine_db, config, "P", "consume", "source restored", selector=selector)
-    assert retried.status == RunStatus.IN_PROGRESS
+    # The rerun prepares and the run resumes here: consume runs again and the run ends.
+    assert retried.status == RunStatus.SUCCESS
     assert retried.pipeline_run_id == w.pipeline_run_id
     with w.engine_db.connect() as conn:
         assert (
@@ -297,7 +298,6 @@ def test_retry_and_recovery_keep_the_successful_waits_original_keys(signal_world
             ).scalar_one()
             == RunStatus.SUCCESS
         )
-    assert run_pipeline(w.engine_db, config, "P", selector=selector).status == RunStatus.SUCCESS
     assert (w.project / "calls").read_text() == "3"
     with w.engine_db.connect() as conn:
         assert run_event_data(conn, w.pipeline_run_id).keys == (SIGNAL_KEY,)
