@@ -59,6 +59,7 @@ const META: Record<string, Meta> = {
   DISABLED: { label: "Disabled", icon: Minus, tone: "idle" },
   LOCKED: { label: "Locked", icon: Lock, tone: "bad" },
   REVOKED: { label: "Revoked", icon: Minus, tone: "idle" },
+  EXPIRED: { label: "Expired", icon: Minus, tone: "idle" },
   ENDED: { label: "Ended", icon: Minus, tone: "idle" },
   // Operations Monitor reasons.
   MISSED_START: { label: "Missed start", icon: CalendarX, tone: "warn" },

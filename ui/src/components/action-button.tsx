@@ -63,6 +63,10 @@ export function ActionButton<TResult>(props: {
   const [own, setOwn] = React.useState(false);
   const open = menu ? menu.open : own;
   const setOpen = menu ? menu.setOpen : setOwn;
+  // A row's action (one with its own target) asks availability when someone reaches for it
+  // (pointer, focus or open), not when it renders: a table must not send one request per row.
+  // Page actions share one cached answer and ask at once.
+  const [reached, setReached] = React.useState(false);
   const projectInfo = useProjectInfo(code);
   const info = projectInfo.project;
   const input = (needsAnswer && (!fields || open) ? body("") : {}) as Record<string, unknown>;
@@ -75,9 +79,10 @@ export function ActionButton<TResult>(props: {
     : endpoint === "/projects/disable" && typeof input.project === "string" ? { project_code: input.project }
     : undefined
   );
-  const availability = useActionAvailability(code, typeof input.pipeline_code === "string" ? input.pipeline_code : undefined, needsAnswer, target);
+  const asking = needsAnswer && (target === undefined || reached || open);
+  const availability = useActionAvailability(code, typeof input.pipeline_code === "string" ? input.pipeline_code : undefined, asking, target);
   const admissionReason = needsAnswer
-    ? unavailableAction(availability, endpoint)
+    ? asking ? unavailableAction(availability, endpoint) : undefined
     : suppliedReason ?? undefined;
   const unavailableReason = admissionReason ?? (code && !info
     ? projectInfo.error?.message ?? (projectInfo.isPending ? "Checking project environment…" : `Project ${code}: environment is unavailable; refresh the project information before confirming.`)
@@ -99,6 +104,8 @@ export function ActionButton<TResult>(props: {
         variant={variant}
         size={size}
         unavailableReason={unavailableReason}
+        onPointerEnter={() => setReached(true)}
+        onFocus={() => setReached(true)}
         onClick={() => {
           write.reset();
           setOpen(true);
