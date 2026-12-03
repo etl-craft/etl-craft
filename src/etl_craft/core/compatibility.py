@@ -479,6 +479,7 @@ INTRODUCED: dict[InputKind, dict[str, str]] = {
             "--timezone",
             "--to",
             "--token-id",
+            "--token-stdin",
             "--upstream",
             "--value",
             "--version",

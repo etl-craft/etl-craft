@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections import deque
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from sqlalchemy.engine import Engine, Row
@@ -105,15 +106,30 @@ class Schedules:
                             )
                         retained.append(tick)
                     tick = plan.next_tick(tick.instant)
-                for kept in retained:
-                    if stop is not None and stop.is_set():
-                        return
-                    if row.pending and row.overlap_policy == "SKIP":
-                        # Its run is still active: the tick starts nothing and leaves no run row.
-                        _skip_overlap(ctx.engine, row.pipeline_id, kept)
-                    else:
-                        _create_tick(ctx.engine, row.pipeline_id, kept, None)
+                if not _admit_retained(ctx.engine, row, retained, stop):
+                    return
             self.deadlines[row.pipeline_id] = (signature, tick.instant)
+
+
+def _admit_retained(
+    engine: Engine,
+    row: Row[tuple[object, ...]],
+    retained: Iterable[Tick],
+    stop: threading.Event | None,
+) -> bool:
+    """Queue each due tick, or only remember it while the pipeline's run is still active.
+
+    Return False when told to stop.
+    """
+    for kept in retained:
+        if stop is not None and stop.is_set():
+            return False
+        if row.pending and row.overlap_policy == "SKIP":
+            # Its run is still active: the tick starts nothing and leaves no run row.
+            _skip_overlap(engine, row.pipeline_id, kept)
+        else:
+            _create_tick(engine, row.pipeline_id, kept, None)
+    return True
 
 
 def _skip_overlap(engine: Engine, pipeline_id: int, tick: Tick) -> None:
