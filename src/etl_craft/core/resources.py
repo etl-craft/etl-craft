@@ -49,6 +49,8 @@ class Allocation:
     host_memory: int | None
     scope: str
     observed_at: datetime
+    namespace: str | None = None
+    """The cgroup namespace the scope is read in; scopes compare only within one namespace."""
 
 
 @dataclass(frozen=True)
@@ -59,11 +61,24 @@ class Host:
     affinity: Callable[[], int | None]
     host_cpus: int | None
     host_memory: int | None
+    namespace: str | None = None
 
 
 def system_host() -> Host:
     """Read this machine: its files, its scheduler affinity and psutil's memory total."""
-    return Host(_read_file, _affinity, os.cpu_count(), psutil.virtual_memory().total)
+    return Host(_read_file, _affinity, os.cpu_count(), psutil.virtual_memory().total, _namespace())
+
+
+def _namespace() -> str | None:
+    """Identify this process's cgroup namespace.
+
+    Each container has its own, so its ``/`` is a different cgroup from another container's ``/``
+    on the same node.
+    """
+    try:
+        return os.readlink("/proc/self/ns/cgroup")
+    except OSError:
+        return None
 
 
 def _read_file(path: str) -> str | None:
@@ -91,6 +106,7 @@ def discover(host: Host | None = None, now: datetime | None = None) -> Allocatio
         host.host_memory,
         scope,
         now or datetime.now(UTC),
+        host.namespace,
     )
 
 

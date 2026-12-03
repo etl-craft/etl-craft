@@ -137,6 +137,66 @@ def test_recovery_runs_a_failed_task_again_whatever_its_retry_budget_said(ctx, t
         assert list(attempts) == [RunStatus.FAILED, RunStatus.FAILED, RunStatus.SUCCESS]
 
 
+def test_a_recovered_task_gets_its_automatic_retries_again(ctx, tmp_path):
+    """Retries bound automatic attempts after each start; recovery starts the count again."""
+    config = replace(ctx.config, retries=1)
+    source = tmp_path / "source.csv"
+    with ctx.engine.begin() as conn:
+        p = add_pipeline(conn, "P")
+        load = add_task(
+            conn,
+            p,
+            "load",
+            "PYTHON",
+            BEHAVIOUR="source",
+            SOURCE_FILE=str(source),
+            RETRY_DELAY_SECONDS="0",
+        )
+    run = pipeline.run_pipeline(ctx.engine, config, "P", child=ctx.child).pipeline_run_id
+    invoke(ctx, ActionName.CONTROL, request(run, ControlAction.RECOVER, key="recover"))
+    again = pipeline.run_pipeline(
+        ctx.engine, config, "P", selector=RunSelector(run_id=run), child=ctx.child
+    )
+    assert again.status == RunStatus.FAILED
+    with ctx.engine.connect() as conn:
+        attempts = conn.execute(
+            text(
+                "SELECT COUNT(*) AS n FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG r "
+                "ON r.TASK_RUN_ID=a.TASK_RUN_ID WHERE r.TASK_ID=:t AND a.STATUS='FAILED'"
+            ),
+            {"t": load},
+        ).scalar_one()
+    assert attempts == 4, "two before recovery, and the recovered attempt plus its one retry"
+
+
+def test_recovery_decides_again_the_tasks_skipped_because_a_task_failed(ctx, tmp_path):
+    """A task skipped because its source failed runs once recovery reruns the source."""
+    source = tmp_path / "source.csv"
+    with ctx.engine.begin() as conn:
+        p = add_pipeline(conn, "P")
+        load = add_task(conn, p, "load", "PYTHON", BEHAVIOUR="source", SOURCE_FILE=str(source))
+        merge = add_task(conn, p, "merge", "PYTHON", BEHAVIOUR="succeed")
+        add_dependency(conn, p, merge, load, "HAS_DATA")
+    failed = pipeline.run_pipeline(ctx.engine, ctx.config, "P", child=ctx.child)
+    run = failed.pipeline_run_id
+    with ctx.engine.connect() as conn:
+        assert failed.status == RunStatus.FAILED
+        assert runlog.fetch_task_run_status(conn, merge, run) == RunStatus.SKIPPED
+    source.write_text("id\n1\n")
+    recover = request(run, ControlAction.RECOVER, key="recover")
+    preview = invoke(ctx, ActionName.CONTROL, replace(recover, dry_run=True))
+    assert [task.task_code for task in preview.will_run] == ["load"]
+    assert [task.task_code for task in preview.depends_on_upstream] == ["merge"]
+    invoke(ctx, ActionName.CONTROL, recover)
+    done = pipeline.run_pipeline(
+        ctx.engine, ctx.config, "P", selector=RunSelector(run_id=run), child=ctx.child
+    )
+    assert done.status == RunStatus.SUCCESS
+    with ctx.engine.connect() as conn:
+        assert runlog.fetch_task_run_status(conn, load, run) == RunStatus.SUCCESS
+        assert runlog.fetch_task_run_status(conn, merge, run) == RunStatus.SUCCESS
+
+
 def test_restart_keeps_source_and_shared_checkpoint_and_has_durable_new_identity(ctx):
     _, run, _, b = scene(ctx)
     with ctx.engine.begin() as conn:

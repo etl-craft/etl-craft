@@ -74,8 +74,11 @@ hour. Set the delay to `0` for immediate retries.
 
 The next attempt is stored as `QUEUED` with `NOT_BEFORE`, so restarting the supervisor preserves
 its due time and attempt budget. Waiting occupies no pipeline agent slot. Failure and always
-dependencies wait for this retry to settle. Retry budgets count persisted attempt numbers under
-one task-run identity; restarting a supervisor does not grant extra attempts.
+dependencies wait for this retry to settle. Retry budgets count persisted attempts under one
+task-run identity since the run last started or was recovered; restarting a supervisor does not
+grant extra attempts. `RETRIES` bounds automatic attempts only: `run --recover` and `--rerun`
+run a task again however often you ask, and a recovered task that fails again gets its
+automatic retries again.
 
 Automatic retries also require an eligible failure class. `Orchestration.Retry_on` defaults to
 `TRANSIENT`. `SQL_SCRIPT` and `SCRIPT_KIND=UTILITY` Python default to `NONE`, because

@@ -411,9 +411,11 @@ selection before submitting the actual request. The preview groups tasks by elig
 the current snapshot and explains which tasks depend on upstream outcomes. The preview
 does not create a run, control or action audit row.
 
-Recovery prepares the selected run to resume unfinished work. It retains `SUCCESS` and
-`SKIPPED` task summaries, immutable attempts, committed offsets/watermarks, admission decisions
-and human data locks. A failed or cancelled run reopens as a repair; a subsequent successful
+Recovery prepares the selected run to resume unfinished work. It retains `SUCCESS` task
+summaries, `SKIPPED` tasks that ran or were marked, immutable attempts, committed
+offsets/watermarks, admission decisions and human data locks. A task the engine skipped without
+running, because a task it depends on failed, is reset (recorded as `RESET`) and decided again
+once that task runs; a skipped row another pipeline's run consumed is kept. A failed or cancelled run reopens as a repair; a subsequent successful
 ending publishes its repaired output revision through the existing consumption policy.
 Recovery does not roll back partially committed external work. Check the failed handler's
 message and data effects before resuming it.
@@ -450,7 +452,7 @@ preparation. A task restart needs the same target/checkpoint/dependency isolatio
 selection. Task-only recovery of a terminal whole-pipeline run refuses to reopen its siblings;
 recover the whole run, use a supported isolated restart, or explicitly rerun the task instead.
 Recovery clears its own dispatch fence, retaining other task stop fences. Restart does not clear any
-source fence. Successful and skipped evidence is never reset by recovery.
+source fence. Successful evidence, and skipped tasks that ran, are never reset by recovery.
 
 ## Run once while automatic execution remains paused
 

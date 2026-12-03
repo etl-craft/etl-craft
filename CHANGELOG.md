@@ -13,6 +13,26 @@ All notable changes are recorded here. The format follows
 - Recovering a run (`run --recover`) runs its failed tasks again even when `Retries` had been used
   up or did not apply to the failure's class. Before, with `Retries` above 0, the recovered run
   ended FAILED at once without a new attempt.
+- `Retries` bounds automatic attempts only, counted since the run last started or was
+  recovered: a recovered task that fails again gets its automatic retries again. Manual
+  recovery and reruns have no limit.
+- Recovering a run also decides again the tasks the engine skipped because a task failed (for
+  example a merge whose `HAS_DATA` condition read the failed source): they run once the failed
+  task succeeds, and `run --recover --dry-run` lists them as depending on it. Before, they stayed
+  SKIPPED, so a recovered run landed its data and ended SUCCESS without merging it.
+- Agents in separate containers on one node no longer share one CPU and memory allowance. Each
+  container sees its own cgroup as `/`, so a task running on any agent used to count against
+  every agent on the node, and the node ran one task at a time. Agents now report their cgroup
+  namespace (`allocation.namespace` in `etl-craft agents --format json`) and share capacity only
+  within one.
+- A Trino query the coordinator dropped (`Query not found`, after its client stopped polling) is
+  classified `TRANSIENT` and retried; it was `UNKNOWN`.
+- When a lock takeover cannot stop the old holder's warehouse statements, the message now
+  also names the login right it needs (Trino `kill_query`, PostgreSQL
+  `pg_terminate_backend`, Snowflake `SYSTEM$CANCEL_QUERY`), as Deploying agents lists.
+- `reconcile --attest-ended` passes over attempts cancelled before any agent claimed them: they
+  ran nothing. Before, such an attempt stopped the command before it reached the lost
+  attempt that needed attesting.
 - `SCD2_MERGE` records every row it wrote as `ROWS_WRITTEN`: new keys, the new versions of
   changed keys and the versions it closed.
 

@@ -236,7 +236,7 @@ item's text, or work done early under another item.
 | S8.C Configuration through CI | Done | support-insights#5, #7, #8, #11, #14, #18, #19, #31; etl-craft#451 | Secretless local DuckDB validation and reviewed developer-only deployment of one pinned project commit |
 | S8.D Views | Done | #455, #456, #464, #466, #467, support-insights#32, #35 | Fact and data-metrics views reconciled live with independent reference queries; the acceptance found reused ROW_IDs (#456) and a stale cluster pin; follow-ups fixed idle agent load, task-start logs and slow first bundle loads, and the demo scripts log through `task.logger` |
 | S8.E The CI pipelines | Done | support-insights#39, #509, #510 | Manual `e2e.yml` recreates the demo from a verified candidate wheel, runs batches and checks, and writes the results manifest |
-| S8.F Acceptance checks | In progress | support-insights#40, #43, #512, #513, #525 | Slices a and b: run outcomes, incremental pickup, views, catalog lineage, row reconciliation, Beta partition recovery and Gamma event keys |
+| S8.F Acceptance checks | In progress | support-insights#40, #43, #512, #513, #525, #527 | Slices a to c: run outcomes, incremental pickup, views, catalog lineage, row reconciliation, Beta partition recovery, Gamma event keys, source outage and agent-kill recovery, and the SI_DM window oracle |
 | S8.G The release gate | Planned | | Validate demo wheel/commit/scenario evidence through S7.O without running the external demo in package CI |
 | S8.H Support Insights scenario coverage | Planned | | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
@@ -536,6 +536,27 @@ item's text, or work done early under another item.
     left out the versions it closed.
   - **Acceptance availability (slice b).** On the demo running #525, `s8f-reconcile`,
     `s8f-partitions` and `s8f-events` passed. No cloud suites: no warehouse SQL changed.
+  - **Slice c.** Check 4 (`s8f-recovery`) stops MongoDB, expects the Alpha run FAILED with its
+    Mailpit alert, then recovers it with `run --recover` (`--run-id` alone is refused for a FAILED
+    run) while its first warehouse merge is paused (SIGSTOP) and its agent killed with `kill -9`
+    from the k3d node (a container's PID 1 ignores signals sent from inside). Landing holds only
+    the latest batch, so an old Alpha run can be repaired only by recovering it: check 8's
+    "repair an old run" clause is checked here, as the failed run's rows entering the SI_DM
+    window after one that already closed past its start. Check 8 (`s8f-window`) holds Alpha's
+    first warehouse merge rather than its ODS merge: every later Alpha write then waits, so the
+    result does not depend on when the pause lands. Its retried DM window comes from killing the
+    agent of an admitted DM attempt; "about 13 GB" is checked as pod memory in use at or under
+    13 GiB. Slice c found six package defects (#527): recovery kept tasks the engine skipped for a
+    failed upstream, so a recovered run landed data without merging it; agents in separate
+    containers on one node shared one CPU and memory allowance, so the demo ran one task at a
+    time; Trino's `Query not found` was UNKNOWN; a recovered task got no automatic retries;
+    `reconcile --attest-ended` stopped on attempts cancelled before any claim; and a refused
+    statement stop named the wrong remedy. The demo also lacked Trino's `kill_query` right, and
+    its generators' daily row cap is gone. `run --rerun --with-downstream` races the controller
+    (seen on two repairs); the owner chose to make rerun prepare-only, as its own pull request.
+  - **Acceptance availability (slice c).** On the demo running #527, `s8f-recovery` and
+    `s8f-window` passed. Query plans, unit and touched service suites ran locally. No cloud suites:
+    the warehouse change is Trino's error classification only.
 
 - **S8.E Choices that differ from the item text.** Owner decisions: `e2e.yml` recreates the
   k3d demo from nothing (clean-install evidence, replacing the running demo), and a host runner
