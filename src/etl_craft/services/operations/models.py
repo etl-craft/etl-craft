@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, ClassVar
@@ -391,6 +391,8 @@ class GridCell:
     items_total: int = 0
     """Work items a fan-out task run recorded (0 for a task without items)."""
     items_failed: int = 0
+    items: dict[str, str] = field(default_factory=dict)
+    """Each work item's latest status, by item key (empty for a task without items)."""
 
 
 @dataclass(frozen=True)

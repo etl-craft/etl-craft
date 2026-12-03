@@ -351,11 +351,12 @@ def _history_runs(
 def _history_cells(conn: Connection, run_ids: set[int]) -> tuple[GridCell, ...]:
     if not run_ids:
         return ()
-    from etl_craft.engine.items import summaries
+    from etl_craft.engine.items import item_states, summaries
 
     query = statement(conn, "history_cells").bindparams(bindparam("run_ids", expanding=True))
     rows = conn.execute(query, {"run_ids": sorted(run_ids)}).all()
     items = summaries(conn, [row.task_run_id for row in rows])
+    states = item_states(conn, [run for run, progress in items.items() if progress.total])
     return tuple(
         GridCell(
             row.task_code,
@@ -369,6 +370,7 @@ def _history_cells(conn: Connection, run_ids: set[int]) -> tuple[GridCell, ...]:
             row.task_run_label,
             items[row.task_run_id].total if row.task_run_id in items else 0,
             items[row.task_run_id].failed if row.task_run_id in items else 0,
+            states.get(row.task_run_id, {}),
         )
         for row in rows
     )

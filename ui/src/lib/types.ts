@@ -87,6 +87,8 @@ export interface GridCell {
   /** Work items a fan-out task run recorded; 0 for a task without items. */
   items_total: number;
   items_failed: number;
+  /** Each work item's latest status, by item key; absent or empty for a task without items. */
+  items?: Record<string, string>;
 }
 
 export interface History {

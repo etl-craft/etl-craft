@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { statusEntries, useLegend } from "@/components/legend";
 import { AppLink as Link } from "@/components/navigation";
 import { StatusMark, solidClass, statusMeta } from "@/components/status";
@@ -81,6 +82,21 @@ export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, sele
     }
     return newest;
   }, [cells]);
+  // A fan-out task opens into one row per work item: each run's item status, or "not used".
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const itemKeys = useMemo(() => {
+    const keys = new Map<string, Set<string>>();
+    for (const cell of cells) for (const key of Object.keys(cell.items ?? {})) {
+      if (!keys.has(cell.task_code)) keys.set(cell.task_code, new Set());
+      keys.get(cell.task_code)!.add(key);
+    }
+    return new Map([...keys].map(([taskCode, set]) => [taskCode, [...set].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))]));
+  }, [cells]);
+  const toggle = (name: string) => setOpened((now) => {
+    const next = new Set(now);
+    if (next.has(name)) next.delete(name); else next.add(name);
+    return next;
+  });
   const shown = extra ? [...runs, extra].sort((a, b) => b.pipeline_run_id - a.pipeline_run_id).reverse() : [...runs].reverse();
   const durations = shown.map((run) => run.start_date
     ? runSeconds(run, now) ?? 0 : 0);
@@ -123,14 +139,22 @@ export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, sele
           </tr>
         </thead>
         <tbody>
-          {tasks.map((name) => <tr key={name} className={cn("h-5", name === task && picked)}>
+          {tasks.flatMap((name) => [<tr key={name} className={cn("h-5", name === task && picked)}>
             <th scope="row" title={fanOut.has(name) ? `${name}: ${itemText(fanOut.get(name)!)} in run #${fanOut.get(name)!.pipeline_run_id}` : name} className={cn("sticky left-0 z-10 h-5 max-w-44 truncate border-t border-border px-2 text-left font-medium", name === task ? picked : "bg-surface")}>
+              <span className="flex w-full min-w-0 items-center gap-0.5">
+              {itemKeys.has(name) ? (
+                <button type="button" className="shrink-0 rounded-sm text-muted hover:text-fg" aria-expanded={opened.has(name)}
+                  aria-label={`${opened.has(name) ? "Hide" : "Show"} ${name}'s work items`} onClick={() => toggle(name)}>
+                  {opened.has(name) ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
+                </button>
+              ) : null}
               <button type="button" className="flex w-full min-w-0 items-baseline gap-1 text-left hover:underline"
                 aria-pressed={name === task} aria-label={`Task ${name} across runs${fanOut.has(name) ? `, ${itemText(fanOut.get(name)!)}` : ""}`} onClick={() => onTask(name)}>
                 {kinds?.[name] ? <KindIcon kind={kinds[name]} /> : null}
                 <span className="truncate">{name}</span>
                 {fanOut.has(name) ? <span aria-hidden className="shrink-0 font-normal tabular-nums text-muted">[{fanOut.get(name)!.items_total}]</span> : null}
               </button>
+              </span>
             </th>
             {shown.map(({ pipeline_run_id: id }) => {
               const cell = byRun.get(JSON.stringify([id, name]));
@@ -144,7 +168,22 @@ export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, sele
                 </button>
               </td>;
             })}
-          </tr>)}
+          </tr>, ...(opened.has(name) ? (itemKeys.get(name) ?? []).map((key) => (
+            <tr key={`${name}\u0000${key}`} className="h-5">
+              <th scope="row" className="sticky left-0 z-10 h-5 max-w-44 truncate bg-surface pl-7 pr-2 text-left font-normal text-muted" title={`${name}: item ${key}`}>
+                {key}
+              </th>
+              {shown.map(({ pipeline_run_id: id }) => {
+                const cell = byRun.get(JSON.stringify([id, name]));
+                const status = !cell?.items || Object.keys(cell.items).length === 0 ? null : cell.items[key] ?? "NOT_USED";
+                const text = status ? statusMeta(status).label.toLowerCase() : "no items";
+                return <td key={id} className={cn("h-5 w-[18px] p-0 text-center", id === selected && picked)}>
+                  {status ? <StatusMark solid={status !== "NOT_USED"} status={status} label={`${name} item ${key} in run ${id}: ${text}`} className="mx-auto size-[14px] rounded-sm [&_svg]:size-[10px]" />
+                    : <span aria-hidden className="text-muted">·</span>}
+                </td>;
+              })}
+            </tr>
+          )) : [])])}
         </tbody>
       </table>
       {shown.length === 0 ? <p className="p-2 text-sm text-muted">No runs yet.</p> : null}

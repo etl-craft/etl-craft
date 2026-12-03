@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { RunGrid } from "@/components/run-grid";
@@ -52,4 +52,20 @@ it("reports how many run columns fit its width, so a wider pane shows more runs"
   expect(onFit).toHaveBeenLastCalledWith(30);
   clientWidth.mockRestore();
   offsetWidth.mockRestore();
+});
+
+it("opens a fan-out task into its work items, marking an item a run did not use", () => {
+  const client = new QueryClient();
+  client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { timezone: "UTC", time_display: "UTC" } });
+  const fan = (id: number, items: Record<string, string>) => ({ ...cell(id, "fan", Object.keys(items).length), items });
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <RunGrid code="demo" pipeline="P" tasks={["fan"]} runs={[run(1), run(2)]}
+      cells={[fan(1, { "0": "SUCCESS", "1": "FAILED" }), fan(2, { "0": "SUCCESS" })]} onSelect={vi.fn()} onTask={vi.fn()} />
+  </MemoryRouter></QueryClientProvider>);
+  expect(screen.queryByRole("rowheader", { name: "1" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show fan's work items" }));
+  expect(screen.getByRole("rowheader", { name: "1" })).toBeInTheDocument();
+  expect(screen.getByLabelText("fan item 1 in run 1: failed")).toBeInTheDocument();
+  expect(screen.getByLabelText("fan item 1 in run 2: not used")).toBeInTheDocument();
+  expect(screen.getByLabelText("fan item 0 in run 2: success")).toBeInTheDocument();
 });

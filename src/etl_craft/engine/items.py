@@ -240,6 +240,16 @@ def summaries(conn: Connection, task_runs: Sequence[int]) -> dict[int, ItemProgr
     }
 
 
+def item_states(conn: Connection, task_runs: Sequence[int]) -> dict[int, dict[str, str]]:
+    """Read each item's latest status per task run in one batch: item key to status."""
+    if not task_runs:
+        return {}
+    states: dict[int, dict[str, str]] = {}
+    for r in conn.execute(statement(conn, "item_states"), {"task_run_ids": json.dumps(task_runs)}):
+        states.setdefault(int(r.task_run_id), {})[str(r.item_key)] = str(r.status)
+    return states
+
+
 def attempt_summaries(conn: Connection, task_run: int) -> dict[int, ItemProgress]:
     """Keep each attempt's historical item counts alongside the current task-run counts."""
     rows = conn.execute(statement(conn, "item_attempt_summaries"), {"task_run_id": task_run})

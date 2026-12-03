@@ -34,6 +34,8 @@ const META: Record<string, Meta> = {
   QUEUED: { label: "Queued", icon: Clock, tone: "idle" },
   NOT_STARTED: { label: "Not started", icon: CircleDashed, tone: "idle" },
   SKIPPED: { label: "Skipped", icon: Minus, tone: "idle" },
+  // A fan-out run that did not use one of the items other runs used.
+  NOT_USED: { label: "Not used", icon: CircleDashed, tone: "idle" },
   CANCELLED: { label: "Cancelled", icon: Ban, tone: "idle" },
   CANCEL_REQUESTED: { label: "Cancel requested", icon: Ban, tone: "idle" },
   HANDED_OFF: { label: "Handed off", icon: ArrowRightLeft, tone: "idle" },
