@@ -420,6 +420,37 @@ EVENT_LOG = (
 )
 
 
+def test_an_agents_log_lines_carry_their_level_and_filter_by_it(api):
+    """Agents write UTC times ("...T05:19:04.245Z"): their lines are not UNKNOWN."""
+    ctx, client, creds, run, attempt = api
+    with ctx.engine.begin() as conn:
+        project_id = conn.execute(
+            text("SELECT PROJECT_ID AS project_id FROM CFG_PROJECTS WHERE PROJECT_CODE='default'")
+        ).scalar_one()
+    path = ctx.config.log_dir / f"project-{project_id}" / "P" / f"run-{run}" / "T.attempt-1.log"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(
+        b"2026-12-03T05:19:04.245Z INFO etl_craft.agent.loop: attempt claimed\n"
+        b"2026-12-03T05:19:06.820Z WARNING etl_craft.agent.child: slow bundle\n"
+        b"2026-12-03T05:19:07.131Z ERROR etl_craft.handlers.task_log: task failed\n"
+    )
+    with ctx.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE AUD_TASK_ATTEMPTS SET LOG_PATH=:path WHERE ATTEMPT_ID=:id"),
+            {"path": str(path), "id": attempt},
+        )
+    url = f"/api/v1/projects/default/attempts/{attempt}/log/events"
+    h = headers(creds["viewer"])
+    events = client.get(url, headers=h).json()["events"]
+    assert [(e["severity"], e["time"], e["logger"]) for e in events] == [
+        ("INFO", "2026-12-03T05:19:04.245Z", "etl_craft.agent.loop"),
+        ("WARNING", "2026-12-03T05:19:06.820Z", "etl_craft.agent.child"),
+        ("ERROR", "2026-12-03T05:19:07.131Z", "etl_craft.handlers.task_log"),
+    ]
+    warned = client.get(url + "?window=AFTER&severity=WARNING", headers=h).json()["events"]
+    assert [e["line"] for e in warned] == [2]
+
+
 def test_log_events_page_filter_and_jump_without_extra_statements(api):
     ctx, client, creds, run, attempt = api
     with ctx.engine.begin() as conn:
