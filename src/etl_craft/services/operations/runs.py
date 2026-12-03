@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from dataclasses import replace
 
-from etl_craft.core.enums import ProcessRole, RunStatus, Transport
+from etl_craft.core.enums import DeploymentProfile, ProcessRole, RunStatus, Transport
 from etl_craft.core.errors import UsageError
 from etl_craft.core.governance import check_reason
 from etl_craft.engine.repository.pipelines import resolve_pipeline_id
@@ -206,17 +206,28 @@ def _run_step(ctx: OperationContext, request: RunRequest, selector: RunSelector)
     hooks = run_hooks(ctx.config, ctx.engine)
     if request.rerun:
         assert request.task_code is not None
-        done = reruns.rerun_task(
+        done = reruns.prepare_rerun(
             ctx.engine,
             ctx.config,
             pipeline_code,
             request.task_code,
             request.reason or "",
             with_downstream=request.with_downstream,
-            child=ctx.child,
-            hooks=hooks,
             selector=selector,
         )
+        # A controller runs the prepared run; without one, this process resumes it.
+        if ctx.transport == Transport.LOCAL and (
+            ctx.config.deployment != DeploymentProfile.CONTROLLER_AGENTS
+        ):
+            ran = execution.run_pipeline(
+                ctx.engine,
+                ctx.config,
+                pipeline_code,
+                child=ctx.child,
+                hooks=hooks,
+                selector=RunSelector(run_id=done.pipeline_run_id),
+            )
+            done = replace(ran, message=f"{done.message}. {ran.message}")
     elif request.task_code is not None:
         done = reruns.force_task(
             ctx.engine,

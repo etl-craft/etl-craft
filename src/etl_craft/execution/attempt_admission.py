@@ -7,7 +7,7 @@ from etl_craft.core.actor import current_actor
 from etl_craft.core.enums import AttemptStatus, Handler
 from etl_craft.core.errors import ConfigurationError
 from etl_craft.core.faults import fault_point
-from etl_craft.engine import transitions
+from etl_craft.engine import runlog, transitions
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository import trackers
 from etl_craft.engine.repository.tasks import fetch_task_execution_detail, fetch_task_parameters
@@ -47,6 +47,12 @@ def admit_attempt(
         fault_point("runner.after_timeout")
         with engine.begin() as conn:
             binding = transitions.find_or_create_task_run(conn, task.task_id, task.pipeline_run_id)
+            # A task an operator asked to run again (a pending RERUN request) runs as a rerun.
+            rerun = rerun or (
+                not binding.created
+                and task.task_id
+                in runlog.fetch_rerun_requests(conn, task.pipeline_run_id, [task.task_id])
+            )
             active = transitions.active_attempt(conn, binding.task_run_id)
             if active is not None and active.status == AttemptStatus.QUEUED:
                 attempt_id = active.attempt_id

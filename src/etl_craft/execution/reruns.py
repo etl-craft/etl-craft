@@ -1,4 +1,4 @@
-"""Rerunning and forcing a task of an ended run, and ending the reopened run."""
+"""Asking a run to rerun a task, forcing a task of an ended run, and ending the reopened run."""
 
 from __future__ import annotations
 
@@ -9,32 +9,24 @@ from datetime import UTC, datetime
 from sqlalchemy.engine import Connection, Engine
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.core.conditions import Facts
-from etl_craft.core.enums import (
-    RunStatus,
-)
+from etl_craft.core.actor import current_actor
+from etl_craft.core.enums import InterventionAction, RunStatus
 from etl_craft.core.errors import RunStateError
+from etl_craft.core.graph import TaskRunState
 from etl_craft.core.log import log_context
-from etl_craft.engine import controls, runlog, standing_pauses
+from etl_craft.engine import controls, runlog, standing_pauses, transitions
 from etl_craft.engine.project_scope import configured_project
-from etl_craft.engine.repository.pipelines import (
-    resolve_pipeline_id,
-)
+from etl_craft.engine.repository import intervention_rows as record
+from etl_craft.engine.repository.pipelines import resolve_pipeline_id
 from etl_craft.engine.repository.tasks import resolve_task_id
 from etl_craft.engine.run_definitions import for_run
 from etl_craft.engine.run_scopes import check_task
 from etl_craft.engine.transition_guards import reopen_status
-from etl_craft.execution.attempt_types import ChildOptions, Override, TaskOutcome
-from etl_craft.execution.interventions import (
-    check_override,
-    pause_for_selection,
-    reset_engine_skipped,
-)
+from etl_craft.execution.attempt_types import ChildOptions
+from etl_craft.execution.interventions import check_override, pause_for_selection, reset_skipped
 from etl_craft.execution.recovery_preview import RecoveryPreview, plan_tasks
 from etl_craft.execution.run_finish import finalize
-from etl_craft.execution.run_start import (
-    load_pipeline,
-)
+from etl_craft.execution.run_start import load_pipeline
 from etl_craft.execution.run_types import PipelineOutcome, PipelineRun, RunHooks, default_hooks
 from etl_craft.execution.runner import run_task
 
@@ -55,6 +47,33 @@ def _rerun_scope(
     return run, task_id, selected.status
 
 
+def _checked_scope(
+    conn: Connection, pipeline_code: str, task_code: str, selector: runlog.RunSelector
+) -> tuple[PipelineRun, int, str, dict[int, TaskRunState]]:
+    """Select the run and task, refusing a paused pipeline or task and a task already running."""
+    run, task_id, run_status = _rerun_scope(conn, pipeline_code, task_code, selector)
+    run_id = run.pipeline_run_id
+    pause = pause_for_selection(conn, run.pipeline_id, runlog.RunSelector(run_id=run_id))
+    if pause is not None:
+        raise RunStateError(
+            f"{task_code}: {pipeline_code} is {pause.describe()}; nothing started or "
+            f"recorded. `etl-craft resume --pipeline-code {pipeline_code}` lets it run again"
+        )
+    pauses = standing_pauses.effects(conn, run.pipeline_id, run_id, datetime.now(UTC))
+    if task_id in pauses:
+        raise RunStateError(pauses[task_id].describe())
+    state = runlog.fetch_run_state(conn, run_id, run.graph.task_ids)
+    if task_id in state and state[task_id].status == RunStatus.IN_PROGRESS:
+        raise RunStateError(
+            f"{task_code}: already IN-PROGRESS under pipeline_run_id={run_id}; not "
+            "starting it twice"
+        )
+    if run_status != RunStatus.IN_PROGRESS:
+        reopen_status(conn, run_id, None)
+    controls.check_dispatch(conn, controls.DispatchScope(run.pipeline_id, run_id, task_id))
+    return run, task_id, run_status, state
+
+
 @configured_project
 def preview_rerun(
     engine: Engine,
@@ -67,34 +86,14 @@ def preview_rerun(
 ) -> RecoveryPreview:
     """Read the same pinned rerun scope without binding or starting an attempt."""
     with engine.connect() as conn:
-        run, task_id, run_status = _rerun_scope(conn, pipeline_code, task_code, selector)
-        run_id = run.pipeline_run_id
-        selector = runlog.RunSelector(run_id=run_id)
-        pause = pause_for_selection(conn, run.pipeline_id, selector)
-        if pause is not None:
-            raise RunStateError(
-                f"{task_code}: {pipeline_code} is {pause.describe()}; nothing started or "
-                f"recorded. `etl-craft resume --pipeline-code {pipeline_code}` lets it run again"
-            )
-        pauses = standing_pauses.effects(conn, run.pipeline_id, run_id, datetime.now(UTC))
-        if task_id in pauses:
-            raise RunStateError(pauses[task_id].describe())
-        state = runlog.fetch_run_state(conn, run_id, run.graph.task_ids)
-        if task_id in state and state[task_id].status == RunStatus.IN_PROGRESS:
-            raise RunStateError(
-                f"{task_code}: already IN-PROGRESS under pipeline_run_id={run_id}; not "
-                "starting it twice"
-            )
-        if run_status != RunStatus.IN_PROGRESS:
-            reopen_status(conn, run_id, None)
-        controls.check_dispatch(conn, controls.DispatchScope(run.pipeline_id, run_id, task_id))
+        run, task_id, _, state = _checked_scope(conn, pipeline_code, task_code, selector)
         return plan_tasks(
             run.graph, run.task_codes, state, selected=task_id, downstream=with_downstream
         )
 
 
 @configured_project
-def rerun_task(
+def prepare_rerun(
     engine: Engine,
     config: ConnectorConfig,
     pipeline_code: str,
@@ -102,101 +101,52 @@ def rerun_task(
     reason: str,
     *,
     with_downstream: bool = False,
-    child: ChildOptions | None = None,
-    hooks: RunHooks | None = None,
     selector: runlog.RunSelector = runlog.ACTIVE_RUN,
 ) -> PipelineOutcome:
-    """Run ``task_code`` again under the selected run: ``run --task-code --rerun``.
+    """Ask the run to run ``task_code`` again: ``run --task-code --rerun``.
 
-    With ``with_downstream``, every task after it runs again too. The task
-    runs as it stands, without its dependencies checked again. Each task after it runs again,
-    in dependency order, when its dependencies are satisfied by then; the others keep their
-    rows. A run that had ended is reopened for this and then ended again from its tasks'
-    statuses; a run still in progress is left for ``run --pipeline-code`` to finish.
+    Nothing runs here. In one transaction the run is reopened if it had ended, the tasks the
+    engine skipped after the task are reset, and a RERUN request is recorded for the task and,
+    with ``with_downstream``, for every task after it that has a row. Whoever drives the run
+    (the controller, or ``run --run-id``) then runs them in dependency order, without checking
+    the selected task's dependencies again; a task after it whose condition is no longer met
+    keeps its row.
     """
     check_override(config, "`rerun`", reason)
-    child = child or ChildOptions()
-    with engine.connect() as conn:
-        run, task_id, status = _rerun_scope(conn, pipeline_code, task_code, selector)
-        pipeline_id, pipeline_run_id, graph = run.pipeline_id, run.pipeline_run_id, run.graph
-        before = pipeline_run_id if status == RunStatus.IN_PROGRESS else None
-        failed_before = (
-            runlog.fetch_task_run_status(conn, task_id, pipeline_run_id) == RunStatus.FAILED
-        )
-        selector = runlog.RunSelector(run_id=pipeline_run_id)
-    override = Override(reason, rerun=True)
-    first = run_task(
-        engine, config, pipeline_code, task_code, child=child, override=override, selector=selector
-    )
-    if first.task_run_id is None:
-        raise RunStateError(first.message)
-    ran = [first]
-    left: list[str] = []
-    kept: list[str] = []
-    if failed_before and first.status == RunStatus.SUCCESS:
-        # The tasks the engine skipped because this task had failed get to run again.
-        _, kept = reset_engine_skipped(
-            engine, pipeline_id, pipeline_run_id, reason, only=graph.downstream_of(task_id)
-        )
-    if with_downstream and first.status == RunStatus.SUCCESS:
-        later, left = _rerun_downstream(engine, config, run, task_id, child, override)
-        ran.extend(later)
-    summary = "; ".join(outcome.message for outcome in ran)
-    if left:
-        summary += f"; not run again, their dependencies are not met: {', '.join(left)}"
-    if kept:
-        summary += f"; kept SKIPPED: {', '.join(kept)}"
-    if before is not None or first.waiting:
-        status = (
-            RunStatus.FAILED
-            if any(o.status == RunStatus.FAILED for o in ran)
-            else RunStatus.IN_PROGRESS
-        )
-        return PipelineOutcome(
-            status,
-            f"{pipeline_code}: pipeline_run_id={pipeline_run_id} is still IN-PROGRESS: {summary}",
-            pipeline_run_id,
-        )
-    return _end_reopened(
-        engine, run, hooks or default_hooks(config, engine), f"ran again: {summary}"
-    )
-
-
-def _rerun_downstream(
-    engine: Engine,
-    config: ConnectorConfig,
-    run: PipelineRun,
-    task_id: int,
-    child: ChildOptions,
-    override: Override,
-) -> tuple[list[TaskOutcome], list[str]]:
-    """Rerun downstream tasks in dependency order, retaining unmet tasks unchanged."""
-    ran: list[TaskOutcome] = []
-    left: list[str] = []
-    downstream = run.graph.downstream_of(task_id)
-    for wave in run.graph.waves():
-        for later in (t for t in wave if t in downstream):
-            with engine.connect() as conn:
-                run_state = runlog.fetch_run_state(
-                    conn, run.pipeline_run_id, list(run.graph.task_ids)
-                )
-            # Inputs from other pipelines were admitted for this run, so they read as delivered.
-            delivered = {dep: Facts.delivered() for dep in run.graph.node(later).cross.values()}
-            if run.graph.evaluate(later, run_state, delivered) is not True:
-                left.append(run.task_codes[later])
-                continue
-            ran.append(
-                run_task(
-                    engine,
-                    config,
-                    run.pipeline_code,
-                    run.task_codes[later],
-                    child=child,
-                    override=override,
-                    selector=runlog.RunSelector(run_id=run.pipeline_run_id),
-                )
+    actor = current_actor()
+    with engine.begin() as conn:
+        run, task_id, run_status, _ = _checked_scope(conn, pipeline_code, task_code, selector)
+        run_id = run.pipeline_run_id
+        if run_status != RunStatus.IN_PROGRESS:
+            transitions.reopen_run(conn, run_id, actor, reason=reason)
+        after = run.graph.downstream_of(task_id)
+        reset, kept = reset_skipped(conn, run.pipeline_id, run_id, reason, actor.name, only=after)
+        requested = []
+        for selected in [task_id, *(sorted(after) if with_downstream else [])]:
+            status = runlog.fetch_task_run_status(conn, selected, run_id)
+            if status is None:
+                continue  # it has not run, so the run runs it anyway
+            record.record_intervention(
+                conn,
+                pipeline_id=run.pipeline_id,
+                pipeline_run_id=run_id,
+                action=InterventionAction.RERUN,
+                reason=reason,
+                requested_by=actor.name,
+                task_id=selected,
+                from_status=status,
             )
-    return ran, left
+            requested.append(run.task_codes[selected])
+    message = (
+        f"{pipeline_code}: pipeline_run_id={run_id} is IN-PROGRESS; "
+        f"to run again: {', '.join(requested)}"
+    )
+    if reset:
+        message += f"; reset to be decided again: {', '.join(reset)}"
+    if kept:
+        message += f"; kept SKIPPED: {', '.join(kept)}"
+    logger.warning("%s (by %s: %s)", message, actor.name, reason)
+    return PipelineOutcome(RunStatus.IN_PROGRESS, message, run_id)
 
 
 @configured_project

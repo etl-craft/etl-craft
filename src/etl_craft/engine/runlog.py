@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import bindparam
+from sqlalchemy import Boolean, bindparam
 from sqlalchemy.engine import Connection, Row
 
 from etl_craft.core.cron import timezone
@@ -200,19 +200,44 @@ def fetch_run_state(
 ) -> dict[int, TaskRunState]:
     """Return the state of each of ``task_ids`` under the run, as the dependency graph reads it.
 
-    A task with no row is left out: it has not run.
+    A task with no row is left out: it has not run. So is a task an operator asked to run
+    again (``fetch_rerun_requests``): until it is admitted, it reads as not run.
     """
-    if not task_ids:
-        return {}
-    query = statement(conn, "run_state").bindparams(bindparam("task_ids", expanding=True))
-    rows = conn.execute(query, {"pipeline_run_id": pipeline_run_id, "task_ids": list(task_ids)})
     states = {}
-    for row in rows:
+    for row in _run_state_rows(conn, pipeline_run_id, task_ids):
+        if row.rerun_pending:
+            continue
         plan = row.full_refresh_plan and FullRefresh.deserialize(row.full_refresh_plan)
         states[row.task_id] = task_run_state(
             row, full_refresh=bool(plan and plan.covers(row.task_code))
         )
     return states
+
+
+def fetch_rerun_requests(
+    conn: Connection, pipeline_run_id: int, task_ids: Sequence[int]
+) -> set[int]:
+    """Return the tasks of the run an operator asked to run again and that have not run since."""
+    return {
+        int(row.task_id)
+        for row in _run_state_rows(conn, pipeline_run_id, task_ids)
+        if row.rerun_pending
+    }
+
+
+def _run_state_rows(
+    conn: Connection, pipeline_run_id: int, task_ids: Sequence[int]
+) -> list[Row[Any]]:
+    if not task_ids:
+        return []
+    query = (
+        statement(conn, "run_state")
+        .bindparams(bindparam("task_ids", expanding=True))
+        .columns(rerun_pending=Boolean)
+    )
+    return list(
+        conn.execute(query, {"pipeline_run_id": pipeline_run_id, "task_ids": list(task_ids)})
+    )
 
 
 def task_run_state(row: Row[Any], *, full_refresh: bool = False) -> TaskRunState:

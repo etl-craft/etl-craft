@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy.engine import Connection, Engine
@@ -23,7 +23,11 @@ from etl_craft.core.graph import DependencyGraph, TaskRunState
 from etl_craft.engine import controls, runlog, transitions
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository import trackers
-from etl_craft.engine.repository.intervention_rows import fetch_interventions, fetch_task_rows
+from etl_craft.engine.repository.intervention_rows import (
+    fetch_interventions,
+    fetch_task_rows,
+    resolve_rerun,
+)
 from etl_craft.engine.repository.runs import fetch_task_statuses_for_run
 from etl_craft.engine.repository.tasks import fetch_admitted_parameters
 from etl_craft.execution import leases
@@ -48,13 +52,17 @@ def settle_unsatisfiable(
     task_codes: dict[int, str],
     *,
     failures_final: bool = False,
+    running: Collection[int] = (),
 ) -> list[int]:
     """Record ``SKIPPED`` for every task not yet run whose dependencies can never be met.
 
+    ``running`` are the tasks the caller has in flight: a task rerun under its old row still
+    shows that row's status until its attempt starts, so they read as ``IN-PROGRESS``.
     Returns the tasks recorded.
     """
     with engine.connect() as conn:
         run_state = runlog.fetch_run_state(conn, pipeline_run_id, list(graph.task_ids))
+        reruns = runlog.fetch_rerun_requests(conn, pipeline_run_id, list(graph.task_ids))
         fences = controls.blocked(conn, pipeline_run_id)
         cancelled = runlog.fetch_pipeline_run_status(conn, pipeline_run_id) == RunStatus.CANCELLED
     if cancelled or None in fences:
@@ -62,6 +70,7 @@ def settle_unsatisfiable(
     run_state.update(
         {t: TaskRunState(status=RunStatus.IN_PROGRESS) for t in fences if t is not None}
     )
+    run_state.update({t: TaskRunState(status=RunStatus.IN_PROGRESS) for t in running})
     skipped: list[int] = []
     for task_id in graph.unsatisfiable(run_state, failures_final=failures_final):
         node = graph.node(task_id)
@@ -78,6 +87,17 @@ def settle_unsatisfiable(
                 return skipped
             binding = transitions.find_or_create_task_run(conn, task_id, pipeline_run_id)
             if not binding.created:
+                if task_id in reruns:
+                    # Asked to run again, but its condition is not met: it keeps its row.
+                    kept = resolve_rerun(
+                        conn,
+                        pipeline_run_id=pipeline_run_id,
+                        task_id=task_id,
+                        why=reason,
+                    )
+                    run_state[task_id] = TaskRunState(status=kept)
+                    skipped.append(task_id)
+                    logger.info("%s: not run again — %s", task_codes[task_id], reason)
                 continue
             transitions.finish_task_run(
                 conn, binding.task_run_id, status=RunStatus.SKIPPED, error_message=reason

@@ -223,8 +223,13 @@ def _run_schedule(
                 )
                 is not None
             ),
-            settle=lambda final: settle_unsatisfiable(
-                engine, run.graph, run.pipeline_run_id, run.task_codes, failures_final=final
+            settle=lambda final, running: settle_unsatisfiable(
+                engine,
+                run.graph,
+                run.pipeline_run_id,
+                run.task_codes,
+                failures_final=final,
+                running=running,
             ),
         )
         yield from _drive_scheduler(engine, run, scheduler, options)

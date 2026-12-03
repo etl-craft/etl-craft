@@ -302,8 +302,8 @@ def test_archived_upload_reruns_through_real_validation_and_loading(upload_world
     from etl_craft.config.model import Retention
     from etl_craft.config.object_models import Artifacts
     from etl_craft.engine.upload_storage import recorded_upload
-    from etl_craft.execution.reruns import rerun_task
     from etl_craft.services.retention import purge_history
+    from fixtures.reruns import rerun_task
 
     w, owner = upload_world
     w.config = replace(

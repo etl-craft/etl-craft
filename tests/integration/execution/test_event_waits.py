@@ -241,7 +241,7 @@ def test_scheduler_checks_events_with_no_available_worker_and_resumes(world):
             child=ChildOptions(),
             pool=FullPool(),
             paused=lambda: False,
-            settle=lambda failures: [],
+            settle=lambda *_: [],
         )
 
     initial = scheduler()
@@ -489,7 +489,7 @@ def test_scheduler_caches_idle_wait_and_notification_bypasses_fallback(world, mo
         child=ChildOptions(),
         pool=None,
         paused=lambda: False,
-        settle=lambda failures: [],
+        settle=lambda *_: [],
     )
     try:
         assert not scheduler.step()
