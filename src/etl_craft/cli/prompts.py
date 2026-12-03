@@ -43,11 +43,11 @@ def password(*, confirm: bool = False) -> str:
     return value
 
 
-def piped_password(command: str) -> str:
+def piped_password(command: str, option: str = "--password-stdin", what: str = "password") -> str:
     """Read one bounded secret line from a local pipe, never from the web console."""
     if CONSOLE.get() is not None or sys.stdin.isatty():
         raise UsageError(
-            f"{command} --password-stdin requires piped stdin in the local CLI; "
-            "pipe one password line from your secret manager"
+            f"{command} {option} requires piped stdin in the local CLI; "
+            f"pipe one {what} line from your secret manager"
         )
     return sys.stdin.readline(1026).removesuffix("\n").removesuffix("\r")
