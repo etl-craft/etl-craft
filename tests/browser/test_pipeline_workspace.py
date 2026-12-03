@@ -360,6 +360,13 @@ def test_details_beside_the_grid_step_up_expand_and_keep_the_grid_in_place(works
         page.keyboard.press("Escape")
         expect(page).to_have_url(re.compile(rf"run={failed}$"))
         expect(details.get_by_role("table", name="Task instances")).to_be_visible()
+        # The run's own log and its recorded details are tabs of the run, never empty.
+        details.get_by_role("tab", name="Log", exact=True).click()
+        expect(details.get_by_role("table", name="Run log")).to_contain_text("Run started")
+        details.get_by_role("tab", name="Details", exact=True).click()
+        expect(details.get_by_role("tabpanel")).to_contain_text("Run key")
+        expect(details.get_by_role("tabpanel")).to_contain_text(f"#{failed}")
+        details.get_by_role("tab", name="Task instances", exact=True).click()
         details.get_by_role("tab", name="Task instances").focus()
         page.keyboard.press("Escape")
         expect(page).to_have_url(re.compile(rf"{base}$"))

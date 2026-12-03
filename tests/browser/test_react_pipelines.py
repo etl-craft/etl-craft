@@ -1176,11 +1176,10 @@ def test_run_page_shows_retry_error_and_events(site, scheme, width):
         expect(critical.first).to_be_visible()
         names = {bar.get_attribute("aria-label").split(",", 1)[0] for bar in critical.all()}
         assert names == {"EXTRACT", "LOAD"}
-        page.get_by_role("tab", name="Events", exact=True).click()
-        page.get_by_role("combobox", name="Kind", exact=True).select_option("Task retried")
-        expect(page.get_by_role("list", name="Run events")).to_contain_text(
-            "Task retried · EXTRACT"
-        )
+        page.get_by_role("tab", name="Log", exact=True).click()
+        page.get_by_role("combobox", name="Event", exact=True).select_option("Task retried")
+        retried = page.get_by_role("table", name="Run log").get_by_role("row")
+        expect(retried.filter(has_text="Task retried").filter(has_text="EXTRACT")).to_have_count(1)
         assert problems == []
         browser.close()
 

@@ -3,6 +3,7 @@ import { AttemptMetrics, FailureSummary } from "@/components/attempt-triage";
 import { OptionalTask } from "@/components/dependency-mark";
 import { TaskDefinitionPanel } from "@/components/task-definition-panel";
 import { copyRunLabel } from "@/components/run-label";
+import { RunLog } from "@/components/run-log";
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Copy, Download, LifeBuoy } from "lucide-react";
@@ -310,7 +311,7 @@ function SkipReason({ code, pipeline, runId, task }: { code: string; pipeline: s
 }
 
 // Gantt and Graph are views of the panel beside the grid, so the run keeps only its own tabs.
-const runTabs = [{ id: "instances", label: "Task instances" }, { id: "details", label: "Details" }];
+const runTabs = [{ id: "instances", label: "Task instances" }, { id: "log", label: "Log" }, { id: "details", label: "Details" }];
 
 export function RunOverview({ code, pipeline, runId, task, taskOrder, cells, tab, tryNumber, onTask, onTab, onTry }: {
   code: string; pipeline: string; runId: number; task: string | null; taskOrder: string[]; cells: GridCell[];
@@ -356,9 +357,8 @@ export function RunOverview({ code, pipeline, runId, task, taskOrder, cells, tab
     {r.status === "SUCCESS" && tolerated.length ? <Notice warn>Tolerated failures: {tolerated.map(step => step.task_code).join(", ")}</Notice> : null}
     <Tabs tabs={runTabs} value={active} onChange={onTab} panelId="run-instance-tab" />
     <div role="tabpanel" id="run-instance-tab" aria-labelledby={`tab-${active}`} className="grid gap-3">
-    {active === "details" ? <>
-      {slaVerdict(r) ? <StatusBadge status={slaVerdict(r)!} /> : null}
-    </> : null}
+    {active === "log" ? <RunLog code={code} run={r} /> : null}
+    {active === "details" ? <RunRecord code={code} run={r} /> : null}
     {active === "instances" ? <>
       {steps.isError ? <Notice>{steps.error.message}</Notice> : null}
       <Table aria-label="Task instances" className="stacked-table" unwrapped>
@@ -390,6 +390,25 @@ function alertCondition(event: string | undefined): string {
       : label === "success" || label === "pipeline success" ? "When the pipeline succeeds"
         : `On ${label}`;
   }).join(" · ");
+}
+
+/** What the run recorded about itself beyond the facts above the tabs: its identity, verdicts and lineage. */
+function RunRecord({ code, run: r }: { code: string; run: RunView }) {
+  const runLink = (id: number) => <Link key={id} to={runPath(code, r.pipeline_code, id)} className="text-accent hover:underline">#{id}</Link>;
+  const flags = [r.backfill && "Backfill", r.full_refresh && "Full refresh"].filter(Boolean).join(" · ");
+  return <FactList className="gap-3 sm:grid-cols-3">
+    <Fact label="Run">#{r.pipeline_run_id}</Fact>
+    <Fact label="Run key"><span className="break-all font-mono text-xs">{r.run_key}</span></Fact>
+    <Fact label="Status"><StatusBadge status={r.status} /></Fact>
+    {r.run_label ? <Fact label="Run label"><span className="break-all font-mono text-xs">{r.run_label}</span></Fact> : null}
+    <Fact label="SLA">{slaVerdict(r) ? <StatusBadge status={slaVerdict(r)!} /> : "No SLA"}</Fact>
+    {r.ended_by ? <Fact label="Ended by">{r.ended_by}</Fact> : null}
+    {flags ? <Fact label="Kind">{flags}</Fact> : null}
+    {r.selected_task_ids?.length ? <Fact label="Selected tasks">{r.selected_task_ids.length.toLocaleString()}</Fact> : null}
+    {r.parent_run_id ? <Fact label="Started by run">{runLink(r.parent_run_id)}</Fact> : null}
+    {r.child_run_ids.length ? <Fact label="Runs it started"><span className="flex flex-wrap gap-2">{r.child_run_ids.map(runLink)}</span></Fact> : null}
+    {r.newer_metadata_available ? <Fact label="Metadata">A newer deploy exists; this run keeps the definitions it started with.</Fact> : null}
+  </FactList>;
 }
 
 export function RunFacts({ run: r }: { run: RunView }) {

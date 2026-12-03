@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A pipeline run's window has a Log tab: the run's own log (starts, queues, endings, controls) as a
+  table to sort, filter by task or event, and search; the run page's Events view is the same Log.
+  Its Details tab shows the run's key, label, status, SLA, who ended it and its parent and child
+  runs instead of nothing. The task log's Level column names Info and Debug lines too.
 - The browser never stalls on a long list: a table draws at most 200 rows and offers more, and a
   row's action asks whether it is available when it is reached (pointer, focus or open), not
   when it is drawn. The Tokens page sent one request per token and froze the browser.
