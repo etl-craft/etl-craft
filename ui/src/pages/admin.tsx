@@ -1,6 +1,7 @@
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { AppLink as Link } from "@/components/navigation";
 import { PageHeader, SelectField } from "@/components/common";
-import { Tabs } from "@/components/tabs";
+import { cn } from "@/lib/utils";
 import { useHealth } from "@/hooks";
 import { adminPath } from "@/lib/routes";
 import { useDocumentTitle } from "@/title";
@@ -14,7 +15,7 @@ import { RolesTab } from "./admin/roles";
 import { PoolsTab, ProjectsTab } from "./admin/projects";
 import { TokensTab } from "./admin/tokens";
 
-/** Admin sections in their groups; the tabs keep this order, and a phone picks from the groups. */
+/** Admin sections in their groups: a section list beside the page, and a select on a phone. */
 const GROUPS: [string, string[]][] = [
   ["Identity and access", ["accounts", "groups", "roles", "tokens", "access"]],
   ["Platform", ["alert-channels", "projects", "pools", "announcements"]],
@@ -39,7 +40,25 @@ export function Admin() {
           {GROUPS.map(([group, tabs]) => <optgroup key={group} label={group}>{tabs.map((t) => <option key={t} value={t}>{label(t)}</option>)}</optgroup>)}
         </SelectField>
       </div>
-      <Tabs className="max-sm:hidden" tabs={TABS.map((t) => ({ id: t, label: label(t) }))} value={tab} onChange={(t) => navigate(adminPath(t, project))} />
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-[11rem_minmax(0,1fr)]">
+        <nav aria-label="Administration sections" className="grid content-start gap-4 max-sm:hidden">
+          {GROUPS.map(([group, tabs]) => (
+            <div key={group} className="grid gap-0.5">
+              <span className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted">{group}</span>
+              {tabs.map((t) => (
+                <Link
+                  key={t}
+                  to={adminPath(t, project)}
+                  aria-current={t === tab ? "page" : undefined}
+                  className={cn("rounded-md px-2 py-1.5 text-sm hover:bg-surface-2", t === tab ? "bg-surface-2 font-medium text-fg" : "text-muted")}
+                >
+                  {label(t)}
+                </Link>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="grid min-w-0 grid-cols-1 content-start gap-5">
       {tab === "access" || tab === "alert-channels" || tab === "erasure" ? (
         <SelectField label="Project" compact value={project} onChange={(p) => navigate(adminPath(tab, p))}>
           {codes.map((c) => (
@@ -47,7 +66,7 @@ export function Admin() {
           ))}
         </SelectField>
       ) : null}
-      <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="grid grid-cols-1">
+      <section aria-label={label(tab)} className="grid grid-cols-1">
         {tab === "accounts" ? <AccountsTab /> : null}
         {tab === "groups" ? <GroupsTab /> : null}
         {tab === "roles" ? <RolesTab /> : null}
@@ -58,6 +77,8 @@ export function Admin() {
         {tab === "pools" ? <PoolsTab /> : null}
         {tab === "announcements" ? <AnnouncementsTab /> : null}
         {tab === "erasure" ? <ErasureTab code={project} /> : null}
+      </section>
+        </div>
       </div>
     </div>
   );
