@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/toast";
 import { TokensTab, tokenState } from "./tokens";
 
@@ -28,4 +28,17 @@ it("hides task-attempt credentials until asked", async () => {
   expect(within(table).queryByText("t2")).toBeNull();
   fireEvent.click(screen.getByRole("checkbox", { name: "Show task-attempt credentials (2)" }));
   expect(await within(table).findByText("t2")).toBeInTheDocument();
+});
+
+it("opens with thousands of tokens without drawing them all or asking about each row", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  client.setQueryData(["whoami", null], { name: "reader", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+  client.setQueryData(["health"], { projects: [] });
+  client.setQueryData(["action-availability", undefined, undefined, undefined], { actions: [] });
+  client.setQueryData(["admin", "/api/v1/tokens", undefined], { tokens: Array.from({ length: 2000 }, (_, i) => token(i + 1, "SERVICE")) });
+  const asked = vi.spyOn(await import("@/lib/api"), "getJson");
+  render(<QueryClientProvider client={client}><MemoryRouter><ToastProvider><TokensTab /></ToastProvider></MemoryRouter></QueryClientProvider>);
+  const table = await screen.findByRole("table");
+  expect(within(table).getAllByRole("row").length).toBeLessThanOrEqual(201);
+  expect(asked.mock.calls.filter(([path]) => String(path).endsWith("/capabilities"))).toHaveLength(0);
 });

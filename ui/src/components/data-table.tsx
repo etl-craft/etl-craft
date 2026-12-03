@@ -6,6 +6,8 @@ import { Table, Td, Th, type More } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
 const scrollTo = (row: HTMLTableRowElement | null) => row?.scrollIntoView({ block: "nearest" });
+/** The rows a table draws before it offers more. */
+export const ROWS = 200;
 
 declare module "@tanstack/react-table" {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -203,6 +205,11 @@ export function DataTable<T>({
   });
   React.useEffect(() => saveWidths(label, sizing), [label, sizing]);
   const wrap = React.useMemo(readWrap, []);
+  // A page draws at most ROWS rows at a time, so a long list never stalls the browser: sorting and the
+  // filter still cover every row, and the row a link points to is always drawn.
+  const [limit, setLimit] = React.useState(ROWS);
+  const ordered = table.getRowModel().rows;
+  const drawn = ordered.length <= limit ? ordered : ordered.filter((row, index) => index < limit || highlight?.(row.original));
   // Columns start at their natural widths; when those add up to more than the pane, the ones nobody resized
   // give way in proportion (down to their minimum), so the table fits instead of scrolling sideways.
   const frame = React.useRef<HTMLDivElement>(null);
@@ -305,7 +312,7 @@ export function DataTable<T>({
         ))}
       </thead>
       <tbody>
-        {table.getRowModel().rows.map((row) => (
+        {drawn.map((row) => (
           <tr
             key={row.id}
             ref={highlight?.(row.original) ? scrollTo : undefined}
@@ -331,6 +338,14 @@ export function DataTable<T>({
         ))}
       </tbody>
     </Table>
+    {ordered.length > limit ? (
+      <div className="flex items-center gap-3 border-t border-border px-3 py-2 text-xs text-muted">
+        <span>{Math.min(limit, ordered.length).toLocaleString()} of {ordered.length.toLocaleString()} shown</span>
+        <button type="button" className="rounded-md border border-border-strong px-2 py-1 text-fg hover:bg-surface-2" onClick={() => setLimit(limit + ROWS)}>
+          Show {Math.min(ROWS, ordered.length - limit).toLocaleString()} more
+        </button>
+      </div>
+    ) : null}
     </div>
   );
 }
