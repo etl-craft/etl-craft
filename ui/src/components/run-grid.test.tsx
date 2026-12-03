@@ -34,3 +34,22 @@ describe("run grid", () => {
     expect(screen.getByRole("button", { name: "plain in run 2: success" })).toBeTruthy();
   });
 });
+
+it("reports how many run columns fit its width, so a wider pane shows more runs", () => {
+  const widths = new Map<string, number>([["area", 176 + 18 * 30], ["column", 176]]);
+  const clientWidth = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return this.hasAttribute("data-scroll-area") ? widths.get("area")! : 0;
+  });
+  const offsetWidth = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return this.tagName === "TH" ? widths.get("column")! : 0;
+  });
+  const onFit = vi.fn();
+  const client = new QueryClient();
+  client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { timezone: "UTC", time_display: "UTC" } });
+  render(<QueryClientProvider client={client}><MemoryRouter>
+    <RunGrid code="demo" pipeline="P" tasks={["plain"]} runs={[run(1)]} cells={[cell(1, "plain")]} onSelect={vi.fn()} onTask={vi.fn()} onFit={onFit} />
+  </MemoryRouter></QueryClientProvider>);
+  expect(onFit).toHaveBeenLastCalledWith(30);
+  clientWidth.mockRestore();
+  offsetWidth.mockRestore();
+});

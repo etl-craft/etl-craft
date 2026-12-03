@@ -11,6 +11,8 @@ import type { GridCell, RunView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const DEFAULT_RUNS = 10;
+/** One run's column, in pixels. */
+const COLUMN = 18;
 
 function KindIcon({ kind }: { kind: { handler: string; detail: string | null } }) {
   const symbol = kindSymbol(kind.handler, kind.detail);
@@ -24,12 +26,14 @@ const itemText = (cell: GridCell) =>
 /** The selected run's column and the selected task's row are tinted; a task in a run is where they cross. */
 const picked = "bg-[color-mix(in_oklab,var(--accent)_16%,var(--surface))]";
 
-export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, selected, task, onSelect, onTask, bars = true }: {
+export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, selected, task, onSelect, onTask, onFit, bars = true }: {
   code: string; pipeline: string; tasks: string[]; runs: RunView[]; cells: GridCell[];
   /** Each task's handler and SQL action or script kind: its icon, in its kind's hue. */
   kinds?: Record<string, { handler: string; detail: string | null }>;
   extra?: RunView; selected?: number; task?: string | null;
   onSelect: (runId: number, taskCode?: string) => void; onTask: (taskCode: string) => void; bars?: boolean;
+  /** Told how many run columns fit the grid's width whenever it changes (a pane dragged, a window resized). */
+  onFit?: (runs: number) => void;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
   const legend = useLegend(statusEntries([...runs.map(run => run.status), ...cells.map(cell => cell.status)]));
@@ -53,6 +57,18 @@ export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, sele
     observer.observe(area);
     return () => { observer.disconnect(); cancelAnimationFrame(settling); area.removeEventListener("scroll", follow); };
   }, [runs.length]);
+  useLayoutEffect(() => {
+    const area = scroll.current;
+    if (!area || !onFit) return;
+    const measure = () => {
+      const column = area.querySelector<HTMLElement>("thead th");
+      onFit(Math.max(1, Math.floor((area.clientWidth - (column?.offsetWidth ?? 176)) / COLUMN)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [onFit]);
   const now = useNow();
   const timezone = useTimezone();
   const byRun = useMemo(() => new Map(cells.map((cell) => [JSON.stringify([cell.pipeline_run_id, cell.task_code]), cell])), [cells]);
