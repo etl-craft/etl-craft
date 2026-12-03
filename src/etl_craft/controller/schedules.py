@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections import deque
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy.engine import Engine, Row
 
@@ -108,15 +108,25 @@ class Schedules:
                 for kept in retained:
                     if stop is not None and stop.is_set():
                         return
-                    _create_tick(
-                        ctx.engine,
-                        row.pipeline_id,
-                        kept,
-                        "previous run still active"
-                        if row.pending and row.overlap_policy == "SKIP"
-                        else None,
-                    )
+                    if row.pending and row.overlap_policy == "SKIP":
+                        # Its run is still active: the tick starts nothing and leaves no run row.
+                        _skip_overlap(ctx.engine, row.pipeline_id, kept)
+                    else:
+                        _create_tick(ctx.engine, row.pipeline_id, kept, None)
             self.deadlines[row.pipeline_id] = (signature, tick.instant)
+
+
+def _skip_overlap(engine: Engine, pipeline_id: int, tick: Tick) -> None:
+    """Remember a tick that overlapped an active run, so the schedule moves past it."""
+    key = schedule_key(tick.instant)
+    with engine.begin() as conn:
+        conn.execute(
+            statement(conn, "schedule_cursor_advance"),
+            {"pipeline_id": pipeline_id, "tick_key": key, "now": datetime.now(UTC)},
+        )
+    logger.info(
+        "pipeline_id=%d: tick %s skipped: the previous run is still active", pipeline_id, key
+    )
 
 
 def _create_tick(engine: Engine, pipeline_id: int, tick: Tick, reason: str | None) -> None:

@@ -62,11 +62,29 @@ def test_three_missed_ticks_keep_two_and_record_one_skipped_across_restarts(engi
     assert len(WorkingSet().refresh(ctx)) == 1
 
 
-@pytest.mark.parametrize(("policy", "expected"), [("SKIP", "SKIPPED"), ("QUEUE", "QUEUED")])
-def test_overlap_policy_records_the_tick_without_creating_an_active_sibling(
-    engine_db, policy, expected
-):
-    pipeline, ctx = configure(engine_db, policy=policy, start="2026-01-04")
+def test_skip_overlap_starts_nothing_and_does_not_fire_the_tick_late(engine_db):
+    """A tick due while the run is active leaves no run row; the cursor moves past it."""
+    pipeline, ctx = configure(engine_db, policy="SKIP", start="2026-01-04")
+    with ctx.engine.begin() as conn:
+        active = start_run(conn, pipeline)
+    Schedules().refresh(ctx, NOW)
+    scheduled = text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG WHERE TRIGGER_KIND='SCHEDULE'")
+    with ctx.engine.begin() as conn:
+        assert conn.execute(scheduled).scalar_one() == 0
+        cursor = conn.execute(
+            text("SELECT LAST_TICK_KEY AS tick FROM AUD_SCHEDULE_CURSORS WHERE PIPELINE_ID=:p"),
+            {"p": pipeline},
+        ).scalar_one()
+        assert cursor.startswith("schedule:")
+        transitions.finish_run(conn, active, "SUCCESS", SYSTEM_ACTOR)
+    # The active run has ended: the tick it overlapped is not started late.
+    Schedules().refresh(ctx, NOW)
+    with ctx.engine.connect() as conn:
+        assert conn.execute(scheduled).scalar_one() == 0
+
+
+def test_queue_overlap_records_the_tick_without_creating_an_active_sibling(engine_db):
+    pipeline, ctx = configure(engine_db, policy="QUEUE", start="2026-01-04")
     with ctx.engine.begin() as conn:
         active = start_run(conn, pipeline)
     Schedules().refresh(ctx, NOW)
@@ -77,18 +95,17 @@ def test_overlap_policy_records_the_tick_without_creating_an_active_sibling(
                 "AUD_PIPELINES_RUN_LOG WHERE TRIGGER_KIND='SCHEDULE'"
             )
         ).one()
-        assert scheduled.status == expected
-        if policy == "QUEUE":
-            with pytest.raises(StaleTransitionError):
-                transitions.admit_run(conn, scheduled.pipeline_run_id, SYSTEM_ACTOR)
-            transitions.finish_run(conn, active, "SUCCESS", SYSTEM_ACTOR)
+        assert scheduled.status == "QUEUED"
+        with pytest.raises(StaleTransitionError):
             transitions.admit_run(conn, scheduled.pipeline_run_id, SYSTEM_ACTOR)
-            assert (
-                conn.execute(
-                    text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG WHERE STATUS='IN-PROGRESS'")
-                ).scalar_one()
-                == 1
-            )
+        transitions.finish_run(conn, active, "SUCCESS", SYSTEM_ACTOR)
+        transitions.admit_run(conn, scheduled.pipeline_run_id, SYSTEM_ACTOR)
+        assert (
+            conn.execute(
+                text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG WHERE STATUS='IN-PROGRESS'")
+            ).scalar_one()
+            == 1
+        )
 
 
 def test_no_catchup_keeps_latest_tick_and_logical_date_uses_schedule_timezone(engine_db):
