@@ -215,7 +215,8 @@ do not use a RAM-backed `/tmp` for service suites. Races still use explicit sync
 and their twenty-round local validation.
 
 The complete PR suite runs once across Linux 3.11 jobs. Other supported Linux Python versions
-and the newest Python on macOS run all unit tests and SQLite transitions. Native warehouse
+and the newest Python on macOS run all unit tests and SQLite transitions; when GitHub gives the
+macOS job no runner, it is skipped, and a macOS job that ran must pass. Native warehouse
 coverage and PostgreSQL supervision coverage join the measured Linux run. The release gate
 retains the complete Python × OS matrix; no ordinary suite moves there. Existing cloud suites
 stay release-only and are not represented as skipped PR executions.

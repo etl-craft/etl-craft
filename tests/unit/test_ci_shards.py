@@ -2,6 +2,7 @@
 
 import copy
 import json
+import shutil
 import subprocess
 import threading
 from pathlib import Path
@@ -272,8 +273,32 @@ def test_complete_matrix_verifies_and_a_missing_shard_or_wrong_wheel_fails(tmp_p
     installed.write_text(json.dumps(wrong))
     assert any("wrong installed-wheel hash" in problem for problem in ci.verify(tmp_path, wheel))
     installed.write_text(original)
+    # A macOS job GitHub gave no runner leaves no results: required only when it ran.
+    for name in ("coverage-3.13-macos-latest-0", "package-macos-latest"):
+        shutil.rmtree(tmp_path / name)
+    assert ci.verify(tmp_path, wheel) != []
+    assert ci.verify(tmp_path, wheel, macos=False) == []
     next(path for path in paths if path.parent.name.startswith("engine-")).unlink()
     assert any("expected exactly shards" in problem for problem in ci.verify(tmp_path, wheel))
+
+
+@pytest.mark.parametrize("runner", ["", "unavailable"])
+def test_a_cancelled_package_job_passes_only_when_macos_got_no_runner(
+    tmp_path, monkeypatch, capsys, runner
+):
+    names = ("prepare", "static", "ui", "test", "service", "e2e", "package", "browser")
+    jobs = {name: {"result": "cancelled" if name == "package" else "success"} for name in names}
+    monkeypatch.setenv("ETL_CRAFT_CI_JOBS", json.dumps(jobs))
+    monkeypatch.setenv("ETL_CRAFT_MACOS_RUNNER", runner)
+    seen = {}
+    monkeypatch.setattr(ci, "verify", lambda *args: seen.update(macos=args[-1]) or [])
+    code = ci.main(["verify", str(tmp_path), str(tmp_path / "not-read.whl")])
+    if runner:
+        assert code == 0 and seen == {"macos": False}
+        assert "no runner was available" in capsys.readouterr().err
+    else:
+        assert code == 1 and not seen
+        assert "jobs are missing" in capsys.readouterr().err
 
 
 def test_job_failure_or_omission_fails_before_artifact_accounting(tmp_path, monkeypatch, capsys):
