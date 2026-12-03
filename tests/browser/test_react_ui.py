@@ -473,14 +473,9 @@ def test_task_instances_open_the_task_panel_and_restore_the_run(scene):
         browser, page, problems = open_page(pw, viewport={"width": 1280, "height": 900})
         sign_in(page, url, f"/ui/projects/default/pipelines/OPS?run={bad}")
         table = page.get_by_role("table", name="Task instances")
+        # A task chosen from the instances opens its task run at once: no panel within the panel.
         table.get_by_role("button", name="LOAD", exact=True).click()
-        # A task chosen from the instances shows its summary beside them; Open task selects it.
-        summary = page.get_by_role("complementary", name="Task LOAD summary")
-        expect(summary.get_by_text("Tries", exact=True)).to_be_visible()
-        summary.press("Escape")
-        expect(summary).to_have_count(0)
-        table.get_by_role("button", name="LOAD", exact=True).click()
-        summary.get_by_role("button", name="Open task", exact=True).click()
+        expect(page.get_by_role("complementary", name="Task LOAD summary")).to_have_count(0)
         details = page.get_by_role("region", name="Task LOAD", exact=True)
         expect(details.get_by_role("tab", name="Logs")).to_have_attribute("aria-selected", "true")
         shoot(page, "run-page")
