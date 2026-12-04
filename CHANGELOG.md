@@ -6,6 +6,9 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- The pipeline grid's oldest page of runs fills the grid with the oldest runs. Before, it
+  showed only the few runs left over after the newer pages and left the rest of the width empty.
+
 - A task's Mapping diagram and Column sources show only the business rules that task runs. A
   task that writes a table no longer lists every REJECT rule that checks that table. A
   `BUSINESS_RULES` task now draws the tables it checks feeding a Rules box with its own rules.

@@ -69,3 +69,14 @@ it("opens a fan-out task into its work items, marking an item a run did not use"
   expect(screen.getByLabelText("fan item 1 in run 2: not used")).toBeInTheDocument();
   expect(screen.getByLabelText("fan item 0 in run 2: success")).toBeInTheDocument();
 });
+
+it("fills the oldest page with the oldest runs instead of a short remainder", async () => {
+  const { gridStart } = await import("@/components/run-grid");
+  // 29 runs, 20 columns: page 1 is runs 9..28, not just the nine left after the first page.
+  expect(gridStart(29, 1, 20, false)).toBe(9);
+  expect(gridStart(29, 0, 20, false)).toBe(0);
+  // While older runs are still to load, a page starts where it would.
+  expect(gridStart(29, 1, 20, true)).toBe(20);
+  // Fewer runs than columns: one page from the newest.
+  expect(gridStart(5, 1, 20, false)).toBe(0);
+});
