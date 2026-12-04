@@ -178,10 +178,11 @@ table with an `ACTIVE_FLAG` column, such as an `SCD2_MERGE` target, only the act
 2. clears the flag (`ACTIVE_FLAG = 'N'`, with `END_DATE`) of every flagged key whose row in scope
    no longer breaks it.
 
-Flags outside the run and flags for deleted rows remain active until an explicit forced
-check. A normal run issues one check query per rule, with no standing-key batches or global
-deletion scan. A run with `--force` judges the whole active table, clearing every flag it does
-not find again, including deleted-row flags:
+A normal ROW check also ends active flags whose key has disappeared from the target. On
+versioned tables a key with only closed versions counts as gone. The engine looks up only
+outstanding flagged keys outside the run, in bounded batches. If an active version still
+exists outside the run, its flag stays active even if a correction made it pass.
+Ended flags retain their history. To judge the whole active table, run the task with `--force`.
 
 ```bash
 etl-craft run --reason "requested data load" --pipeline-code SALES_DAILY --task-code check_orders --run-id 419 --force
@@ -192,9 +193,10 @@ ordinary BR tasks and `CFG_PIPELINES.RUN_SCHEDULE`, time zone, catch-up, overlap
 deactivation controls. A schedule or pipeline re-parse does not imply a full check. No rules
 are automatically rechecked periodically; request `--force` explicitly for global reconciliation.
 `AUD_TASK_RUN_LOG` records the keys flagged as `INSERT_COUNT` and those cleared as
-`UPDATE_COUNT`. Each rule also reports `returned`, `flagged` (new flags), `cleared` and
-`dropped` counts in `BUSINESS_RULE_<id>` task values and the attempt log. Returned and dropped
-count output rows before deduplication; flagged counts unique newly active keys.
+`UPDATE_COUNT`. Each rule also reports `returned`, `flagged` (new flags), `cleared`,
+`gone` (the subset of cleared keys with no remaining active row) and `dropped` counts in
+`BUSINESS_RULE_<id>` task values and the attempt log. Returned and dropped count output rows
+before deduplication. Flagged counts unique newly active keys.
 
 ## Waves, retries and failures
 
@@ -224,5 +226,5 @@ a table without a schema, or rule SQL that is not a single read-only `SELECT` st
 Every step is logged with its counts and time, and `--log-level DEBUG` adds the SQL:
 
 ```
-INFO etl_craft.handlers.business_rules [...]: rule inactive_customer on analytics.sales.orders: 2 returned, 2 flagged, 0 cleared, 0 dropped (0.41s)
+INFO etl_craft.handlers.business_rules [...]: rule inactive_customer on analytics.sales.orders: 2 returned, 2 flagged, 0 cleared, 0 gone, 0 dropped (0.41s)
 ```

@@ -68,6 +68,10 @@ def check_business_rule_queries(w):
             assert values["dropped"] == 0
         w.execute(f"UPDATE {table} SET amount=9")
         assert run_rules(w, rerun=True).update_count == 6
+        w.execute(f"DELETE FROM {table} WHERE order_id=3")
+        retired = run_rules(w, rerun=True)
+        assert retired.update_count == 3
+        assert sum(value["gone"] for value in retired.variables.values()) == 2
     finally:
         w.execute(f"DROP TABLE IF EXISTS {table}")
 

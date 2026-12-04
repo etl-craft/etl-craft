@@ -1,7 +1,7 @@
 """Run complete row and table checks, publishing serialized evidence per rule.
 
-Normal checks flag and clear current-run active rows only. Forced checks also clear flags
-for corrected rows outside the run and rows deleted from the warehouse.
+Normal checks judge current-run active rows and retire flags for absent keys. Forced checks
+also clear flags for corrected rows outside the run.
 """
 
 from __future__ import annotations
@@ -15,12 +15,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import QueuePool
 
 from etl_craft.config.targets import active_catalog
+from etl_craft.core.binds import bind_batches
 from etl_craft.core.business_rules import (
     RULE_TEXT_LIMIT,
     TableRuleResult,
@@ -38,6 +39,7 @@ from etl_craft.core.text import (
     split_object_ref,
 )
 from etl_craft.dialects.business_rules import (
+    existing_flag_keys,
     expand_scope,
     key_identifier,
     output_key,
@@ -68,6 +70,7 @@ class RuleOutcome:
     dropped: int = 0
     flagged: int = 0
     cleared: int = 0
+    gone: int = 0
     skipped: bool = False
     result: TableRuleResult | None = None
 
@@ -125,6 +128,7 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
                         "returned": outcome.returned,
                         "flagged": outcome.flagged,
                         "cleared": outcome.cleared,
+                        "gone": outcome.gone,
                         "dropped": outcome.dropped,
                     }
             for outcome in outcomes:
@@ -317,14 +321,15 @@ class _RuleRunner:
         step = "prepare"
         try:
             step = "read the table's columns"
-            scope = self._scope(checked)
+            scope, versions = self._scopes(checked)
             step = "find the keys that break the rule"
             failing, in_scope, returned, dropped = self._keys(checked, scope)
             active = self.store.rule_keys(rule.business_rule_id)
             new = sorted(failing - active)
             step = "find the flagged keys that now pass"
-            unflagged = sorted(active - failing)
-            passing = unflagged if self.context.force else sorted(set(unflagged) & in_scope)
+            outside = active - in_scope
+            gone = outside if self.context.force else self._gone(checked, versions, outside)
+            passing = sorted(((active & in_scope) - failing) | gone)
             step = "record the flags"
             self.store.end_rule(
                 RuleEnding(
@@ -358,12 +363,13 @@ class _RuleRunner:
                 f"{type(cause).__name__}: {detail}"
             ) from error
         logger.info(
-            "rule %s on %s: %d returned, %d flagged, %d cleared, %d dropped (%.2fs)",
+            "rule %s on %s: %d returned, %d flagged, %d cleared, %d gone, %d dropped (%.2fs)",
             rule.business_rule_name,
             checked.table,
             returned,
             len(new),
             len(passing),
+            len(gone),
             dropped,
             time.monotonic() - started,
         )
@@ -375,7 +381,9 @@ class _RuleRunner:
                 len(new),
                 ", ".join(str(key) for key in new[:FLAGGED_KEYS_LOGGED]),
             )
-        return RuleOutcome(rule.business_rule_id, returned, dropped, len(new), len(passing))
+        return RuleOutcome(
+            rule.business_rule_id, returned, dropped, len(new), len(passing), len(gone)
+        )
 
     def _table(self, checked: _Rule, run_id: int) -> RuleOutcome:
         rule = checked.rule
@@ -384,7 +392,8 @@ class _RuleRunner:
             f"{self.context.pipeline_code}.{self.context.task_code}"
         )
         try:
-            result = table_query(checked, self.context, self.warehouse, self._scope(checked))
+            scope, _ = self._scopes(checked)
+            result = table_query(checked, self.context, self.warehouse, scope)
             assert result is not None
             rejected = result.run_status(rule.business_rule_type) == RunStatus.FAILED
             self.store.end_rule(
@@ -429,23 +438,40 @@ class _RuleRunner:
             )
         return RuleOutcome(rule_id=rule.business_rule_id, result=result)
 
-    def _scope(self, checked: _Rule) -> str:
-        """Return the rows the rule judges: the run's scope, and only active versions."""
+    def _scopes(self, checked: _Rule) -> tuple[str, str]:
+        """Predicates for this run and for key existence across runs, both on active versions."""
         table = table_identifier(
             checked.table, warehouse_dialect(self.context.config).sqlglot_dialect
         )
         rows = self._query(f"SELECT * FROM {table} WHERE 1 = 0", keys=True)
         if any(str(name).lower() == "active_flag" for name in rows):
-            return f"{self.scope} AND t.ACTIVE_FLAG = 'Y'"
-        return self.scope
+            versions = "t.ACTIVE_FLAG = 'Y'"
+            return f"{self.scope} AND {versions}", versions
+        return self.scope, "1=1"
+
+    def _text_key(self, checked: _Rule) -> str:
+        column = checked.rule.business_rule_key_column
+        assert column is not None
+        dialect = warehouse_dialect(self.context.config).sqlglot_dialect
+        return f"CAST({key_identifier(column, dialect)} AS {self.string_type})"
+
+    def _gone(self, checked: _Rule, versions: str, candidates: set[str]) -> set[str]:
+        """Look up only outstanding flags whose keys were outside this run."""
+        dialect = warehouse_dialect(self.context.config).sqlglot_dialect
+        table = table_identifier(checked.table, dialect)
+        key = self._text_key(checked)
+        gone = candidates.copy()
+        for batch in bind_batches(sorted(candidates)):
+            rows = self._query(existing_flag_keys(table, key, versions, batch))
+            gone.difference_update(str(row[0]) for row in rows)
+        return gone
 
     def _keys(self, checked: _Rule, scope: str) -> tuple[set[str], set[str], int, int]:
         """Evaluate the rule once and intersect its distinct text keys with scoped keys."""
         rule = checked.rule
         result_key = check_output(checked, self.context, self.warehouse)
         dialect = warehouse_dialect(self.context.config).sqlglot_dialect
-        assert rule.business_rule_key_column is not None
-        key = key_identifier(rule.business_rule_key_column, dialect)
+        key = self._text_key(checked)
         prefix = rule_namespace(rule.business_rule_sql)
         rows = prefix + "scope"
         query = expand_scope(rule.business_rule_sql, rows)
@@ -456,7 +482,7 @@ class _RuleRunner:
             f"{prefix}keys AS (SELECT CAST({result_key} AS {self.string_type}) AS rule_key, "
             f"COUNT(*) AS occurrences FROM {prefix}returned "
             f"GROUP BY CAST({result_key} AS {self.string_type})), "
-            f"{prefix}scope_keys AS (SELECT DISTINCT CAST({key} AS {self.string_type}) "
+            f"{prefix}scope_keys AS (SELECT DISTINCT {key} "
             f"AS rule_key FROM {rows}) "
             f"SELECT k.rule_key AS returned_key, s.rule_key AS scope_key, k.occurrences "
             f"FROM {prefix}keys k FULL OUTER JOIN {prefix}scope_keys s "
@@ -484,10 +510,10 @@ class _RuleRunner:
             )
         return failing, in_scope, returned, dropped
 
-    def _query(self, sql: str, *, keys: bool = False) -> list[Any]:
+    def _query(self, sql: str | TextClause, *, keys: bool = False) -> list[Any]:
         """Return the rows ``sql`` selects, or with ``keys`` the names of its columns."""
         logger.debug("%s", sql)
-        statement = text(sql)
+        statement = text(sql) if isinstance(sql, str) else sql
         try:
             with self.warehouse.connect() as conn:
                 result = conn.execute(

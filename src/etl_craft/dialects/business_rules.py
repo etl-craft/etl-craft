@@ -2,6 +2,7 @@
 
 import re
 
+from sqlalchemy import TextClause, bindparam, text
 from sqlglot import Dialect, exp
 from sqlglot.optimizer.scope import build_scope
 
@@ -126,3 +127,10 @@ def rule_problem(sql: str, key: str | None, dialect: str | None) -> str | None:
             "select that target row key in BUSINESS_RULE_SQL"
         )
     return None
+
+
+def existing_flag_keys(table: str, key: str, versions: str, candidates: list[str]) -> TextClause:
+    """Look up text keys on the same versions considered by the row rule."""
+    return text(
+        f"SELECT DISTINCT {key} AS rule_key FROM {table} t WHERE {versions} AND {key} IN :keys"
+    ).bindparams(bindparam("keys", value=candidates, expanding=True))
