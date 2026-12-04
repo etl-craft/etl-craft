@@ -34,4 +34,42 @@ export function mappingFields(task:CatalogTask, columns:string[], tables:readonl
 export function stageRows(task:CatalogTask, rows:LogicRow[], name:string,tables:readonly {name:string;columns:readonly {name:string}[]}[]=[]):LogicRow[] {
   return rows.filter(row=>mappingFields(task,row.columns,tables).includes(name)||row.columns.includes(name));
 }
-export function stageLabel(kind:string):string {return ({join:"Join",filter:"Filter",aggregate:"Aggregate",set:"Set operation"} as Record<string,string>)[kind] ?? kind;}
+export function stageLabel(kind:string):string {return ({join:"Join",filter:"Filter",aggregate:"Aggregate",set:"Set operation",source:"Derived"} as Record<string,string>)[kind] ?? kind;}
+
+type FlowStep = { kind: string; expression: string; name: string; id?: string; inputs?: string[] };
+
+/**
+ * Where each step of a SELECT's flow sits: tables in column 0, a step one column right of its
+ * input; a join or set operation in the column after its joined branch but never left of its
+ * first input, so a chain of joins stacks in one column, each on its joined table's row.
+ * `table` maps a table step to its source table; `consumer` gives the step that reads each one.
+ */
+export function flowLayout(steps: FlowStep[], sources: string[]) {
+  const byId = new Map(steps.filter(step => step.id).map(step => [step.id!, step]));
+  const table = new Map<string,string>();
+  steps.forEach(step => {
+    if (step.kind !== "source" || step.inputs?.length || !step.id) return;
+    const name = step.expression.split(/\s+/)[0]!;
+    const found = sources.find(source => source === name || source.endsWith(`.${name}`) || name.endsWith(`.${source}`));
+    if (found) table.set(step.id, found);
+  });
+  const consumer = new Map<string,string>();
+  steps.forEach(step => step.inputs?.forEach(input => { if (!consumer.has(input)) consumer.set(input, step.id!); }));
+  const root = steps.filter(step => step.id && !consumer.has(step.id)).at(-1);
+  const column = new Map<string,number>();
+  const row = new Map<string,number>();
+  let rows = 0;
+  const place = (id: string): void => {
+    if (column.has(id)) return;
+    const step = byId.get(id)!;
+    const inputs = step.inputs ?? [];
+    inputs.forEach(place);
+    if (!inputs.length) { column.set(id, 0); row.set(id, rows++); return; }
+    const combining = step.kind === "join" || step.kind === "set";
+    const after = (ids: string[]) => Math.max(...ids.map(input => column.get(input)! + 1));
+    column.set(id, combining && inputs.length > 1 ? Math.max(column.get(inputs[0]!)!, after(inputs.slice(1))) : after(inputs));
+    row.set(id, row.get(inputs.at(-1)!)!);
+  };
+  if (root?.id) place(root.id);
+  return { table, consumer, column, row, rows, root: root?.id };
+}

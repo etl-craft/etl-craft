@@ -191,6 +191,8 @@ def test_mapping_join_keys_group_rows_aggregate_and_having_share_the_parse():
     stages = steps(parse_select(sql, "duckdb"), "duckdb")
     join = next(step for step in stages if step.kind == "join")
     assert join.logic[0].columns == ("o.id", "r.id")
+    # Each join names the relation it brings in, so the diagram can wire its two inputs.
+    assert join.name == "r"
     aggregate = next(step for step in stages if step.kind == "aggregate")
     assert any(row.label == "Group by" and row.columns == ("o.id",) for row in aggregate.logic)
     assert any(
@@ -302,3 +304,40 @@ def test_mapping_records_the_derived_source_alias_with_its_original_query(source
     assert any("ROW_NUMBER()" in source.expression for source in sources)
     assert any("lnd.receipts" in source.expression for source in sources)
     assert any("pipeline_run_id = 42" in source.expression for source in sources)
+
+
+def test_mapping_steps_form_the_flow_the_select_executes():
+    from etl_craft.handlers.lineage_mapping import parse_select, steps
+
+    sql = (
+        "SELECT c.id FROM cdc.calls c JOIN ds.agents a ON a.id = c.agent_id "
+        "LEFT JOIN ds.areas s ON s.id = c.area_id "
+        "WHERE c.client = 'ALPHA' AND a.active AND s.name <> 'x' AND a.id <> c.id"
+    )
+    flow = {step.id: step for step in steps(parse_select(sql, "trino"), "trino")}
+
+    def named(kind, text):
+        return next(s for s in flow.values() if s.kind == kind and text in s.expression)
+
+    calls, agents, areas = (named("source", t) for t in ("cdc.calls", "ds.agents", "ds.areas"))
+    # Each table's own filter runs on that table before its join.
+    on_calls = named("filter", "'ALPHA'")
+    on_agents = named("filter", "a.active")
+    assert on_calls.inputs == (calls.id,) and on_agents.inputs == (agents.id,)
+    # Each join takes exactly two inputs: the rows so far and the next table's branch.
+    first, second = (s for s in flow.values() if s.kind == "join")
+    assert first.inputs == (on_calls.id, on_agents.id) and first.name == "a"
+    # The LEFT JOIN's table keeps its filter after the join, as does the cross-table one.
+    assert second.inputs == (first.id, areas.id)
+    after = named("filter", "s.name")
+    assert after.inputs == (second.id,) and "a.id <> c.id" in after.expression
+
+    sql = (
+        "SELECT id FROM lnd.alpha UNION ALL SELECT id FROM lnd.beta "
+        "UNION ALL SELECT id FROM lnd.gamma"
+    )
+    flow = {step.id: step for step in steps(parse_select(sql, "trino"), "trino")}
+    sets = [s for s in flow.values() if s.kind == "set"]
+    inner, outer = sets
+    assert outer.inputs[0] == inner.id and outer.expression == "UNION ALL"
+    assert {flow[i].expression for i in inner.inputs} == {"lnd.alpha", "lnd.beta"}

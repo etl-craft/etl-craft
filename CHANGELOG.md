@@ -6,6 +6,12 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- The task Mapping diagram draws the SELECT as the flow it executes. A filter on one table's
+  columns sits beside that table, before the joins. Each join has two inputs, the rows so far
+  and the table it brings in, and names both its kind and that table. A chain of joins stacks
+  in one column. Set operations, derived tables and CTEs are drawn the same way. Catalog
+  mapping steps gain `id` and `inputs`, which name the steps each one reads.
+
 - A schedule tick missed while no controller was running, beyond the catch-up count, starts
   nothing and leaves no run row, as an overlapped tick already does; it no longer records a
   `SKIPPED` run. Closed calendar days still record `SKIPPED` runs for their dependents. The

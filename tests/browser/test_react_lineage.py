@@ -902,3 +902,80 @@ def test_node_header_double_click_and_keyboard_menu_follow_navigation_rule(mappi
         expect(page.get_by_role("heading", name="orders", exact=True)).to_be_visible()
         assert problems == []
         browser.close()
+
+
+@pytest.fixture
+def join_flow(site):
+    """One task joins three tables, filtering two of them first and the joined rows after."""
+    from etl_craft.services.catalog.collect import build_catalog
+    from etl_craft.services.catalog.site import write_site
+    from etl_craft.services.operations.documents import docs_folder
+    from fixtures.metadata import add_source_column
+
+    ctx, url = site
+    with acting_as(ctx.actor), ctx.engine.begin() as conn:
+        for table, names in [
+            ("cdc.calls", ["id", "agent_id", "area_id", "client"]),
+            ("ds.agents", ["id", "active"]),
+            ("ds.areas", ["id", "name"]),
+        ]:
+            for position, name in enumerate(names, 1):
+                add_source_column(conn, table, name, "VARCHAR", position)
+        pipeline = add_pipeline(conn, "CALLS")
+        add_task(
+            conn,
+            pipeline,
+            "enrich",
+            SQL_ACTION="OVERWRITE_TABLE",
+            TARGET_OBJECT="ods.calls",
+            SELECT_QUERY=(
+                "SELECT c.id, a.id AS agent, s.name AS area FROM cdc.calls c "
+                "JOIN ds.agents a ON a.id = c.agent_id "
+                "LEFT JOIN ds.areas s ON s.id = c.area_id "
+                "WHERE c.client = 'ALPHA' AND a.active = 'Y' AND a.id <> c.id"
+            ),
+        )
+    with acting_as(ctx.actor):
+        write_site(build_catalog(ctx.engine, ctx.config), ctx.config, docs_folder(ctx.config))
+    return ctx, url
+
+
+@pytest.mark.parametrize("appearance,width", [("light", 1280), ("dark", 1280), ("light", 390)])
+def test_mapping_draws_the_select_as_a_flow_with_two_input_joins(join_flow, appearance, width):
+    _, url = join_flow
+    with sync_playwright() as pw:
+        browser, page, problems = open_page(pw, viewport={"width": width, "height": 1000})
+        page.emulate_media(color_scheme=appearance)
+        sign_in(page, url, "/ui/projects/default/catalog/tasks/CALLS.enrich?tab=mapping")
+        diagram = page.get_by_label("Task mapping diagram", exact=True)
+        expect(diagram.locator('[data-id="source:ds.areas"]')).to_be_visible()
+        boxes = page.evaluate("""() => Object.fromEntries([...document.querySelectorAll(
+            '[aria-label="Task mapping diagram"] .react-flow__node')].map(node=>{
+            const box=node.getBoundingClientRect();
+            return [node.dataset.id,{x:box.x,y:box.y,title:node.innerText.split('\\n')[0]}];}))""")
+        joins = sorted(
+            (b for b in boxes.values() if "join" in b["title"].lower()), key=lambda b: b["y"]
+        )
+        # Each join names its kind and the table it brings in.
+        assert [j["title"] for j in joins] == ["Join ds.agents", "Left join ds.areas"]
+        filters = sorted(
+            (b for b in boxes.values() if b["title"] == "Filter"), key=lambda b: b["x"]
+        )
+        tables = {name: boxes[f"source:{name}"] for name in ("cdc.calls", "ds.agents", "ds.areas")}
+        # Two joins of two inputs each, stacked in one column beside the table each brings in.
+        assert len(joins) == 2 and abs(joins[0]["x"] - joins[1]["x"]) < 1
+        assert joins[0]["y"] < joins[1]["y"]
+        assert abs(joins[0]["y"] - tables["ds.agents"]["y"]) < 1
+        assert abs(joins[1]["y"] - tables["ds.areas"]["y"]) < 1
+        # Calls and agents are filtered before the join; the cross-table filter runs after both.
+        assert len(filters) == 3
+        assert all(f["x"] < joins[0]["x"] for f in filters[:2])
+        assert filters[2]["x"] > joins[0]["x"]
+        rows = page.evaluate("""() => [...document.querySelectorAll(
+            '[aria-label="Task mapping diagram"] .react-flow__edge')]
+            .map(edge=>edge.getAttribute('aria-label')||'')""")
+        into = "Highlight path: ds.areas.id → Left join ds.areas"
+        assert any(row.startswith(into) for row in rows), rows
+        shoot(page, f"mapping-join-flow-{appearance}-{width}")
+        assert not problems
+        browser.close()
