@@ -58,6 +58,7 @@ class Held:
     project: frozenset[str] = frozenset()
     pipelines: dict[str, frozenset[str]] = field(default_factory=dict)
     rows: tuple[Row[Any], ...] = ()
+    granting: dict[str, tuple[str, ...]] = field(default_factory=dict, compare=False)
 
     def on(self, code: str) -> frozenset[str]:
         """Return the actions held on one pipeline: project-wide, its own and its tags'."""
@@ -224,7 +225,7 @@ def _pipeline_rule(
         return True
     codes = request_codes(conn, action, request)
     for code in codes:
-        require_on(ctx, found, code, action, required)
+        require_on(conn, ctx, found, code, action)
     if codes:
         return True
     if action.name in EVERY_PIPELINE:
@@ -247,7 +248,7 @@ def _pipeline_rule(
 
 
 def require_on(
-    ctx: OperationContext, found: Held, code: str, action: Action, required: ApiRole
+    conn: Connection, ctx: OperationContext, found: Held, code: str, action: Action
 ) -> None:
     """Refuse without revealing a pipeline the account cannot see."""
     if not found.reaches(code):
@@ -256,12 +257,24 @@ def require_on(
             "or ask a project manager for access"
         )
     if str(action.name) not in found.on(code):
+        roles = roles_granting(conn, found, str(action.name))
         raise PermissionDeniedError(
-            f"account {ctx.actor.name!r}: pipeline {code!r}: action '{action.name}' needs "
-            f"{required} role or a binding that includes it; none applies here; ask an "
-            "administrator or CAN_MANAGE holder for permission on this pipeline, its tag or the "
-            "project"
+            f"account {ctx.actor.name!r}: pipeline {code!r}: action '{action.name}' is in no "
+            "role bound to this account on the pipeline, its tags or the project; roles that "
+            f"include it: {', '.join(roles) or 'none'}; ask an administrator or CAN_MANAGE "
+            "holder to bind one of them"
         )
+
+
+def roles_granting(conn: Connection, found: Held, action: str) -> tuple[str, ...]:
+    """Name the active roles that include an action, read once per evaluation for its refusals."""
+    if not found.granting:
+        for row in conn.execute(statement(conn, "roles_by_action")):
+            found.granting[row.action_name] = (
+                *found.granting.get(row.action_name, ()),
+                row.role_name,
+            )
+    return found.granting.get(action, ())
 
 
 def require_role(ctx: OperationContext, action: Action, required: ApiRole | None) -> None:

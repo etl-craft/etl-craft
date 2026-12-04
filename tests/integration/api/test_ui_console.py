@@ -122,7 +122,7 @@ def test_refuses_hidden_host_metadata_file_and_other_server_commands(site):
     hidden = sorted(expected_commands(ApiRole.ADMIN) - expected_commands(ApiRole.VIEWER))[0]
     refusals = {
         hidden: "not a command you can run in the console",
-        "pause --pipeline-code ORDERS --reason x": "needs operator role",
+        "pause --pipeline-code ORDERS --reason x": "roles that include it: CAN_RUN, CAN_MANAGE",
         "controller": "not a command you can run in the console",
         "deploy": "not a command you can run in the console",
         "logs --pipeline-code ORDERS --zip /tmp/run.zip": "reads or writes a file on the server",

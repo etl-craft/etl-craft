@@ -216,6 +216,9 @@ def operations(monkeypatch):
     monkeypatch.setattr(actions, "require_project", project_check)
     monkeypatch.setattr(authorization, "require_project", project_check)
     monkeypatch.setattr(authorization, "request_codes", lambda conn, action, request: ["x"])
+    monkeypatch.setattr(
+        authorization, "roles_granting", lambda conn, found, action: ("CAN_MANAGE",)
+    )
 
     def held_by_role(conn, ctx, project_id):
         """Every action the account role reaches; manage actions keep the project check."""
