@@ -107,10 +107,10 @@ export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, sele
       <div className="absolute right-2 top-1 z-30">{legend.button}</div>
       {legend.panel}
       <div ref={scroll} className="min-h-56 flex-1 overflow-auto scroll-pt-[100px]" data-scroll-area>
-      <table aria-label="Run grid" className="w-max table-fixed border-separate border-spacing-0 text-xs">
+      <table aria-label="Run grid" className="w-max border-separate border-spacing-0 text-xs">
         <thead className="sticky top-0 z-20 bg-surface">
           <tr>
-            <th scope="col" className="sticky left-0 z-10 min-w-32 max-w-44 bg-surface px-2 text-left align-bottom">
+            <th scope="col" className="sticky left-0 z-10 min-w-32 whitespace-nowrap bg-surface px-2 text-left align-bottom">
               {bars && longest > 0 ? <div aria-label="Duration scale" className="grid h-[100px] content-between text-[10px] font-normal text-muted">
                 <span>{formatSeconds(longest)}</span><span>{formatSeconds(longest / 2)}</span><span>0s</span>
               </div> : null}
@@ -140,7 +140,7 @@ export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, sele
         </thead>
         <tbody>
           {tasks.flatMap((name) => [<tr key={name} className={cn("h-5", name === task && picked)}>
-            <th scope="row" title={fanOut.has(name) ? `${name}: ${itemText(fanOut.get(name)!)} in run #${fanOut.get(name)!.pipeline_run_id}` : name} className={cn("sticky left-0 z-10 h-5 max-w-44 truncate border-t border-border px-2 text-left font-medium", name === task ? picked : "bg-surface")}>
+            <th scope="row" title={fanOut.has(name) ? `${name}: ${itemText(fanOut.get(name)!)} in run #${fanOut.get(name)!.pipeline_run_id}` : name} className={cn("sticky left-0 z-10 h-5 whitespace-nowrap border-t border-border px-2 text-left font-medium", name === task ? picked : "bg-surface")}>
               <span className="flex w-full min-w-0 items-center gap-0.5">
               {itemKeys.has(name) ? (
                 <button type="button" className="shrink-0 rounded-sm text-muted hover:text-fg" aria-expanded={opened.has(name)}
@@ -151,7 +151,7 @@ export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, sele
               <button type="button" className="flex w-full min-w-0 items-baseline gap-1 text-left hover:underline"
                 aria-pressed={name === task} aria-label={`Task ${name} across runs${fanOut.has(name) ? `, ${itemText(fanOut.get(name)!)}` : ""}`} onClick={() => onTask(name)}>
                 {kinds?.[name] ? <KindIcon kind={kinds[name]} /> : null}
-                <span className="truncate">{name}</span>
+                <span>{name}</span>
                 {fanOut.has(name) ? <span aria-hidden className="shrink-0 font-normal tabular-nums text-muted">[{fanOut.get(name)!.items_total}]</span> : null}
               </button>
               </span>
@@ -170,7 +170,7 @@ export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, sele
             })}
           </tr>, ...(opened.has(name) ? (itemKeys.get(name) ?? []).map((key) => (
             <tr key={`${name}\u0000${key}`} className="h-5">
-              <th scope="row" className="sticky left-0 z-10 h-5 max-w-44 truncate bg-surface pl-7 pr-2 text-left font-normal text-muted" title={`${name}: item ${key}`}>
+              <th scope="row" className="sticky left-0 z-10 h-5 whitespace-nowrap bg-surface pl-7 pr-2 text-left font-normal text-muted" title={`${name}: item ${key}`}>
                 {key}
               </th>
               {shown.map(({ pipeline_run_id: id }) => {
