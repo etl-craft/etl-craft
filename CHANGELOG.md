@@ -11,7 +11,9 @@ All notable changes are recorded here. The format follows
   (`DRAIN_REFUSED`).
 - A pipeline action refused for a missing permission names the roles that include it, for
   example `roles that include it: CAN_UPLOAD, CAN_RUN, CAN_MANAGE`. Before, it said the action
-  needed the viewer role, which the refused account usually already had.
+  needed the viewer role, which the refused account usually already had. When no active role
+  includes the action (`data edit` has no built-in role), the refusal names `role add-action`
+  instead of an empty list.
 
 - XLSX uploads failed before validation: the staged file has no extension and the reader
   passed its path to openpyxl.

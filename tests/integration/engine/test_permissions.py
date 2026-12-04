@@ -115,13 +115,13 @@ def test_role_inheritance_and_refusal_records(project, role, name, required):
             pass
         message = str(error.value)
         assert caller.actor.name in message and role in message
-        needed = (
-            "CAN_MANAGE"
-            if name in {ActionName.DEPLOY, ActionName.GENERATE_DOCS} and role != ApiRole.AGENT
-            else ACTIONS[name].role
-        )
-        # A pipeline-binding refusal names the roles that include the action instead.
-        assert needed in message or "roles that include it: CAN_" in message
+        if name == ActionName.RUN and role != ApiRole.AGENT:
+            needed = "roles that include it: CAN_RUN, CAN_MANAGE;"
+        elif name in {ActionName.DEPLOY, ActionName.GENERATE_DOCS} and role != ApiRole.AGENT:
+            needed = "CAN_MANAGE"
+        else:
+            needed = ACTIONS[name].role
+        assert needed in message
         assert "administrator" in message
         record = actions(p.engine)[-1]
         assert record.actor == caller.actor.name
