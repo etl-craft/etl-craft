@@ -115,11 +115,13 @@ def test_role_inheritance_and_refusal_records(project, role, name, required):
             pass
         message = str(error.value)
         assert caller.actor.name in message and role in message
-        assert (
+        needed = (
             "CAN_MANAGE"
             if name in {ActionName.DEPLOY, ActionName.GENERATE_DOCS} and role != ApiRole.AGENT
             else ACTIONS[name].role
-        ) in message
+        )
+        # A pipeline-binding refusal names the roles that include the action instead.
+        assert needed in message or "roles that include it: CAN_" in message
         assert "administrator" in message
         record = actions(p.engine)[-1]
         assert record.actor == caller.actor.name
@@ -198,7 +200,8 @@ def test_changing_the_shared_policy_changes_every_transport(project, monkeypatch
     monkeypatch.setenv("ETL_CRAFT_TOKEN", credential.token)
     assert main(["pause", "--pipeline-code", "P", "--reason", "policy test"]) == 26
     message = capsys.readouterr().err
-    assert "pipeline 'P': action 'control' needs operator role" in message
+    assert "pipeline 'P': action 'control' is in no role bound" in message
+    assert "roles that include it: CAN_RUN, CAN_MANAGE" in message
     response = TestClient(create_app(ctx)).post(
         "/api/v1/projects/default/controls",
         json={"pipeline_code": "P", "action": "PAUSE", "reason": "policy test"},

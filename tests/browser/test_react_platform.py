@@ -471,7 +471,9 @@ def test_console_refuses_viewer_pause_with_role_and_keeps_pipeline_state(scene):
             "pause --pipeline-code ORDERS --reason unavailable"
         )
         page.get_by_role("button", name="Run", exact=True).click()
-        expect(page.get_by_role("log")).to_contain_text("needs operator role")
+        expect(page.get_by_role("log")).to_contain_text(
+            "roles that include it: CAN_RUN, CAN_MANAGE"
+        )
         expect(page.get_by_role("log")).to_contain_text(f"exit {ExitCode.PERMISSION_DENIED}")
         after = page.request.get(url + "/api/v1/projects/default/pipelines").json()
         assert not next(p for p in after["pipelines"] if p["pipeline_code"] == "ORDERS")["paused"]

@@ -81,9 +81,11 @@ def test_unassigned_pipeline_upload_is_refused(upload_api):
         files={"file": ("data.csv", b"id|name\n", "text/csv")},
     )
     assert response.status_code == 403, response.text
+    # The refusal names the roles that would allow the upload, not the role the account has.
+    assert "roles that include it: CAN_UPLOAD, CAN_RUN, CAN_MANAGE" in response.text
     with ctx.engine.connect() as conn:
         row = conn.execute(text("SELECT STATUS AS status,REASON AS reason FROM AUD_UPLOADS")).one()
-    assert row.status == "REFUSED" and "P" in row.reason
+    assert row.status == "REFUSED" and "P" in row.reason and "CAN_UPLOAD" in row.reason
 
 
 def test_body_ceiling_is_checked_while_streaming(upload_api):
