@@ -386,3 +386,33 @@ def test_details_beside_the_grid_step_up_expand_and_keep_the_grid_in_place(works
         expect(details.get_by_role("heading", name="setup_03", exact=True)).to_be_visible()
         assert not problems
         browser.close()
+
+
+def test_older_runs_page_fills_the_grid_with_the_oldest_runs(site):
+    ctx, url = site
+    owner = Actor("owner", ActorKind.USER)
+    with acting_as(owner), ctx.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "PAGED_GRID")
+        load = add_task(conn, pipeline, "load", SELECT_QUERY="SELECT 1")
+        first = None
+        for _ in range(29):
+            run = start_run(conn, pipeline)
+            first = first or run
+            task_run(conn, load, run, "SUCCESS")
+            finish_run(conn, run)
+    with sync_playwright() as pw:
+        browser, page, problems = open_page(pw, viewport={"width": 1440, "height": 900})
+        # Twenty columns: the newest page shows 20 runs, and 9 older ones remain.
+        sign_in(page, url, "/ui/projects/default/pipelines/PAGED_GRID?runs=20")
+        grid = page.get_by_role("table", name="Run grid")
+        cells = grid.get_by_role("button", name=re.compile(r"^load in run \d+:"))
+        expect(cells).to_have_count(20)
+        page.get_by_role("button", name="Older runs", exact=True).click()
+        # The oldest page still fills all twenty columns, ending at the first run.
+        expect(
+            grid.get_by_role("button", name=re.compile(rf"^load in run {first}:"))
+        ).to_be_visible()
+        expect(cells).to_have_count(20)
+        expect(page.get_by_role("button", name="Older runs", exact=True)).to_be_disabled()
+        assert not problems
+        browser.close()

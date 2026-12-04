@@ -25,7 +25,7 @@ const TASK_STATES = [...RUN_STATES, "NOT_STARTED"];
 const RUN_COUNTS = [1, 5, 10, 25, 50];
 import { PauseState, TagList } from "@/components/pipeline-parts";
 import { RunGraph } from "@/components/lazy-run-graph";
-import { DEFAULT_RUNS, RunGrid } from "@/components/run-grid";
+import { DEFAULT_RUNS, RunGrid, gridStart } from "@/components/run-grid";
 import { PipelineReparse, ReparseMenuItem } from "@/components/pipeline-reparse";
 import { TaskDefinitionPanel } from "@/components/task-definition-panel";
 import { RunOverview } from "@/components/run-overview";
@@ -102,7 +102,8 @@ export function PipelineDetail() {
   }, [all.length, wanted, hasNextPage, isFetchingNextPage, fetchNextPage]);
   const runs = all;
   const [gridPage, setGridPage] = React.useState(0);
-  const gridRuns = runs.slice(gridPage * wanted, (gridPage + 1) * wanted);
+  const start = gridStart(runs.length, gridPage, wanted, hasNextPage);
+  const gridRuns = runs.slice(start, start + wanted);
   const older = async () => {
     if (runs.length <= (gridPage + 1) * wanted && hasNextPage) await fetchNextPage();
     setGridPage(gridPage + 1);

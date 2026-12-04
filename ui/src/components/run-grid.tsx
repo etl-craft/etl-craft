@@ -12,6 +12,12 @@ import type { GridCell, RunView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const DEFAULT_RUNS = 10;
+
+/** The grid's first run on a page: the oldest page still fills the width with the oldest runs, once every run is loaded. */
+export function gridStart(total: number, page: number, wanted: number, more: boolean): number {
+  const start = page * wanted;
+  return more ? start : Math.max(0, Math.min(start, total - wanted));
+}
 /** One run's column, in pixels. */
 const COLUMN = 18;
 
