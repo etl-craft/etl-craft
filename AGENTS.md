@@ -199,6 +199,11 @@ it. Never copy it, and never import another module's `_private` name.
 
 ## Engineering standards
 
+- **No shortcuts.** Implement the coherent behaviour or do not do it (owner, 2026-12-04). Never
+  decide from an error's message text, re-read state after a refusal to decide what it meant,
+  return a default for a state that could not be read, swallow a cleanup failure, or document
+  a workaround for behaviour the engine owns. When the coherent fix needs an error class, an
+  exit code or a refusal, add it; when it is large, stop and ask.
 - **One implementation per concern.** Before adding a helper, a type, a module or a dependency,
   search for the existing one.
 - **Need a second user.** A new abstraction, interface, compatibility branch, setting or
