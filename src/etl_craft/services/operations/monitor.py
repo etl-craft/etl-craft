@@ -337,18 +337,19 @@ def _missed_starts(
     if not candidates:
         return rows, coverage
     first = min(plan.ticks[0].instant for plan in candidates)
-    recorded = {
-        (int(r.pipeline_id), str(r.run_key))
-        for r in conn.execute(
-            statement(conn, "monitor_schedule_keys"), {"first_key": schedule_key(first)}
-        )
-    }
+    keys = conn.execute(
+        statement(conn, "monitor_schedule_keys"), {"first_key": schedule_key(first)}
+    ).all()
+    recorded = {(int(r.pipeline_id), str(r.run_key)) for r in keys if r.handled == "N"}
+    handled = {int(r.pipeline_id): str(r.run_key) for r in keys if r.handled == "Y"}
     for plan in candidates:
+        decided = handled.get(plan.pipeline_id, "")
         missing = [
             tick.instant
             for tick in plan.ticks
             if tick.instant + plan.grace <= now
             and (plan.pipeline_id, schedule_key(tick.instant)) not in recorded
+            and schedule_key(tick.instant) > decided
         ]
         if missing:
             rows.append(_missed_row(plan, missing))

@@ -62,7 +62,8 @@ def test_an_outage_shows_missed_starts_until_catch_up_queues_and_starts_them(eng
     assert (row.since, row.due_at, row.pipeline_run_id) == (hour, hour + timedelta(hours=1), None)
     later = now + timedelta(minutes=3)
     assert view(engine_db, later).rows[0].occurrences == 3
-    # The controller returns: it queues the two newest ticks and records the oldest SKIPPED.
+    # The controller returns: it queues the two newest ticks and moves past the oldest, which
+    # leaves no run row and is no longer a missed start.
     Schedules().refresh(context(engine_db, actor=SCHEDULER), later)
     rows = view(engine_db, later).rows
     assert [(r.bucket, r.facet) for r in rows] == [
@@ -78,6 +79,23 @@ def test_an_outage_shows_missed_starts_until_catch_up_queues_and_starts_them(eng
     assert [r.facet for r in rows.values() if r.pipeline_run_id != started] == [
         MonitorFacet.QUEUED_LATE
     ]
+
+
+def test_a_tick_skipped_by_the_overlap_policy_is_not_a_missed_start(engine_db):
+    pipeline, hour = scheduled(engine_db)
+    with acting_as(OWNER), engine_db.engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE CFG_PIPELINES SET OVERLAP_POLICY='SKIP', CATCHUP='N' WHERE PIPELINE_ID=:id"
+            ),
+            {"id": pipeline},
+        )
+        active = start_run(conn, pipeline)
+    # The +0h tick is due while the run is active: the controller skips it, leaving no run.
+    now = hour + timedelta(minutes=10)
+    Schedules().refresh(context(engine_db, actor=SCHEDULER), now)
+    facets = [r.facet for r in view(engine_db, now).rows if r.pipeline_run_id != active]
+    assert MonitorFacet.MISSED_START not in facets
 
 
 def test_paused_edited_and_calendar_closed_schedules_expect_no_start(engine_db):

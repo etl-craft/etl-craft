@@ -98,7 +98,8 @@ class Schedules:
                         _create_tick(ctx.engine, row.pipeline_id, tick, tick.skipped)
                     else:
                         if len(retained) == count:
-                            _create_tick(
+                            # Beyond the catch-up count: no run row; Monitor shows it missed.
+                            _skip_tick(
                                 ctx.engine,
                                 row.pipeline_id,
                                 retained.popleft(),
@@ -126,23 +127,21 @@ def _admit_retained(
             return False
         if row.pending and row.overlap_policy == "SKIP":
             # Its run is still active: the tick starts nothing and leaves no run row.
-            _skip_overlap(engine, row.pipeline_id, kept)
+            _skip_tick(engine, row.pipeline_id, kept, "the previous run is still active")
         else:
             _create_tick(engine, row.pipeline_id, kept, None)
     return True
 
 
-def _skip_overlap(engine: Engine, pipeline_id: int, tick: Tick) -> None:
-    """Remember a tick that overlapped an active run, so the schedule moves past it."""
+def _skip_tick(engine: Engine, pipeline_id: int, tick: Tick, why: str) -> None:
+    """Remember a tick that starts nothing and leaves no run row, so the schedule moves past it."""
     key = schedule_key(tick.instant)
     with engine.begin() as conn:
         conn.execute(
             statement(conn, "schedule_cursor_advance"),
             {"pipeline_id": pipeline_id, "tick_key": key, "now": datetime.now(UTC)},
         )
-    logger.info(
-        "pipeline_id=%d: tick %s skipped: the previous run is still active", pipeline_id, key
-    )
+    logger.info("pipeline_id=%d: tick %s skipped: %s", pipeline_id, key, why)
 
 
 def _create_tick(engine: Engine, pipeline_id: int, tick: Tick, reason: str | None) -> None:

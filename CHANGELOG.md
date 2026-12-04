@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A schedule tick missed while no controller was running, beyond the catch-up count, starts
+  nothing and leaves no run row, as an overlapped tick already does; it no longer records a
+  `SKIPPED` run. Closed calendar days still record `SKIPPED` runs for their dependents. The
+  Monitor no longer counts a tick the overlap or catch-up policy skipped as a missed start.
+
 - Normal row business-rule checks end flags for keys removed from the target, including keys
   with only inactive versions. The rule reports how many cleared flags were gone and retains
   their history. Existing rows outside the run keep their flags until judged.

@@ -202,7 +202,7 @@ same-run-twice = [
 ]
 schedules-downtime-dst = [
     "tests/unit/test_cron.py::test_next_tick",
-    "tests/integration/controller/test_schedules.py::test_three_missed_ticks_keep_two_and_record_one_skipped_across_restarts",
+    "tests/integration/controller/test_schedules.py::test_three_missed_ticks_keep_two_and_leave_no_row_for_the_third_across_restarts",
     "tests/integration/controller/test_schedules.py::test_no_catchup_keeps_latest_tick_and_logical_date_uses_schedule_timezone",
 ]
 bad-metadata-or-files = [
