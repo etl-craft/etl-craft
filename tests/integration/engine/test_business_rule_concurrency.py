@@ -37,7 +37,7 @@ def test_concurrent_checks_cannot_publish_competing_snapshots(rule_world, monkey
     w = rule_world
     add_rule(w, "one", "SELECT order_id FROM $$rows_in_scope")
     context = replace(w.task("rules"), handler="BUSINESS_RULES", force=True)
-    monkeypatch.setattr(business_rules._RuleRunner, "_scope", lambda self, checked: "1=1")
+    monkeypatch.setattr(business_rules._RuleRunner, "_scopes", lambda self, checked: ("1=1", "1=1"))
     monkeypatch.setattr(
         business_rules._RuleRunner, "_keys", lambda self, checked, scope: ({"11"}, {"11"}, 1, 0)
     )
@@ -71,7 +71,7 @@ def test_different_rules_check_in_parallel(rule_world, monkeypatch):
     add_rule(w, "two", "SELECT order_id FROM $$rows_in_scope")
     context = replace(w.task("rules"), handler="BUSINESS_RULES")
     barrier = threading.Barrier(2, timeout=10)
-    monkeypatch.setattr(business_rules._RuleRunner, "_scope", lambda self, checked: "1=1")
+    monkeypatch.setattr(business_rules._RuleRunner, "_scopes", lambda self, checked: ("1=1", "1=1"))
 
     def keys(self, checked, scope):
         barrier.wait()
