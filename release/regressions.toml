@@ -441,3 +441,9 @@ shared-search-feedback = [
     "tests/browser/test_react_search_feedback.py::test_page_navigation_focuses_content_but_workspace_selection_keeps_focus",
     "tests/browser/test_react_search_feedback.py::test_action_feedback_has_a_usable_close_target_and_remains_keyboard_dismissible",
 ]
+
+staged-xlsx-upload = [
+    "tests/unit/test_upload_files.py::test_staged_workbook_reads_typed_cells",
+    "tests/unit/test_upload_files.py::test_staged_unsaved_formula_names_sheet_and_cell",
+    "tests/integration/warehouse/test_stewardship_uploads.py::test_staged_xlsx_runs_the_team_validator",
+]

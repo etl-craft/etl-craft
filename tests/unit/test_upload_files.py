@@ -89,7 +89,30 @@ def test_utf16_entity_definition_is_refused(tmp_path):
         check_file(file_info(path), "XLSX", 10000)
 
 
-def test_unsaved_formula_names_sheet_and_cell(tmp_path):
+def staged_workbook(tmp_path, path):
+    upload = verified_upload(tmp_path / "uploads", file_info(path), iter([path.read_bytes()]))
+    assert upload.path.name == "content"
+    check_file(upload, "XLSX", 10000)
+    return upload
+
+
+def test_staged_workbook_reads_typed_cells(tmp_path):
+    import openpyxl
+
+    path = tmp_path / "corrections.xlsx"
+    workbook = openpyxl.Workbook()
+    workbook.active.append(("id", "name", "LOCKED"))
+    workbook.active.append((1, "Ada", True))
+    workbook.save(path)
+    workbook.close()
+    upload = staged_workbook(tmp_path, path)
+    assert list(UploadReader(upload, "XLSX").rows(schema={"LOCKED": bool})) == [
+        ("id", "name", "LOCKED"),
+        (1, "Ada", True),
+    ]
+
+
+def test_staged_unsaved_formula_names_sheet_and_cell(tmp_path):
     import openpyxl
 
     path = tmp_path / "formula.xlsx"
@@ -98,8 +121,7 @@ def test_unsaved_formula_names_sheet_and_cell(tmp_path):
     workbook.active["B2"] = "=1+1"
     workbook.save(path)
     workbook.close()
-    upload = file_info(path)
-    check_file(upload, "XLSX", 10000)
+    upload = staged_workbook(tmp_path, path)
     with pytest.raises(HandlerError) as failure:
         list(UploadReader(upload, "XLSX", sheet_name="Corrections").rows())
     for value in ("Corrections", "B2", "no saved value", "recalculate"):

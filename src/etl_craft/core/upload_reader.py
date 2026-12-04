@@ -8,6 +8,7 @@ import importlib
 import struct
 import zipfile
 from collections.abc import Iterator, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -105,9 +106,15 @@ class UploadReader:
 
     def _workbook(self) -> Iterator[tuple[object, ...]]:
         excel = _excel(self.upload)
-        workbook = excel.load_workbook(self.upload.path, read_only=True, data_only=True)
-        formulas = excel.load_workbook(self.upload.path, read_only=True, data_only=False)
+        resources = ExitStack()
         try:
+            # FILE_VALIDATION checks the original extension; staged uploads are named "content".
+            values = resources.enter_context(self.upload.path.open("rb"))
+            workbook = excel.load_workbook(values, read_only=True, data_only=True)
+            resources.callback(workbook.close)
+            formula_bytes = resources.enter_context(self.upload.path.open("rb"))
+            formulas = excel.load_workbook(formula_bytes, read_only=True, data_only=False)
+            resources.callback(formulas.close)
             if self.sheet_name and self.sheet_name not in workbook.sheetnames:
                 raise HandlerError(
                     f"{self.upload.ref}: sheet={self.sheet_name!r}; expected "
@@ -128,8 +135,7 @@ class UploadReader:
                         )
                 yield tuple(cell.value for cell in row)
         finally:
-            workbook.close()
-            formulas.close()
+            resources.close()
 
 
 def check_file(

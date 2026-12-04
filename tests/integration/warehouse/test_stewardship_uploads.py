@@ -115,6 +115,67 @@ def test_bad_stewardship_file_never_reaches_a_project_table(upload_world):
         )
 
 
+@warehouses("duckdb")
+@pytest.mark.parametrize("engine_kind", ["sqlite", "postgresql"])
+@pytest.mark.parametrize("missing_column", [False, True], ids=["typed-cells", "missing-column"])
+def test_staged_xlsx_runs_the_team_validator(sql_world, request, engine_kind, missing_column):
+    from io import BytesIO
+
+    import openpyxl
+
+    from fixtures.scd_protection import use_postgres_engine
+
+    w = sql_world
+    if engine_kind == "postgresql":
+        use_postgres_engine(w, request)
+    w, owner = configure_upload_world(w, "APPEND_TABLE", file_format="XLSX")
+    script = w.config.project_dir / "validation_scripts/check.py"
+    script.write_text(script.read_text().replace("not row[0].isdigit()", "type(row[0]) is not int"))
+
+    workbook = openpyxl.Workbook()
+    workbook.active.append(("id",) if missing_column else ("id", "name", "LOCKED"))
+    workbook.active.append((1,) if missing_column else (1, "Ada", True))
+    with BytesIO() as content:
+        workbook.save(content)
+        data = content.getvalue()
+    workbook.close()
+
+    receipt = submit(
+        owner,
+        "alice",
+        data,
+        filename="corrections.xlsx",
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    result = drive_upload(w, receipt["pipeline_run_id"])
+    with w.engine_db.connect() as conn:
+        upload = conn.execute(
+            text("SELECT status AS status, reason AS reason FROM AUD_UPLOADS WHERE UPLOAD_ID=:id"),
+            {"id": receipt["upload_id"]},
+        ).one()
+    with w.warehouse.connect() as conn:
+        rows = (
+            conn.execute(
+                text(
+                    "SELECT id AS id, name AS name, upload_id AS upload_id "
+                    f"FROM {w.name('uploaded')}"
+                )
+            )
+            .mappings()
+            .all()
+        )
+    if missing_column:
+        assert result.status == RunStatus.FAILED
+        assert upload.status == "REFUSED"
+        for part in ("corrections.xlsx", "header=('id',)", "expected id|name", "corrected file"):
+            assert part in upload.reason
+        assert rows == []
+    else:
+        assert result.status == RunStatus.SUCCESS, upload.reason
+        assert upload.status == "LOADED"
+        assert rows == [{"id": 1, "name": "Ada", "upload_id": receipt["upload_id"]}]
+
+
 @warehouses("duckdb", "postgres", "duckdb_iceberg", "trino_iceberg")
 @pytest.mark.parametrize("upload_world", ["SCD1_MERGE", "SCD2_MERGE"], indirect=True)
 def test_complete_protected_upload_flow_orders_files_and_locks_each_writer(upload_world):
