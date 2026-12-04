@@ -10,7 +10,7 @@ import { Database, GitMerge, Filter, Sigma, Layers, FunctionSquare, ShieldCheck,
 import { catalogPath } from "@/lib/routes";
 import { AppLink as Link } from "@/components/navigation";
 import { DiagramToolbar } from "@/components/diagram-toolbar";
-import { mappingFields, stageRows, stageLabel } from "@/lib/mapping-logic";
+import { mappingFields, stageRows, stageLabel, flowLayout } from "@/lib/mapping-logic";
 import { kindColor } from "@/components/task-symbol";
 import { taskSymbol } from "@/components/task-symbol";
 import { diagramKeys, useDiagramExpansion, connectionAction,isHighlightedConnection, sameConnection, type DiagramConnection } from "@/components/diagram-node";
@@ -19,6 +19,34 @@ import type { CatalogDoc, CatalogTask, CatalogEdge } from "@/lib/catalog";
 
 const edgeTypes = {mapping:MappingLink};
 const nodeTypes = {mapping:MappingBox};
+
+type FlowStep = CatalogTask["mapping"]["steps"][number];
+
+/** A box's title: a join names its kind and the table it brings in, a derived source its alias. */
+export function stepTitle(step: FlowStep, tables: Map<string,string>, flow: FlowStep[]) {
+  if (step.kind === "source") return `${stageLabel(step.kind)} ${step.name}`;
+  if (step.kind !== "join") return stageLabel(step.kind);
+  const word = /^(.*?)\bJOIN\b/i.exec(step.expression)?.[1]?.trim().toLowerCase();
+  // The joined branch may filter its table first: follow single-input steps back to the table.
+  let at = step.inputs?.[1];
+  for (let next = flow.find(each => each.id === at); next && !tables.has(at!) && next.inputs?.length === 1; next = flow.find(each => each.id === at)) at = next.inputs[0];
+  const joined = tables.get(at ?? "") ?? step.name;
+  return [word ? `${word[0]!.toUpperCase()}${word.slice(1)} join` : "Join", joined].filter(Boolean).join(" ");
+}
+
+/** The task's flow with ids and inputs; an older catalog without them reads as one chain. */
+export function normalizedFlow(task: CatalogTask, sources: string[]): FlowStep[] {
+  const steps = task.mapping.steps;
+  if (steps.some(step => step.id)) return steps;
+  const leaves = sources.map((source, index) => ({ kind: "source", expression: source, name: source, id: `table:${index}`, inputs: [] as string[] }));
+  let previous = leaves.map(leaf => leaf.id);
+  const chained = steps.filter(step => step.kind !== "source").map((step, index) => {
+    const next = { ...step, id: `stage:${index}`, inputs: previous };
+    previous = [next.id];
+    return next;
+  });
+  return [...leaves, ...chained];
+}
 
 export function mappingLine(state: string) {
   return { label: state === "declared" ? "Declared" : undefined, style: { stroke: state === "declared" ? "var(--kind-out)" : "var(--accent)", strokeDasharray: state === "declared" ? "5 4" : undefined } };
@@ -82,52 +110,78 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
   const sourcesForOrder = task.sources;
   const orderedFields = [...fields.values()].sort((left,right) => { const a = fieldOrder(left), b = fieldOrder(right); return a[0]!-b[0]! || a[1]!-b[1]!; });
   const outputs = [...new Set(activeEdges.map(({edge}) => edge.target_column))].sort((left,right) => (targetTable?.columns.findIndex(column => column.name === left) ?? 0)-(targetTable?.columns.findIndex(column => column.name === right) ?? 0)).map(name => ({name,detail:"",selection:`target:${task.target}:${name}`}));
-  const stages = task.mapping.steps.filter(step=>step.kind!=="source");
+  const sources = unavailable ? [] : task.sources;
+  const flow = normalizedFlow(task, sources);
+  const layout = flowLayout(flow, sources);
+  const stages = flow.filter(step => !layout.table.has(step.id!));
+  const nodeOf = (id: string) => layout.table.has(id) ? `source:${layout.table.get(id)}` : `step:${stages.findIndex(step => step.id === id)}`;
+  // The steps a table's rows pass through, in order, up to the flow's last step.
+  const through = (source: string) => {
+    const path: string[] = [];
+    let at = [...layout.table].find(([, name]) => name === source)?.[0];
+    while (at && (at = layout.consumer.get(at))) path.push(nodeOf(at));
+    return path;
+  };
   const add = (id:string,title:string,x:number,y:number,columns:Port[],icon:LucideIcon,description?:string,conditions?:string[]) => {
     const open = expansion.isExpanded(id);
     const object = (id.startsWith("source:") || id.startsWith("target:")) && doc.tables.some(table=>table.name===title);
     nodes.push({id,type:"mapping",position:{x,y},dragHandle:".mapping-drag-handle",data:{details:{to:catalogPath(doc.project,object ? "tables" : "tasks",object ? title : task.label)},selection:id,title,description,columns,icon,conditions,kind:id.startsWith("step:") ? stages[Number(id.slice(5))]!.kind : id.split(":")[0]!,declared,selected:selected ? highlights : new Set(),onSelect:port=>{setConnection(null);setSelected(port);},expanded:open,onExpanded:() => expansion.toggle(id),tableLevel:(declared && !edges.length) || (rowset && (id.startsWith("source:") || id.startsWith("step:") || (id==="expression" && activeEdges.some(({edge}) => !edge.source_column)))),size:sizes[id],onResize:(id,size)=>{setPositions(Object.fromEntries(nodes.map(node=>[node.id,node.position])));resize(id,size);}}});
   };
   const nodeHeight = (id: string, rows: number) => sizes[id]?.height ?? HEADER_HEIGHT + Math.min(rows, SHOWN_ROWS) * ROW_HEIGHT + COLUMN_PADDING;
-  const sources = unavailable ? [] : task.sources;
-  let sourceY = 0;
+  const rowY: number[] = [];
+  const columnOf = (id: string) => layout.column.get(id) ?? 0;
+  for (let index = 0, y = 0; index < layout.rows; index++) {
+    rowY.push(y);
+    const ids = flow.filter(step => layout.row.get(step.id!) === index).map(step => nodeOf(step.id!));
+    y += Math.max(160, ...ids.filter(id => expansion.isExpanded(id)).map(id => nodeHeight(id, SHOWN_ROWS) + 80));
+  }
+  const tableStep = (source: string) => [...layout.table].find(([, name]) => name === source)?.[0];
+  let sourceY = rowY.length ? rowY.at(-1)! + 160 : 0;
   sources.forEach(source => {
     const columns = doc.tables.find(table => table.name === source)?.columns ?? [];
     const used = new Set([...activeEdges.filter(({edge})=>edge.source_object===source).map(({edge})=>edge.source_column),...fields.keys()].map(name=>name?.startsWith(`${source}.`) ? name.slice(source.length+1) : name).filter(name=>name && !name.includes(".")));
     const names = new Set([...columns.filter(column => all || used.has(column.name)).map(column => column.name),...used].filter((name):name is string => !!name));
     const shown = [...names].filter(name => !query || visible.has(`source:${source}:${name}`) || name.toLowerCase().includes(query));
-    add(`source:${source}`,source.replace(/^external:/,""),0,sourceY,shown.map(name => ({name,detail:columns.find(column => column.name === name)?.declared_type ?? "",input:false})),Database);
-    sourceY += expansion.isExpanded(`source:${source}`) ? Math.max(160, nodeHeight(`source:${source}`, shown.length) + 80) : 160;
+    const placed = tableStep(source);
+    add(`source:${source}`,source.replace(/^external:/,""),0,placed !== undefined ? rowY[layout.row.get(placed)!]! : sourceY,shown.map(name => ({name,detail:columns.find(column => column.name === name)?.declared_type ?? "",input:false})),Database);
+    if (placed === undefined) sourceY += expansion.isExpanded(`source:${source}`) ? Math.max(160, nodeHeight(`source:${source}`, shown.length) + 80) : 160;
   });
   const stageSpacing=mappingWidth("write",declared)+80;
-  let x = sources.length ? mappingWidth("source:",declared)+80 : 0;
+  const left = sources.length ? mappingWidth("source:",declared)+80 : 0;
   const relational: string[] = [];
+  let x = left;
+  const last = stages.length ? Math.max(...stages.map(step => columnOf(step.id!))) : 0;
+  const y = layout.root ? rowY[layout.row.get(layout.root)!] ?? 0 : 0;
   stages.forEach((step,index)=>{
     const id=`step:${index}`;relational.push(id);
+    x = left + (columnOf(step.id!) - 1) * stageSpacing;
     const rows=step.logic ?? [];
-    const columns:Port[]=orderedFields.map(port=>({...port,logic:stageRows(task,rows,port.name,doc.tables).map(row=>row.label ? `${row.label}: ${row.expression}` : row.expression).join(" · ") || undefined}));
+    // A box lists only the columns of tables whose rows reach it; a table outside the flow shows everywhere.
+    const reaches=(port:Port)=>{const along=through(port.name.slice(0,port.name.lastIndexOf(".")));return !along.length||along.includes(id);};
+    const columns:Port[]=orderedFields.filter(reaches).map(port=>({...port,logic:stageRows(task,rows,port.name,doc.tables).map(row=>row.label ? `${row.label}: ${row.expression}` : row.expression).join(" · ") || undefined}));
     rows.filter(row=>row.label==="Output").forEach(row=>columns.push({name:row.columns[0]!,detail:"",selection:`target:${task.target}:${row.columns[0]}`,logic:row.expression.replace(/^(.*) AS (\w+)$/i,"$2 = $1"),input:false}));
-    add(id,stageLabel(step.kind),x,0,columns,({join:GitMerge,filter:Filter,aggregate:Sigma,set:Layers}[step.kind]??FunctionSquare),undefined,rows.filter(row=>row.label!=="Output"&&!mappingFields(task,row.columns,doc.tables).length).map(row=>row.expression));x+=stageSpacing;
+    add(id,stepTitle(step,layout.table,flow),x,rowY[layout.row.get(step.id!)!] ?? 0,columns,({join:GitMerge,filter:Filter,aggregate:Sigma,set:Layers}[step.kind]??FunctionSquare),undefined,rows.filter(row=>row.label!=="Output"&&!mappingFields(task,row.columns,doc.tables).length).map(row=>row.expression));
   });
+  x = left + (stages.length ? last : 0) * stageSpacing;
   const expressions=[...new Set(activeEdges.filter(({edge})=>edge.transformation!=="copy"&&edge.transformation!=="declared"&&!/^(SUM|COUNT|AVG|MIN|MAX)\(/i.test(edge.transformation)).map(({edge})=>edge.target_column))];
   if(expressions.length){
     const ports:Port[]=[];
     const inputNames=[...new Set(activeEdges.filter(({edge})=>expressions.includes(edge.target_column)&&edge.source_object&&edge.source_column).map(({edge})=>fieldName(edge)))];
     ports.push(...inputNames.map(name=>({...fields.get(name)!,output:false})));
     expressions.forEach(name=>ports.push({name,detail:"",logic:`${name} = ${activeEdges.find(({edge})=>edge.target_column===name)!.edge.transformation}`,selection:`target:${task.target}:${name}`,input:false}));
-    add("expression","Expression",x,0,ports,FunctionSquare);x+=stageSpacing;
+    add("expression","Expression",x,y,ports,FunctionSquare);x+=stageSpacing;
   }
   const ending:string[] = [];
   const rules = unavailable ? [] : doc.rules.filter(rule => rule.table === task.target && rule.type === "REJECT");
-  if (rules.length) { add("rules","Rules",x,0,outputs.map(port=>({...port,logic:rules.flatMap(rule=>(rule.logic??[]).filter(row=>row.columns.length===1&&row.columns[0]!.split(".").at(-1)===port.name).map(row=>row.expression)).join(" · ") || undefined})),ShieldCheck,undefined,rules.flatMap(rule=>(rule.logic??[{expression:rule.sql,columns:[],label:""}]).filter(row=>row.columns.length!==1).map(row=>row.expression))); ending.push("rules"); x += stageSpacing; }
+  if (rules.length) { add("rules","Rules",x,y,outputs.map(port=>({...port,logic:rules.flatMap(rule=>(rule.logic??[]).filter(row=>row.columns.length===1&&row.columns[0]!.split(".").at(-1)===port.name).map(row=>row.expression)).join(" · ") || undefined})),ShieldCheck,undefined,rules.flatMap(rule=>(rule.logic??[{expression:rule.sql,columns:[],label:""}]).filter(row=>row.columns.length!==1).map(row=>row.expression))); ending.push("rules"); x += stageSpacing; }
   if (!unavailable && task.mapping.write.action) {
     const symbol = taskSymbol(task);
-    add("write",symbol.label,x,0,outputs.map(port=>({...port,detail:(task.mapping.write.keys.MERGE_KEY??"").split(",").map(item=>item.trim()).includes(port.name) ? "Key" : (task.mapping.write.keys.MERGE_COMPARE_COLUMNS??"").split(",").map(item=>item.trim()).includes(port.name) ? "Compare" : ""})),symbol.icon,task.mapping.write.managed_columns.join(", "));
+    add("write",symbol.label,x,y,outputs.map(port=>({...port,detail:(task.mapping.write.keys.MERGE_KEY??"").split(",").map(item=>item.trim()).includes(port.name) ? "Key" : (task.mapping.write.keys.MERGE_COMPARE_COLUMNS??"").split(",").map(item=>item.trim()).includes(port.name) ? "Compare" : ""})),symbol.icon,task.mapping.write.managed_columns.join(", "));
     ending.push("write"); x += stageSpacing;
   }
   if (task.target) {
     const columns = targetTable?.columns ?? [];
-    add(`target:${task.target}`,task.target,x,0,columns.filter(column => (all || !edges.length || activeEdges.some(({edge}) => edge.target_column === column.name)) && (!query || visible.has(`target:${task.target}:${column.name}`) || column.name.toLowerCase().includes(query))).map(column => ({name:column.name,detail:[column.declared_type ?? column.data_type,column.declared_nullable==="N" ? "Not null" : column.declared_nullable==="Y" ? "Nullable" : null].filter(Boolean).join(" · "),output:false})),Database);
+    add(`target:${task.target}`,task.target,x,y,columns.filter(column => (all || !edges.length || activeEdges.some(({edge}) => edge.target_column === column.name)) && (!query || visible.has(`target:${task.target}:${column.name}`) || column.name.toLowerCase().includes(query))).map(column => ({name:column.name,detail:[column.declared_type ?? column.data_type,column.declared_nullable==="N" ? "Not null" : column.declared_nullable==="Y" ? "Nullable" : null].filter(Boolean).join(" · "),output:false})),Database);
   }
   if (declared && !edges.length && task.target) sources.forEach(source => lines.push({id:`declared:${source}`,source:`source:${source}`,sourceHandle:"object",target:`target:${task.target}`,targetHandle:"object",...mappingLine("declared")}));
   if (rowset) {
@@ -138,9 +192,8 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
       if (active) { highlights.add(`${source}:object`); highlights.add(`${target}:object`); }
     };
     if (relational.length) {
-      sources.forEach(source => connectRows(`source:${source}`,relational[0]!));
-      relational.slice(1).forEach((step,index) => connectRows(relational[index]!,step));
-      computed.forEach(() => connectRows(relational.at(-1)!,"expression"));
+      stages.forEach(step => (step.inputs ?? []).forEach(input => connectRows(nodeOf(input), nodeOf(step.id!))));
+      if (computed.length && layout.root) connectRows(nodeOf(layout.root),"expression");
     } else sources.forEach(source => computed.forEach(() => connectRows(`source:${source}`,"expression")));
   }
   nodes.forEach(node => { node.position = positions[node.id] ?? node.position; });
@@ -154,7 +207,8 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
       if(activeEdges.some(({edge})=>fieldName(edge)===name))return;
       const dot=name.lastIndexOf(".");const source=`source:${name.slice(0,dot)}`;const column=name.slice(dot+1);
       if(!nodeById.has(source))return;
-      const path=[source,...relational.slice(0,index+1)];
+      const along=through(name.slice(0,dot));
+      const path=[source,...along.slice(0,along.indexOf(`step:${index}`)+1)];
       path.slice(1).forEach((target,part)=>lines.push({id:`condition:${name}:${index}:${part}`,source:path[part]!,sourceHandle:part===0?column:name,target,targetHandle:name,style:{stroke:"var(--accent)",strokeDasharray:"2 4",opacity:selected ? 0.3 : 1}}));
     });
   });
@@ -163,13 +217,13 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
     if (!task.target) return;
     const field = fieldName(edge);
     const path: {id:string;input:string;output:string}[] = edge.source_object && edge.source_column ? [{id:`source:${edge.source_object}`,input:edge.source_column,output:edge.source_column}] : [];
-    if(edge.source_object&&edge.source_column)path.push(...relational.map((id,index)=>{
-      const stage=task.mapping.steps.filter(step=>step.kind!=="source")[index]!;
+    if(edge.source_object&&edge.source_column)path.push(...through(edge.source_object).map(id=>{
+      const stage=stages[Number(id.slice(5))]!;
       const aggregate=stage.logic?.some(row=>row.label==="Output"&&row.columns.includes(edge.target_column));
       return {id,input:field,output:aggregate?edge.target_column:field};
     }));
     if(!edge.source_object||!edge.source_column){
-      const aggregate=task.mapping.steps.filter(step=>step.kind!=="source").findIndex(step=>step.logic?.some(row=>row.label==="Output"&&row.columns.includes(edge.target_column)));
+      const aggregate=stages.findIndex(step=>step.logic?.some(row=>row.label==="Output"&&row.columns.includes(edge.target_column)));
       if(aggregate>=0)path.push({id:`step:${aggregate}`,input:edge.target_column,output:edge.target_column});
     }
     if (expressions.includes(edge.target_column)) path.push({id:"expression",input:field,output:edge.target_column});

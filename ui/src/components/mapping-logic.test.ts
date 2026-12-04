@@ -1,4 +1,4 @@
-import {expect,it} from "vitest";
+import {describe,expect,it} from "vitest";
 import {mappingFields,stageRows} from "@/lib/mapping-logic";
 import type {CatalogTask} from "@/lib/catalog";
 it("places one-column predicates on their row and leaves multi-column conditions intact",()=>{
@@ -16,4 +16,27 @@ it("places one-column predicates on their row and leaves multi-column conditions
 it("keeps an unprojected predicate field from its declared source schema",()=>{
  const task={sources:["raw.t"],mapping:{steps:[{kind:"source",expression:"raw.t",name:"t"}],edges:[{source_object:"raw.t",source_column:"id"}]}} as CatalogTask;
  expect(mappingFields(task,["amount"],[{name:"raw.t",columns:[{name:"id"},{name:"amount"}]}])).toEqual(["raw.t.amount"]);
+});
+
+describe("flowLayout", () => {
+  it("stacks a join chain in one column, each join beside the table it brings in", async () => {
+    const { flowLayout } = await import("@/lib/mapping-logic");
+    const step = (id: string, kind: string, expression: string, inputs: string[] = []) => ({ id, kind, expression, name: "", inputs });
+    const flow = [
+      step("s0", "source", "cdc.calls AS c"), step("f1", "filter", "WHERE c.client = 'A'", ["s0"]),
+      step("s2", "source", "ds.agents AS a"), step("s3", "source", "ds.areas AS s"),
+      step("j4", "join", "JOIN ds.agents", ["f1", "s2"]), step("j5", "join", "LEFT JOIN ds.areas", ["j4", "s3"]),
+      step("f6", "filter", "WHERE a.id <> c.id", ["j5"]),
+    ];
+    const layout = flowLayout(flow, ["cdc.calls", "ds.agents", "ds.areas"]);
+    // Tables in column 0, one row each; the calls filter sits beside its table.
+    expect(["s0", "s2", "s3"].map(id => [layout.column.get(id), layout.row.get(id)])).toEqual([[0, 0], [0, 1], [0, 2]]);
+    expect([layout.column.get("f1"), layout.row.get("f1")]).toEqual([1, 0]);
+    // Both joins share a column, each on its joined table's row, the second right below the first.
+    expect([layout.column.get("j4"), layout.row.get("j4")]).toEqual([1, 1]);
+    expect([layout.column.get("j5"), layout.row.get("j5")]).toEqual([1, 2]);
+    expect([layout.column.get("f6"), layout.row.get("f6")]).toEqual([2, 2]);
+    expect(layout.root).toBe("f6");
+    expect(layout.table.get("s2")).toBe("ds.agents");
+  });
 });

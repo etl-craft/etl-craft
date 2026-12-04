@@ -491,7 +491,14 @@ node can also be expanded individually. Pipeline entry, task, gate and downstrea
 the same flat header width; their contents determine height without empty tile space. Every column link retains its source and target port
 when collapsed; expanding the node reveals its field-by-field journey.
 
-Joins and filters list the fields passing through them. An expression has named input ports,
+The boxes follow the order the SELECT executes, as a flow chart. Each table has its own row:
+a filter on one table's columns sits beside that table, before any join. Each join takes two
+inputs, the rows so far and the table it brings in, and is titled with its kind and that table
+(`Left join ds.areas`). A chain of joins stacks in one column, each join beside its table.
+Filters across tables, and filters on an outer join's table, follow the last join; the aggregate,
+expressions and write continue to the right. A set operation joins its two branches the same way,
+and a derived table or CTE is a box fed by its own flow. A box lists only the fields of tables
+whose rows reach it. An expression has named input ports,
 its output port and the formula connecting its contributors. Reject and write stages keep named
 output columns, so a path continues to the exact target column rather than a box-level anchor.
 The **Column sources** tab lists this same column journey. Connectors use rounded right-angle routes,
