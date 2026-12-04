@@ -18,7 +18,12 @@ from etl_craft.config import ConnectorConfig
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as, current_actor
 from etl_craft.core.counts import Counts
 from etl_craft.core.enums import ConnectionUse, Handler, RunStatus
-from etl_craft.core.errors import EtlCraftError, LockTimeoutError, RunRefusedError
+from etl_craft.core.errors import (
+    DrainRefusedError,
+    EtlCraftError,
+    LockTimeoutError,
+    RunRefusedError,
+)
 from etl_craft.core.faults import fault_point
 from etl_craft.core.full_refresh import FullRefresh
 from etl_craft.core.time import as_utc
@@ -83,6 +88,8 @@ def check_event(
                     engine, config, pipeline_run_id, task_id, decisions, cancel, force_check
                 )
                 return _check_event(wait, now)
+        except DrainRefusedError as error:
+            return EventCheck(now + timedelta(seconds=1), message=str(error))
         except RunRefusedError as error:
             from etl_craft.execution.control_flow import advance
 

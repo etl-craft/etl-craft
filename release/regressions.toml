@@ -447,3 +447,8 @@ staged-xlsx-upload = [
     "tests/unit/test_upload_files.py::test_staged_unsaved_formula_names_sheet_and_cell",
     "tests/integration/warehouse/test_stewardship_uploads.py::test_staged_xlsx_runs_the_team_validator",
 ]
+
+drain-refusal-resume = [
+    "tests/integration/execution/test_pipeline_pause_modes.py::test_resume_during_drain_refusal_preserves_the_dispatch",
+    "tests/unit/test_cli.py::test_run_command_reports_the_drain_dispatch_exit_code",
+]

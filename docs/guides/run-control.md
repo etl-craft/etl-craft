@@ -231,6 +231,7 @@ runs under their original admission; it does not recover them or publish a repai
 Scheduled pipelines still require `--then run-now|catch-up|wait`; unscheduled pipelines refuse it.
 A repeated pause requires `--replace`, which closes and opens the pause version atomically.
 FINISH to DRAIN takes effect at the next dispatch boundary; DRAIN to FINISH releases waiting work.
+An explicit dispatch request refused by DRAIN raises `DrainRefusedError` (exit 35).
 
 `AUD_PIPELINE_PAUSES` retains the mode, versions, actor, reason and resume decision. To stop
 dispatch for maintenance, pause the pipeline with DRAIN.

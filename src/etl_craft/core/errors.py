@@ -54,6 +54,7 @@ class ExitCode(IntEnum):
     PROJECT_NOT_SELECTED = 32
     API_READ_TIMEOUT = 33
     CONDITION = 34
+    DRAIN_REFUSED = 35
 
 
 class EtlCraftError(Exception):
@@ -126,6 +127,12 @@ class RunRefusedError(EtlCraftError):
 
     retryable = False
     exit_code = ExitCode.RUN_REFUSED
+
+
+class DrainRefusedError(RunRefusedError):
+    """Dispatch is held by a DRAIN pause and the task waits for resume or FINISH."""
+
+    exit_code = ExitCode.DRAIN_REFUSED
 
 
 class ConnectionTestError(EtlCraftError):

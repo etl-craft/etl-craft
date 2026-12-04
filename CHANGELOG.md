@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A run held by DRAIN now continues if the pipeline resumes just as task admission is refused.
+  CLI callers that matched exit 10 for a DRAIN dispatch refusal now receive exit 35
+  (`DRAIN_REFUSED`).
+
 - XLSX uploads failed before validation: the staged file has no extension and the reader
   passed its path to openpyxl.
 

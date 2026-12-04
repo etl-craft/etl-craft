@@ -42,6 +42,7 @@ error class has its own status; every error etl-craft raises on purpose belongs 
 | `32` | `PROJECT_NOT_SELECTED` | A project-owned operation has no selected project (`ProjectNotSelectedError`). Pass `--project`, set `Orchestration.Project`, or have the entry point select the run's project. |
 | `33` | `API_READ_TIMEOUT` | The API request was sent, but the server did not finish responding before the read deadline (`ApiReadTimeoutError`). Check the action’s recorded outcome before retrying. |
 | `34` | `CONDITION` | A task run condition has invalid syntax, an unknown reference, or a cycle. Correct the named condition and deploy again. |
+| `35` | `DRAIN_REFUSED` | A DRAIN pause holds dispatch. Resume the pipeline or replace the pause with FINISH. |
 
 Task pause without `--outcome SUCCESS|SKIPPED|FAILED`, or task pause with `--active-runs`, is
-`UsageError` (exit 2). A DRAIN dispatch refusal is `RunRefusedError` (exit 10).
+`UsageError` (exit 2). A DRAIN dispatch refusal is `DrainRefusedError` (exit 35).

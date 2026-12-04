@@ -28,6 +28,7 @@ EXIT_CODES = {
     UnknownTaskError: ExitCode.UNKNOWN_TASK,
     errors.RunStateError: ExitCode.RUN_STATE,
     errors.RunRefusedError: ExitCode.RUN_REFUSED,
+    errors.DrainRefusedError: ExitCode.DRAIN_REFUSED,
     errors.ConnectionTestError: ExitCode.CONNECTION_TEST,
     errors.EngineDbError: ExitCode.ENGINE_DB,
     errors.MigrationError: ExitCode.MIGRATION,
@@ -103,6 +104,13 @@ def test_every_error_class_is_covered_and_has_its_own_code():
 def test_an_instance_reports_its_class_code():
     assert errors.MetadataError("x").exit_code is ExitCode.METADATA
     assert CycleError((1, 2, 1)).exit_code is ExitCode.DEPENDENCY_CYCLE
+
+
+def test_drain_refusal_has_its_own_run_refusal_code():
+    refusal = errors.DrainRefusedError("dispatch held")
+    assert isinstance(refusal, errors.RunRefusedError)
+    assert refusal.exit_code is ExitCode.DRAIN_REFUSED
+    assert int(refusal.exit_code) == 35
 
 
 def test_engine_db_errors_share_a_base():
