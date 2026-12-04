@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A pipeline action refused for a missing permission names the roles that include it, for
+  example `roles that include it: CAN_UPLOAD, CAN_RUN, CAN_MANAGE`. Before, it said the action
+  needed the viewer role, which the refused account usually already had.
+
 - XLSX uploads failed before validation: the staged file has no extension and the reader
   passed its path to openpyxl.
 
