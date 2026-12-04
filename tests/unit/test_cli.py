@@ -295,3 +295,28 @@ def test_re_parse_is_the_pipelines_verb_and_the_lineage_flag(capsys):
             main(argv)
     out = capsys.readouterr().out
     assert "re-parse" in out and "--re-parse" in out
+
+
+def test_run_command_reports_the_drain_dispatch_exit_code(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from etl_craft.cli.commands import run
+    from etl_craft.engine import controls
+
+    policy = (SimpleNamespace(draining=True, event_admitted=False),)
+    monkeypatch.setattr(controls, "dispatch_policy", lambda *args: policy)
+
+    def refused(*args, **kwargs):
+        controls.check_dispatch(None, controls.DispatchScope(1, 42, 2))
+
+    monkeypatch.setattr(run, "call", refused)
+    assert main(["run", "--pipeline-code", "P", "--task-code", "a", "--run-id", "42"]) == 35
+    message = capsys.readouterr().err
+    for part in (
+        "pipeline_run_id=42",
+        "task_id=2",
+        "pause is DRAIN",
+        "expected dispatch permission",
+        "resume the pipeline",
+    ):
+        assert part in message

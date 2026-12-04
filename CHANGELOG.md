@@ -6,6 +6,9 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A run held by DRAIN now continues if the pipeline resumes just as task admission is refused.
+  CLI callers that matched exit 10 for a DRAIN dispatch refusal now receive exit 35
+  (`DRAIN_REFUSED`).
 - A pipeline action refused for a missing permission names the roles that include it, for
   example `roles that include it: CAN_UPLOAD, CAN_RUN, CAN_MANAGE`. Before, it said the action
   needed the viewer role, which the refused account usually already had.

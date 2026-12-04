@@ -18,7 +18,7 @@ from etl_craft.core.enums import (
     EndingEvidenceKind,
     RunStatus,
 )
-from etl_craft.core.errors import ResourceNotFoundError, RunRefusedError
+from etl_craft.core.errors import DrainRefusedError, ResourceNotFoundError, RunRefusedError
 from etl_craft.core.time import as_utc
 from etl_craft.engine.queries import statement
 
@@ -136,7 +136,7 @@ def _dispatch_permission(
     if policy[0].draining and not policy[0].event_admitted:
         if wait:
             return False
-        raise RunRefusedError(
+        raise DrainRefusedError(
             f"pipeline_run_id={scope.run_id}, task_id={scope.task_id}: pipeline pause is DRAIN; "
             "expected dispatch permission; resume the pipeline or replace its pause with FINISH"
         )

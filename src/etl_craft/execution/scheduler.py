@@ -21,7 +21,7 @@ from etl_craft.core.enums import (
     Handler,
     RunStatus,
 )
-from etl_craft.core.errors import EtlCraftError
+from etl_craft.core.errors import DrainRefusedError, EtlCraftError
 from etl_craft.core.graph import DependencyGraph, TaskRunState
 from etl_craft.core.outage import OutageBudget
 from etl_craft.engine import controls, runlog, standing_pauses
@@ -448,6 +448,10 @@ class Scheduler:
             )
         except TRANSIENT_ERRORS:
             raise
+        except DrainRefusedError as error:
+            logger.info("%s: held by DRAIN: %s", code, error)
+            self.attempted.discard(task_id)
+            return
         except (EtlCraftError, OSError, SQLAlchemyError) as error:
             logger.error("%s: could not run: %s: %s", code, type(error).__name__, error)
             if task_id in self.reruns:
@@ -456,9 +460,7 @@ class Scheduler:
                 )
             with self.engine.connect() as conn:
                 fences = controls.blocked(conn, self.pipeline_run_id)
-            with self.engine.connect() as conn:
-                draining = standing_pauses.drains(conn, self.pipeline_id, self.pipeline_run_id)
-            if None in fences or task_id in fences or draining:
+            if None in fences or task_id in fences:
                 self.attempted.discard(task_id)
             else:
                 self.completed.add(task_id)

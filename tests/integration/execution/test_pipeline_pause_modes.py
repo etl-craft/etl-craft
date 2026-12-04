@@ -4,6 +4,7 @@ import contextvars
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
+from threading import Event
 
 import pytest
 from sqlalchemy import text
@@ -20,11 +21,12 @@ from etl_craft.core.errors import RunRefusedError, RunStateError, UsageError
 from etl_craft.engine import runlog, standing_pauses, transitions
 from etl_craft.engine.repository.pipelines import selected_project
 from etl_craft.engine.runlog import RunSelector
+from etl_craft.execution import scheduler
 from etl_craft.execution.pipeline import run_pipeline
 from etl_craft.services.operations.actions import invoke
 from etl_craft.services.operations.requests import ControlRequest
 from fixtures.metadata import add_dependency, add_pipeline, add_task, start_run
-from fixtures.races import two_at_once
+from fixtures.races import paused_after, two_at_once
 from fixtures.scoped_controls import ctx as ctx
 
 
@@ -690,3 +692,69 @@ def test_an_admitted_dependency_wait_finishes_during_drain_without_dispatching(c
             {"task": target},
         ).one()
         assert consumed.run == up_run
+
+
+def test_resume_during_drain_refusal_preserves_the_dispatch(ctx, monkeypatch):
+    pipeline, target, _ = seed(ctx)
+    with ctx.engine.begin() as conn:
+        run = start_run(conn, pipeline)
+    refused = Event()
+    admit = scheduler.admit_attempt
+
+    def admit_during_drain(*args):
+        if not refused.is_set():
+            pause(ctx)
+            try:
+                admit(*args)
+            except RunRefusedError:
+                refused.set()
+                raise
+            pytest.fail("DRAIN admitted the task")
+        return admit(*args)
+
+    monkeypatch.setattr(scheduler, "admit_attempt", admit_during_drain)
+    outcomes = []
+
+    def drive():
+        outcomes.append(
+            run_pipeline(
+                ctx.engine, ctx.config, "P", selector=RunSelector(run_id=run), child=ctx.child
+            )
+        )
+
+    with paused_after(drive, owner=refused, name="set", when=lambda: True):
+        with ctx.engine.connect() as conn:
+            assert runlog.fetch_pipeline_run_status(conn, run) == RunStatus.IN_PROGRESS
+            assert runlog.fetch_task_run_status(conn, target, run) is None
+        resume(ctx)
+    assert outcomes[0].status == RunStatus.SUCCESS
+    with ctx.engine.connect() as conn:
+        attempts = (
+            conn.execute(
+                text(
+                    "SELECT a.STATUS AS status FROM AUD_TASK_ATTEMPTS a "
+                    "JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=a.TASK_RUN_ID "
+                    "WHERE t.PIPELINE_RUN_ID=:run AND t.TASK_ID=:task"
+                ),
+                {"run": run, "task": target},
+            )
+            .scalars()
+            .all()
+        )
+        assert attempts == [AttemptStatus.SUCCESS]
+
+
+def test_non_drain_refusal_without_a_remaining_fence_fails_the_task(ctx, monkeypatch):
+    pipeline, _, _ = seed(ctx)
+    with ctx.engine.begin() as conn:
+        run = start_run(conn, pipeline)
+
+    def refuse(*args):
+        raise RunRefusedError("dispatch is fenced by STOP")
+
+    monkeypatch.setattr(scheduler, "admit_attempt", refuse)
+    outcome = run_pipeline(
+        ctx.engine, ctx.config, "P", selector=RunSelector(run_id=run), child=ctx.child
+    )
+    assert outcome.status == RunStatus.FAILED
+    assert "a (never started)" in outcome.message
