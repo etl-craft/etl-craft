@@ -40,7 +40,7 @@ def validate(task):
 """
 
 
-def configure_upload_world(w, kind, *, prefix=""):
+def configure_upload_world(w, kind, *, prefix="", file_format="CSV"):
     """Create the same validator, loader and merge graph on a supplied warehouse."""
     root = w.config.project_dir
     (root / "validation_scripts").mkdir()
@@ -77,7 +77,7 @@ def run(task):
                 text("DELETE FROM SOURCE_TABLE WHERE UPLOAD_ID=:upload"),
                 {"upload": upload.upload_id},
             )
-            rows = UploadReader(upload, "CSV").rows(schema={"LOCKED": bool})
+            rows = UploadReader(upload, "FILE_FORMAT").rows(schema={"LOCKED": bool})
             header = next(rows)
             records = [dict(zip(header, row)) for row in rows]
             for start in range(0, len(records), 128):
@@ -97,7 +97,7 @@ def run(task):
                 ), params)
                 written += len(batch)
     return ScriptResult(row_count=written)
-""".replace("SOURCE_TABLE", source)
+""".replace("SOURCE_TABLE", source).replace("FILE_FORMAT", file_format)
     (root / "python_scripts/load.py").write_text(loader)
     config_file = {
         "Secrets": {"Source_type": "ENVIRONMENT"},
@@ -155,7 +155,7 @@ def run(task):
             "validate_file",
             "FILE_VALIDATION",
             SCRIPT_FILE="validation_scripts/check.py",
-            FILE_FORMAT="CSV",
+            FILE_FORMAT=file_format,
         )
         load = add_task(
             conn,
@@ -195,10 +195,10 @@ def run(task):
     return w, owner
 
 
-def submit(owner, account, content):
+def submit(owner, account, content, *, filename="corrections.csv", content_type="text/csv"):
     caller = replace(owner, actor=Actor(account, ActorKind.USER))
     with receive(caller, UploadRequest(pipeline_code="P")) as receipt:
-        receipt.begin_file("corrections.csv", "text/csv")
+        receipt.begin_file(filename, content_type)
         receipt.write(content)
     return receipt.result
 

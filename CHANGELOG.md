@@ -6,6 +6,9 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- XLSX uploads failed before validation: the staged file has no extension and the reader
+  passed its path to openpyxl.
+
 - The pipeline grid's oldest page of runs fills the grid with the oldest runs. Before, it
   showed only the few runs left over after the newer pages and left the rest of the width empty.
 
