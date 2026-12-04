@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 from sqlalchemy import text
 
+from etl_craft.core.binds import BIND_BATCH
 from etl_craft.core.errors import HandlerError
 from etl_craft.handlers import business_rules
 from fixtures.business_rules import add_rule, run_rules
@@ -167,27 +168,72 @@ def test_a_task_without_rules_fails(world):
         run_rules(world)
 
 
-def test_a_deleted_rows_flag_waits_for_a_forced_check(world):
-    w = world
-    inactive = (
-        f"SELECT t.order_id FROM $$rows_in_scope t JOIN {w.schema}.customers c ON "
-        f"c.id = t.customer_id AND c.active = 'N'"
+def test_stage_reload_ends_deleted_row_flag_on_next_run(sql_world, caplog):
+    w = sql_world
+    w.execute(
+        f"CREATE TABLE {w.name('orders')} AS SELECT 11 AS order_id, "
+        f"-1 AS amount, {w.pipeline_run_id} AS pipeline_run_id"
     )
-    add_rule(w, "inactive_customer", inactive)
-    assert run_rules(w).insert_count == 2
-    # A normal check defers flags for deleted keys to an explicit full check.
-    w.execute(f"DELETE FROM {w.name('orders')} WHERE order_id = 11")
-    gone = run_rules(w, rerun=True)
-    assert (gone.insert_count, gone.update_count) == (0, 0)
-    assert flags(w) == [
-        ("inactive_customer", "11", "Y", "REJECT"),
-        ("inactive_customer", "12", "Y", "REJECT"),
-    ]
-    assert run_rules(w, force=True).update_count == 1
-    assert flags(w) == [
-        ("inactive_customer", "11", "N", "REJECT"),
-        ("inactive_customer", "12", "Y", "REJECT"),
-    ]
+    w.task("rules")
+    rule = add_rule(w, "negative", "SELECT order_id FROM $$rows_in_scope WHERE amount < 0")
+    assert run_rules(w).insert_count == 1
+    run_id = w.new_run()
+    w.execute(f"DELETE FROM {w.name('orders')}")
+    w.execute(
+        f"INSERT INTO {w.name('orders')} (order_id, amount, pipeline_run_id) "
+        f"VALUES (13, 5, {run_id})"
+    )
+    with caplog.at_level("INFO", logger="etl_craft.handlers.business_rules"):
+        result = run_rules(w)
+    assert result.update_count == 1
+    assert result.variables[f"BUSINESS_RULE_{rule}"]["gone"] == 1
+    assert "1 cleared, 1 gone" in caplog.text
+    assert flags(w) == [("negative", "11", "N", "REJECT")]
+    with w.engine_db.connect() as conn:
+        ended = conn.execute(
+            text(
+                "SELECT END_DATE AS ended_at FROM AUD_BUSINESS_RULES_RESULTS "
+                "WHERE BUSINESS_RULE_ID = :rule AND BUSINESS_RULE_KEY = '11'"
+            ),
+            {"rule": rule},
+        ).one()
+    assert ended.ended_at is not None
+
+
+def test_normal_check_clears_inactive_only_scd2_key(sql_world):
+    w = sql_world
+    w.setup("orders", "SELECT 10 AS order_id, 3 AS amount", "SCD2_MERGE")
+    w.run(
+        "orders",
+        SQL_ACTION="SCD2_MERGE",
+        TARGET_OBJECT="orders",
+        MERGE_KEY="order_id",
+        SELECT_QUERY="SELECT 10 AS order_id, 3 AS amount",
+        MERGE_COMPARE_COLUMNS="amount",
+    )
+    w.task("rules")
+    add_rule(w, "broken", "SELECT order_id FROM $$rows_in_scope")
+    assert run_rules(w).insert_count == 1
+    w.execute(f"UPDATE {w.name('orders')} SET active_flag='N'")
+    assert run_rules(w, rerun=True).update_count == 1
+    assert flags(w) == [("broken", "10", "N", "REJECT")]
+
+
+def test_absent_flags_across_multiple_bind_batches(sql_world):
+    w = sql_world
+    count = BIND_BATCH + 3
+    values = ", ".join(f"({key})" for key in range(count))
+    w.execute(
+        f"CREATE TABLE {w.name('orders')} AS SELECT order_id, "
+        f"{w.pipeline_run_id} AS pipeline_run_id FROM (VALUES {values}) AS v(order_id)"
+    )
+    w.task("rules")
+    add_rule(w, "all_keys", "SELECT order_id FROM $$rows_in_scope")
+    assert run_rules(w).insert_count == count
+    w.new_run()
+    w.execute(f"DELETE FROM {w.name('orders')} WHERE order_id <> {count - 1}")
+    assert run_rules(w).update_count == count - 1
+    assert {key for _, key, active, _ in flags(w) if active == "Y"} == {str(count - 1)}
 
 
 @pytest.mark.parametrize("action", ["SCD1_MERGE", "SCD2_MERGE"])
@@ -294,9 +340,10 @@ def test_duplicate_and_outside_keys_report_counts_without_duplicate_flags(
         "returned": 7,
         "flagged": 3,
         "cleared": 0,
+        "gone": 0,
         "dropped": 1,
     }
-    assert "7 returned, 3 flagged, 0 cleared, 1 dropped" in caplog.text
+    assert "7 returned, 3 flagged, 0 cleared, 0 gone, 1 dropped" in caplog.text
     # The log names the newly flagged keys, cut to the cap.
     shown = caplog.text.split("rule counts flagged keys (2 of 3): ", 1)[1].splitlines()[0]
     assert len(shown.split(", ")) == 2
@@ -321,17 +368,25 @@ def test_null_keys_fail_before_flag_publication(world, caplog):
     assert run_log(w) == [("null_keys", "FAILED")]
 
 
-def test_corrected_out_of_run_flags_wait_for_force(world):
+def test_outside_rows_keep_flags_until_forced(world):
     w = world
-    add_rule(w, "negative", "SELECT order_id FROM $$rows_in_scope WHERE amount < 0")
-    assert run_rules(w).insert_count == 1
-    w.execute(
-        f"UPDATE {w.name('orders')} SET amount = 5, PIPELINE_RUN_ID = 999 WHERE order_id = 11"
-    )
-    assert run_rules(w, rerun=True).update_count == 0
-    assert flags(w) == [("negative", "11", "Y", "REJECT")]
+    add_rule(w, "amount", "SELECT order_id FROM $$rows_in_scope WHERE amount <> 0")
+    assert run_rules(w).insert_count == 3
+    w.new_run()
+    w.execute(f"DELETE FROM {w.name('orders')} WHERE order_id = 10")
+    w.execute(f"UPDATE {w.name('orders')} SET amount = 0 WHERE order_id = 11")
+    assert run_rules(w).update_count == 1
+    assert flags(w) == [
+        ("amount", "10", "N", "REJECT"),
+        ("amount", "11", "Y", "REJECT"),
+        ("amount", "12", "Y", "REJECT"),
+    ]
     assert run_rules(w, force=True).update_count == 1
-    assert flags(w) == [("negative", "11", "N", "REJECT")]
+    assert flags(w) == [
+        ("amount", "10", "N", "REJECT"),
+        ("amount", "11", "N", "REJECT"),
+        ("amount", "12", "Y", "REJECT"),
+    ]
 
 
 def test_shared_cloud_rule_contract(sql_world):

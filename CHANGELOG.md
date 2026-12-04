@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Normal row business-rule checks end flags for keys removed from the target, including keys
+  with only inactive versions. The rule reports how many cleared flags were gone and retains
+  their history. Existing rows outside the run keep their flags until judged.
+
 - A pipeline run's window has a Log tab: the run's own log (starts, queues, endings, controls) as a
   table to sort, filter by task or event, and search; the run page's Events view is the same Log.
   Its Details tab shows the run's key, label, status, SLA, who ended it and its parent and child
