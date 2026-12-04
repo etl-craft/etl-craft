@@ -173,8 +173,9 @@ it("keeps mapping edges, stage conditions, rejection expressions and provenance 
   expect(within(sources).getByText("Derived")).toBeVisible();
   const logic=screen.getByRole("table",{name:"Task logic"});
   expect(logic).toHaveTextContent("amount > 0");
-  expect(logic).toHaveTextContent("total >= 0");
-  expect(logic).toHaveTextContent("Rules · Positive");
+  // RULES.check runs the table's rule; the writing task does not, so it does not list it.
+  expect(logic).not.toHaveTextContent("total >= 0");
+  expect(logic).not.toHaveTextContent("Rules · Positive");
   expect(screen.getByText("o = raw.orders")).toBeVisible();
 });
 

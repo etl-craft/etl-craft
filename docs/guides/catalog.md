@@ -511,7 +511,9 @@ logical transformations, rather than the warehouse's physical execution plan. So
 used columns first; **Show all columns** includes the catalog's other columns, and **Find column**
 keeps matching names and their connected column paths. Joins, filters, grouping, aggregates and set operations use sqlglot's warehouse
 rendering from the same parsed SELECT as column lineage. Computed columns show expressions;
-reject rules and the engine write action follow, including merge keys. Target columns show their
+the engine write action follows, including merge keys. A task's mapping shows only the business
+rules it runs: a `BUSINESS_RULES` task draws each table it checks feeding a **Rules** box, one row
+per rule with its type and level, and the tasks that write those tables show none. Target columns show their
 declared type and nullability. Select a source or target column to highlight the columns it feeds
 or depends on. Mapping stays a diagram at every screen width; **Column sources** is its accessible
 table, including stage conditions, rule expressions, provenance and declared table-level sources.

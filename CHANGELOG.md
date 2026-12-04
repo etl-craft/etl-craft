@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A task's Mapping diagram and Column sources show only the business rules that task runs. A
+  task that writes a table no longer lists every REJECT rule that checks that table. A
+  `BUSINESS_RULES` task now draws the tables it checks feeding a Rules box with its own rules.
+  Before, its Mapping tab only said that lineage is not derived.
+
 - The task Mapping diagram draws the SELECT as the flow it executes. A filter on one table's
   columns sits beside that table, before the joins. Each join has two inputs, the rows so far
   and the table it brings in, and names both its kind and that table. A chain of joins stacks

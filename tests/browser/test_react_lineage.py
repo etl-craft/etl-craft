@@ -935,6 +935,22 @@ def join_flow(site):
                 "WHERE c.client = 'ALPHA' AND a.active = 'Y' AND a.id <> c.id"
             ),
         )
+        from fixtures.metadata import add_table, insert
+
+        check = add_task(conn, pipeline, "check", "BUSINESS_RULES")
+        insert(
+            conn,
+            "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME, PIPELINE_ID, TASK_ID, "
+            "BUSINESS_RULE_SQL, BUSINESS_RULE_TYPE, BUSINESS_RULE_KEY_COLUMN, TARGET_TABLE_ID, "
+            "SEQUENCE_NUMBER, BUSINESS_RULE_LEVEL) VALUES "
+            "(:name, :p, :t, :rule_sql, 'REJECT', 'id', :target, 1, 'ROW')",
+            "BUSINESS_RULE_ID",
+            name="area_named",
+            p=pipeline,
+            t=check,
+            rule_sql="SELECT t.id FROM $$rows_in_scope t WHERE t.area IS NULL",
+            target=add_table(conn, "ods.calls"),
+        )
     with acting_as(ctx.actor):
         write_site(build_catalog(ctx.engine, ctx.config), ctx.config, docs_folder(ctx.config))
     return ctx, url
@@ -977,5 +993,25 @@ def test_mapping_draws_the_select_as_a_flow_with_two_input_joins(join_flow, appe
         into = "Highlight path: ds.areas.id → Left join ds.areas"
         assert any(row.startswith(into) for row in rows), rows
         shoot(page, f"mapping-join-flow-{appearance}-{width}")
+        assert not problems
+        browser.close()
+
+
+def test_rules_show_only_in_the_task_that_runs_them(join_flow):
+    _, url = join_flow
+    with sync_playwright() as pw:
+        browser, page, problems = open_page(pw, viewport={"width": 1280, "height": 1000})
+        # enrich writes ods.calls, which CALLS.check checks: enrich runs no rule.
+        sign_in(page, url, "/ui/projects/default/catalog/tasks/CALLS.enrich?tab=mapping")
+        diagram = page.get_by_label("Task mapping diagram", exact=True)
+        expect(diagram.locator('[data-id="target:ods.calls"]')).to_be_visible()
+        expect(diagram.locator('[data-id="rules"]')).to_have_count(0)
+        page.goto(url + "/ui/projects/default/catalog/tasks/CALLS.check?tab=mapping")
+        expect(diagram.locator('[data-id="source:ods.calls"]')).to_be_visible()
+        rules = diagram.locator('[data-id="rules"]')
+        expect(rules).to_contain_text("area_named")
+        expect(rules).to_contain_text("REJECT · ROW")
+        expect(diagram.locator('[data-id="source:ods.calls"]')).to_contain_text("area")
+        shoot(page, "mapping-rules-task-light-1280")
         assert not problems
         browser.close()
