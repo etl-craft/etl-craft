@@ -161,7 +161,7 @@ def test_a_viewer_reads_task_pages_with_disabled_controls(scene):
         for label in ("Mark as", "Pause task"):
             control = page.get_by_role("button", name=label, exact=True)
             expect(control).to_be_disabled()
-            expect(control).to_have_accessible_description(re.compile("operator"))
+            expect(control).to_have_accessible_description(re.compile("CAN_RUN"))
         browser.close()
 
 
