@@ -7,10 +7,29 @@ from etl_craft.api.app import create_app
 from etl_craft.core.actor import SYSTEM_ACTOR
 from etl_craft.core.enums import ActionName, ApiRole, HttpMethod
 from etl_craft.core.enums_access import EnvironmentType, Governance
+from etl_craft.engine.queries import statement
 from etl_craft.services.operations import OperationContext
 from etl_craft.services.operations.actions import ACTIONS
 from etl_craft.services.operations.permissions import has_role
 from fixtures.actions import act
+
+
+def refusal_names_remedy(engine, reason, action):
+    """An account-role refusal names the role; a binding refusal names every granting role."""
+    if "is in no role bound" not in reason:
+        assert str(action.role) in reason, reason
+        return
+    with engine.connect() as conn:
+        granting = [
+            row.role_name
+            for row in conn.execute(statement(conn, "roles_by_action"))
+            if row.action_name == action.name
+        ]
+    if granting:
+        assert f"roles that include it: {', '.join(granting)};" in reason, reason
+    else:
+        assert "no active role includes it" in reason, reason
+        assert f"role add-action <role> --action '{action.name}'" in reason, reason
 
 
 def answers(client, headers, **selection):
@@ -125,9 +144,7 @@ def test_deployment_page_role_matrix(cli_project):
                         if not has_role(role, action.role):
                             assert not answer["available"], (role, name, answer)
                             if name not in (ActionName.GENERATE_DOCS, ActionName.PIPELINE_REPARSE):
-                                # A pipeline refusal names the roles that include the action.
-                                reason = answer["reason"]
-                                assert str(action.role) in reason or "CAN_" in reason, answer
+                                refusal_names_remedy(cli_project.engine, answer["reason"], action)
                         if not answer["available"]:
                             assert answer["reason"], answer
                     for path, params, action_name in (
@@ -151,8 +168,9 @@ def test_deployment_page_role_matrix(cli_project):
                         for answer in choices:
                             if not has_role(role, ACTIONS[action_name].role):
                                 assert not answer["available"]
-                                reason = answer["reason"]
-                                assert str(ACTIONS[action_name].role) in reason or "CAN_" in reason
+                                refusal_names_remedy(
+                                    cli_project.engine, answer["reason"], ACTIONS[action_name]
+                                )
                             if not answer["available"]:
                                 assert answer["reason"]
                     assert ActionName.ACCESS_EXPLAIN in found

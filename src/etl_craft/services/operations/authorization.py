@@ -257,12 +257,18 @@ def require_on(
             "or ask a project manager for access"
         )
     if str(action.name) not in found.on(code):
-        roles = roles_granting(conn, found, str(action.name))
-        raise PermissionDeniedError(
+        refused = (
             f"account {ctx.actor.name!r}: pipeline {code!r}: action '{action.name}' is in no "
-            "role bound to this account on the pipeline, its tags or the project; roles that "
-            f"include it: {', '.join(roles) or 'none'}; ask an administrator or CAN_MANAGE "
-            "holder to bind one of them"
+            "role bound to this account on the pipeline, its tags or the project; "
+        )
+        if roles := roles_granting(conn, found, str(action.name)):
+            raise PermissionDeniedError(
+                f"{refused}roles that include it: {', '.join(roles)}; ask an administrator or "
+                "CAN_MANAGE holder to bind one of them"
+            )
+        raise PermissionDeniedError(
+            f"{refused}no active role includes it; ask an administrator to add it to a role "
+            f"(etl-craft role add-action <role> --action '{action.name}') and bind that role"
         )
 
 
