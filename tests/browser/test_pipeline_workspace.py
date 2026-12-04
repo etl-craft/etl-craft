@@ -30,7 +30,9 @@ def workspace(site):
     owner = Actor("owner", ActorKind.USER)
     with acting_as(owner), ctx.engine.begin() as conn:
         pipeline = add_pipeline(conn, "SI_SETUP")
-        order = ["a", "b", "c", "d", *(f"setup_{i:02}" for i in range(20)), "alert_a", "alert_z"]
+        # The last setup task's name is longer than any fixed name column would hold.
+        setups = [f"setup_{i:02}" for i in range(19)] + ["setup_19_reload_customer_staging_tables"]
+        order = ["a", "b", "c", "d", *setups, "alert_a", "alert_z"]
         insertion = ["alert_z", "d", "c", "b", "a", *order[4:-2], "alert_a"]
         ids = {}
         for code in insertion:
@@ -101,6 +103,13 @@ def test_grid_order_alignment_and_exact_selection(workspace, scheme, width):
         sign_in(page, url, base)
         grid = page.get_by_role("table", name="Run grid")
         expect(grid.get_by_role("rowheader")).to_have_text(order)
+        # Every task name shows in full: the name column is as wide as its longest name.
+        assert grid.evaluate(
+            "(table) => [...table.tBodies[0].rows].every(row => "
+            "row.cells[0].scrollWidth <= row.cells[0].clientWidth "
+            "&& [...row.cells[0].querySelectorAll('span')]"
+            ".every(s => s.scrollWidth <= s.clientWidth))"
+        )
         # As many runs as fit the grid's width, never fewer than ten; the newest sits at the
         # right edge, scrolled into view.
         fits = grid.evaluate(

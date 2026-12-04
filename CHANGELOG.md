@@ -6,6 +6,9 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- The run grid shows every task name in full: its name column is as wide as the longest name
+  instead of cutting names off at a fixed width.
+
 - Normal row business-rule checks end flags for keys removed from the target, including keys
   with only inactive versions. The rule reports how many cleared flags were gone and retains
   their history. Existing rows outside the run keep their flags until judged.
