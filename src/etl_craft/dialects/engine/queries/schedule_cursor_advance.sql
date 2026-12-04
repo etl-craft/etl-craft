@@ -1,4 +1,4 @@
--- The controller handled a tick without starting a run (its run was still active): remember it.
+-- The controller handled a tick without starting a run (missed, or its run was still active).
 INSERT INTO AUD_SCHEDULE_CURSORS (PIPELINE_ID, LAST_TICK_KEY, UPDATED_AT)
 VALUES (:pipeline_id, :tick_key, :now)
 ON CONFLICT (PIPELINE_ID) DO UPDATE SET LAST_TICK_KEY = excluded.LAST_TICK_KEY,

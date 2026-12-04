@@ -36,9 +36,9 @@ writes five pipelines this way, and runs as written on SQLite and PostgreSQL.
 | `RUN_SCHEDULE` | a five-field cron expression or supported macro for the controller (see [Schedules](../deploying/controller.md#schedules-and-logical-dates)) |
 | `SCHEDULE_TIMEZONE` | nullable IANA timezone; NULL uses `Orchestration.Timezone` (default `UTC`) |
 | `SCHEDULE_START_DATE` | nullable local date to begin scheduling; NULL uses the creation timestamp |
-| `CATCHUP` | controller: `Y` queues bounded missed ticks; `N` (default) queues only the latest |
+| `CATCHUP` | controller: `Y` queues bounded missed ticks; `N` (default) queues only the latest; older missed ticks start nothing and leave no run |
 | `MAX_CATCHUP_RUNS` | positive whole number, default 1; maximum retained ticks with catch-up enabled |
-| `OVERLAP_POLICY` | controller: `SKIP` (default) records ticks skipped while work is pending; `QUEUE` retains them |
+| `OVERLAP_POLICY` | controller: `SKIP` (default) starts nothing for a tick due while work is pending and leaves no run; `QUEUE` retains them |
 | `AUTO_RESTART_CONDITION` | what may start the pipeline on its own: `SCHEDULE` (default: its `RUN_SCHEDULE`), `NONE` (only a person or a trigger starts it), and run endings `SUCCESS`, `SKIPPED`, `FAILURE` or `ALWAYS` (all three), joined with `|`, for example `SCHEDULE|SUCCESS`. A cancelled run never restarts. The environment's `Orchestration.Allowed_auto_restarts` decides what may start there. The controller starts the next run (trigger kind `RESTART`, run key `restart:<previous run id>`) at least 15 seconds after the previous one ended, when no run is active and the pipeline is not paused; see [Restarting a pipeline](event-waits.md#restarting-a-pipeline) |
 | `SLA_IN_HOURS` | how long a run may take; each run is marked `MET` or `BREACHED` (see [Running a pipeline](running-pipelines.md#sla)) |
 | `REFRESH_TYPE` | `FULL` or `INCREMENTAL`; SQL tasks read it through [`$$pipeline_run_id_filter`](sql-tasks.md) |

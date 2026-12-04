@@ -516,6 +516,10 @@ FULL_READS.update(
             "team_tables",
             "aud_team_tables",
         ): "Lists every claimed team table once for doctor's unowned-table check.",
+        (
+            "monitor_schedule_keys",
+            "aud_schedule_cursors",
+        ): "Reads each schedule's cursor: one row per pipeline, not growing with runs.",
     }
 )
 

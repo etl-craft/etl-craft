@@ -137,7 +137,9 @@ in the first that applies:
 
 - **Failing:** the pipeline's latest whole run failed in the window (a later successful
   task-only run does not hide it).
-- **Late:** a scheduled start that never happened (**Missed start**, with how many), a
+- **Late:** a scheduled start that never happened and the controller has not yet handled
+  (**Missed start**, with how many; a tick skipped by the overlap or catch-up policy is not
+  missed), a
   scheduled run still queued after its start time (**Queued late**), a run past its SLA, or a
   schedule whose calendar is missing or inactive (**Coverage unavailable**).
 - **Waiting:** a run waiting to be admitted, or whose tasks wait for capacity or a gate.

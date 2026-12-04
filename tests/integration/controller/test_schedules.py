@@ -37,7 +37,7 @@ def configure(db, *, policy="SKIP", catchup="Y", zone="UTC", start="2026-01-02")
     )
 
 
-def test_three_missed_ticks_keep_two_and_record_one_skipped_across_restarts(engine_db):
+def test_three_missed_ticks_keep_two_and_leave_no_row_for_the_third_across_restarts(engine_db):
     _, ctx = configure(engine_db)
     Schedules().refresh(ctx, NOW)
     Schedules().refresh(ctx, NOW)
@@ -55,10 +55,11 @@ def test_three_missed_ticks_keep_two_and_record_one_skipped_across_restarts(engi
             .scalars()
             .all()
         )
-    assert [r.status for r in rows] == ["SKIPPED", "QUEUED", "QUEUED"]
-    assert len({r.run_key for r in rows}) == 3
+    # The tick beyond the catch-up count starts nothing and leaves no run row.
+    assert [r.status for r in rows] == ["QUEUED", "QUEUED"]
+    assert len({r.run_key for r in rows}) == 2
     assert all(r.actor_kind == "SERVICE" for r in rows)
-    assert reasons == ["missed while no controller was running", "scheduled tick", "scheduled tick"]
+    assert reasons == ["scheduled tick", "scheduled tick"]
     assert len(WorkingSet().refresh(ctx)) == 1
 
 
@@ -120,11 +121,18 @@ def test_no_catchup_keeps_latest_tick_and_logical_date_uses_schedule_timezone(en
         ).one()
         assert queued.run_key == "schedule:2026-01-04T10:00:00+00:00"
         assert str(queued.run_date) == "2026-01-05"
+        # The three earlier missed ticks leave no run rows; the cursor moves past them.
         assert (
             conn.execute(
                 text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG WHERE STATUS='SKIPPED'")
             ).scalar_one()
-            == 3
+            == 0
+        )
+        assert (
+            conn.execute(
+                text("SELECT LAST_TICK_KEY AS tick FROM AUD_SCHEDULE_CURSORS")
+            ).scalar_one()
+            < queued.run_key
         )
 
 

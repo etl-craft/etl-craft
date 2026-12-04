@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A schedule tick missed while no controller was running, beyond the catch-up count, starts
+  nothing and leaves no run row, as an overlapped tick already does; it no longer records a
+  `SKIPPED` run. Closed calendar days still record `SKIPPED` runs for their dependents. The
+  Monitor no longer counts a tick the overlap or catch-up policy skipped as a missed start.
+
 - The run grid shows every task name in full: its name column is as wide as the longest name
   instead of cutting names off at a fixed width.
 
