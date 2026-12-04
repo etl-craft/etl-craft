@@ -25,7 +25,7 @@ export function ColumnSources({code,doc,edges,tasks,target,column}:{code:string;
   }
   const logic=tasks.flatMap(task=>[
     ...task.mapping.steps.flatMap(step=>(step.logic??[]).map(row=>({task:task.label,stage:stageLabel(step.kind),column:row.label==="Output"?row.columns[0]??"":"",expression:row.expression,provenance:"Derived"}))),
-    ...doc.rules.filter(rule=>rule.table===task.target&&rule.type==="REJECT").flatMap(rule=>(rule.logic??[{expression:rule.sql,columns:[],label:""}]).map(row=>({task:task.label,stage:`Rules · ${rule.name}`,column:row.columns.join(", "),expression:row.expression,provenance:"Derived"}))),
+    ...doc.rules.filter(rule=>task.rules.includes(rule.id)).flatMap(rule=>(rule.logic??[{expression:rule.sql,columns:[],label:""}]).map(row=>({task:task.label,stage:`Rules · ${rule.name}`,column:row.columns.join(", "),expression:row.expression,provenance:"Derived"}))),
   ]);
   const unavailable=tasks.filter(task=>task.lineage.state==="unavailable"&&task.lineage.reason);
   const taskLink=(name:string)=><AppLink className="text-accent hover:underline" to={catalogPath(code,"tasks",name)}>{name}</AppLink>;

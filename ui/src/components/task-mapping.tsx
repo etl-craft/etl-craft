@@ -84,7 +84,10 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
   const edges = task.mapping.edges;
   const targetTable = doc.tables.find(table => table.name === task.target);
   const declared = task.lineage.state === "declared";
-  const unavailable = task.lineage.state === "unavailable";
+  // A rules task moves no data, but its diagram shows the tables it checks and the rules it runs.
+  const ruleTask = task.handler === "BUSINESS_RULES";
+  const unavailable = task.lineage.state === "unavailable" && !ruleTask;
+  const ownRules = doc.rules.filter(rule => task.rules.includes(rule.id));
   const paths = columnPaths(edges, selected, task.target);
   const query = search.toLowerCase();
   const matching = edges.filter(edge => `${edge.target_column} ${edge.source_column ?? ""}`.toLowerCase().includes(query));
@@ -110,7 +113,7 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
   const sourcesForOrder = task.sources;
   const orderedFields = [...fields.values()].sort((left,right) => { const a = fieldOrder(left), b = fieldOrder(right); return a[0]!-b[0]! || a[1]!-b[1]!; });
   const outputs = [...new Set(activeEdges.map(({edge}) => edge.target_column))].sort((left,right) => (targetTable?.columns.findIndex(column => column.name === left) ?? 0)-(targetTable?.columns.findIndex(column => column.name === right) ?? 0)).map(name => ({name,detail:"",selection:`target:${task.target}:${name}`}));
-  const sources = unavailable ? [] : task.sources;
+  const sources = unavailable ? [] : ruleTask ? [...new Set(ownRules.map(rule => rule.table))] : task.sources;
   const flow = normalizedFlow(task, sources);
   const layout = flowLayout(flow, sources);
   const stages = flow.filter(step => !layout.table.has(step.id!));
@@ -125,7 +128,7 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
   const add = (id:string,title:string,x:number,y:number,columns:Port[],icon:LucideIcon,description?:string,conditions?:string[]) => {
     const open = expansion.isExpanded(id);
     const object = (id.startsWith("source:") || id.startsWith("target:")) && doc.tables.some(table=>table.name===title);
-    nodes.push({id,type:"mapping",position:{x,y},dragHandle:".mapping-drag-handle",data:{details:{to:catalogPath(doc.project,object ? "tables" : "tasks",object ? title : task.label)},selection:id,title,description,columns,icon,conditions,kind:id.startsWith("step:") ? stages[Number(id.slice(5))]!.kind : id.split(":")[0]!,declared,selected:selected ? highlights : new Set(),onSelect:port=>{setConnection(null);setSelected(port);},expanded:open,onExpanded:() => expansion.toggle(id),tableLevel:(declared && !edges.length) || (rowset && (id.startsWith("source:") || id.startsWith("step:") || (id==="expression" && activeEdges.some(({edge}) => !edge.source_column)))),size:sizes[id],onResize:(id,size)=>{setPositions(Object.fromEntries(nodes.map(node=>[node.id,node.position])));resize(id,size);}}});
+    nodes.push({id,type:"mapping",position:{x,y},dragHandle:".mapping-drag-handle",data:{details:{to:catalogPath(doc.project,object ? "tables" : "tasks",object ? title : task.label)},selection:id,title,description,columns,icon,conditions,kind:id.startsWith("step:") ? stages[Number(id.slice(5))]!.kind : id.split(":")[0]!,declared,selected:selected ? highlights : new Set(),onSelect:port=>{setConnection(null);setSelected(port);},expanded:open,onExpanded:() => expansion.toggle(id),tableLevel:(declared && !edges.length) || (ruleTask && (id.startsWith("source:") || id==="rules")) || (rowset && (id.startsWith("source:") || id.startsWith("step:") || (id==="expression" && activeEdges.some(({edge}) => !edge.source_column)))),size:sizes[id],onResize:(id,size)=>{setPositions(Object.fromEntries(nodes.map(node=>[node.id,node.position])));resize(id,size);}}});
   };
   const nodeHeight = (id: string, rows: number) => sizes[id]?.height ?? HEADER_HEIGHT + Math.min(rows, SHOWN_ROWS) * ROW_HEIGHT + COLUMN_PADDING;
   const rowY: number[] = [];
@@ -139,7 +142,8 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
   let sourceY = rowY.length ? rowY.at(-1)! + 160 : 0;
   sources.forEach(source => {
     const columns = doc.tables.find(table => table.name === source)?.columns ?? [];
-    const used = new Set([...activeEdges.filter(({edge})=>edge.source_object===source).map(({edge})=>edge.source_column),...fields.keys()].map(name=>name?.startsWith(`${source}.`) ? name.slice(source.length+1) : name).filter(name=>name && !name.includes(".")));
+    const checked = ownRules.filter(rule => rule.table === source).flatMap(rule => (rule.logic ?? []).flatMap(row => row.columns.map(column => column.split(".").at(-1)!)));
+    const used = new Set([...activeEdges.filter(({edge})=>edge.source_object===source).map(({edge})=>edge.source_column),...fields.keys(),...checked].map(name=>name?.startsWith(`${source}.`) ? name.slice(source.length+1) : name).filter(name=>name && !name.includes(".")));
     const names = new Set([...columns.filter(column => all || used.has(column.name)).map(column => column.name),...used].filter((name):name is string => !!name));
     const shown = [...names].filter(name => !query || visible.has(`source:${source}:${name}`) || name.toLowerCase().includes(query));
     const placed = tableStep(source);
@@ -172,8 +176,13 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
     add("expression","Expression",x,y,ports,FunctionSquare);x+=stageSpacing;
   }
   const ending:string[] = [];
-  const rules = unavailable ? [] : doc.rules.filter(rule => rule.table === task.target && rule.type === "REJECT");
-  if (rules.length) { add("rules","Rules",x,y,outputs.map(port=>({...port,logic:rules.flatMap(rule=>(rule.logic??[]).filter(row=>row.columns.length===1&&row.columns[0]!.split(".").at(-1)===port.name).map(row=>row.expression)).join(" · ") || undefined})),ShieldCheck,undefined,rules.flatMap(rule=>(rule.logic??[{expression:rule.sql,columns:[],label:""}]).filter(row=>row.columns.length!==1).map(row=>row.expression))); ending.push("rules"); x += stageSpacing; }
+  // Only the rules this task runs: a table's other rules belong to the rules tasks that check it.
+  const rules = unavailable ? [] : ownRules;
+  if (rules.length) {
+    add("rules","Rules",x,y,rules.map(rule=>({name:rule.name,detail:`${rule.type} · ${rule.level}`,logic:(rule.logic?.length ? rule.logic : [{expression:rule.sql,columns:[],label:""}]).map(row=>row.expression).join(" · ")})),ShieldCheck);
+    sources.forEach(source=>lines.push({id:`rows:${source}:rules`,source:`source:${source}`,target:"rules",sourceHandle:"object",targetHandle:"object",label:"Checked",style:{stroke:"var(--muted)",strokeDasharray:"2 4"}}));
+    x += stageSpacing;
+  }
   if (!unavailable && task.mapping.write.action) {
     const symbol = taskSymbol(task);
     add("write",symbol.label,x,y,outputs.map(port=>({...port,detail:(task.mapping.write.keys.MERGE_KEY??"").split(",").map(item=>item.trim()).includes(port.name) ? "Key" : (task.mapping.write.keys.MERGE_COMPARE_COLUMNS??"").split(",").map(item=>item.trim()).includes(port.name) ? "Compare" : ""})),symbol.icon,task.mapping.write.managed_columns.join(", "));

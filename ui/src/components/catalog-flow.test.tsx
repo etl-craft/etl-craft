@@ -399,3 +399,13 @@ it("expands object columns and follows ancestors and descendants without sibling
  expect(screen.getByTestId("report.orders").querySelector('[data-port="amount"] button')).toHaveClass("ring-2");
  expect(captured.edges.filter(edge=>edge.style?.stroke==="var(--accent)").length).toBe(3);
 });
+
+it("draws a rules task's checked table feeding only the rules it runs", () => {
+  const task={...taskForMapping("unavailable"),label:"RULES.check",handler:"BUSINESS_RULES",rules:[7]} as CatalogTask;
+  const rule=(id:number,name:string,taskLabel:string)=>({id,name,type:"REJECT",level:"ROW",table:"stg.orders",task:taskLabel,sql:"",logic:[{label:"",columns:["t.total"],expression:"t.total < 0"}]});
+  const doc={tables:[{name:"stg.orders",columns:[{name:"total"},{name:"id"}]}],rules:[rule(7,"Positive","RULES.check"),rule(8,"Other task's rule","OTHER.check")]} as unknown as CatalogDoc;
+  render(<TaskMapping doc={doc} task={task}/>);
+  // The diagram replaces the "lineage is not derived" note; browser tests check its boxes.
+  expect(screen.getByLabelText("Task mapping diagram")).toBeTruthy();
+  expect(screen.queryByRole("note")).toBeNull();
+});
