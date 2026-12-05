@@ -11158,11 +11158,13 @@ later are added to this list.
 | 14 | `docs/guides/sql-scripts.md` | "recommend `NONE`" for `RETRY_ON`; the code already defaults to `NONE` | The guide states the default |
 | 15 | Connector profile selectors | One key selects environments, deployment shapes and object-store entries | Profile selects the environment, Topology selects the deployment shape, and Object_store names a store |
 | 16 | Python script credentials | A published script could request credentials from the host provider | Script secret transport removed; agents are the credential boundary |
+| 17 | `AUD_TASK_ATTEMPTS.FAILURE_CLASS` | `NOT NULL DEFAULT 'UNKNOWN'` records a failure class on every successful attempt | Only failed attempts carry a class; a successful attempt has none |
+| 18 | `config/project.py` bundle settings | A rejected bundle connector reports only the error class, so the operator cannot tell which setting failed | The refusal names the setting's key path and what was expected; resolved values stay withheld |
 
 **Slices.** Each is one pull request.
 
 1. **S7.BO.1 Run-state guesses:** findings 2, 3 and 4. Run-state tests run 20 times.
-2. **S7.BO.2 Errors as types:** findings 6 to 9. No decision reads an error's message text.
+2. **S7.BO.2 Errors as types:** findings 6 to 9, 17 and 18. No decision reads an error's message text.
 3. **S7.BO.3 Warehouse scratch leftovers:** finding 5, on every warehouse that keeps scratch
    tables outside a transaction.
 4. **S7.BO.4 Erasure keys from the contract:** finding 10.
