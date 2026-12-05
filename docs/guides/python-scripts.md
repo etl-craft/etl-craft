@@ -172,7 +172,9 @@ name; put functions needed by spawned agents in a normally importable helper mod
 Declare credential names with the `SECRETS` task parameter and read them with
 `task.secret("SOURCE_PASSWORD")`. The configured `Secrets.Source_type` resolves names from
 ENVIRONMENT or FILE (`Secrets.Path`); non-secret source hosts and database names belong in
-INPUT_PARAMS. Never put values in task parameters or source code.
+INPUT_PARAMS. Reserve the environment's `ETL_CRAFT_TOKEN` for etl-craft host authentication.
+Declare a separate variable for any credential your task needs. Never put values in task
+parameters or source code.
 
 Validation checks every declared name against the provider and checks literal `task.secret`
 calls for undeclared names without running the script. Dynamic names are checked when read.

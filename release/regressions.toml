@@ -455,6 +455,7 @@ drain-refusal-resume = [
 
 
 environment-connector-profiles = [
+    "tests/unit/test_task_secrets.py::test_script_cannot_resolve_the_host_service_token",
     "tests/unit/test_child_environment.py::test_child_can_reload_connector_with_explicit_profile",
     "tests/unit/test_config_loader.py::test_explicit_profile_variable_refuses_invalid_selection",
     "tests/unit/test_config_loader.py::test_api_agent_loads_shared_connector_without_host_credentials",
