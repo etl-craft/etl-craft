@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from etl_craft.config.object_models import Artifacts
@@ -14,7 +13,7 @@ if TYPE_CHECKING:
 from etl_craft.core.errors import ConfigurationError
 
 KEYS = frozenset({"Max_file_mb", "Archive_to"})
-ARCHIVE_KEYS = frozenset({"Store", "Profile"})
+ARCHIVE_KEYS = frozenset({"Store", "Object_store"})
 
 
 @dataclass(frozen=True)
@@ -38,12 +37,13 @@ class Uploads:
 
 
 def parse_uploads(
-    raw: dict[str, object], path: Path, resolver: Resolver, *, agent: bool
+    raw: dict[str, object], profile: str | None, resolver: Resolver, *, agent: bool
 ) -> Uploads:
     """Parse the blanket limit without accepting unused configuration keys."""
-    from etl_craft.config.loader_helpers import mapping, reject_unknown
+    from etl_craft.config.loader_helpers import mapping, profiled_settings, reject_unknown
     from etl_craft.config.object_stores import parse_location, parse_stores
 
+    path = resolver.path
     values = mapping(raw, "Uploads", path, required=False)
     reject_unknown(values, KEYS, "Uploads", path)
     value = values.get("Max_file_mb", 50)
@@ -60,11 +60,13 @@ def parse_uploads(
         location = {"Store": location}
     if not isinstance(location, dict):
         raise ConfigurationError(
-            f"{path}: Uploads.Archive_to={archive!r}; expected file:// or a Store/Profile "
+            f"{path}: Uploads.Archive_to={archive!r}; expected file:// or a Store/Object_store "
             "mapping for s3://; set Archive_to to a location and name an existing "
             "Object_stores profile for S3"
         )
-    reject_unknown(location, ARCHIVE_KEYS, "Uploads.Archive_to", path)
+    section = "Uploads.Archive_to"
+    location = profiled_settings(section, {**raw, section: location}, profile, resolver).settings
+    reject_unknown(location, ARCHIVE_KEYS, section, path)
     return Uploads(
         value,
         parse_location(location, parse_stores(raw, path, resolver), path, "Uploads.Archive_to"),

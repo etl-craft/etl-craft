@@ -128,7 +128,7 @@ def command_context(
     """Load command resources and dispose them after the service operation.
 
     ``role`` marks a process that runs tasks or serves: its allocation is measured and, with a
-    ``Deployment.Profile``, its slots, threads and Engine DB pool are sized from it.
+    ``Deployment.Topology``, its slots, threads and Engine DB pool are sized from it.
     """
     config = load_command_config(args)
     if role is not None:

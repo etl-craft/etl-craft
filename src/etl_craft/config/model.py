@@ -18,7 +18,7 @@ from etl_craft.config.uploads import Uploads
 from etl_craft.core.enums import (
     AuthMode,
     CloningScope,
-    DeploymentProfile,
+    DeploymentTopology,
     EmailTransport,
     GatePolicy,
     ManagedProvider,
@@ -361,7 +361,7 @@ class ConnectorConfig:
     settings: tuple[SettingSource, ...] = ()
     log_dir: Path = Path(DEFAULT_LOG_DIR)
     auth: AuthConfig = field(default_factory=AuthConfig)
-    deployment: DeploymentProfile | None = None
+    deployment: DeploymentTopology | None = None
     sizing: Sizing | None = None
     """Set at ``run`` and ``server`` startup from the measured allocation and ``deployment``."""
 

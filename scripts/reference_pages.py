@@ -88,7 +88,7 @@ def configuration_page() -> str:
         "Unsetting it or setting it to an empty value refuses startup.",
         "",
         "`Artifacts` and `Logs` can use flat settings or environment blocks selected by "
-        "`Secrets.Profile`. Each location's `Profile` still names an `Object_stores` entry "
+        "`Secrets.Profile`. `Object_store` names an `Object_stores` entry "
         "for S3. If the section has blocks, it must include the selected environment.",
         "",
     ]

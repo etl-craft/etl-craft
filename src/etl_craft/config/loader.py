@@ -2,9 +2,9 @@
 
 The file is written by the team and only read by the engine. Its sections come in this order:
 ``Secrets`` (where variables are read from, and the default profile), ``Orchestration`` (mode,
-limits, DAG defaults and the Email relay), the optional ``Deployment`` (the declared deployment
-profile, a flat section), ``Engine``, then the optional ``Warehouse`` and ``Cloning``. Every
-section that varies by environment holds one block per profile (``dev``,
+limits, DAG defaults and the Email relay), optional ``Deployment`` (the topology), ``Engine``,
+then optional ``Warehouse`` and ``Cloning``. Sections that vary by environment hold profile
+blocks (``dev``,
 ``prod``, or any names). The active one is the section's own ``Profile``, else
 ``Secrets.Profile``; a section with a single profile block needs no selection. A profile
 block's settings override the section's own.
@@ -213,6 +213,7 @@ def _global_profile(
         name
         for section in (
             "Orchestration",
+            "Deployment",
             "Engine",
             "Warehouse",
             "Cloning",
@@ -225,7 +226,12 @@ def _global_profile(
         if isinstance(values := raw.get(section), dict)
         for name in profile_blocks(values)
     }
-    return resolve_profile(secrets.get("Profile"), "Secrets.Profile", choices, resolver)
+    uploads = raw.get("Uploads")
+    if isinstance(uploads, dict) and isinstance(archive := uploads.get("Archive_to"), dict):
+        choices.update(profile_blocks(archive))
+    return resolve_profile(
+        secrets.get("Profile"), "Secrets.Profile", choices, resolver, global_selector=True
+    )
 
 
 def load_project(path: Path) -> str:
@@ -283,13 +289,13 @@ def parse_config(raw: object, path: Path, *, agent: bool = False) -> ConnectorCo
     api_address = "127.0.0.1:8730" if api_address is None else api_address
     deployment = parse_deployment(
         raw,
-        path,
+        global_profile,
         resolver,
         engine=engine_for_jdbc_url("jdbc:postgresql:" if agent else engine.jdbc_url),
         api_address=api_address,
     )
     config = ConnectorConfig(
-        uploads=parse_uploads(raw, path, resolver, agent=agent),
+        uploads=parse_uploads(raw, global_profile, resolver, agent=agent),
         privacy_hmac_secret=parse_privacy(raw, path, resolver),
         sensitive_patterns=parse_redaction(raw, path),
         retention=parse_retention(raw, global_profile, path, resolver),

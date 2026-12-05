@@ -4,7 +4,7 @@ Orchestration:
   Project: default
   Api_address: 0.0.0.0:8730
 Deployment:
-  Profile: CONTROLLER_AGENTS
+  Topology: CONTROLLER_AGENTS
 Engine:
   dev:
     Jdbc_url: jdbc:postgresql://postgres:5432/etl_craft

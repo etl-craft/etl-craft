@@ -24,7 +24,7 @@ from etl_craft.core.enums import (
     TERMINAL_STATUSES,
     ActiveRuns,
     AttemptStatus,
-    DeploymentProfile,
+    DeploymentTopology,
     EdgeKind,
     GatePolicy,
     RunStatus,
@@ -701,7 +701,7 @@ def _agents(ctx: OperationContext) -> AgentsView | None:
     """Use the same cluster resource view as doctor and the agents action."""
     return (
         list_agents(ctx, NoInput())
-        if ctx.config.deployment == DeploymentProfile.CONTROLLER_AGENTS
+        if ctx.config.deployment == DeploymentTopology.CONTROLLER_AGENTS
         else None
     )
 

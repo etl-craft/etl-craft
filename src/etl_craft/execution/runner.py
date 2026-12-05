@@ -30,7 +30,7 @@ from etl_craft.core.enums import (
     FINISHED_RUN_STATUSES,
     SETTLED_STATUSES,
     AttemptStatus,
-    DeploymentProfile,
+    DeploymentTopology,
     GateOutcome,
     Handler,
     RunStatus,
@@ -550,7 +550,7 @@ def try_execute_attempt(
     candidates: tuple[int, ...] | None = None,
 ) -> TaskOutcome | None:
     """Claim if capacity fits, then supervise; a refused capacity check leaves work queued."""
-    if config.deployment == DeploymentProfile.CONTROLLER_AGENTS:
+    if config.deployment == DeploymentTopology.CONTROLLER_AGENTS:
         from etl_craft.execution.pools.queue import wait_attempt
 
         return wait_attempt(engine, config, spec, child)

@@ -6,7 +6,7 @@ from sqlalchemy.engine import Engine
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import project_config
-from etl_craft.core.enums import DeploymentProfile
+from etl_craft.core.enums import DeploymentTopology
 from etl_craft.core.errors import ConfigurationError
 from etl_craft.engine.bundles import Bundle
 from etl_craft.handlers.registry import TaskContext
@@ -15,7 +15,7 @@ from etl_craft.handlers.registry import TaskContext
 def prepare_task(engine: Engine, context: TaskContext) -> TaskContext:
     """Use the working tree for development or the run's exact publication."""
     if context.bundle_id is None:
-        if context.config.deployment == DeploymentProfile.CONTROLLER_AGENTS:
+        if context.config.deployment == DeploymentTopology.CONTROLLER_AGENTS:
             raise ConfigurationError(
                 f"run {context.pipeline_run_id}: no pinned bundle for agent "
                 f"execution; expected a published project; configure "

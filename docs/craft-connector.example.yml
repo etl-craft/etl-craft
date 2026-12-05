@@ -116,8 +116,8 @@ Orchestration:
       Tls_mode: EMAIL_TLS_MODE         # variable — STARTTLS | SSL | NONE
       Secret: EMAIL_SECRET             # variable, required: a secret is never used as written
 
-# Deployment:                          # optional; no profile blocks: Profile names the shape
-#   Profile: LAPTOP                    # value or variable — LAPTOP | CONTROLLER | CONTROLLER_AGENTS.
+# Deployment:                          # optional; Topology names the shape
+#   Topology: LAPTOP                    # value or variable — LAPTOP | CONTROLLER | CONTROLLER_AGENTS.
 #                                      # Unset: slots, threads and pools come from the settings
 #                                      # above. Set: run and controller size them from the measured
 #                                      # CPU and memory, with the settings above as ceilings.
@@ -260,7 +260,7 @@ Cloning:
 #     Store: file:///srv/etl-craft/dev/artifacts
 #   prod:
 #     Store: s3://project-artifacts/production
-#     Profile: artifacts
+#     Object_store: artifacts
 
 # Managed Engine DB examples: docs/examples/lakebase-engine.yml and
 # docs/examples/snowflake-postgres-engine.yml. Add Managed_provider and issuer fields
@@ -273,7 +273,7 @@ Cloning:
 # For S3, use a named Object_stores profile (as above):
 # Logs:
 #   Store: s3://project-logs/production
-#   Profile: artifacts                   # explicit Object_stores profile; independent of Artifacts
+#   Object_store: artifacts                   # explicit Object_stores entry; independent of Artifacts
 #   Tail_bytes: 8192
 # API/controller copies must share the same store, profile and Log_dir configuration.
 
@@ -291,7 +291,7 @@ Cloning:
 Uploads:
   Max_file_mb: 50
   # Archive_to: file:///srv/etl-archive/uploads
-  # Or: {Store: s3://team-archive/uploads, Profile: archive}
+  # Or: {Store: s3://team-archive/uploads, Object_store: archive}
 
 # Shared protection/erasure privacy HMAC: retain the original secret; rotation is unsupported.
 # Privacy:

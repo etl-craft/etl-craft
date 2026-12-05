@@ -250,14 +250,14 @@ class WarehouseDialect(LiveReads):
         """Ask the server to stop every statement labelled ``tag``."""
         raise ConfigurationError(
             f"a {self.spec.display_name} warehouse cannot stop another session's statements; "
-            "use local execution (Deployment.Profile LAPTOP or CONTROLLER)"
+            "use local execution (Deployment.Topology LAPTOP or CONTROLLER)"
         )
 
     def running_tagged(self, conn: Connection, tag: str) -> int:
         """Count the statements labelled ``tag`` that the server has not finished."""
         raise ConfigurationError(
             f"a {self.spec.display_name} warehouse cannot list another session's statements; "
-            "use local execution (Deployment.Profile LAPTOP or CONTROLLER)"
+            "use local execution (Deployment.Topology LAPTOP or CONTROLLER)"
         )
 
     def on_connect(self, dbapi_connection: Any, profile: ConnectionProfile, secret: str) -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from etl_craft.cli.commands.common import Command, call, command_context
+from etl_craft.cli.commands.common import Command, call, command_context, configure_output
 from etl_craft.cli.commands.doctor import report
 from etl_craft.cli.output import Output
 from etl_craft.cli.prompts import interactive, password
@@ -19,6 +19,7 @@ from etl_craft.services.operations.requests import NoInput
 
 
 def _configure(parser: argparse.ArgumentParser) -> None:
+    configure_output(parser)
     parser.add_argument("--admin-name", help="Name for unattended first admin creation.")
     parser.add_argument(
         "--password-stdin", action="store_true", help="Read one password line from a pipe."
@@ -52,6 +53,11 @@ def _run(args: argparse.Namespace, out: Output) -> int:
         return ExitCode.SUCCESS
     result = call(args, ActionName.SETUP, NoInput())
     assert isinstance(result, SetupResult)
+    if args.output_format == "json":
+        if not result.failed:
+            _bootstrap(args, Output(stdout=sys.stderr))
+        out.result(result, args.output_format, text=lambda: None)
+        return ExitCode.FAILURE if result.failed else ExitCode.SUCCESS
     if report(out, result.checks):
         out.line("setup: nothing changed; fix the failed check(s) and run setup again")
         return ExitCode.FAILURE

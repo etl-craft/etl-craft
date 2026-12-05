@@ -486,7 +486,7 @@ the filters stay on the older-runs links. `etl-craft history --pipeline-code P -
 **Maintenance → System health** shows whether a controller is running (no heartbeat in the
 last minute means schedules, retries and queued tasks are not starting), warns when
 controllers run another version than the server, gives the Engine DB schema version, and, when
-`Deployment.Profile` is `CONTROLLER_AGENTS`, the active agents and each pool's free capacity.
+`Deployment.Topology` is `CONTROLLER_AGENTS`, the active agents and each pool's free capacity.
 It also lists each project's running, queued, failed and SLA-missed work for the last 24
 hours. Warehouse connections are checked by each task and by `etl-craft doctor` on the host.
 The schema version shows its number; hover over it for the complete migration filename.

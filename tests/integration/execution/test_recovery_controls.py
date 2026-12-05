@@ -13,7 +13,7 @@ from etl_craft.core.enums import (
     ApiRole,
     ControlAction,
     ControlStatus,
-    DeploymentProfile,
+    DeploymentTopology,
     RunStatus,
 )
 from etl_craft.core.errors import RunRefusedError, UsageError
@@ -530,7 +530,7 @@ def test_preview_predicts_recovery_admissions_without_writing(ctx, choice, upstr
     # Every choice only prepares here (a rerun does so under a controller); the run is then
     # driven the same way.
     if choice == "TASK":
-        controlled = replace(ctx.config, deployment=DeploymentProfile.CONTROLLER_AGENTS)
+        controlled = replace(ctx.config, deployment=DeploymentTopology.CONTROLLER_AGENTS)
         result = invoke(replace(ctx, config=controlled), action, operation)
         execution_id = run
     else:

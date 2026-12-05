@@ -25,7 +25,7 @@ def cluster(cli_project, monkeypatch, tmp_path):
     raw = {
         "Secrets": raw["Secrets"],
         "Orchestration": raw["Orchestration"],
-        "Deployment": {"Profile": "CONTROLLER_AGENTS"},
+        "Deployment": {"Topology": "CONTROLLER_AGENTS"},
         "Engine": raw["Engine"],
         "Warehouse": raw["Warehouse"],
         "Artifacts": {"Store": (tmp_path / "artifacts").as_uri()},

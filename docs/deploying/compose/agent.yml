@@ -3,7 +3,7 @@ Secrets:
 Orchestration:
   Project: default
 Deployment:
-  Profile: CONTROLLER_AGENTS
+  Topology: CONTROLLER_AGENTS
 Warehouse:
   Name: DuckDB
   dev:

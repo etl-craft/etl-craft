@@ -111,7 +111,9 @@ def profile_blocks(
     }
 
 
-def resolve_profile(raw: object, where: str, choices: set[str], resolver: Resolver) -> str | None:
+def resolve_profile(
+    raw: object, where: str, choices: set[str], resolver: Resolver, *, global_selector: bool = False
+) -> str | None:
     """Resolve profile variables explicitly, even when only one profile is defined."""
     if raw is None:
         return None
@@ -122,7 +124,7 @@ def resolve_profile(raw: object, where: str, choices: set[str], resolver: Resolv
         if source.written in resolver.values:
             if isinstance(value, str) and not value.strip():
                 problem = f"variable {source.written} is empty"
-            elif choices and value.strip() not in choices:
+            elif global_selector and choices and value.strip() not in choices:
                 problem = f"variable {source.written} selects unknown profile {value!r}"
         elif source.looks_like_a_missing_variable and source.written not in choices:
             problem = f"no variable named {source.written} is set"
@@ -146,7 +148,6 @@ def profiled_settings(
     resolver: Resolver,
     *,
     nested: frozenset[str] = frozenset({"Email"}),
-    store_profile: bool = False,
 ) -> Profiled:
     """Select ``name``'s active profile block and overlay it on the section's own values.
 
@@ -159,12 +160,13 @@ def profiled_settings(
     base = {key: value for key, value in section.items() if key not in blocks}
     where = "Secrets.Profile"
     selected = global_profile
-    if not store_profile and "Profile" in base:
+    if "Profile" in base:
         where = f"{name}.Profile"
         selected = resolve_profile(base.pop("Profile"), where, set(blocks), resolver)
         if selected is None:
             selected = global_profile
-    if not blocks:
+            where = "Secrets.Profile"
+    if not blocks and where == "Secrets.Profile":
         return Profiled(name, selected, base, resolver, path)
     if selected is None:
         if len(blocks) != 1:
@@ -174,9 +176,18 @@ def profiled_settings(
             )
         selected = next(iter(blocks))
     if selected not in blocks:
+        stores = raw.get("Object_stores")
+        hint = (
+            f"; to name a store, use Object_store: {selected}"
+            if where != "Secrets.Profile"
+            and name in {"Artifacts", "Logs", "Uploads.Archive_to"}
+            and isinstance(stores, dict)
+            and selected in stores
+            else ""
+        )
         raise ConfigurationError(
             f"{path}: {name} has no profile {selected!r} (it has {sorted(blocks)})"
-            f"{resolver.hint(where)}"
+            f"{resolver.hint(where)}{hint}"
         )
     return Profiled(name, selected, {**base, **blocks[selected]}, resolver, path)
 

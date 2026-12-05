@@ -5,7 +5,7 @@ every ancestor (cgroup v2, else v1); the tightest applies. Host totals are conte
 when nothing tighter is found. A measurement that cannot be read is reported unavailable with
 the reason, never as zero.
 
-Sizing is opt-in through a declared ``DeploymentProfile``. Each profile reserves a share of the
+Sizing is opt-in through a declared ``DeploymentTopology``. Each topology reserves a share of the
 allocation for whatever else runs on the host, counts the controller and HTTP server as one
 process, and divides the rest into task slots by per-kind cost estimates.
 Explicit Python slots can exceed the default memory estimate within CPU, process-base memory
@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 
 import psutil
 
-from etl_craft.core.enums import DeploymentProfile
+from etl_craft.core.enums import DeploymentTopology
 from etl_craft.core.errors import ConfigurationError
 
 MIB = 1024 * 1024
@@ -216,7 +216,7 @@ def _bytes(text: str, host_memory: int | None) -> float | None:
 
 @dataclass(frozen=True)
 class Policy:
-    """A profile's reserve for the rest of the host and its server thread ceiling."""
+    """A topology's reserve for the rest of the host and its server thread ceiling."""
 
     cpu_share: float
     min_cpu_reserve: float
@@ -227,9 +227,9 @@ class Policy:
 
 
 POLICIES = {
-    DeploymentProfile.LAPTOP: Policy(0.5, 1.0, 0.5, 2 * GIB, 4),
-    DeploymentProfile.CONTROLLER: Policy(0.1, 0.5, 0.1, 1 * GIB, 40),
-    DeploymentProfile.CONTROLLER_AGENTS: Policy(0.1, 0.5, 0.1, 1 * GIB, 40, runs_tasks=False),
+    DeploymentTopology.LAPTOP: Policy(0.5, 1.0, 0.5, 2 * GIB, 4),
+    DeploymentTopology.CONTROLLER: Policy(0.1, 0.5, 0.1, 1 * GIB, 40),
+    DeploymentTopology.CONTROLLER_AGENTS: Policy(0.1, 0.5, 0.1, 1 * GIB, 40, runs_tasks=False),
 }
 CONTROLLER_CPUS = 0.5
 CONTROLLER_MEMORY = 256 * MIB
@@ -266,9 +266,9 @@ class Size:
 
 @dataclass(frozen=True)
 class Sizing:
-    """Every role's size for one profile and allocation, with the fallbacks applied."""
+    """Every role's size for one topology and allocation, with the fallbacks applied."""
 
-    profile: DeploymentProfile
+    topology: DeploymentTopology
     reserve_cpus: float | None
     reserve_memory: float | None
     task_slots: Size
@@ -283,10 +283,10 @@ NO_CEILINGS = Ceilings()
 
 
 def size(
-    allocation: Allocation, profile: DeploymentProfile, ceilings: Ceilings = NO_CEILINGS
+    allocation: Allocation, topology: DeploymentTopology, ceilings: Ceilings = NO_CEILINGS
 ) -> Sizing:
-    """Size task slots, server threads and the Engine DB pool for ``profile``."""
-    policy = POLICIES[profile]
+    """Size task slots, server threads and the Engine DB pool for ``topology``."""
+    policy = POLICIES[topology]
     fallbacks: list[str] = []
     cpus = allocation.cpus.value
     if cpus is None:
@@ -308,19 +308,19 @@ def size(
     if policy.runs_tasks:
         total, python, warehouse = _slots(free_cpus, free_memory, ceilings)
     else:
-        none = Size(0, f"{profile}: the controller runs no tasks; agents do")
+        none = Size(0, f"{topology}: the controller runs no tasks; agents do")
         total, python, warehouse = none, none, none
     threads = (
         Size(1, "CPU allocation unavailable: at most one server thread")
         if allocation.cpus.value is None
         else Size(
             max(1, min(policy.max_server_threads, math.floor(cpus * SERVER_THREADS_PER_CPU))),
-            f"{SERVER_THREADS_PER_CPU} per CPU, at most {policy.max_server_threads} for {profile}",
+            f"{SERVER_THREADS_PER_CPU} per CPU, at most {policy.max_server_threads} for {topology}",
         )
     )
     pool = SUPERVISION_CONNECTIONS + math.ceil(total.value / TASKS_PER_SUPERVISION_CONNECTION)
     return Sizing(
-        profile,
+        topology,
         reserve_cpus,
         reserve_memory,
         total,
@@ -408,7 +408,7 @@ def size_agent(allocation: Allocation, ceilings: Ceilings) -> Sizing:
             cpus - (reserve_cpus or 0), memory - (reserve_memory or 0), ceilings
         )
     return Sizing(
-        DeploymentProfile.CONTROLLER_AGENTS,
+        DeploymentTopology.CONTROLLER_AGENTS,
         reserve_cpus,
         reserve_memory,
         total,

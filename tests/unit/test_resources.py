@@ -1,4 +1,4 @@
-"""Resource discovery, deployment-profile sizing and role startup, from supplied measurements."""
+"""Resource discovery, deployment-topology sizing and role startup, from supplied measurements."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import yaml
 
 from etl_craft.config import load_config
 from etl_craft.config.sizing import start_role
-from etl_craft.core.enums import DeploymentProfile
+from etl_craft.core.enums import DeploymentTopology
 from etl_craft.core.errors import ConfigurationError
 from etl_craft.core.resources import GIB, MIB, Ceilings, Host, discover, size
 from etl_craft.services.doctor import Status, resource_checks
@@ -83,7 +83,7 @@ def test_unreadable_measurements_are_unavailable_and_sizing_states_its_fallbacks
     allocation = discover(host())
     assert allocation.cpus.value is None and allocation.memory.value is None
     assert "no affinity" in allocation.cpus.detail
-    sizing = size(allocation, DeploymentProfile.CONTROLLER)
+    sizing = size(allocation, DeploymentTopology.CONTROLLER)
     assert "sized as one CPU" in sizing.fallbacks[0]
     assert "not limited by memory" in sizing.fallbacks[1]
     assert sizing.server_threads.value == 1
@@ -97,7 +97,7 @@ def test_a_malformed_cgroup_value_fails_with_the_file():
 
 
 def test_laptop_reserves_half_the_host_and_caps_server_threads():
-    sizing = size(discover(machine(8, 16 * GIB)), DeploymentProfile.LAPTOP)
+    sizing = size(discover(machine(8, 16 * GIB)), DeploymentTopology.LAPTOP)
     assert (sizing.reserve_cpus, sizing.reserve_memory) == (4.0, 8 * GIB)
     assert sizing.task_slots.value == 14 and "CPU" in sizing.task_slots.reason
     assert sizing.python_slots.value == 3
@@ -108,15 +108,15 @@ def test_laptop_reserves_half_the_host_and_caps_server_threads():
 
 def test_server_uses_the_dedicated_host_and_workers_profile_runs_no_tasks():
     allocation = discover(machine(8, 16 * GIB))
-    server = size(allocation, DeploymentProfile.CONTROLLER)
+    server = size(allocation, DeploymentTopology.CONTROLLER)
     assert server.task_slots.value == 26 and server.python_slots.value == 6
     assert server.server_threads.value == 32
-    controller = size(allocation, DeploymentProfile.CONTROLLER_AGENTS)
+    controller = size(allocation, DeploymentTopology.CONTROLLER_AGENTS)
     assert controller.task_slots.value == 0 and "runs no tasks" in controller.task_slots.reason
 
 
 def test_memory_binds_when_it_is_tighter_than_cpu():
-    sizing = size(discover(machine(16, 3 * GIB)), DeploymentProfile.CONTROLLER)
+    sizing = size(discover(machine(16, 3 * GIB)), DeploymentTopology.CONTROLLER)
     # 3 GB less the 1 GB reserve and the 256 MB process leaves 1792 MB: 14 tasks of 128 MB.
     assert sizing.task_slots.value == 14 and sizing.task_slots.reason.startswith("memory")
     assert sizing.python_slots.value == 3
@@ -124,11 +124,11 @@ def test_memory_binds_when_it_is_tighter_than_cpu():
 
 def test_written_settings_are_ceilings_never_requests():
     allocation = discover(machine(8, 16 * GIB))
-    sizing = size(allocation, DeploymentProfile.CONTROLLER, Ceilings(4, 1, 2))
+    sizing = size(allocation, DeploymentTopology.CONTROLLER, Ceilings(4, 1, 2))
     assert (sizing.task_slots.value, sizing.python_slots.value) == (4, 1)
     assert sizing.warehouse_slots.value == 2
     assert sizing.task_slots.reason == "total task slots ceiling"
-    roomy = size(allocation, DeploymentProfile.CONTROLLER, Ceilings(500))
+    roomy = size(allocation, DeploymentTopology.CONTROLLER, Ceilings(500))
     assert roomy.task_slots.value == 26
 
 
@@ -153,14 +153,14 @@ def test_no_profile_keeps_the_configuration_and_only_logs_the_measurement(tmp_pa
 
 
 def test_a_profile_sizes_the_role_within_written_ceilings(tmp_path):
-    path = write_config(tmp_path, {"Profile": "CONTROLLER"}, Local_python_slots=2)
+    path = write_config(tmp_path, {"Topology": "CONTROLLER"}, Local_python_slots=2)
     before = path.read_bytes()
     config = start_role(load_config(path), server=False, host=machine(8, 16 * GIB))
-    assert config.sizing is not None and config.deployment == DeploymentProfile.CONTROLLER
+    assert config.sizing is not None and config.deployment == DeploymentTopology.CONTROLLER
     assert config.limits.max_parallel_tasks == 26
     assert config.limits.local_python_slots == 2
     assert path.read_bytes() == before
-    capped = write_config(tmp_path, {"Profile": "CONTROLLER"}, Local_warehouse_slots=4)
+    capped = write_config(tmp_path, {"Topology": "CONTROLLER"}, Local_warehouse_slots=4)
     sized = start_role(load_config(capped), server=False, host=machine(8, 16 * GIB))
     assert sized.limits.local_warehouse_slots == 4
 
@@ -169,7 +169,7 @@ def test_controller_agents_reserves_no_local_execution_slots(tmp_path):
     config = load_config(write_config(tmp_path))
     from dataclasses import replace
 
-    agents = replace(config, deployment=DeploymentProfile.CONTROLLER_AGENTS)
+    agents = replace(config, deployment=DeploymentTopology.CONTROLLER_AGENTS)
     sized = start_role(agents, server=True, host=machine(8, 16 * GIB))
     assert sized.limits.max_parallel_tasks == 0
     assert sized.limits.local_python_slots == 0
@@ -177,7 +177,7 @@ def test_controller_agents_reserves_no_local_execution_slots(tmp_path):
 
 
 def test_an_allocation_too_small_for_a_slot_refuses_run_and_queues_on_the_server(tmp_path, caplog):
-    config = load_config(write_config(tmp_path, {"Profile": "LAPTOP"}))
+    config = load_config(write_config(tmp_path, {"Topology": "LAPTOP"}))
     small = machine(1, 4 * GIB)
     with pytest.raises(ConfigurationError, match=r"no task slot fits.*Raise the allocation"):
         start_role(config, server=False, host=small)
@@ -192,10 +192,10 @@ def test_an_allocation_too_small_for_a_slot_refuses_run_and_queues_on_the_server
 @pytest.mark.parametrize(
     ("deployment", "extra", "message"),
     [
-        ({"Profile": "cluster"}, {}, r"Deployment.Profile='cluster'; expected one of"),
-        ({"Profile": "CONTROLLER_AGENTS"}, {}, "agents share one PostgreSQL Engine DB"),
-        ({"Profile": "LAPTOP"}, {"Api_address": "0.0.0.0:8730"}, "binds to loopback"),
-        ({"dev": {"Profile": "LAPTOP"}}, {}, r"unknown key\(s\) \['dev'\] in Deployment"),
+        ({"Topology": "cluster"}, {}, r"Deployment.Topology='cluster'; expected one of"),
+        ({"Topology": "CONTROLLER_AGENTS"}, {}, "agents share one PostgreSQL Engine DB"),
+        ({"Topology": "LAPTOP"}, {"Api_address": "0.0.0.0:8730"}, "binds to loopback"),
+        ({"dev": {"Unknown": "LAPTOP"}}, {}, r"unknown key\(s\) \['Unknown'\] in Deployment"),
     ],
 )
 def test_deployment_settings_are_validated(tmp_path, deployment, extra, message):
@@ -208,7 +208,7 @@ def test_doctor_reports_measurements_recommendation_and_sizes_without_a_profile(
     before = path.read_bytes()
     checks = {c.name: c for c in resource_checks(load_config(path), machine(8, 16 * GIB))}
     assert checks["Resources: CPU"].detail == "8 CPUs from CPU affinity (8 CPUs)"
-    assert "Recommended: LAPTOP" in checks["Deployment profile"].detail
+    assert "Recommended topology: LAPTOP" in checks["Deployment topology"].detail
     assert checks["Sizing: task slots"].detail.startswith("14 (CPU")
     assert checks["Sizing: Engine DB pool"].detail == "10 (Orchestration.Db_pool_size)"
     blind = {c.name: c for c in resource_checks(load_config(path), host())}
@@ -219,9 +219,9 @@ def test_doctor_reports_measurements_recommendation_and_sizes_without_a_profile(
 
 @pytest.mark.parametrize("profile", ["server", "server-workers"])
 def test_removed_deployment_profiles_are_refused(tmp_path, profile):
-    path = write_config(tmp_path, {"Profile": profile})
+    path = write_config(tmp_path, {"Topology": profile})
     with pytest.raises(
-        ConfigurationError, match=r"Deployment.Profile=.*expected one of.*CONTROLLER"
+        ConfigurationError, match=r"Deployment.Topology=.*expected one of.*CONTROLLER"
     ):
         load_config(path)
 
@@ -232,7 +232,7 @@ def test_explicit_python_slots_can_exceed_estimate_with_agent_cpu_and_total_boun
     allocation = discover(machine(2, 256 * MIB))
     assert size_agent(allocation, Ceilings()).python_slots.value == 0
     explicit = size_agent(allocation, Ceilings(python_slots=1))
-    assert explicit.profile == DeploymentProfile.CONTROLLER_AGENTS
+    assert explicit.topology == DeploymentTopology.CONTROLLER_AGENTS
     assert explicit.python_slots.value == explicit.task_slots.value == 1
     assert "set explicitly to 1" in explicit.python_slots.reason
     assert "estimate allowed 0" in explicit.python_slots.reason
@@ -259,7 +259,7 @@ def test_explicit_python_slots_refuse_less_than_the_process_base_before_start():
 
 
 def test_doctor_and_startup_show_explicit_and_estimated_python_slots(tmp_path, caplog):
-    path = write_config(tmp_path, {"Profile": "CONTROLLER"}, Local_python_slots=2)
+    path = write_config(tmp_path, {"Topology": "CONTROLLER"}, Local_python_slots=2)
     measured = machine(4, 2 * GIB)
     checks = {c.name: c for c in resource_checks(load_config(path), measured)}
     assert "set explicitly to 2" in checks["Sizing: python slots"].detail
@@ -268,3 +268,32 @@ def test_doctor_and_startup_show_explicit_and_estimated_python_slots(tmp_path, c
     start_role(load_config(path), server=False, host=measured)
     assert "set explicitly to 2" in caplog.text
     assert "estimate allowed 1" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("deployment", "message"),
+    [
+        ({"Profile": "dev"}, "unknown key Profile; expected Topology"),
+        ({"Profile": "LAPTOP"}, "use Deployment.Topology: LAPTOP"),
+        (
+            {"Profile": "CONTROLLER", "dev": {"Topology": "LAPTOP"}},
+            "use Deployment.Topology: CONTROLLER",
+        ),
+        ({"Profile": "uat", "dev": {"Topology": "LAPTOP"}}, "has no profile 'uat'"),
+    ],
+)
+def test_deployment_profile_refusals_name_the_replacement(tmp_path, deployment, message):
+    with pytest.raises(ConfigurationError, match=message):
+        load_config(write_config(tmp_path, deployment))
+
+
+def test_deployment_profile_selects_an_environment(tmp_path):
+    path = write_config(
+        tmp_path,
+        {
+            "Profile": "uat",
+            "dev": {"Topology": "LAPTOP"},
+            "uat": {"Topology": "CONTROLLER"},
+        },
+    )
+    assert load_config(path).deployment is DeploymentTopology.CONTROLLER

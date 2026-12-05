@@ -24,7 +24,7 @@ from etl_craft.config.resolve import resolve_named_secret, source_values
 from etl_craft.config.sizing import ceilings, engine_pool
 from etl_craft.core.enums import (
     CloningScope,
-    DeploymentProfile,
+    DeploymentTopology,
     EmailTransport,
     GatePolicy,
     IcebergMaintenance,
@@ -134,10 +134,9 @@ def run_checks(config: ConnectorConfig, *, engine_state: bool = True) -> list[Ch
 
 
 def resource_checks(config: ConnectorConfig, host: Host | None = None) -> list[Check]:
-    """Report the measured allocation, the profile and every size it implies.
+    """Report the measured allocation, the topology and every size it implies.
 
-    Without a profile the sizes are what laptop, the recommended profile, would apply; nothing
-    changes until the team declares ``Deployment.Profile``.
+    Without a topology the report shows the recommended LAPTOP sizes.
     """
     allocation = discover(host)
     checks = [
@@ -153,35 +152,37 @@ def resource_checks(config: ConnectorConfig, host: Host | None = None) -> list[C
             "tighter limit applies",
         ),
     ]
-    profile = config.deployment or DeploymentProfile.LAPTOP
+    topology = config.deployment or DeploymentTopology.LAPTOP
     if config.deployment is None:
         checks.append(
             ok(
-                "Deployment profile",
+                "Deployment topology",
                 "none: slots, threads and pools come from the Orchestration settings. "
-                "Recommended: LAPTOP, because etl-craft cannot tell whether this host is shared; "
-                "declare CONTROLLER for a dedicated host. Sizes below are what LAPTOP would apply",
+                "Recommended topology: LAPTOP for a shared host. Choose CONTROLLER for a "
+                "dedicated host. Sizes below are what LAPTOP would apply",
             )
         )
-    elif config.deployment == DeploymentProfile.CONTROLLER_AGENTS:
+    elif config.deployment == DeploymentTopology.CONTROLLER_AGENTS:
         problem = cluster_problem(config)
         checks.append(
-            fail("Deployment profile", problem)
+            fail("Deployment topology", problem)
             if problem
             else ok(
-                "Deployment profile",
+                "Deployment topology",
                 "CONTROLLER_AGENTS: PostgreSQL queue; the controller schedules and agents "
                 "execute tasks. With no eligible agent, attempts stay QUEUED",
             )
         )
     else:
-        checks.append(ok("Deployment profile", f"{profile}: applied when run and controller start"))
-    sizing = size(allocation, profile, ceilings(config))
+        checks.append(
+            ok("Deployment topology", f"{topology}: applied when run and controller start")
+        )
+    sizing = size(allocation, topology, ceilings(config))
     reserve = f"{sizing.reserve_cpus:g} CPUs" + (
         "" if sizing.reserve_memory is None else f", {sizing.reserve_memory / MIB:.0f} MB"
     )
     checks += [
-        ok("Sizing: reserve", f"{reserve} for the rest of the host ({profile})"),
+        ok("Sizing: reserve", f"{reserve} for the rest of the host ({topology})"),
         *(
             ok(f"Sizing: {name}", f"{item.value} ({item.reason})")
             for name, item in (

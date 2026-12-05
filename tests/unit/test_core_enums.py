@@ -172,7 +172,7 @@ EXPECTED = {
     },
     enums.EmailTransport: {"SMTP", "SENDMAIL"},
     enums.TlsMode: {"NONE", "STARTTLS", "SSL"},
-    enums.DeploymentProfile: {"LAPTOP", "CONTROLLER", "CONTROLLER_AGENTS"},
+    enums.DeploymentTopology: {"LAPTOP", "CONTROLLER", "CONTROLLER_AGENTS"},
     enums.AuthMode: {"NONE", "PASSWORD", "TOKEN", "KEY_FILE", "OAUTH", "SSO", "STS"},
     enums.TableFormat: {"NATIVE", "ICEBERG"},
     enums.CloningScope: {"CFG", "AUD", "ALL", "NONE"},

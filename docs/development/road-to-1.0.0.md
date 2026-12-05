@@ -226,7 +226,7 @@ item's text, or work done early under another item.
 | S7.BL Inactive writers and the contract comparison | Done | #506 | Only active writers shape a table in the catalog; a table without one is compared as a plain source, as `validate` does |
 | S7.BM Quality baseline to zero | Planned | | Refactors that bring every quality score to zero, apart from named process boundaries |
 | S7.BN Readable query catalog | Done | #514, support-insights#41 | Every SQL file in both repositories fits 100 columns, proven layout-only, and `make sql-layout` keeps it |
-| S7.BO No shortcuts | Planned | | Every guess, string-typed error, swallowed failure and recommended workaround found by the 2026-12-04 audit replaced by the coherent behaviour |
+| S7.BO No shortcuts | In progress | | Every guess, string-typed error, swallowed failure and recommended workaround found by the 2026-12-04 audit replaced by the coherent behaviour |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -11152,6 +11152,7 @@ later are added to this list.
 | 12 | `services/validate.py` `_script_overlap` | An unmanaged `SQL_SCRIPT` writing a managed target is only a warning | Refused at validate, deploy and run: managed targets change only through managed actions. Statements that write no rows (VACUUM, OPTIMIZE, ANALYZE, GRANT) stay allowed. Owner, 2026-12-04 |
 | 13 | `core/resources.py` sizing | An unknown CPU allocation is sized as one CPU, with a doctor warning | Fails, naming the measurement and how to declare the allocation. Owner, 2026-12-04 |
 | 14 | `docs/guides/sql-scripts.md` | "recommend `NONE`" for `RETRY_ON`; the code already defaults to `NONE` | The guide states the default |
+| 15 | Connector profile selectors | One key selects environments, deployment shapes and object-store entries | Profile selects the environment, Topology selects the deployment shape, and Object_store names a store |
 
 **Slices.** Each is one pull request.
 

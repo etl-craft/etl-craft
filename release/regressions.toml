@@ -461,3 +461,11 @@ environment-connector-profiles = [
     "tests/unit/test_config_loader.py::test_api_agent_loads_shared_connector_without_host_credentials",
     "tests/unit/test_object_stores.py::test_store_selects_environment_block",
 ]
+
+connector-profile-names = [
+    "tests/unit/test_object_stores.py::test_store_selector_requires_object_store_and_refuses_unknown_names",
+    "tests/unit/test_object_stores.py::test_artifacts_profile_overrides_environment_even_when_a_store_has_the_same_name",
+    "tests/unit/test_resources.py::test_deployment_profile_refusals_name_the_replacement",
+    "tests/unit/test_resources.py::test_deployment_profile_selects_an_environment",
+    "tests/integration/engine/test_doctor_setup.py::test_setup_and_doctor_json_report_deployment_topology",
+]
