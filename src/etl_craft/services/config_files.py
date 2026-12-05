@@ -128,6 +128,18 @@ def read_config_files(directory: Path) -> ConfigFiles:
     return ConfigFiles(directory, digest.hexdigest()[:12], rows)
 
 
+def check_task_credentials(config: ConnectorConfig, files: ConfigFiles) -> None:
+    """Refuse task credential declarations before publishing or applying file rows."""
+    from etl_craft.core.task_secrets import declared, require_allowed
+
+    for row in files.rows.get("task_parameters.csv", {}).values():
+        values = row.values
+        if row.active and str(values["PARAMETER_NAME"]).upper() == "SECRETS":
+            label = f"{values['PIPELINE_CODE']}.{values['TASK_CODE']}"
+            names = declared({"SECRETS": str(values["PARAMETER_VALUE"] or "")}, label)
+            require_allowed(names, config.task_secrets, label)
+
+
 def _read_table(
     table: ConfigTable, path: Path, payload: bytes, problems: list[str]
 ) -> dict[Key, FileRow]:
@@ -271,6 +283,7 @@ def sync_config(
     The result is validated in the same transaction; when ``validate`` fails it, nothing is
     committed.
     """
+    check_task_credentials(config, files)
     require_tables(engine)
     files = resolved_files(files, config, keys_only=True)
     changes: list[Change] = []

@@ -653,6 +653,7 @@ def secret_cluster(empty_engine_db, cli_project, monkeypatch, request):
 
     monkeypatch.setenv("SOURCE_TOKEN", "task-private-test-value")
     p = cli_project
+    raw = yaml.safe_load(p.config.config_path.read_text())
     if request.param == "FILE":
         path = p.config.project_dir / "provider.env"
         path.write_text(
@@ -662,15 +663,15 @@ def secret_cluster(empty_engine_db, cli_project, monkeypatch, request):
             + os.environ[p.config.engine.secret_var]
             + "\n"
         )
-        raw = yaml.safe_load(p.config.config_path.read_text())
         raw["Secrets"] = {"Source_type": "FILE", "Path": str(path)}
-        p.config.config_path.write_text(yaml.safe_dump(raw, sort_keys=False))
-        p.config = load_config(p.config.config_path)
+    raw["Secrets"]["Task_secrets"] = ["SOURCE_TOKEN"]
+    p.config.config_path.write_text(yaml.safe_dump(raw, sort_keys=False))
+    p.config = load_config(p.config.config_path)
     cluster = request.getfixturevalue("cluster")
     agent_dir = cluster[3]
     path = agent_dir / "craft-connector.yml"
     raw = yaml.safe_load(path.read_text())
-    raw["Secrets"] = {"Source_type": "ENVIRONMENT"}
+    raw["Secrets"] = {"Source_type": "ENVIRONMENT", "Task_secrets": ["SOURCE_TOKEN"]}
     path.write_text(yaml.safe_dump(raw, sort_keys=False))
     return cluster
 

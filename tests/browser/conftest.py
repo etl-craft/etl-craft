@@ -65,7 +65,7 @@ def site(tmp_path, request, browser_tls):
     db = sqlite_engine_db(tmp_path)
     with acting_as(SYSTEM_ACTOR):
         init_db(db.engine)
-    config = db.config
+    config = replace(db.config, channel_secrets=("TEAM_URL", "TEAM_KEY"))
     if getattr(request, "param", None) == "statistics":
         config = replace(
             config,

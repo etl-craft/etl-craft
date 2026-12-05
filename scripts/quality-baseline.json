@@ -75,7 +75,7 @@
     "function-lines": {
       "src/etl_craft/core/text.py": 3,
       "src/etl_craft/execution/pipeline.py": 2,
-      "src/etl_craft/services/catalog/collect.py": 16
+      "src/etl_craft/services/catalog/collect.py": 15
     },
     "inline-sql": {
       "src/etl_craft/engine/connection.py": 1,

@@ -150,13 +150,14 @@ class AgentLoop:
         self.resources = measured
         logger.info(
             "dedicated agent %s (%s): memory %.0f MB; reserve and supervisor %.0f MB; "
-            "Python slots %d (%s)",
+            "Python slots %d (%s); connector loaded from %s",
             measured.host,
             measured.sizing.topology,
             (measured.allocation.memory.value or 0) / MIB,
             (measured.sizing.reserve_memory or 0) / MIB,
             measured.sizing.python_slots.value,
             measured.sizing.python_slots.reason,
+            config.config_path,
         )
         self.executor = ThreadPoolExecutor(
             max(1, measured.sizing.task_slots.value), thread_name_prefix="agent-task"

@@ -112,9 +112,10 @@ def _source_secrets(
     config = project_config_from_content(
         ctx, {"craft-connector.yml": bundle.read(ctx.config, "craft-connector.yml")}
     )
+    values = resolve_names(config, names, label)
     warehouse = config.warehouse
     password = profile_secret(config, warehouse) if warehouse is not None else ""
-    return (password, *resolve_names(config, names, label).values())
+    return (password, *values.values())
 
 
 def _display(version: str, file: str | None, text: str | None, label: str) -> StepSource:

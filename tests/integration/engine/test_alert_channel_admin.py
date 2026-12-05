@@ -16,7 +16,7 @@ from fixtures.actions import act
 def admin(engine_db):
     return OperationContext(
         engine_db.engine,
-        engine_db.config,
+        replace(engine_db.config, channel_secrets=("OPS_URL", "OPS_KEY")),
         SYSTEM_ACTOR,
         role=ApiRole.ADMIN,
         project="default",

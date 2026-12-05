@@ -35,7 +35,7 @@ from etl_craft.core.errors import (
     StaleTransitionError,
 )
 from etl_craft.core.redaction import mask, registering
-from etl_craft.core.task_secrets import read
+from etl_craft.core.task_secrets import read, require_allowed
 from etl_craft.core.time import as_utc
 from etl_craft.engine.alert_channels import AlertChannel
 from etl_craft.engine.alert_deliveries import AlertEvent, DeliveryAttempt, append, event
@@ -98,6 +98,9 @@ def credentials(ctx: OperationContext, task: TaskContext, channel: AlertChannel)
             "SIGNING_SECRET; expected both variable names; set the channel again with them"
         )
     names = (channel.url_secret, channel.signing_secret)
+    require_allowed(
+        names, ctx.config.channel_secrets, f"channel {channel.channel_name}", channel=True
+    )
     values = []
     for name in names:
         try:

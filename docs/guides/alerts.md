@@ -247,3 +247,7 @@ configuration. It does not isolate credentials from executable project code: Pyt
 with the host's access, as the [security guide](../deploying/security.md) explains. A local alert
 process receives only its channel's credentials through the private pipe; agents receive none
 and ask the server to deliver.
+
+Webhook URL and signing-key variable names must be in the host's
+`Secrets.Channel_secrets` list for the selected profile. Add the names before creating or
+running a webhook channel. The loader refuses names used by the connector itself.

@@ -23,7 +23,7 @@ import logging
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from functools import cached_property
+from functools import cached_property, partial
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
@@ -255,11 +255,7 @@ class ScriptAsset:
 
 @dataclass
 class Catalog:
-    """Every asset, and every edge between tables and between columns.
-
-    ``built_from`` maps a run to the upstream runs it consumed; ``consumed_by`` maps an upstream
-    run to the downstream runs that consumed it.
-    """
+    """Catalog assets, lineage edges and run consumption in both directions."""
 
     generated_at: datetime
     pipelines: dict[str, PipelineAsset]
@@ -282,6 +278,7 @@ class Catalog:
     gate_wait_minutes: int = 0
     environment_label: str = ""
     project_code: str = ""
+    task_secrets: tuple[str, ...] = ()
     show_definition: bool = False
     """``Docs_site.Show_definition``: pages show live DDL and task SQL and scripts."""
 
@@ -323,6 +320,11 @@ def _pipeline_history(conn: Connection) -> tuple[dict[str, list[RunSummary]], li
     return runs, links
 
 
+def _table_name_from_reference(catalog: str | None, reference: str) -> str:
+    """Normalize a declared object reference in the active catalog."""
+    return table_name(reference.strip().split("."), catalog)
+
+
 @configured_project
 def collect_catalog(
     engine: Engine,
@@ -358,11 +360,10 @@ def collect_catalog(
         }
     lineages = {lineage.task: lineage for lineage in collect(engine, config, record=record_lineage)}
 
-    def name_of(object_ref: str) -> str:
-        return table_name(object_ref.strip().split("."), catalog_name)
-
+    name_of = partial(_table_name_from_reference, catalog_name)
     catalog = Catalog(
         generated_at=datetime.now(UTC),
+        task_secrets=config.task_secrets,
         trigger_links=trigger_links,
         pipelines={
             row.pipeline_code: PipelineAsset(

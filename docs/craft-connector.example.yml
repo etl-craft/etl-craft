@@ -43,6 +43,14 @@ Secrets:
   Profile: dev                         # value — the default profile for every section below;
                                        # write ETL_CRAFT_PROFILE to set it per environment
 
+  # Optional credentials for scripts and administrator-owned alert channels.
+  # dev:
+  #   Task_secrets: [SOURCE_PASSWORD]  # variable
+  #   Channel_secrets: [DEV_WEBHOOK_URL, DEV_WEBHOOK_KEY]  # variable
+  # prod:
+  #   Task_secrets: [PROD_SOURCE_PASSWORD]  # variable
+  #   Channel_secrets: [PROD_WEBHOOK_URL, PROD_WEBHOOK_KEY]  # variable
+
 Orchestration:
   Db_pool_size: 10  # Maximum pooled Engine DB connections in each controller, ui or local run.
   Project: default  # Metadata namespace in the shared Engine DB.

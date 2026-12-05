@@ -455,7 +455,6 @@ drain-refusal-resume = [
 
 
 environment-connector-profiles = [
-    "tests/unit/test_task_secrets.py::test_script_cannot_resolve_the_host_service_token",
     "tests/unit/test_child_environment.py::test_child_can_reload_connector_with_explicit_profile",
     "tests/unit/test_config_loader.py::test_explicit_profile_variable_refuses_invalid_selection",
     "tests/unit/test_config_loader.py::test_api_agent_loads_shared_connector_without_host_credentials",
@@ -468,4 +467,14 @@ connector-profile-names = [
     "tests/unit/test_resources.py::test_deployment_profile_refusals_name_the_replacement",
     "tests/unit/test_resources.py::test_deployment_profile_selects_an_environment",
     "tests/integration/engine/test_doctor_setup.py::test_setup_and_doctor_json_report_deployment_topology",
+]
+
+host-owned-credential-allowlists = [
+    "tests/integration/engine/test_alert_channels.py::test_channel_cannot_declare_credentials_outside_the_host_list",
+    "tests/unit/test_catalog_mapping.py::test_catalog_marks_refused_task_credential_names",
+    "tests/unit/test_task_secrets.py::test_host_connector_refuses_reserved_or_duplicate_allowlist_entries",
+    "tests/unit/test_task_secrets.py::test_task_allowlist_selects_the_host_profile",
+    "tests/unit/test_task_secrets.py::test_publish_and_runtime_use_the_hosts_allowlist",
+    "tests/integration/api/test_agent_api.py::test_agent_claim_refuses_credentials_outside_host_allowlist",
+    "tests/unit/test_task_secrets.py::test_script_cannot_resolve_credentials_outside_the_host_list",
 ]

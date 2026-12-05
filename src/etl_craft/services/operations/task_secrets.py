@@ -8,6 +8,7 @@ from etl_craft.core.errors import PermissionDeniedError
 from etl_craft.core.task_secrets import declared
 from etl_craft.engine.agent_state import fence
 from etl_craft.engine.queries import statement
+from etl_craft.execution.attempt_records import refuse_attempt
 from etl_craft.handlers.registry import TaskContext
 from etl_craft.handlers.task_secrets import resolve
 from etl_craft.services.operations.context import OperationContext
@@ -30,13 +31,20 @@ def for_claim(ctx: OperationContext, task: TaskContext) -> dict[str, str]:
             "plain HTTP is allowed only for localhost; configure the agent's HTTPS API URL"
         )
     assert task.attempt_id is not None
+    refusal: PermissionDeniedError
     with ctx.engine.begin() as conn:
         fence(conn, task.attempt_id, str(ctx.credential_token_id))
         require_live(conn, ctx)
-        values = resolve(task)
-        fence(conn, task.attempt_id, str(ctx.credential_token_id))
-        require_live(conn, ctx)
-        return values
+        try:
+            values = resolve(task)
+        except PermissionDeniedError as error:
+            refusal = error
+            refuse_attempt(conn, task.attempt_id, str(error), ctx.config.logs.tail_bytes)
+        else:
+            fence(conn, task.attempt_id, str(ctx.credential_token_id))
+            require_live(conn, ctx)
+            return values
+    raise refusal
 
 
 def require_live(conn: Connection, ctx: OperationContext) -> None:

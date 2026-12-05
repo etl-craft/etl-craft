@@ -8,6 +8,7 @@ from sqlalchemy.engine import Connection
 from etl_craft.core.alerts import AlertKind, AlertTrigger, triggers
 from etl_craft.core.enums import ActionName, ApiRole
 from etl_craft.core.errors import HandlerError, PermissionDeniedError, UsageError
+from etl_craft.core.task_secrets import require_allowed
 from etl_craft.core.text import is_env_name, is_metadata_code
 from etl_craft.engine import locks
 from etl_craft.engine.alert_channels import AlertChannel
@@ -98,6 +99,8 @@ def set_channel(ctx: OperationContext, request: ChannelWrite) -> Channels:
             f"{', '.join(AlertKind)}; supply --kind with a supported kind"
         )
     _check_routing(request)
+    names = tuple(name for name in (request.url_secret, request.signing_secret) if name)
+    require_allowed(names, ctx.config.channel_secrets, f"channel {request.name}", channel=True)
     triggers(request.default_alert_on)
     with locks.MIGRATE.hold(ctx.engine, wait_seconds=30), ctx.engine.begin() as conn:
         identity = project(conn, request.project)

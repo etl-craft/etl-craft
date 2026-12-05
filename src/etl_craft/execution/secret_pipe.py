@@ -159,7 +159,9 @@ def task_values(engine: Engine, config: ConnectorConfig, task_run_id: int) -> di
         names = tuple(
             dict.fromkeys(n for n in (channel.url_secret, channel.signing_secret) if n is not None)
         )
-        return resolve_names(config, names, f"channel {task.task_params['ALERT_CHANNEL']}")
+        return resolve_names(
+            config, names, f"channel {task.task_params['ALERT_CHANNEL']}", channel=True
+        )
     return resolve(task)
 
 

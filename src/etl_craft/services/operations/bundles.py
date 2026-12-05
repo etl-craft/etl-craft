@@ -26,6 +26,7 @@ from etl_craft.engine.project_files import MAX_BYTES, decode_files
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.pipelines import current_project_id, selected_project
 from etl_craft.handlers.registry import TaskContext
+from etl_craft.services.config_files import check_task_credentials, read_config_files
 from etl_craft.services.operations.agent_models import AgentTask
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.requests import Request
@@ -57,7 +58,13 @@ def check_upload(
         config_file = Path(scratch) / "craft-connector.yml"
         config_file.write_bytes(content["craft-connector.yml"])
         digest = connection_sha256(config_file)
-        declared = project_config(ctx.config, config_file).project
+        project = project_config(ctx.config, config_file)
+        if params := content.get("config/task_parameters.csv"):
+            directory = config_file.parent / "config"
+            directory.mkdir()
+            (directory / "task_parameters.csv").write_bytes(params)
+            check_task_credentials(project, read_config_files(directory))
+        declared = project.project
         if declared and declared != ctx.project:
             raise ConfigurationError(
                 f"craft-connector.yml: Orchestration.Project={declared!r} conflicts with "

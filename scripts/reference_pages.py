@@ -91,6 +91,10 @@ def configuration_page() -> str:
         "`Secrets.Profile`. `Object_store` names an `Object_stores` entry "
         "for S3. If the section has blocks, it must include the selected environment.",
         "",
+        "`Secrets.Task_secrets` and `Secrets.Channel_secrets` take lists of variable names "
+        "at section level or in environment blocks. Both lists belong to the host and "
+        "published bundles cannot change them. An absent or empty list grants no access.",
+        "",
     ]
     for section, keys in settings_by_section().items():
         lines += [f"## `{section}`", "", "| Setting | Shown in |", "|---|---|"]

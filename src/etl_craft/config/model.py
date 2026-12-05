@@ -370,6 +370,8 @@ class ConnectorConfig:
     object_stores: dict[str, ObjectStore] = field(default_factory=dict)
     retention: Retention = field(default_factory=Retention)
     uploads: Uploads = field(default_factory=Uploads)
+    task_secrets: tuple[str, ...] = ()
+    channel_secrets: tuple[str, ...] = ()
     privacy_hmac_secret: str | None = None
     sensitive_patterns: tuple[str, ...] = DEFAULT_SENSITIVE_PATTERNS
     """``Redaction.Sensitive_patterns``: team-named parameters whose values are hidden."""

@@ -341,3 +341,25 @@ def test_mapping_steps_form_the_flow_the_select_executes():
     inner, outer = sets
     assert outer.inputs[0] == inner.id and outer.expression == "UNION ALL"
     assert {flow[i].expression for i in inner.inputs} == {"lnd.alpha", "lnd.beta"}
+
+
+def test_catalog_marks_refused_task_credential_names():
+    asset = task("PYTHON", SECRETS="SOURCE_PASSWORD|ENGINE_PASSWORD")
+    catalog = Catalog(
+        datetime.now(UTC),
+        {},
+        {"P.load": asset},
+        {},
+        {},
+        {},
+        [],
+        [],
+        task_secrets=("SOURCE_PASSWORD",),
+    )
+    item = catalog_document(catalog)["tasks"][0]
+    assert item["secrets"] == ["SOURCE_PASSWORD", "ENGINE_PASSWORD"]
+    assert set(item["secret_refusals"]) == {"ENGINE_PASSWORD"}
+    reason = item["secret_refusals"]["ENGINE_PASSWORD"]
+    assert all(
+        part in reason for part in ("P.load", "ENGINE_PASSWORD", "host-owned", "SOURCE_PASSWORD")
+    )

@@ -10,6 +10,14 @@ All notable changes are recorded here. The format follows
   and `Object_store` in Artifacts, Logs and Uploads.Archive_to to name an S3 store.
   The loader refuses old sizing values and S3 locations that omit `Object_store`, with the
   replacement named in the message. Doctor and setup results expose `topology`.
+### Security
+
+- A task declaration could request variables from the host credential provider. Tasks
+  now receive only variables named under host-owned `Secrets.Task_secrets`. Webhook
+  channels use `Secrets.Channel_secrets`. Add the corresponding lists to existing
+  connectors before deploying tasks or channels that use credentials. An empty or
+  omitted list permits no credentials in that category. Bundle copies of these lists
+  have no effect.
 
 - Artifacts and Logs can select storage locations by connector profile. API-only agents can read
   the shared connector without Engine DB or host object-store credentials. Invalid explicit

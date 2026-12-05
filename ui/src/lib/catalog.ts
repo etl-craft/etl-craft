@@ -63,6 +63,7 @@ export interface CatalogTask {
   timeout_seconds: number | null;
   retry_on: string | null;
   secrets: string[];
+  secret_refusals?: Record<string, string>;
   upstream: [string, string, string][];
   downstream: [string, string, string][];
   rules: number[];

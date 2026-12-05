@@ -676,6 +676,11 @@ def _alert(conn: Connection, context: TaskContext, data: _Metadata) -> list[str]
         ]
     triggers(params.get("ALERT_ON", channel.default_alert_on))
     kind = AlertKind(channel.kind)
+    if kind != AlertKind.EMAIL:
+        from etl_craft.core.task_secrets import require_allowed
+
+        names = tuple(name for name in (channel.url_secret, channel.signing_secret) if name)
+        require_allowed(names, context.config.channel_secrets, f"channel {name}", channel=True)
     problems = parameter_problems(params, kind)
     if kind == AlertKind.EMAIL:
         problems.extend(validate_templates(context.config, params))

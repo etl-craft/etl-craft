@@ -148,3 +148,10 @@ lost agent host.
 - Alert tasks and their channels (see [Alerts](../guides/alerts.md)).
 - `etl-craft history --pipeline-code X --all` for runs and interventions, and the
   [catalog site](../guides/catalog.md) for every pipeline's last run, refreshed nightly.
+
+## Task and alert credentials
+
+The host owns `Secrets.Task_secrets` and `Secrets.Channel_secrets`, alongside its
+Engine DB connection, secret provider and authentication settings. It ignores both lists
+in published bundles. A repository may contain the same connector file for review and
+local validation. The copy deployed on the host controls which variables can be delivered.

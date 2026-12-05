@@ -11153,6 +11153,7 @@ later are added to this list.
 | 13 | `core/resources.py` sizing | An unknown CPU allocation is sized as one CPU, with a doctor warning | Fails, naming the measurement and how to declare the allocation. Owner, 2026-12-04 |
 | 14 | `docs/guides/sql-scripts.md` | "recommend `NONE`" for `RETRY_ON`; the code already defaults to `NONE` | The guide states the default |
 | 15 | Connector profile selectors | One key selects environments, deployment shapes and object-store entries | Profile selects the environment, Topology selects the deployment shape, and Object_store names a store |
+| 16 | Task credential provider | Task declarations can request host credentials | Enforce host-owned task and channel credential allowlists before reading values |
 
 **Slices.** Each is one pull request.
 

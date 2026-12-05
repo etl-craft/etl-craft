@@ -41,7 +41,11 @@ def alerts(engine_db, monkeypatch):
         source = start_run(conn, pipeline)
     ctx = OperationContext(
         engine_db.engine,
-        replace(engine_db.config, limits=replace(engine_db.config.limits, enforce_sla=True)),
+        replace(
+            engine_db.config,
+            limits=replace(engine_db.config.limits, enforce_sla=True),
+            channel_secrets=("ALERT_URL", "ALERT_KEY"),
+        ),
         SYSTEM_ACTOR,
         role=ApiRole.ADMIN,
         project_id=1,
@@ -542,7 +546,10 @@ def test_selected_alert_run_executes_over_tls_while_source_is_paused(
     path.write_text(
         yaml.safe_dump(
             {
-                "Secrets": {"Source_type": "ENVIRONMENT"},
+                "Secrets": {
+                    "Source_type": "ENVIRONMENT",
+                    "Channel_secrets": ["ALERT_URL", "ALERT_KEY"],
+                },
                 "Orchestration": {"Project": "default"},
                 "Engine": {"dev": block},
             },
@@ -709,3 +716,33 @@ def test_local_channel_delivery_never_reads_task_secret_declaration(alerts, monk
         facts = str(conn.execute(text("SELECT * FROM AUD_ALERT_DELIVERIES")).all())
     for value in values.values():
         assert value not in facts and value not in caplog.text and value not in str(result)
+
+
+def test_channel_cannot_declare_credentials_outside_the_host_list(alerts):
+    from etl_craft.core.enums import ActionName
+    from etl_craft.core.enums_alerts import AlertKind
+    from etl_craft.core.errors import PermissionDeniedError
+    from etl_craft.services.operations.actions import invoke
+    from etl_craft.services.operations.alert_channels import ChannelWrite
+
+    ctx = alerts[0]
+    with pytest.raises(
+        PermissionDeniedError, match=r"unauthorized.*ENGINE_PASSWORD.*Channel_secrets"
+    ):
+        invoke(
+            ctx,
+            ActionName.ALERT_CHANNEL_SET,
+            ChannelWrite(
+                project="default",
+                name="unauthorized",
+                reason="test host credential policy",
+                kind=AlertKind.WEBHOOK,
+                url_secret="ENGINE_PASSWORD",
+                signing_secret="ALERT_KEY",
+            ),
+        )
+    with ctx.engine.connect() as conn:
+        count = conn.execute(
+            text("SELECT count(*) FROM CFG_ALERT_CHANNELS WHERE CHANNEL_NAME='unauthorized'")
+        ).scalar_one()
+    assert count == 0

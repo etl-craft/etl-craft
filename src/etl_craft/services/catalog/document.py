@@ -12,7 +12,8 @@ from typing import Any
 
 from etl_craft.core.enums import Handler
 from etl_craft.core.enums_lineage import DefinitionKind, LineageState
-from etl_craft.core.task_secrets import declared
+from etl_craft.core.errors import PermissionDeniedError
+from etl_craft.core.task_secrets import declared, require_allowed
 from etl_craft.services.catalog.collect import Catalog, PipelineAsset, TableAsset, TaskAsset
 from etl_craft.services.catalog.gaps import gap_snapshot
 from etl_craft.services.catalog.live import code_problem, definition_problem
@@ -70,8 +71,21 @@ def _pipeline(catalog: Catalog, asset: PipelineAsset) -> dict[str, Any]:
     }
 
 
+def _secret_refusals(
+    label: str, names: tuple[str, ...], allowed: tuple[str, ...]
+) -> dict[str, str]:
+    refused = {}
+    for name in names:
+        try:
+            require_allowed((name,), allowed, label)
+        except PermissionDeniedError as error:
+            refused[name] = str(error)
+    return refused
+
+
 def _task(catalog: Catalog, label: str, asset: TaskAsset) -> dict[str, Any]:
     row = asset.row
+    names = declared(asset.params, label) if row.handler == Handler.PYTHON else ()
     return {
         "label": label,
         "pipeline": row.pipeline_code,
@@ -97,7 +111,8 @@ def _task(catalog: Catalog, label: str, asset: TaskAsset) -> dict[str, Any]:
         "active_flag": row.active_flag,
         "target_active_flag": row.target_active_flag,
         **asset.execution,
-        "secrets": list(declared(asset.params, label)) if row.handler == Handler.PYTHON else [],
+        "secrets": list(names),
+        "secret_refusals": _secret_refusals(label, names, catalog.task_secrets),
         "upstream": [
             [edge["source"], edge["edge_kind"], edge["consume_repairs"]]
             for edge in catalog.definition_edges

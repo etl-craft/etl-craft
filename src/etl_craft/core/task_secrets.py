@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from etl_craft.core.errors import PermanentError
+from etl_craft.core.errors import PermanentError, PermissionDeniedError
 from etl_craft.core.text import is_env_name, pipe_list
 
 
@@ -16,6 +16,20 @@ def declared(params: Mapping[str, str], label: str) -> tuple[str, ...]:
             "declare names such as SOURCE_USER|SOURCE_PASSWORD, never values"
         )
     return names
+
+
+def require_allowed(
+    names: tuple[str, ...], allowed: tuple[str, ...], label: str, *, channel: bool = False
+) -> None:
+    """Refuse credential names before resolving any value."""
+    setting = "Channel_secrets" if channel else "Task_secrets"
+    for name in names:
+        if name not in allowed:
+            raise PermissionDeniedError(
+                f"{label}: secret {name!r} is outside host-owned Secrets.{setting}. "
+                f"Allowed names: {sorted(allowed)}. Ask whoever deploys the host connector "
+                f"to update Secrets.{setting}, or remove the reference"
+            )
 
 
 def read(

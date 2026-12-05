@@ -14,8 +14,10 @@ from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 from etl_craft.config.loader import parse_config, read_config
+from etl_craft.config.loader_helpers import mapping
 from etl_craft.config.managed_engine import managed_cloning_problem
 from etl_craft.config.model import ConnectorConfig
+from etl_craft.config.secret_policy import ALLOWLIST_KEYS
 from etl_craft.core.errors import ConfigurationError, MetadataError
 from etl_craft.core.text import sha256_hex, suggest
 
@@ -110,8 +112,8 @@ def project_file(directory: Path, name: str, *, setting: str, suffix: str) -> Pa
     return path
 
 
-def project_config(host: ConnectorConfig, path: Path) -> ConnectorConfig:
-    """Pin project files without distributing Engine DB or artifact-store credentials."""
+def _bundle_settings(path: Path) -> dict[str, object]:
+    """Read bundle settings without the credential grants controlled by its host."""
     try:
         raw = read_config(path)
     except (ConfigurationError, OSError, UnicodeError) as error:
@@ -124,11 +126,23 @@ def project_config(host: ConnectorConfig, path: Path) -> ConnectorConfig:
             f"bundle config {path}: invalid Secrets section; expected a project "
             f"mapping; correct and republish it"
         )
-    raw["Secrets"]["Source_type"] = host.source.type
+    raw["Secrets"] = {
+        key: value
+        for key, value in raw["Secrets"].items()
+        if key not in ALLOWLIST_KEYS and not isinstance(value, dict)
+    }
+    return raw
+
+
+def project_config(host: ConnectorConfig, path: Path) -> ConnectorConfig:
+    """Pin project files without distributing Engine DB or artifact-store credentials."""
+    raw = _bundle_settings(path)
+    secrets = mapping(raw, "Secrets", path, required=True)
+    secrets["Source_type"] = host.source.type
     if host.source.path is not None:
-        raw["Secrets"]["Path"] = host.source.path
+        secrets["Path"] = host.source.path
     else:
-        raw["Secrets"].pop("Path", None)
+        secrets.pop("Path", None)
     # Infrastructure credentials and deployment roles belong to this host.
     for name in (
         "Engine",
@@ -141,8 +155,8 @@ def project_config(host: ConnectorConfig, path: Path) -> ConnectorConfig:
         "Retention",
     ):
         raw.pop(name, None)
-    if isinstance(raw.get("Uploads"), dict):
-        raw["Uploads"].pop("Archive_to", None)
+    if isinstance(uploads := raw.get("Uploads"), dict):
+        uploads.pop("Archive_to", None)
     bootstrap = host._host_config_path or host.config_path
     try:
         pinned = parse_config(raw, bootstrap or path, agent=True)
@@ -157,6 +171,8 @@ def project_config(host: ConnectorConfig, path: Path) -> ConnectorConfig:
         config_path=path,
         _host_config_path=bootstrap,
         source=host.source,
+        task_secrets=host.task_secrets,
+        channel_secrets=host.channel_secrets,
         engine=host.engine,
         db_pool_size=host.db_pool_size,
         warehouse=pinned.warehouse,

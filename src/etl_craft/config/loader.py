@@ -15,6 +15,7 @@ Every problem is a ``ConfigurationError`` naming the file and the setting.
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,6 @@ from etl_craft.config.loader_helpers import (
     CONNECTION_FIELDS,
     SECRETS_KEYS,
     mapping,
-    parse_source,
     profile_blocks,
     profiled_settings,
     reject_unknown,
@@ -59,6 +59,7 @@ from etl_craft.config.redaction import parse_redaction
 from etl_craft.config.resolve import Resolver
 from etl_craft.config.retention import KEYS as RETENTION_KEYS
 from etl_craft.config.retention import parse_retention
+from etl_craft.config.secret_policy import ALLOWLIST_KEYS, allowlists, connector_source
 from etl_craft.config.targets import active_catalog
 from etl_craft.config.uploads import ARCHIVE_KEYS, parse_uploads
 from etl_craft.config.uploads import KEYS as UPLOAD_KEYS
@@ -98,7 +99,7 @@ def settings_by_section() -> dict[str, frozenset[str]]:
         warehouse_fields.update(spec.profile_fields)
     fields = frozenset(map(shown, CONNECTION_FIELDS))
     return {
-        "Secrets": SECRETS_KEYS,
+        "Secrets": SECRETS_KEYS | ALLOWLIST_KEYS,
         "Orchestration": ORCHESTRATION_KEYS - {"Email"},
         "Orchestration.Email": frozenset(map(shown, EMAIL_KEYS)),
         "Deployment": DEPLOYMENT_KEYS,
@@ -212,6 +213,7 @@ def _global_profile(
     choices = {
         name
         for section in (
+            "Secrets",
             "Orchestration",
             "Deployment",
             "Engine",
@@ -239,7 +241,7 @@ def load_project(path: Path) -> str:
     raw = _check_layout(read_config(path), path)
     secrets = mapping(raw, "Secrets", path, required=True)
     environment = Resolver(values=os.environ, origin="the process environment", path=path)
-    source = parse_source(secrets, path, environment)
+    source = connector_source(secrets, path, environment)
     resolver = Resolver.for_source(source, path)
     profile = _global_profile(raw, secrets, resolver)
     return parse_project(profiled_settings("Orchestration", raw, profile, resolver), path)
@@ -255,10 +257,8 @@ def parse_config(raw: object, path: Path, *, agent: bool = False) -> ConnectorCo
     path = path.absolute()
     raw = _check_layout(raw, path)
     secrets = mapping(raw, "Secrets", path, required=True)
-    # Secrets.Source_type and Secrets.Path can only come from the process environment: the
-    # source they describe is not known yet.
     environment = Resolver(values=os.environ, origin="the process environment", path=path)
-    source = parse_source(secrets, path, environment)
+    source = connector_source(secrets, path, environment)
     resolver = Resolver.for_source(source, path)
     resolver.sources.extend(environment.sources)
     global_profile = _global_profile(raw, secrets, resolver)
@@ -324,7 +324,8 @@ def parse_config(raw: object, path: Path, *, agent: bool = False) -> ConnectorCo
     )
     config = with_artifacts(config, raw, global_profile, resolver, agent=agent)
     _validate_connections(config, path)
-    return config
+    tasks, channels = allowlists(secrets, global_profile, raw, resolver)
+    return replace(config, task_secrets=tasks, channel_secrets=channels)
 
 
 def _validate_connections(config: ConnectorConfig, path: Path) -> None:

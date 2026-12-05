@@ -71,7 +71,17 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
     from etl_craft.core.redaction import mask, mask_text, registering
     from etl_craft.handlers.task_secrets import resolve
 
-    values = resolve(context) if context._secret_values is None else dict(context._secret_values)
+    if context._secret_values is None:
+        values = resolve(context)
+    else:
+        from etl_craft.core.task_secrets import declared, require_allowed
+
+        label = f"{context.pipeline_code}.{context.task_code}"
+        names = declared(context.task_params, label)
+        require_allowed((*names, *context._secret_values), context.config.task_secrets, label)
+        values = {
+            name: context._secret_values[name] for name in names if name in context._secret_values
+        }
     with registering(*values.values()):
         result = _run(replace(context, _secret_values=values), engine_db)
         if (

@@ -941,8 +941,9 @@ def test_local_task_secret_is_piped_and_masked(project, monkeypatch, provider):
             values[config.engine.secret_var] = os.environ[config.engine.secret_var]
         path.write_text("".join(f"{name}={value}\n" for name, value in values.items()))
         raw["Secrets"] = {"Source_type": "FILE", "Path": str(path)}
-        config.config_path.write_text(yaml.safe_dump(raw, sort_keys=False))
-        config = load_config(config.config_path)
+    raw["Secrets"]["Task_secrets"] = ["SOURCE_TOKEN"]
+    config.config_path.write_text(yaml.safe_dump(raw, sort_keys=False))
+    config = load_config(config.config_path)
     path = config.python_scripts_dir / "load.py"
     path.write_text(
         "import os\nfrom etl_craft.scripting import ScriptResult\n"
@@ -975,6 +976,10 @@ def test_local_task_secret_is_piped_and_masked(project, monkeypatch, provider):
 def test_secret_value_cannot_be_published_as_a_checkpoint(project, monkeypatch):
     engine, config, pipeline, task = project
     monkeypatch.setenv("SOURCE_TOKEN", "private-checkpoint-value")
+    raw = yaml.safe_load(config.config_path.read_text())
+    raw["Secrets"]["Task_secrets"] = ["SOURCE_TOKEN"]
+    config.config_path.write_text(yaml.safe_dump(raw, sort_keys=False))
+    config = load_config(config.config_path)
     (config.python_scripts_dir / "load.py").write_text(
         "from etl_craft.scripting import ScriptResult, Offset\n"
         "def run(task):\n    return ScriptResult(1, Offset.text(task.secret('SOURCE_TOKEN')))\n"

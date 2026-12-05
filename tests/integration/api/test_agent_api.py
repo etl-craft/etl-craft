@@ -48,6 +48,8 @@ def agent_scene(engine_db, tmp_path, monkeypatch):
         config_path=tmp_path / "craft-connector.yml",
         deployment=DeploymentTopology.CONTROLLER_AGENTS,
         privacy_hmac_secret="ETL_CRAFT_TEST_PRIVACY_SECRET",
+        task_secrets=("SOURCE_TOKEN",),
+        channel_secrets=("ALERT_URL", "ALERT_KEY"),
         warehouse=warehouse,
         log_dir=tmp_path / "logs",
     )
@@ -2720,6 +2722,32 @@ def test_claim_delivers_only_declared_secrets_over_tls(agent_scene, monkeypatch)
     assert "unrelated-value" not in response.text
     state = client.get("/api/v1/projects/default/status", headers=human)
     assert "private-claim-value" not in state.text
+
+
+def test_agent_claim_refuses_credentials_outside_host_allowlist(agent_scene, monkeypatch):
+    from etl_craft.handlers import task_secrets
+
+    db, client, headers, _, _, _ = agent_scene
+    attempt = queue(db, "PYTHON", SECRETS="AWS_SECRET_KEY")
+    client.base_url = "https://testserver"
+    calls = []
+    monkeypatch.setattr(task_secrets, "resolve_named_secret", lambda *args: calls.append(args))
+    response = client.post(
+        "/api/v1/agent/claim",
+        headers=headers,
+        json={"version": __version__, "free_kinds": ["python"]},
+    )
+    assert response.status_code == 403, response.text
+    assert "AWS_SECRET_KEY" in response.text and "host-owned" in response.text
+    assert not calls
+    with db.engine.connect() as conn:
+        reason = conn.execute(
+            text(
+                "SELECT ERROR_MESSAGE AS error_message FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:id"
+            ),
+            {"id": attempt},
+        ).scalar_one()
+    assert "AWS_SECRET_KEY" in reason and "host-owned" in reason
 
 
 @pytest.mark.parametrize("refusal", ["http", "expired", "fenced"])
