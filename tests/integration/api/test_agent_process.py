@@ -802,9 +802,29 @@ def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypa
                 "agent", "--api", url, "--project-dir", str(agent_dir), "--drain-seconds", "0"
             )
             try:
-                p.wait_for(
-                    "SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=45
-                )
+                try:
+                    p.wait_for(
+                        "SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=45
+                    )
+                except AssertionError as error:
+                    with p.engine.connect() as conn:
+                        evidence = (
+                            conn.execute(
+                                text(
+                                    "SELECT ATTEMPT_ID AS id, STATUS AS status, PID AS pid, "
+                                    "NOT_BEFORE AS due, RETRY_ON AS retry_on, "
+                                    "RETRYABLE AS retryable, "
+                                    "FAILURE_CLASS AS failure_class, ERROR_MESSAGE AS message "
+                                    "FROM AUD_TASK_ATTEMPTS ORDER BY ATTEMPT_NUMBER"
+                                )
+                            )
+                            .mappings()
+                            .all()
+                        )
+                    raise AssertionError(
+                        f"{error}\nattempts={evidence}\nagent:\n{agent.output}\n"
+                        f"controller:\n{controller.output}"
+                    ) from error
                 assert agent.process.poll() is None
                 from etl_craft.core.errors import ExitCode
 
