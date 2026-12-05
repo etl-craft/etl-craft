@@ -31,7 +31,7 @@ def parse_auth(
 ) -> AuthConfig:
     """Validate login lifetimes and the optional registered OIDC client."""
     settings = profiled_settings(
-        "Auth", raw, profile, path, resolver, nested=frozenset({"Browser_state_secret"})
+        "Auth", raw, profile, resolver, nested=frozenset({"Browser_state_secret"})
     )
     reject_unknown(settings.settings, AUTH_KEYS, "Auth", path)
     hours = whole_number(settings, "Session_hours", 12, path, minimum=1, maximum=8760)

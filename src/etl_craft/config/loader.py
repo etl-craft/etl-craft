@@ -32,9 +32,11 @@ from etl_craft.config.loader_helpers import (
     SECRETS_KEYS,
     mapping,
     parse_source,
+    profile_blocks,
     profiled_settings,
     reject_unknown,
     relative_to_config,
+    resolve_profile,
     shown,
     whole_number,
 )
@@ -125,7 +127,7 @@ def parse_warehouse_limit(
     if not raw.get("Warehouse"):
         return None
     return whole_number(
-        profiled_settings("Warehouse", raw, profile, path, resolver),
+        profiled_settings("Warehouse", raw, profile, resolver),
         "Max_warehouse_queries",
         None,
         path,
@@ -204,6 +206,28 @@ def load_config(path: str | Path, *, agent: bool = False) -> ConnectorConfig:
     return parse_config(read_config(path), Path(path), agent=agent)
 
 
+def _global_profile(
+    raw: dict[str, object], secrets: dict[str, object], resolver: Resolver
+) -> str | None:
+    choices = {
+        name
+        for section in (
+            "Orchestration",
+            "Engine",
+            "Warehouse",
+            "Cloning",
+            "Docs_site",
+            "Auth",
+            "Artifacts",
+            "Logs",
+            "Retention",
+        )
+        if isinstance(values := raw.get(section), dict)
+        for name in profile_blocks(values)
+    }
+    return resolve_profile(secrets.get("Profile"), "Secrets.Profile", choices, resolver)
+
+
 def load_project(path: Path) -> str:
     """Read only project selection so API clients need no Engine or warehouse credentials."""
     raw = _check_layout(read_config(path), path)
@@ -211,8 +235,8 @@ def load_project(path: Path) -> str:
     environment = Resolver(values=os.environ, origin="the process environment", path=path)
     source = parse_source(secrets, path, environment)
     resolver = Resolver.for_source(source, path)
-    profile = resolver.text(secrets.get("Profile"), "Secrets.Profile")
-    return parse_project(profiled_settings("Orchestration", raw, profile, path, resolver), path)
+    profile = _global_profile(raw, secrets, resolver)
+    return parse_project(profiled_settings("Orchestration", raw, profile, resolver), path)
 
 
 def parse_config(raw: object, path: Path, *, agent: bool = False) -> ConnectorConfig:
@@ -231,9 +255,9 @@ def parse_config(raw: object, path: Path, *, agent: bool = False) -> ConnectorCo
     source = parse_source(secrets, path, environment)
     resolver = Resolver.for_source(source, path)
     resolver.sources.extend(environment.sources)
-    global_profile = resolver.text(secrets.get("Profile"), "Secrets.Profile")
+    global_profile = _global_profile(raw, secrets, resolver)
 
-    orchestration = profiled_settings("Orchestration", raw, global_profile, path, resolver)
+    orchestration = profiled_settings("Orchestration", raw, global_profile, resolver)
     limits = parse_limits(orchestration, path)
     reject_unknown(orchestration.settings, ORCHESTRATION_KEYS, "Orchestration", path)
     dependency_gates = parse_dependency_gates(orchestration, path)
@@ -265,7 +289,7 @@ def parse_config(raw: object, path: Path, *, agent: bool = False) -> ConnectorCo
         api_address=api_address,
     )
     config = ConnectorConfig(
-        uploads=parse_uploads(raw, path, resolver),
+        uploads=parse_uploads(raw, path, resolver, agent=agent),
         privacy_hmac_secret=parse_privacy(raw, path, resolver),
         sensitive_patterns=parse_redaction(raw, path),
         retention=parse_retention(raw, global_profile, path, resolver),
@@ -292,7 +316,7 @@ def parse_config(raw: object, path: Path, *, agent: bool = False) -> ConnectorCo
         settings=tuple(resolver.sources),
         log_dir=relative_to_config(orchestration.text("Log_dir") or DEFAULT_LOG_DIR, path),
     )
-    config = with_artifacts(config, raw, path, resolver)
+    config = with_artifacts(config, raw, global_profile, resolver, agent=agent)
     _validate_connections(config, path)
     return config
 

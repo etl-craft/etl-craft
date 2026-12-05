@@ -99,3 +99,23 @@ def test_declarations_carry_only_variable_names_so_the_catalog_publishes_no_valu
     with pytest.raises(PermanentError, match="never values") as error:
         declared({"SECRETS": written}, "P.load")
     assert written not in str(error.value)
+
+
+def test_script_cannot_resolve_the_host_service_token(monkeypatch):
+    from etl_craft.handlers.task_secrets import resolve
+
+    value = "test-host-token-that-must-stay-on-the-host"
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", value)
+    task = SimpleNamespace(
+        config=SimpleNamespace(source=SourceConfig(SecretsSource.ENVIRONMENT)),
+        pipeline_code="P",
+        task_code="load",
+        task_params={"SECRETS": "ETL_CRAFT_TOKEN"},
+    )
+    with pytest.raises(
+        PermanentError,
+        match=r"P.load: ETL_CRAFT_TOKEN belongs to host authentication in ENVIRONMENT; "
+        r"declare a separate source credential variable",
+    ) as refused:
+        resolve(task)
+    assert value not in str(refused.value)

@@ -13,9 +13,10 @@ from pathlib import Path
 import pytest
 import yaml
 
+from etl_craft.cli import main
 from etl_craft.config import SettingSource, load_config
 from etl_craft.config.auth import warehouse_by_key
-from etl_craft.core.errors import ConfigurationError
+from etl_craft.core.errors import ConfigurationError, ExitCode
 
 pytestmark = pytest.mark.unit
 
@@ -1112,3 +1113,78 @@ def test_restart_environment_refusal_names_object_value_expectation_and_remedy(t
     assert "NONE or to SCHEDULE and run endings joined with |" in message
     assert "set it to" in message
     assert error.value.exit_code == ExitCode.CONFIGURATION
+
+
+@pytest.mark.parametrize("role", ["controller", "agent", "ui"])
+@pytest.mark.parametrize(
+    ("profile", "problem"),
+    [
+        (None, "no variable named ETL_CRAFT_PROFILE is set"),
+        ("", "variable ETL_CRAFT_PROFILE is empty"),
+        ("qa", "variable ETL_CRAFT_PROFILE selects unknown profile 'qa'"),
+    ],
+)
+def test_explicit_profile_variable_refuses_invalid_selection(
+    tmp_path, monkeypatch, capsys, role, profile, problem
+):
+    if profile is not None:
+        monkeypatch.setenv("ETL_CRAFT_PROFILE", profile)
+    raw = _minimal(
+        Secrets={"Source_type": "ENVIRONMENT", "Profile": "ETL_CRAFT_PROFILE"},
+        Engine={
+            name: {"Jdbc_url": f"jdbc:sqlite:{name}.db", "Schema": "main"}
+            for name in ("dev", "sit", "uat", "prod")
+        },
+    )
+    raw["Orchestration"]["dev"] = {"Retries": 0}
+    path = _write(tmp_path, raw)
+    monkeypatch.delenv("ETL_CRAFT_API", raising=False)
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", "unused-test-token")
+    command = ["--config", str(path), role]
+    if role == "agent":
+        command += [
+            "--api",
+            "http://localhost:9",
+            "--pool",
+            "warehouse",
+            "--python-slots",
+            "0",
+            "--warehouse-slots",
+            "1",
+        ]
+    assert main(command) == ExitCode.CONFIGURATION
+    message = capsys.readouterr().err
+    assert "Secrets.Profile" in message
+    assert problem in message
+    assert "defined profiles are ['dev', 'prod', 'sit', 'uat']" in message
+    assert "set the variable to a defined profile" in message
+
+
+def test_api_agent_loads_shared_connector_without_host_credentials(tmp_path, monkeypatch):
+    monkeypatch.delenv("ENGINE_PASSWORD", raising=False)
+    monkeypatch.delenv("PRIVACY_HMAC", raising=False)
+    raw = _minimal(
+        Secrets={"Source_type": "ENVIRONMENT", "Profile": "dev"},
+        Engine={
+            "dev": {
+                "Jdbc_url": "jdbc:postgresql://engine/etl",
+                "Schema": "main",
+                "User": "engine",
+                "Auth_mode": "PASSWORD",
+                "Secret": "ENGINE_PASSWORD",
+            },
+        },
+        Object_stores={"host": {"Endpoint": "UNSET_HOST_ENDPOINT"}},
+        Artifacts={"Store": "s3://bundles/dev", "Profile": "host"},
+        Logs={"Store": "s3://logs/dev", "Profile": "host", "Tail_bytes": 512},
+        Privacy={"Hmac_secret": "PRIVACY_HMAC"},
+    )
+    path = _write(tmp_path, raw)
+    agent = load_config(path, agent=True)
+    assert agent.artifacts.store is None
+    assert agent.logs.store is None
+    assert agent.logs.tail_bytes == 512
+    assert agent.object_stores == {}
+    assert agent.privacy_hmac_secret == "PRIVACY_HMAC"
+    with pytest.raises(ConfigurationError, match="ENGINE_PASSWORD"):
+        load_config(path)

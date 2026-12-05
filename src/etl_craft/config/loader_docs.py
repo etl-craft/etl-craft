@@ -36,9 +36,7 @@ def parse_docs_site(
     raw: dict[str, object], global_profile: str | None, path: Path, resolver: Resolver
 ) -> DocsSiteConfig:
     """Read and validate catalog publication settings for the selected profile."""
-    profiled = profiled_settings(
-        "Docs_site", raw, global_profile, path, resolver, nested=frozenset()
-    )
+    profiled = profiled_settings("Docs_site", raw, global_profile, resolver, nested=frozenset())
     if not profiled.settings:
         return DocsSiteConfig()
     reject_unknown(

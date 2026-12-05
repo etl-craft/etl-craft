@@ -11,7 +11,7 @@ from typing import TypeVar
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from etl_craft.config.auth import AUTH_EXTRA_FIELDS
-from etl_craft.config.model import EXAMPLE_PATH, SourceConfig
+from etl_craft.config.model import EXAMPLE_PATH, SettingSource, SourceConfig
 from etl_craft.config.resolve import Resolver
 from etl_craft.core.compatibility import input_refusal
 from etl_craft.core.enums import SECRET_MANAGERS, InputKind, SecretsSource, enum_value
@@ -100,28 +100,70 @@ def mapping(raw: dict[str, object], name: str, path: Path, *, required: bool) ->
     return section
 
 
+def profile_blocks(
+    section: dict[str, object], nested: frozenset[str] = frozenset({"Email"})
+) -> dict[str, dict[str, object]]:
+    """Return the profile blocks, excluding structured settings such as Email."""
+    return {
+        key: value
+        for key, value in section.items()
+        if isinstance(value, dict) and key not in nested
+    }
+
+
+def resolve_profile(raw: object, where: str, choices: set[str], resolver: Resolver) -> str | None:
+    """Resolve profile variables explicitly, even when only one profile is defined."""
+    if raw is None:
+        return None
+    value = resolver.resolve(raw, where)
+    problem = None
+    if isinstance(raw, str):
+        source = SettingSource(where, raw.strip())
+        if source.written in resolver.values:
+            if isinstance(value, str) and not value.strip():
+                problem = f"variable {source.written} is empty"
+            elif choices and value.strip() not in choices:
+                problem = f"variable {source.written} selects unknown profile {value!r}"
+        elif source.looks_like_a_missing_variable and source.written not in choices:
+            problem = f"no variable named {source.written} is set"
+    if problem is not None:
+        raise ConfigurationError(
+            f"{resolver.path}: {where}: {problem}; defined profiles are {sorted(choices)}; "
+            "set the variable to a defined profile"
+        )
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigurationError(
+            f"{resolver.path}: {where} is {value!r}; expected a non-empty profile; "
+            f"select a defined profile from {sorted(choices)}"
+        )
+    return value.strip()
+
+
 def profiled_settings(
     name: str,
     raw: dict[str, object],
     global_profile: str | None,
-    path: Path,
     resolver: Resolver,
     *,
     nested: frozenset[str] = frozenset({"Email"}),
+    store_profile: bool = False,
 ) -> Profiled:
     """Select ``name``'s active profile block and overlay it on the section's own values.
 
     A mapping-valued key is a profile block unless it is in ``nested``, a structured setting
     that lives inside a profile, like Orchestration's Email.
     """
+    path = resolver.path
     section = mapping(raw, name, path, required=False)
-    blocks = {
-        key: value
-        for key, value in section.items()
-        if isinstance(value, dict) and key not in nested
-    }
-    base = {key: value for key, value in section.items() if key not in blocks and key != "Profile"}
-    selected = resolver.text(section.get("Profile"), f"{name}.Profile") or global_profile
+    blocks = profile_blocks(section, nested)
+    base = {key: value for key, value in section.items() if key not in blocks}
+    where = "Secrets.Profile"
+    selected = global_profile
+    if not store_profile and "Profile" in base:
+        where = f"{name}.Profile"
+        selected = resolve_profile(base.pop("Profile"), where, set(blocks), resolver)
+        if selected is None:
+            selected = global_profile
     if not blocks:
         return Profiled(name, selected, base, resolver, path)
     if selected is None:
@@ -132,7 +174,6 @@ def profiled_settings(
             )
         selected = next(iter(blocks))
     if selected not in blocks:
-        where = f"{name}.Profile" if "Profile" in section else "Secrets.Profile"
         raise ConfigurationError(
             f"{path}: {name} has no profile {selected!r} (it has {sorted(blocks)})"
             f"{resolver.hint(where)}"
@@ -352,7 +393,7 @@ def connection_block(
     section = mapping(raw, name, path, required=name == "Engine")
     if not section:
         return None
-    profiled = profiled_settings(name, raw, global_profile, path, resolver)
+    profiled = profiled_settings(name, raw, global_profile, resolver)
     if profiled.profile is None or not isinstance(section.get(profiled.profile), dict):
         raise ConfigurationError(
             f"{path}: {name} needs at least one profile block (dev, prod, ...) holding its "

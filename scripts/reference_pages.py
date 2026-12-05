@@ -84,6 +84,13 @@ def configuration_page() -> str:
         "level or in a profile block (`dev:`, `prod:`, ...); `Engine` and `Warehouse` "
         "connection fields are written in a profile block.",
         "",
+        "If `Secrets.Profile` names a variable, set it to one of your defined profiles. "
+        "Unsetting it or setting it to an empty value refuses startup.",
+        "",
+        "`Artifacts` and `Logs` can use flat settings or environment blocks selected by "
+        "`Secrets.Profile`. Each location's `Profile` still names an `Object_stores` entry "
+        "for S3. If the section has blocks, it must include the selected environment.",
+        "",
     ]
     for section, keys in settings_by_section().items():
         lines += [f"## `{section}`", "", "| Setting | Shown in |", "|---|---|"]

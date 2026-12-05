@@ -6,6 +6,7 @@ from pathlib import Path
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.resolve import resolve_named_secret
+from etl_craft.core.enums import SecretsSource
 from etl_craft.core.errors import EtlCraftError, PermanentError
 from etl_craft.core.task_secrets import declared, read
 from etl_craft.handlers.registry import TaskContext
@@ -21,6 +22,11 @@ def resolve_names(config: ConnectorConfig, names: tuple[str, ...], label: str) -
     """Resolve names authorized by a script declaration or an administrator-owned channel."""
     result = {}
     for name in names:
+        if name == "ETL_CRAFT_TOKEN" and config.source.type == SecretsSource.ENVIRONMENT:
+            raise PermanentError(
+                f"{label}: {name} belongs to host authentication in ENVIRONMENT; "
+                "declare a separate source credential variable"
+            )
         try:
             result[name] = resolve_named_secret(config, name)
         except EtlCraftError:

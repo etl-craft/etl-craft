@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Artifacts and Logs can select storage locations by connector profile. API-only agents can read
+  the shared connector without Engine DB or host object-store credentials. Invalid explicit
+  profile variables identify the variable, the problem and the defined profiles. The
+  environment provider refuses to pass the host's `ETL_CRAFT_TOKEN` to tasks.
+
 - A run held by DRAIN now continues if the pipeline resumes just as task admission is refused.
   CLI callers that matched exit 10 for a DRAIN dispatch refusal now receive exit 35
   (`DRAIN_REFUSED`).
