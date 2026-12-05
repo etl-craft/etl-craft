@@ -248,3 +248,57 @@ def test_unclassified_error_does_not_retry_by_default(engine_db, config):
     outcome = run_pipeline(engine, config, "P", child=CHILD)
     assert outcome.status == "FAILED"
     assert len(attempts(engine, outcome.pipeline_run_id)) == 1
+
+
+def test_scheduler_observes_a_retry_agents_can_claim_before_dispatch(engine_db, config):
+    from dataclasses import replace
+
+    from etl_craft.core.enums import DeploymentTopology
+    from etl_craft.core.graph import build_graph
+    from etl_craft.engine.repository.dependencies import fetch_pipeline_graph
+    from etl_craft.execution.pools import ExecutionHandle
+    from etl_craft.execution.scheduler import Scheduler
+    from integration.execution.test_scheduler_polling import RunningPool
+
+    engine = engine_db.engine
+    with engine.begin() as conn:
+        pipeline = add_pipeline(conn, "P")
+        task = add_task(conn, pipeline, "load", RETRIES="1", RETRY_DELAY_SECONDS="0")
+        run = start_run(conn, pipeline)
+        summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
+        first = transitions.queue_attempt(conn, summary, current_actor())
+        transitions.claim_attempt(
+            conn,
+            first,
+            current_actor(),
+            owner="agent",
+            lease_expires_at=datetime.now(UTC) + timedelta(seconds=60),
+        )
+        transient_failure(conn, first)
+        transitions.finish_attempt(conn, first, "FAILED", current_actor(), owner="agent")
+        data = fetch_pipeline_graph(conn, pipeline)
+    pool = RunningPool()
+    scheduler = Scheduler(
+        engine,
+        replace(config, deployment=DeploymentTopology.CONTROLLER_AGENTS),
+        "P",
+        pipeline,
+        run,
+        {task: "load"},
+        build_graph(data.tasks, data.same_pipeline_edges),
+        force=False,
+        clock=Clock(),
+        child=CHILD,
+        pool=pool,
+        paused=lambda: False,
+        settle=lambda *_: [],
+    )
+    try:
+        assert not scheduler.step()
+        first, retry = attempts(engine, run)
+        assert retry.status == "QUEUED"
+        assert scheduler.jobs[task] == ExecutionHandle("queue", retry.attempt_id)
+        assert task in scheduler.attempted
+    finally:
+        pool.ended = True
+        scheduler.close()

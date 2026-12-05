@@ -12,8 +12,10 @@ All notable changes are recorded here. The format follows
 - Local tasks share host trust and inherit the host environment except
   `ETL_CRAFT_TOKEN` and `ETL_CRAFT_ATTEMPT_OWNER`. API-only agent tasks inherit the agent
   environment without `ETL_CRAFT_*` variables. Keep host credentials off agents.
-- An agent START report interrupted by a transport error records a transient failure so
-  the existing retry policy can dispatch the task again.
+- An agent START report interrupted by a transport error records a transient failure.
+  A child waits up to six seconds for START and exits before invoking task code if it
+  receives no acknowledgement. The controller observes queued remote retries through
+  completion, so a successful retry also finishes the pipeline run.
 
 - `Profile` selects connector environments. Use `Deployment.Topology` for deployment sizing
   and `Object_store` in Artifacts, Logs and Uploads.Archive_to to name an S3 store.

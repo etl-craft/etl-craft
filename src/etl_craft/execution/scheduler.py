@@ -336,6 +336,12 @@ class Scheduler:
             if task_id not in self.jobs:
                 self.attempted.discard(task_id)
                 self.completed.discard(task_id)
+        if retries and self.config.deployment == DeploymentTopology.CONTROLLER_AGENTS:
+            # An agent can claim a queued retry before the next dispatch pass.
+            live = restore(self.engine, self.pipeline_run_id)
+            for task_id in retries.keys() & live.keys():
+                self.jobs[task_id] = live[task_id]
+                self.attempted.add(task_id)
         return retries
 
     def _ready(
