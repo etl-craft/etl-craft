@@ -242,7 +242,7 @@ item's text, or work done early under another item.
 | S8.H Support Insights scenario coverage | Planned | | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
-| S8.K Production-shaped environments | Planned | | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
+| S8.K Production-shaped environments | In progress | | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
 
 ### Handover notes
 
@@ -11835,6 +11835,14 @@ rollback and the README. Package defects found go into one etl-craft pull reques
       in SIT.
 - [ ] SIT acceptance passes before promotion; PROD runs only read-only, bounded checks.
 - [ ] The README describes each environment, promotion, access and their differences.
+
+**Handover notes**
+
+- Slice 1 uses native `Artifacts` and `Logs` profile blocks. A location's `Profile` still
+  names its `Object_stores` entry. The project file is shared across roles. API-only agents
+  keep the log tail budget and privacy marker used by tasks without host storage credentials.
+- Environment-specific alert recipients use the existing audited project channel operation.
+  No package alert setting is needed. Slice 2 supplies the four concurrent isolated deployments.
 
 ## 0.9.0 release checklist
 

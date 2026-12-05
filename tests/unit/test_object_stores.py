@@ -120,14 +120,14 @@ def test_an_agent_can_load_profiles_without_artifact_credentials(tmp_path, monke
         Access_key_id="ABSENT_BUNDLE_KEY",
         Secret_access_key="ABSENT_BUNDLE_SECRET",
     )
-    raw.pop("Engine")
     config = parse_config(raw, tmp_path / "craft-connector.yml", agent=True)
     assert config.engine.jdbc_url == "api-only:"
-    assert config.object_stores["artifacts"].secret_access_key == "ABSENT_BUNDLE_SECRET"
+    assert config.object_stores == {}
     from etl_craft.dialects.credentials import S3Objects
 
     with pytest.raises(ConfigurationError, match="ABSENT_BUNDLE_KEY"):
-        S3Objects(config, config.object_stores["artifacts"])
+        host = parse_config(raw, tmp_path / "craft-connector.yml")
+        S3Objects(host, host.object_stores["artifacts"])
 
 
 @pytest.mark.parametrize("budget", [0, 11, 8192])
@@ -196,3 +196,25 @@ def test_postgres_bundle_store_requires_an_explicit_location(tmp_path):
         dialect.artifact_location(config)
     assert str(config.config_path) in str(refused.value)
     assert "configure Artifacts.Store" in str(refused.value)
+
+
+@pytest.mark.parametrize("section", ["Artifacts", "Logs"])
+def test_store_selects_environment_block(tmp_path, section):
+    raw = {
+        **RAW,
+        section: {
+            "dev": {"Store": "file:///dev"},
+            "prod": {"Store": "s3://shared/prod", "Profile": "artifacts"},
+        },
+    }
+    raw["Secrets"] = {"Source_type": "ENVIRONMENT", "Profile": "prod"}
+    raw["Engine"] = {"prod": {"Jdbc_url": "jdbc:sqlite:prod.db", "Schema": "main"}}
+    path = tmp_path / "craft-connector.yml"
+    config = parse_config(raw, path)
+    store = getattr(config, section.lower())
+    assert store.store == "s3://shared/prod"
+    assert store.profile == "artifacts"
+
+    del raw[section]["prod"]
+    with pytest.raises(ConfigurationError, match=rf"{section} has no profile 'prod'.*'dev'"):
+        parse_config(raw, path)

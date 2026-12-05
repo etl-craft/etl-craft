@@ -35,7 +35,12 @@ def child_environment(config: ConnectorConfig, *, host: bool = False) -> dict[st
         for setting in config.settings
         if setting.variable is not None
         and (
-            setting.where.startswith(("Engine.", "Warehouse."))
+            setting.where == "Secrets.Profile"
+            or setting.where.startswith(("Engine.", "Warehouse."))
+            or (
+                setting.where.startswith("Orchestration.")
+                and setting.where.endswith(".Allowed_auto_restarts")
+            )
             or (setting.where.startswith("Orchestration.") and ".Email." in setting.where)
         )
     }

@@ -37,7 +37,9 @@ class Uploads:
             )
 
 
-def parse_uploads(raw: dict[str, object], path: Path, resolver: Resolver) -> Uploads:
+def parse_uploads(
+    raw: dict[str, object], path: Path, resolver: Resolver, *, agent: bool
+) -> Uploads:
     """Parse the blanket limit without accepting unused configuration keys."""
     from etl_craft.config.loader_helpers import mapping, reject_unknown
     from etl_craft.config.object_stores import parse_location, parse_stores
@@ -51,7 +53,9 @@ def parse_uploads(raw: dict[str, object], path: Path, resolver: Resolver) -> Upl
             "set the maximum file size in MiB"
         )
     archive = values.get("Archive_to")
-    location = {} if archive is None else archive
+    if agent or archive is None:
+        return Uploads(value)
+    location = archive
     if isinstance(location, str):
         location = {"Store": location}
     if not isinstance(location, dict):

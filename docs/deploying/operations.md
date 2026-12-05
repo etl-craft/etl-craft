@@ -113,7 +113,11 @@ A task refused before dispatch has no process log file: its cancellation reason 
 in the attempt summary and `TASK_LOG`, and `logs` names that state explicitly. Agent logs are published by the API to
 `Logs.Store`, defaulting to `file://<Log_dir>/agents`; S3 locations require an explicit
 `Logs.Profile` naming an `Object_stores` profile. Configure the same host-owned store and
-credentials on every API and controller copy. Agents require neither credentials nor a mount.
+credentials on every API and controller copy. The same connector file can also be loaded by
+API-only agents. They read the log tail budget and the task settings they use, without reading
+artifact/log locations or using Engine DB and host object-store credentials.
+Use `Secrets.Profile` with `Artifacts` and `Logs` blocks to assign a different store to each
+environment. The location's own `Profile` still selects its `Object_stores` entry.
 `doctor` probes explicitly configured log stores using the existing safe storage probe.
 Back up this store alongside the Engine DB. Keep the original store configuration while its
 logs or pending retention cleanup remain; a changed prefix fails rather than guessing a new

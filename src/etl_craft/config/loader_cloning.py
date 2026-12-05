@@ -24,7 +24,7 @@ def parse_cloning(
     raw: dict[str, object], global_profile: str | None, path: Path, resolver: Resolver
 ) -> CloningConfig:
     """Read the optional cloning section for the selected profile."""
-    profiled = profiled_settings("Cloning", raw, global_profile, path, resolver, nested=frozenset())
+    profiled = profiled_settings("Cloning", raw, global_profile, resolver, nested=frozenset())
     if not profiled.settings:
         return CloningConfig()
     reject_unknown(

@@ -4,7 +4,12 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import SplitResult, urlsplit
 
-from etl_craft.config.loader_helpers import bounded_number, mapping, reject_unknown
+from etl_craft.config.loader_helpers import (
+    bounded_number,
+    mapping,
+    profiled_settings,
+    reject_unknown,
+)
 from etl_craft.config.model import ConnectorConfig
 from etl_craft.config.object_models import Artifacts, Logs, ObjectStore
 from etl_craft.config.resolve import Resolver
@@ -117,24 +122,34 @@ def parse_location(
 
 
 def with_artifacts(
-    config: ConnectorConfig, raw: dict[str, object], path: Path, resolver: Resolver
+    config: ConnectorConfig,
+    raw: dict[str, object],
+    profile: str | None,
+    resolver: Resolver,
+    *,
+    agent: bool,
 ) -> ConnectorConfig:
-    """Attach host-owned object stores, artifact locations and log settings."""
-    stores = parse_stores(raw, path, resolver)
-    artifacts = mapping(raw, "Artifacts", path, required=False)
-    reject_unknown(artifacts, ARTIFACT_KEYS, "Artifacts", path)
-    logs = mapping(raw, "Logs", path, required=False)
-    reject_unknown(logs, LOG_KEYS, "Logs", path)
-    location = parse_location(logs, stores, path, "Logs")
+    """Attach the host's storage settings and the log tail budget used by every role."""
+    path = resolver.path
+    logs = profiled_settings("Logs", raw, profile, resolver, store_profile=True).settings
+    if not agent:
+        reject_unknown(logs, LOG_KEYS, "Logs", path)
     try:
         tail = bounded_number(logs.get("Tail_bytes", 8192), "Logs.Tail_bytes", path, minimum=0)
     except ConfigurationError as error:
         raise ConfigurationError(
             f"{error}; set Logs.Tail_bytes to a nonnegative whole byte count"
         ) from error
+    if agent:
+        return replace(config, logs=Logs(tail_bytes=tail))
+    stores = parse_stores(raw, path, resolver)
+    artifacts = profiled_settings("Artifacts", raw, profile, resolver, store_profile=True).settings
+    reject_unknown(artifacts, ARTIFACT_KEYS, "Artifacts", path)
+    location = parse_location(logs, stores, path, "Logs")
     return replace(
         config,
         object_stores=stores,
+        settings=tuple(resolver.sources),
         artifacts=parse_location(artifacts, stores, path, "Artifacts"),
         logs=Logs(location.store, location.profile, tail),
     )

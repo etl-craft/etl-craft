@@ -9,13 +9,15 @@
 # sit, uat, prod here, but any names work. The active one is the section's own
 # Profile, else Secrets.Profile. A setting written beside the profile blocks
 # applies to every profile; the same setting inside a block overrides it there.
+# Artifacts and Logs follow Secrets.Profile. Their own Profile points to Object_stores.
 #
 # Every setting is a VARIABLE or a VALUE, and each line below says which:
 #
 #   * text that names a variable set in the secrets source (the environment, or
 #     the file Secrets points at) takes that variable's value;
 #   * anything else is used exactly as written: `Profile: dev` is the profile
-#     dev, `Profile: ETL_CRAFT_PROFILE` is whatever that variable holds;
+#     dev, `Profile: ETL_CRAFT_PROFILE` requires that variable to name a defined
+#     profile. An unset, empty or unknown selection refuses startup;
 #   * a secret (secret, token, s3_secret) must be a variable that is set —
 #     never written into this file. Every command checks this when it loads the
 #     file, for the selected profile, and stops with a "not set" error otherwise.
@@ -254,8 +256,11 @@ Cloning:
 #     Access_key_id: ARTIFACT_ACCESS_KEY
 #     Secret_access_key: ARTIFACT_SECRET_KEY
 # Artifacts:
-#   Store: s3://project-artifacts/production
-#   Profile: artifacts
+#   dev:
+#     Store: file:///srv/etl-craft/dev/artifacts
+#   prod:
+#     Store: s3://project-artifacts/production
+#     Profile: artifacts
 
 # Managed Engine DB examples: docs/examples/lakebase-engine.yml and
 # docs/examples/snowflake-postgres-engine.yml. Add Managed_provider and issuer fields

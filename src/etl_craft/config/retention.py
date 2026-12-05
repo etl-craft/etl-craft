@@ -24,7 +24,7 @@ def parse_retention(
     raw: dict[str, object], profile: str | None, path: Path, resolver: Resolver
 ) -> Retention:
     """Reject guessed units and invalid wall-clock times before a deletion can start."""
-    settings = profiled_settings("Retention", raw, profile, path, resolver, nested=frozenset())
+    settings = profiled_settings("Retention", raw, profile, resolver, nested=frozenset())
     reject_unknown(settings.settings, KEYS, "Retention", path)
     daily = settings.text("Daily_at")
     if daily is not None and not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", daily):
