@@ -226,6 +226,7 @@ item's text, or work done early under another item.
 | S7.BL Inactive writers and the contract comparison | Done | #506 | Only active writers shape a table in the catalog; a table without one is compared as a plain source, as `validate` does |
 | S7.BM Quality baseline to zero | Planned | | Refactors that bring every quality score to zero, apart from named process boundaries |
 | S7.BN Readable query catalog | Done | #514, support-insights#41 | Every SQL file in both repositories fits 100 columns, proven layout-only, and `make sql-layout` keeps it |
+| S7.BO No shortcuts | Planned | | Every guess, string-typed error, swallowed failure and recommended workaround found by the 2026-12-04 audit replaced by the coherent behaviour |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -241,9 +242,19 @@ item's text, or work done early under another item.
 | S8.H Support Insights scenario coverage | Planned | | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
+| S8.K Production-shaped environments | Planned | | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
 
 ### Handover notes
 
+- **S8.H choices that differ from the item text.** S7.M's upload formats are read as one
+  `FILE_FORMAT` per FILE_VALIDATION pipeline: business interactions and support areas take CSV,
+  agents take XLSX, customer types take pipe-delimited TXT (support-insights#53).
+- **S8.H open package gap.** One SCD2 target written by both a source feed and steward uploads
+  (mixed-writer protection) is not protected yet; the example records it as open. It needs its
+  own item before 0.9.0.
+- **S8.H generators.** The client generators wrapped IDs inside a fixed 10,000-key space, so
+  every load after saturation was update-only. They now issue IDs from a growing sequence
+  (support-insights#54); scenario keys stay outside it.
 - **S7.BG.3 choices that differ from the item text.** Agents, Groups and Roles show the
   selection in a card below the list rather than the resizable workspace: these pages scroll
   as documents and hold no grid to compare. An agent lists its running attempt numbers without
@@ -4570,7 +4581,7 @@ flowchart LR
 | 0.5 | Operational basics, then the cluster: row-level rejects, SQL watermarks, event waits, source definitions and schema-aware lineage, normalized metadata, accounts, login and roles; resource discovery and deployment profiles, pool interface, worker agents, project namespaces in one Engine DB, connection budget, managed PostgreSQL | S5.A to S5.T (S5.K to S5.N right after S5.B; S5.O to S5.T before S5.C) | Pool contract tests pass for both providers; many projects share one Engine DB; the chaos suite passes |
 | 0.6 | At load: retention, bounded catalog, incremental cloning, metrics, backup and restore, benchmark | S6.A to S6.G | A sustained-load benchmark stays within its stated budgets; a restore is tested |
 | 0.7 to 0.9 | UI and finish: web UI with its sign-in, stewardship uploads, per-project roles, redaction, webhooks, secrets providers, packaging, compatibility policy, soak, faster complete PR checks, package and demo repositories, the obvious-failure catalog | S7.A to S7.P | A month-long soak of a real deployment passes; complete PR checks meet the ten-minute target |
-| 0.9.0 candidate | First public, stable release: the Support Insights example rebuilt on etl-craft, configured through CI, with its views, UI and every-feature scenarios | S8.A to S8.H | Every pipeline, view and feature scenario passes, with verified README walkthroughs |
+| 0.9.0 candidate | First public, stable release: the Support Insights example rebuilt on etl-craft, configured through CI, with its views, UI and every-feature scenarios | S7.BO, S8.A to S8.K | Every pipeline, view and feature scenario passes, with verified README walkthroughs |
 | 0.9.0 | First public, stable release | | Every item of the [0.9.0 checklist](#090-release-checklist) has evidence |
 | 1.0.0 | Shaped by real users' feedback on 0.9.0 | | Scope follows public use |
 
@@ -11114,6 +11125,57 @@ Owner, 2026-11-30: query files must be readable, not one long line. 316 of 779 f
 - [ ] The token comparison shows no query changed; `test_query_plans.py` and the golden SQL
       tests pass.
 
+### S7.BO No shortcuts
+
+Owner, 2026-12-04: "we should never take shortcuts, we either implement it or not." A
+shortcut is code that guesses, routes around a missing type or check, swallows a failure, or a
+document that recommends a workaround in place of correct behaviour. The audit of 2026-12-04
+read `src/`, `CHANGELOG.md` and the guides. Each finding below is replaced by the coherent
+behaviour, even where that adds an error class, an exit code or a refusal. Shortcuts found
+later are added to this list.
+
+**Findings.**
+
+| # | Where | Shortcut | Coherent behaviour |
+|---|---|---|---|
+| 1 | `execution/scheduler.py` `_dispatch` | Re-read pause state after a DRAIN refusal to choose hold or fail | `DrainRefusedError`, exit 35 (done, #539) |
+| 2 | `execution/attempt_records.py` `run_cancelled` | Any error reads as "not cancelled" | The read raises; callers keep their existing Engine DB outage handling |
+| 3 | `execution/run_start.py` admission | After a lost admission race, re-reads who holds the exclusive run | The refusal carries the winner, read under the same lock |
+| 4 | `handlers/business_rules.py` | `suppress(Exception)` around ending a failed rule run | The failure is recorded; reconcile ends rule runs whose attempt ended |
+| 5 | `handlers/sql/session.py` `sweep`, `handlers/sql/replacement.py` | Failed scratch-table drops ignored or "remove manually"; the demo holds `dm.etl_stage_1553_e08488_1` | Each failed drop is recorded in the attempt log and the audit tables; the next attempt on the target drops recorded leftovers |
+| 6 | `cli/commands/pause.py` | Prompts when the error text contains `scheduled resume requires` | An error class that carries the missed-tick plan |
+| 7 | `services/operations/pipeline_reparse.py` | Pipeline or task condition chosen by `"START_CONDITION" in str(error)` | `ConditionError` carries the column and object |
+| 8 | `handlers/sql/spec.py` | Task context added when the message contains `$$rule_flags` | The error is raised with the task context where it happens |
+| 9 | `services/catalog/gaps.py` | Gap state read from a `comparison unavailable:` text prefix | Typed warehouse findings |
+| 10 | `handlers/erasure_delete.py` `_keys` | Scans every protected row, takes the first contract, falls back to the configured key | Reads the published table contract; fails when it is missing or ambiguous |
+| 11 | handlers, `execution/retries.py` | Task parameters parsed and defaulted ad hoc in each handler | One typed parameter specification (name, type, default, allowed values) read by handlers, `validate` and the catalog |
+| 12 | `services/validate.py` `_script_overlap` | An unmanaged `SQL_SCRIPT` writing a managed target is only a warning | Refused at validate, deploy and run: managed targets change only through managed actions. Statements that write no rows (VACUUM, OPTIMIZE, ANALYZE, GRANT) stay allowed. Owner, 2026-12-04 |
+| 13 | `core/resources.py` sizing | An unknown CPU allocation is sized as one CPU, with a doctor warning | Fails, naming the measurement and how to declare the allocation. Owner, 2026-12-04 |
+| 14 | `docs/guides/sql-scripts.md` | "recommend `NONE`" for `RETRY_ON`; the code already defaults to `NONE` | The guide states the default |
+
+**Slices.** Each is one pull request.
+
+1. **S7.BO.1 Run-state guesses:** findings 2, 3 and 4. Run-state tests run 20 times.
+2. **S7.BO.2 Errors as types:** findings 6 to 9. No decision reads an error's message text.
+3. **S7.BO.3 Warehouse scratch leftovers:** finding 5, on every warehouse that keeps scratch
+   tables outside a transaction.
+4. **S7.BO.4 Erasure keys from the contract:** finding 10.
+5. **S7.BO.5 Managed targets:** findings 12 and 14. The refusal names the script, the
+   statement, the managed task that owns the target and the managed action to use instead.
+6. **S7.BO.6 Declared allocation:** finding 13. A design note first: the setting that declares
+   an allocation when it cannot be measured, and whether the unknown-memory fallback follows
+   the same rule.
+7. **S7.BO.7 Task parameter specification:** finding 11. A design note first; it touches
+   every handler.
+
+**Done when.**
+
+- [ ] Each finding's coherent behaviour is in place with a test that fails on the old code.
+- [ ] No source decision reads an exception's message text, except classification of a
+      third-party driver's error at the dialect boundary.
+- [ ] No `except` returns a default value for a state it could not read.
+- [ ] The guides and the changelog recommend no workaround for behaviour the engine owns.
+
 ### S7.AX Pipeline, run and task views
 
 Owner, 2026-11-25, from the Support Insights walkthrough: the pipeline page, the run tab and the
@@ -11735,10 +11797,50 @@ full refresh reads only the current run's rows and drops the rest of the history
       enforces it.
 - [ ] A full refresh of each client pipeline on the demo reproduces the reference views.
 
+### S8.K Production-shaped environments
+
+Owner, 2026-12-04: every aspect of the demo works the way a real team runs etl-craft across
+DEV, SIT, UAT and PROD, not the minimum the tests need.
+
+**Change.**
+
+- `craft-connector.yml` has `dev`, `sit`, `uat` and `prod` profiles, selected by
+  `ETL_CRAFT_PROFILE`. A process without a valid profile refuses to start. Retention, timeouts,
+  retries, alert recipients and the AUD mirror differ per environment; `Show_definition` is on
+  in every profile.
+- Environments share data platforms the way a company does (one PostgreSQL, Trino, MinIO and
+  Iceberg catalog) and are isolated by credentials: a database and login, a Trino catalog and
+  user with access rules, an object-store prefix and key, and default-deny network policies per
+  environment. Trino uses password authentication. PROD keeps today's data and history.
+- Each environment has its own controller, agents and sources. PROD gets the full feeds,
+  SIT and UAT deterministic smaller feeds, and DEV on-demand feeds.
+- Access: developers CAN_MANAGE in DEV, CAN_RUN in SIT, CAN_VIEW in UAT and PROD; operators
+  CAN_RUN in PROD; stewards CAN_UPLOAD on the steward pipelines in UAT and PROD; a deploy
+  account per environment. Governance is RELAXED in DEV and STRICT elsewhere.
+- One build promotes the same image digests and deploy bundle DEV → SIT → UAT → PROD. SIT
+  acceptance gates UAT; UAT and PROD need approval. Engine DB upgrades are approved jobs per
+  environment. Rollback is exercised in SIT. After 0.9.0, DEV deploys the latest stable release
+  from PyPI.
+- The README's "Environments" section replaces the single-environment instructions.
+
+**Slices.** (1) profiles, the startup refusal and the repin; (2) isolated environments, access
+and schedules within the measured memory budget; (3) promotion, environment-aware acceptance,
+rollback and the README. Package defects found go into one etl-craft pull request.
+
+**Done when.**
+
+- [ ] Four isolated environments run concurrently within the workstation's measured budget,
+      with zero OOMs; a cross-environment read or write is refused on every platform.
+- [ ] One image digest has been promoted to PROD through the workflows, and a rollback has run
+      in SIT.
+- [ ] SIT acceptance passes before promotion; PROD runs only read-only, bounded checks.
+- [ ] The README describes each environment, promotion, access and their differences.
+
 ## 0.9.0 release checklist
 
 0.9.0 is tagged when each of these has evidence recorded the way `release/README.md` describes:
 
+- [ ] Every S7.BO finding is fixed; no recommended workaround stands in for engine behaviour.
 - [ ] Every reported defect is triaged and every confirmed bug is resolved before 1.0.0,
       including Appendix A and bugs found later in reviews, CI, cloud acceptance, soaks and
       Support Insights. Fixes have regression tests and passing relevant acceptance evidence.

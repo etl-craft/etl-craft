@@ -199,6 +199,9 @@ it. Never copy it, and never import another module's `_private` name.
 
 ## Engineering standards
 
+- **No shortcuts.** Implement the coherent behaviour or don't (owner, 2026-12-04): never
+  decide from error text, re-read state after a refusal, default an unreadable state or swallow
+  a cleanup failure; add the error class or refusal it needs.
 - **One implementation per concern.** Before adding a helper, a type, a module or a dependency,
   search for the existing one.
 - **Need a second user.** A new abstraction, interface, compatibility branch, setting or
@@ -300,8 +303,7 @@ make services-up          # local PostgreSQL, MinIO, Iceberg REST, Trino, Mailpi
   runner for it), and the installed-wheel demos
   on every pull request, in under ten minutes, and is the authority for them. `make test` and `make check` run in parallel;
   service suites default to four workers.
-  The release gate retains every Python × OS combination. CI always runs the complete suite
-  and is the authority.
+  The release gate retains every Python × OS combination.
 - **Before a PR, run the touched suites** (owner, 2026-10-30): run `tests/unit` and touched
   modules. For API or template changes, run `tests/integration/api` and `tests/browser`.
   Run `test_query_plans.py` for Engine DB SQL, `test_upgrade.py` for migrations or schema
@@ -312,7 +314,7 @@ make services-up          # local PostgreSQL, MinIO, Iceberg REST, Trino, Mailpi
   imported module can select nearly the whole suite.
 - **Concurrency:** a change to run creation, leases, locks, ROW_ID allocation or gates runs its
   tests 20 times locally, because CI runs each test once.
-- **CI time:** Agents do not measure or report CI time. The ten-minute limit is the owner's to watch; a required job that fails is read once from its log.
+- **CI time:** Agents do not measure or report CI time. The ten-minute limit is the owner's to watch.
 - **Cloud suites:** CI never runs the Databricks and Snowflake suites. A change to their dialects
   or to SQL every warehouse runs needs them (see the skill). Try each affected cloud once. Run Snowflake and Databricks at the same time, never one after the other. When
   it is unavailable (no credentials, compute will not start, the provider refuses before any SQL
