@@ -17,10 +17,27 @@ from etl_craft.config.loader_helpers import (
 )
 from etl_craft.config.managed_engine import MANAGED_FIELDS, validate_managed_engine
 from etl_craft.config.model import ConnectionProfile
-from etl_craft.config.resolve import Resolver
+from etl_craft.config.resolve import Resolver, profile_variable_name
 from etl_craft.core.enums import AuthMode
 from etl_craft.core.errors import ConfigurationError
-from etl_craft.core.text import mask_arguments
+from etl_craft.core.text import is_env_name, mask_arguments
+
+
+def _secret_references(raw: object) -> tuple[str, ...]:
+    """Collect Engine secret references in every profile without resolving their values."""
+    if not isinstance(raw, dict):
+        return ()
+    names: set[str] = set()
+    for profile, block in raw.items():
+        if not isinstance(profile, str) or not isinstance(block, dict):
+            continue
+        name = block.get("Secret")
+        if isinstance(name, str) and is_env_name(name.strip()):
+            name = name.strip()
+            names.add(name)
+            if specific := profile_variable_name(name, profile, "secret"):
+                names.add(specific)
+    return tuple(sorted(names))
 
 
 def parse_engine(
@@ -90,6 +107,7 @@ def parse_engine(
         extra=extra,
         schema=profile_schema(fields),
         listen_jdbc_url=listen_url,
+        _secret_references=_secret_references(raw.get("Engine")),
     )
 
     validate_managed_engine(profile)

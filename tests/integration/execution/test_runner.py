@@ -18,6 +18,7 @@ from etl_craft.core.errors import (
     MetadataError,
     RunStateError,
 )
+from etl_craft.core.redaction import mask_log
 from etl_craft.engine import runlog, transitions
 from etl_craft.execution import processes, runner
 from etl_craft.execution.attempt_types import ChildOptions
@@ -163,10 +164,12 @@ def test_a_task_succeeds_and_records_its_counts_and_output(project):
         f"[task_run_id={outcome.task_run_id} pipeline=P task=ok "
         f"pipeline_run_id={ids['run']} attempt=1]"
     )
-    assert f"INFO etl_craft.handlers.fake {context}: fake handler doing succeed" in log
-    assert f"INFO etl_craft.handlers.task_log {context}: task P.ok: try 1, attempt " in log
+    assert mask_log(f"INFO etl_craft.handlers.fake {context}: fake handler doing succeed") in log
+    assert (
+        mask_log(f"INFO etl_craft.handlers.task_log {context}: task P.ok: try 1, attempt ") in log
+    )
     assert "parameter BEHAVIOUR = succeed" in log
-    assert f"INFO etl_craft.handlers.task_log {context}: task succeeded in " in log
+    assert mask_log(f"INFO etl_craft.handlers.task_log {context}: task succeeded in ") in log
     assert "s: source 10, inserted 7" in log
 
 
@@ -185,7 +188,7 @@ def test_a_handler_error_fails_the_task_with_its_message(project):
     assert outcome.message == "fails: FAILED — the source file is missing"
     recorded = row(engine, outcome.task_run_id)
     assert recorded.error_message == "the source file is missing"
-    assert "ERROR etl_craft.handlers.task_log" in recorded.task_log
+    assert mask_log("ERROR etl_craft.handlers.task_log") in recorded.task_log
     assert re.search(
         r"task failed after [0-9.]+s: [A-Z]+ failure \([^)]+\): the source file is missing",
         attempt_log(project, "fails"),

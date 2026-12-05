@@ -23,6 +23,8 @@ def require_peer_version(local: str, peer: str, component: str) -> None:
 
 def input_refusal(kind: InputKind, name: str) -> str:
     """Name a known introduction; unknown future inputs cannot name a future release."""
+    if kind == InputKind.PARAMETER and name == "SECRETS":
+        return "SECRETS was removed; read credentials from the environment (see python-scripts.md)"
     introduced = INTRODUCED[kind].get(name)
     requirement = f" requires etl-craft {introduced};" if introduced else ";"
     return (
@@ -320,7 +322,6 @@ INTRODUCED: dict[InputKind, dict[str, str]] = {
             "SCRIPT_KIND",
             "LINEAGE_SOURCE",
             "LINEAGE_COLUMNS",
-            "SECRETS",
             "SECURE_VIEW",
             "SELECT_QUERY",
             "SETUP_FOR",

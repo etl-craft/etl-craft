@@ -13,6 +13,8 @@ from typing import IO, TYPE_CHECKING
 from sqlalchemy.engine import Engine
 
 from etl_craft.config import ConnectorConfig
+from etl_craft.config.resolve import check_channel_secret, resolve_named_secret
+from etl_craft.core.enums import Handler
 from etl_craft.core.error_anchors import MARKER
 from etl_craft.execution.log_positions import LogPositions
 
@@ -141,12 +143,10 @@ def read_values(stream: IO[str]) -> dict[str, str]:
 
 
 def task_values(engine: Engine, config: ConnectorConfig, task_run_id: int) -> dict[str, str]:
-    """Resolve local task names on the parent host before its environment is reduced."""
+    """Resolve administrator-owned alert channel credentials on the local host."""
     from etl_craft.execution.context import build_task_context
-    from etl_craft.handlers.task_secrets import resolve, resolve_names
 
     task = build_task_context(engine, config, task_run_id)
-    from etl_craft.core.enums import Handler
     from etl_craft.engine.queries import statement
 
     if task.handler == Handler.ALERT:
@@ -159,17 +159,19 @@ def task_values(engine: Engine, config: ConnectorConfig, task_run_id: int) -> di
         names = tuple(
             dict.fromkeys(n for n in (channel.url_secret, channel.signing_secret) if n is not None)
         )
-        return resolve_names(config, names, f"channel {task.task_params['ALERT_CHANNEL']}")
-    return resolve(task)
+        for name in names:
+            check_channel_secret(config, f"channel {task.task_params['ALERT_CHANNEL']}", name)
+        return {name: resolve_named_secret(config, name) for name in names}
+    return {}
 
 
 def with_values(spec: ChildSpec, values: dict[str, str]) -> ChildSpec:
-    """Configure the same private pipe for local and agent task processes."""
+    """Feed a local alert its channel credentials and track the output positions."""
     if not values:
         return replace(spec, track_error_positions=True)
     return replace(
         spec,
-        argv=(*spec.argv, "--task-secrets-stdin"),
+        argv=(*spec.argv, "--channel-secrets-stdin"),
         input_data=json.dumps(values).encode(),
         redacted_values=tuple(values.values()),
         track_error_positions=True,

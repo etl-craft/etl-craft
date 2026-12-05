@@ -642,15 +642,13 @@ def _python(conn: Connection, context: TaskContext, data: _Metadata) -> list[str
     if not name:
         return ["SCRIPT_FILE is required for HANDLER=PYTHON, such as python_scripts/load.py"]
     path = python_script(context.config, name)
-    from etl_craft.handlers.task_secrets import problems
-
-    problems(context, path)
     python_scripts.parse_input_params(params.get("INPUT_PARAMS"))
     problem = python_scripts.script_definition_problem(path, name)
     return [problem] if problem else []
 
 
 def _alert(conn: Connection, context: TaskContext, data: _Metadata) -> list[str]:
+    from etl_craft.config.resolve import check_channel_secret
     from etl_craft.core.alerts import AlertKind, triggers
     from etl_craft.engine.queries import statement
     from etl_craft.engine.repository.pipelines import current_project_id
@@ -674,6 +672,9 @@ def _alert(conn: Connection, context: TaskContext, data: _Metadata) -> list[str]
             "ask an administrator to create or enable the project channel with "
             "`etl-craft alert-channel set`"
         ]
+    for variable in (channel.url_secret, channel.signing_secret):
+        if variable is not None:
+            check_channel_secret(context.config, f"channel {name}", variable)
     triggers(params.get("ALERT_ON", channel.default_alert_on))
     kind = AlertKind(channel.kind)
     problems = parameter_problems(params, kind)

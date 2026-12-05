@@ -28,6 +28,7 @@ from etl_craft.core import interrupts
 from etl_craft.core.error_anchors import MARKER_NONCE_ENV, ErrorPosition
 from etl_craft.core.errors import ConfigurationError, RunStateError
 from etl_craft.core.faults import fault_point
+from etl_craft.core.redaction import remembered_values
 from etl_craft.engine.attempt_resources import AttemptResources
 from etl_craft.execution.leases import process_start
 from etl_craft.execution.log_positions import LogPositions
@@ -189,7 +190,7 @@ def _task_pipes(
     nonce: str | None,
 ) -> Iterator[threading.Event | None]:
     """Drain output and feed credentials while supervision retains its timeout and cancellation."""
-    from etl_craft.execution.secret_pipe import RedactedOutput, capture_output, send_input
+    from etl_craft.execution.channel_credentials import RedactedOutput, capture_output, send_input
 
     threads = []
     finished = threading.Event()
@@ -203,7 +204,7 @@ def _task_pipes(
                 target=capture_output,
                 args=(
                     process.stdout,
-                    RedactedOutput(positions, spec.redacted_values, nonce),
+                    RedactedOutput(positions, spec.redacted_values + remembered_values(), nonce),
                     cancel,
                     failures,
                     finished,

@@ -62,7 +62,6 @@ and managed SQL keep `Orchestration.Retry_on`. `explain` shows the effective pol
 | `LINEAGE_SOURCE` | optional for INGESTION only: documentation-only external `system.object`; never verified against Python code |
 | `LINEAGE_COLUMNS` | optional with LINEAGE_SOURCE: pipe-separated `source_column:target_column` pairs; each target must be an active column of the task target |
 | `SCRIPT_FILE` | the script's path from the project directory, inside `python_scripts/`, such as `python_scripts/crm/customers.py` |
-| `SECRETS` | optional: pipe-separated provider names, for example `SOURCE_USER|SOURCE_PASSWORD`; values stay outside metadata |
 | `INPUT_PARAMS` | optional: a JSON object the script receives as a dictionary, such as `{"region": "eu", "days": 30}` |
 | `SOURCE_OBJECT` | optional: where the script reads from, for the [catalog](catalog.md)'s lineage graphs |
 
@@ -167,34 +166,32 @@ other modules. A script may use `ProcessPoolExecutor` with the `fork` start meth
 that support it. The `spawn` start method cannot re-import the script by its generated module
 name; put functions needed by spawned agents in a normally importable helper module.
 
-## Task credentials
+## Credentials
 
-Declare credential names with the `SECRETS` task parameter and read them with
-`task.secret("SOURCE_PASSWORD")`. The configured `Secrets.Source_type` resolves names from
-ENVIRONMENT or FILE (`Secrets.Path`); non-secret source hosts and database names belong in
-INPUT_PARAMS. Reserve the environment's `ETL_CRAFT_TOKEN` for etl-craft host authentication.
-Declare a separate variable for any credential your task needs. Never put values in task
-parameters or source code.
+Read source credentials from `os.environ`. Set them where the task runs, on its agent
+pod or on the host for local execution. If your team uses a secret manager, call it from
+the script with its own client and credentials. etl-craft does not transport or check
+source credentials. Review scripts before deploying them.
 
-Validation checks every declared name against the provider and checks literal `task.secret`
-calls for undeclared names without running the script. Dynamic names are checked when read.
-A refusal names the pipeline, task, name, provider and remedy, never the value.
+API-only agents are the credential boundary. Their task processes inherit the agent
+environment without variables whose names begin with `ETL_CRAFT_`. Keep host
+credentials off the agent. Local task processes share host trust and need the Engine DB
+credentials and privacy HMAC for attempt recording and managed privacy operations.
+They inherit the host environment except `ETL_CRAFT_TOKEN` and
+`ETL_CRAFT_ATTEMPT_OWNER`. Use API-only agents where task code is not fully trusted.
 
-For controller/agent deployment, mount the provider file only on controller/API hosts.
-The API resolves declared names for the current fenced claim over HTTPS (plain HTTP is
-allowed only on localhost). Agents receive only that task's declared values, pass them over
-a private stdin pipe, and do not need provider credentials. Values are absent from process
-environments, command arguments, work files and bundle files. Local task processes use the
-same pipe. Registered values are masked from logs, errors, audit-visible results and returned
-script variables; output filtering also covers print/stdout/stderr and split writes.
+etl-craft masks connector secret values it knows about in attempt logs. Masking other
+values is best effort. etl-craft cannot know arbitrary source credential values, so
+scripts must keep them out of logs and results.
 
 ```python
-def run(task):
-    password = task.secret("SOURCE_PASSWORD")
-    # Use the credential with the source client; never return or print it.
-```
+import os
 
-AWS Secrets Manager, Vault and configurable caching are not implemented by this slice.
+
+def run(task):
+    password = os.environ["SOURCE_PASSWORD"]
+    # Use the credential with the source client.
+```
 
 ## Output and logs
 

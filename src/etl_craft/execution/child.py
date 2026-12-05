@@ -70,7 +70,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--rerun", action="store_true")
     parser.add_argument("--log-level", default="INFO")
     parser.add_argument("--log-format", default="text")
-    parser.add_argument("--task-secrets-stdin", action="store_true")
+    parser.add_argument("--channel-secrets-stdin", action="store_true")
     args = parser.parse_args(argv)
     if (args.attempt_id is None) != (args.owner_id is None):
         parser.error("--attempt-id and --owner-id must be supplied together")
@@ -88,9 +88,11 @@ def main(
     log.configure(args.log_level, args.log_format)
     config = load_config(args.config)
     engine = engine_db(config, supervised=True)
-    attempt_id = args.attempt_id or os.environ.get("ETL_CRAFT_ATTEMPT_ID")
-    owner = args.owner_id or os.environ.get("ETL_CRAFT_ATTEMPT_OWNER")
-    identity = (int(attempt_id), owner) if attempt_id is not None and owner else None
+    identity = (
+        (args.attempt_id, args.owner_id)
+        if args.attempt_id is not None and args.owner_id is not None
+        else None
+    )
     token = _identity.set(identity)
     try:
         try:
@@ -157,10 +159,10 @@ def _run_bound(
             )
             _record_failure(engine, args.task_run_id, error, config)
             return error.exit_code
-        if args.task_secrets_stdin:
-            from etl_craft.execution.secret_pipe import read_values
+        if args.channel_secrets_stdin:
+            from etl_craft.execution.channel_credentials import read_values
 
-            context = replace(context, _secret_values=read_values(sys.stdin))
+            context = replace(context, _channel_values=read_values(sys.stdin))
         if context.bundle_id is not None:
             # The bundle cache stays unwritten: tasks and warehouse drivers that write relative
             # paths do so in the host project directory, as without a bundle.

@@ -5,6 +5,7 @@ from typing import ClassVar
 
 from sqlalchemy.engine import Connection
 
+from etl_craft.config.resolve import check_channel_secret
 from etl_craft.core.alerts import AlertKind, AlertTrigger, triggers
 from etl_craft.core.enums import ActionName, ApiRole
 from etl_craft.core.errors import HandlerError, PermissionDeniedError, UsageError
@@ -98,6 +99,9 @@ def set_channel(ctx: OperationContext, request: ChannelWrite) -> Channels:
             f"{', '.join(AlertKind)}; supply --kind with a supported kind"
         )
     _check_routing(request)
+    for name in (request.url_secret, request.signing_secret):
+        if name:
+            check_channel_secret(ctx.config, f"channel {request.name}", name)
     triggers(request.default_alert_on)
     with locks.MIGRATE.hold(ctx.engine, wait_seconds=30), ctx.engine.begin() as conn:
         identity = project(conn, request.project)

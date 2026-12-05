@@ -177,6 +177,7 @@ class Resolver:
             )
         if not self.values[name].strip():
             raise ConfigurationError(f"{self.path}: variable {name} in {self.origin} is empty")
+        remember(self.values[name])
         self.sources.append(SettingSource(where, written, name))
         return name
 
@@ -219,6 +220,23 @@ def resolve_named_secret(config: ConnectorConfig, name: str) -> str:
             f"variable {name} in {config.source.path or 'the process environment'} is {state}"
         )
     return remember(value)
+
+
+def check_channel_secret(config: ConnectorConfig, label: str, name: str) -> None:
+    """Keep administrator-owned channel references separate from host infrastructure."""
+    host_names = {
+        "ETL_CRAFT_TOKEN",
+        config.engine.secret_var,
+        config.privacy_hmac_secret,
+        *config.engine._secret_references,
+    }
+    for store in config.object_stores.values():
+        host_names.update((store.access_key_id, store.secret_access_key))
+    if name in host_names:
+        raise ConfigurationError(
+            f"{label}, variable {name}: reserved for host infrastructure; "
+            "expected a separate alert channel variable; update the channel's secret reference"
+        )
 
 
 def profile_needs_secret(profile: ConnectionProfile | EmailProfile) -> bool:

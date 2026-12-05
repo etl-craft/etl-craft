@@ -74,6 +74,7 @@ from etl_craft.execution.attempt_types import (
     TaskOutcome,
     TaskRun,
 )
+from etl_craft.execution.channel_credentials import task_values, with_values
 from etl_craft.execution.child_environment import child_environment
 from etl_craft.execution.events import check_event
 from etl_craft.execution.gates import CrossPipelineCheck, TrackedGate
@@ -97,7 +98,6 @@ from etl_craft.execution.readiness import (
 )
 from etl_craft.execution.reconcile import reconcile
 from etl_craft.execution.retries import refresh_retries
-from etl_craft.execution.secret_pipe import task_values, with_values
 
 logger = logging.getLogger(__name__)
 
@@ -690,15 +690,10 @@ def _start_and_record(
         result = run_child(
             with_values(
                 ChildSpec(
-                    argv=(sys.executable, *argv),
+                    argv=(sys.executable, "-u", *argv),
                     timeout_seconds=spec.timeout_seconds,
                     log_path=log_path,
-                    env={
-                        **child_environment(config, host=True),
-                        "PYTHONUNBUFFERED": "1",
-                        "ETL_CRAFT_ATTEMPT_ID": str(spec.attempt_id),
-                        "ETL_CRAFT_ATTEMPT_OWNER": owner,
-                    },
+                    env=child_environment(host=True),
                 ),
                 _task_values(engine, config, spec),
             ),
@@ -795,6 +790,6 @@ def _standing_outcome(
 
 
 def _task_values(engine: Engine, config: ConnectorConfig, spec: AttemptSpec) -> dict[str, str]:
-    if spec.handler in {Handler.PYTHON, Handler.ALERT}:
+    if spec.handler == Handler.ALERT:
         return task_values(engine, config, spec.task_run_id)
     return {}

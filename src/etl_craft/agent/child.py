@@ -11,24 +11,26 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from types import FrameType, TracebackType
+from typing import NoReturn
 
 from etl_craft import __version__
 from etl_craft.agent.client import AgentClient
 from etl_craft.agent.task_store import RemoteTaskStore
 from etl_craft.config import ConnectorConfig, load_config
+from etl_craft.config.loader_helpers import selected_agent_profiles
 from etl_craft.core import log
 from etl_craft.core.alerts import HTTP_TIMEOUT, RETRY_DELAYS
 from etl_craft.core.counts import Counts
-from etl_craft.core.enums import ActionName, AgentReport, AttemptStatus, Handler
+from etl_craft.core.enums import ActionName, AgentReport, AttemptStatus, FailureClass, Handler
 from etl_craft.core.error_anchors import capture_errors, recorded_errors
-from etl_craft.core.errors import ConfigurationError, EtlCraftError, ExitCode
+from etl_craft.core.errors import ConfigurationError, EtlCraftError, ExitCode, TransientError
+from etl_craft.core.failures import Failure
 from etl_craft.core.text import mask_arguments
 from etl_craft.core.time import as_utc
 from etl_craft.engine.resource_locks import holder_tag
 from etl_craft.execution.child import exit_now
 from etl_craft.execution.classify import classify_failure
 from etl_craft.execution.leases import process_start
-from etl_craft.execution.secret_pipe import read_values
 from etl_craft.handlers import task_log
 from etl_craft.handlers.parameters import require_task_parameters
 from etl_craft.handlers.registry import HandlerResult, TaskContext, format_task_log, resolve_handler
@@ -38,6 +40,7 @@ from etl_craft.warehouse.fencing import cancellation_scope, confirm_stopped, sto
 
 # Named explicitly: this module runs as ``python -m``, where ``__name__`` is ``"__main__"``.
 logger = logging.getLogger("etl_craft.agent.child")
+START_RECEIPT_SECONDS = 6
 
 
 def _interrupt(signum: int, frame: FrameType | None) -> None:
@@ -69,7 +72,6 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--attempt-id", type=int, required=True)
     parser.add_argument("--owner-id", required=True)
     parser.add_argument("--work-file", type=Path, required=True)
-    parser.add_argument("--task-secrets-stdin", action="store_true")
     return parser.parse_args()
 
 
@@ -79,16 +81,66 @@ def main() -> int:
         return _run()
 
 
+def _watch_attempt(folder: Path, parent: int, birth: str) -> None:
+    """Start the lease watchdog before waiting for the supervisor."""
+    threading.Thread(target=_watch, args=(parent, birth, folder / "lease"), daemon=True).start()
+
+
+def _start_receipt(folder: Path, handler: str, store: RemoteTaskStore) -> object:
+    """Only trigger children report their own START to execute the controller-side trigger."""
+    if handler == Handler.RUN_PIPELINE:
+        return store.call(
+            replace(
+                store.request(AgentReport.START),
+                pid=os.getpid(),
+                process_start=process_start(os.getpid()),
+            )
+        )
+    waiting = threading.Event()
+    receipt = folder / "started"
+    deadline = time.monotonic() + START_RECEIPT_SECONDS
+    while (remaining := deadline - time.monotonic()) > 0:
+        if receipt.is_file():
+            return json.loads(receipt.read_text(encoding="utf-8"))
+        waiting.wait(min(0.05, remaining))
+    _start_timeout(folder, store.attempt_id)
+
+
+def _write_result(folder: Path, result: AgentTask) -> None:
+    payload = encode(result)
+    assert isinstance(payload, dict)
+    (folder / "result").write_text(json.dumps(mask_arguments(payload)), encoding="utf-8")
+
+
+def _start_timeout(folder: Path, attempt_id: int) -> NoReturn:
+    error = TransientError(
+        f"attempt {attempt_id}: supervisor START was not acknowledged within "
+        f"{START_RECEIPT_SECONDS:g}s; restore the agent API and retry the attempt"
+    )
+    _write_result(
+        folder,
+        AgentTask(
+            version=__version__,
+            attempt_id=attempt_id,
+            operation=AgentReport.END,
+            status=AttemptStatus.FAILED,
+            error_message=str(error),
+            failure=Failure(FailureClass.TRANSIENT, type(error).__name__),
+            exit_code=error.exit_code,
+        ),
+    )
+    raise error
+
+
 def _run() -> int:
     args = _arguments()
     signal.signal(signal.SIGTERM, _interrupt)
     log.configure("INFO", "text")
     work = json.loads(args.work_file.read_text(encoding="utf-8"))
     folder = args.work_file.parent
-    threading.Thread(
-        target=_watch, args=(work["parent"], work["birth"], folder / "lease"), daemon=True
-    ).start()
-    config = load_config(args.config, agent=True)
+    _watch_attempt(folder, work["parent"], work["birth"])
+    with selected_agent_profiles(work.get("profiles", {})):
+        config = load_config(args.config, agent=True)
     context = from_json(TaskContext, work["task"] | {"config": encode(config)})
     store = RemoteTaskStore(
         AgentClient(args.api, token=work.pop("credential")),
@@ -97,22 +149,11 @@ def _run() -> int:
         work["holder_id"],
         files_dir=folder,
     )
-    started = store.call(
-        replace(
-            store.request(AgentReport.START),
-            pid=os.getpid(),
-            process_start=process_start(os.getpid()),
-        )
-    )
+    started = _start_receipt(folder, context.handler, store)
     if isinstance(started, dict) and started.get("trigger"):
         (folder / "result").write_text(json.dumps({"trigger": True}), encoding="utf-8")
         return ExitCode.SUCCESS
     context = started_context(context, started)
-    context = replace(
-        context,
-        _secret_values=read_values(sys.stdin) if args.task_secrets_stdin else {},
-        _secret_provider=work.get("secret_provider"),
-    )
     result = AgentTask(
         version=__version__,
         attempt_id=args.attempt_id,
@@ -126,7 +167,8 @@ def _run() -> int:
                 f"attempt {args.attempt_id}: no pinned bundle; expected a published project; "
                 "publish a bundle and start a new run"
             )
-        config = _load_bundle(store, config, context.bundle_id)
+        with selected_agent_profiles(work.get("profiles", {})):
+            config = _load_bundle(store, config, context.bundle_id)
         context = replace(context, config=config)
         sys.dont_write_bytecode = True
         os.chdir(config.project_dir)
@@ -155,9 +197,7 @@ def _run() -> int:
         )
         raise
     finally:
-        payload = encode(result)
-        assert isinstance(payload, dict)
-        (folder / "result").write_text(json.dumps(mask_arguments(payload)), encoding="utf-8")
+        _write_result(folder, result)
     return int(result.exit_code or 0)
 
 

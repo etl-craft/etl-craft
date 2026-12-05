@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeVar
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -111,12 +113,35 @@ def profile_blocks(
     }
 
 
+_agent_profiles: ContextVar[Mapping[str, str] | None] = ContextVar("agent_profiles", default=None)
+
+
+@contextmanager
+def selected_agent_profiles(variables: Mapping[str, str]) -> Iterator[None]:
+    """Resolve agent profile metadata outside the task's environment."""
+    token = _agent_profiles.set(variables)
+    try:
+        yield
+    finally:
+        _agent_profiles.reset(token)
+
+
 def resolve_profile(
     raw: object, where: str, choices: set[str], resolver: Resolver, *, global_selector: bool = False
 ) -> str | None:
     """Resolve profile variables explicitly, even when only one profile is defined."""
     if raw is None:
         return None
+    written = raw.strip() if isinstance(raw, str) else None
+    agent_profiles = _agent_profiles.get()
+    if (
+        written
+        and written not in resolver.values
+        and agent_profiles is not None
+        and (selected := agent_profiles.get(written)) is not None
+        and selected in choices
+    ):
+        resolver = replace(resolver, values={**resolver.values, written: selected})
     value = resolver.resolve(raw, where)
     problem = None
     if isinstance(raw, str):

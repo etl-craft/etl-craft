@@ -53,6 +53,11 @@ def mask_text(value: str) -> str:
     return value
 
 
+def remembered_values() -> tuple[str, ...]:
+    """Snapshot resolved connector values for a supervised process's output filter."""
+    return tuple(_RESOLVED) + _VALUES.get()
+
+
 def mask_log(value: str) -> str:
     """Remove registered values and every secret this process resolved, before a log is kept.
 
