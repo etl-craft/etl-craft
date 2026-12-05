@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from etl_craft.core.actor import SYSTEM_ACTOR, Actor, acting_as
 from etl_craft.core.enums import ActionName, ActorKind, ApiRole, RunStatus
+from etl_craft.core.redaction import mask_log
 from etl_craft.engine import transitions
 from etl_craft.engine.runlog import RunSelector
 from fixtures.actions import act
@@ -567,6 +568,7 @@ def test_first_upload_refuses_nested_target_before_any_target_write(upload_world
     assert len(attempts) == 1
     from pathlib import Path
 
+    attempt_log = Path(attempts[0]["log_path"]).read_text(encoding="utf-8")
     for part in (
         w.name("uploaded"),
         "numbers",
@@ -575,7 +577,7 @@ def test_first_upload_refuses_nested_target_before_any_target_write(upload_world
         "cast it to a scalar type in the SELECT",
     ):
         assert part.upper() in attempts[0]["error_message"].upper(), attempts
-        assert part.upper() in Path(attempts[0]["log_path"]).read_text(encoding="utf-8").upper()
+        assert mask_log(part).upper() in attempt_log.upper()
     assert statements == []
     assert w.rows(f"SELECT * FROM {w.name('uploaded')}") == before
 

@@ -296,8 +296,10 @@ The reason is mandatory. Its process row records ATTESTED, actor, reason and the
 were verified, while its independently verified query row records VERIFIED. Either explicit
 evidence kind releases the same watermark fence. No migration guesses missing evidence.
 
-If the parent's START report loses its API response, the supervisor stops the child and
-retains its observed PID/birth and exit. The attempt fails with a START-report message once
-the API is reachable; it is not renewed forever as CLAIMED. On an older installation, drain
-or replace the owning agent, let its attempt lease expire, reconcile through the documented
-verified/attested path, then explicitly retry the failed run. Never edit audit rows.
+An ordinary task waits at most six seconds for the supervisor's START acknowledgement
+before invoking task code. A failed START report makes the supervisor stop the task
+process and retain its observed PID, birth identity and exit. If the exchange is still
+pending when the task's deadline expires, the task records a transient ending and exits
+before invoking the handler. The agent reports the failure when the API is reachable.
+If the attempt lease expires first, reconciliation records it as a transient LOST
+attempt. The existing retry policy applies in either case, including to alert tasks.

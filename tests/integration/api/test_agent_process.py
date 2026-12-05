@@ -744,8 +744,13 @@ def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypa
         conn.execute(
             text(
                 "INSERT INTO CFG_TASK_PARAMETERS (TASK_ID,PARAMETER_NAME,PARAMETER_VALUE) "
-                "SELECT TASK_ID,'RETRIES','1' FROM CFG_TASKS WHERE TASK_CODE='load'"
-            )
+                "VALUES (:id, :name, :value)"
+            ),
+            [
+                {"id": p.task_id, "name": "RETRIES", "value": "1"},
+                {"id": p.task_id, "name": "RETRY_ON", "value": "TRANSIENT"},
+                {"id": p.task_id, "name": "RETRY_DELAY_SECONDS", "value": "0"},
+            ],
         )
     publish_project(p, agent_dir)
     controller = p.start("controller", "--no-ui")
@@ -764,9 +769,11 @@ def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypa
         p.wait_for("SELECT STATUS FROM AUD_TASK_ATTEMPTS", expected="QUEUED")
         with socket.socket() as unavailable:
             unavailable.bind(("127.0.0.1", 0))
+            unavailable.listen()
             port = unavailable.getsockname()[1]
             (tmp_path / "sitecustomize.py").write_text(
                 "import json, os\n"
+                "from pathlib import Path\n"
                 "from urllib.request import Request\n"
                 "from etl_craft.agent import client\n"
                 "original = client.open_request\n"
@@ -778,6 +785,14 @@ def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypa
                 "        if data.get('operation') == 'START' and data.get('pid') != os.getpid():\n"
                 "            failed = True\n"
                 f"            request = Request('http://127.0.0.1:{port}', method='POST')\n"
+                "            try:\n"
+                "                return original(request, 9)\n"
+                "            except TimeoutError:\n"
+                "                flags = os.WEXITED | os.WNOHANG | os.WNOWAIT\n"
+                "                child = os.waitid(os.P_PID, data['pid'], flags)\n"
+                f"                Path({str(tmp_path / 'child-exit')!r}).write_text(\n"
+                "                    str(None if child is None else child.si_status))\n"
+                "                raise\n"
                 "    return original(request, timeout)\n"
                 "client.open_request = open_request\n"
             )
@@ -790,6 +805,10 @@ def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypa
                 p.wait_for(
                     "SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=45
                 )
+                assert agent.process.poll() is None
+                from etl_craft.core.errors import ExitCode
+
+                assert (tmp_path / "child-exit").read_text() == str(int(ExitCode.TRANSIENT))
                 with p.engine.connect() as conn:
                     rows = conn.execute(
                         text(
@@ -798,11 +817,27 @@ def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypa
                             "FROM AUD_TASK_ATTEMPTS ORDER BY ATTEMPT_NUMBER"
                         )
                     ).all()
+                    logs = conn.execute(
+                        text(
+                            "SELECT a.ATTEMPT_NUMBER AS number, c.CONTENT AS content "
+                            "FROM AUD_ATTEMPT_LOG_CHUNKS c JOIN AUD_TASK_ATTEMPTS a "
+                            "ON a.ATTEMPT_ID = c.ATTEMPT_ID ORDER BY c.SEQUENCE_NUMBER"
+                        )
+                    ).all()
                 failed, retried = rows
                 assert failed.status == "FAILED"
                 assert failed.retryable and failed.failure_class == "TRANSIENT"
-                assert "START report failed" in failed.message and "URLError" in failed.message
+                assert "START report failed" in failed.message and "TimeoutError" in failed.message
                 assert retried.status == "SUCCESS"
+                first_log = "".join(row.content for row in logs if row.number == 1)
+                assert "START was not acknowledged within 6s" in first_log
+                assert "project copy ran" not in first_log
+                assert (
+                    "".join(row.content for row in logs if row.number == 2).count(
+                        "project copy ran"
+                    )
+                    == 1
+                )
             finally:
                 agent.close()
     finally:

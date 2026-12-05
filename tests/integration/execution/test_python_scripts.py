@@ -18,6 +18,7 @@ from etl_craft.config import load_config, profile_needs_secret
 from etl_craft.core.actor import current_actor
 from etl_craft.core.enums import RunStatus
 from etl_craft.core.errors import HandlerError, MetadataError
+from etl_craft.core.redaction import mask_log
 from etl_craft.engine import runlog, transitions
 from etl_craft.engine.repository.offsets import fetch_task_offset
 from etl_craft.engine.repository.pipelines import selected_project
@@ -137,7 +138,7 @@ def test_a_script_runs_in_the_task_process_and_resumes_from_its_offset(project):
     log = next(config.log_dir.glob("project-1/P/run-*/load.attempt-1.log")).read_text("utf-8")
     assert "reading eu after 0" in log
     assert "INFO my_ingestion [task_run_id=" in log and "the source has 2 new rows" in log
-    assert "WARNING etl_craft_script.load [" in log
+    assert mask_log("WARNING etl_craft_script.load [") in log
     assert (
         "running python_scripts/load.py from offset none (first run) with input params "
         "count, region" in log
@@ -936,12 +937,17 @@ def test_local_children_never_receive_deployment_credentials(project, monkeypatc
 def test_removed_script_secrets_parameter_refuses_validate_and_deploy(project):
     from etl_craft.core.actor import SYSTEM_ACTOR
     from etl_craft.core.enums import ActionName, ApiRole
+    from etl_craft.engine.project_files import collect
     from etl_craft.services.operations import OperationContext
     from etl_craft.services.operations.actions import invoke
     from etl_craft.services.operations.deploy import DeployInput
     from etl_craft.services.validate import validate
 
     engine, config, _, task_id = project
+    raw = yaml.safe_load(config.config_path.read_text())
+    raw["Artifacts"] = {"Store": (config.project_dir / "artifacts").as_uri()}
+    config.config_path.write_text(yaml.safe_dump(raw, sort_keys=False))
+    config = load_config(config.config_path)
     with engine.begin() as conn:
         conn.execute(
             text(
@@ -956,7 +962,7 @@ def test_removed_script_secrets_parameter_refuses_validate_and_deploy(project):
     assert any(row.where == "P.load" and expected in row.message for row in report.findings)
 
     ctx = OperationContext(engine, config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
-    deployment = invoke(ctx, ActionName.DEPLOY, DeployInput())
+    deployment = invoke(ctx, ActionName.DEPLOY, DeployInput(files=collect(config.project_dir)))
     assert deployment.failed
     assert any(expected in row.message for result in deployment.reparses for row in result.findings)
 

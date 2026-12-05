@@ -64,3 +64,34 @@ def test_failed_start_report_stops_child_and_preserves_ending_evidence(
     assert ending.queries_ended
     assert "START" in ending.error_message
     temporary.cleanup()
+
+
+def test_child_exits_without_start_receipt_while_supervisor_lives(tmp_path):
+    import json
+    import subprocess
+
+    from etl_craft.core.errors import ExitCode
+
+    code = """
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+from etl_craft.agent import child
+from etl_craft.core.enums import Handler
+from etl_craft.core.errors import TransientError
+
+child.START_RECEIPT_SECONDS = 0.2
+folder = Path(sys.argv[1])
+try:
+    child._start_receipt(folder, Handler.PYTHON, SimpleNamespace(attempt_id=42))
+except TransientError as error:
+    raise SystemExit(error.exit_code) from None
+(folder / "task-ran").touch()
+"""
+    outcome = subprocess.run([sys.executable, "-c", code, str(tmp_path)], timeout=5, check=False)
+    assert outcome.returncode == ExitCode.TRANSIENT
+    result = json.loads((tmp_path / "result").read_text())
+    assert result["status"] == AttemptStatus.FAILED
+    assert result["failure"]["kind"] == FailureClass.TRANSIENT
+    assert "START was not acknowledged within 0.2s" in result["error_message"]
+    assert not (tmp_path / "task-ran").exists()

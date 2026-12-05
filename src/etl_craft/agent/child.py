@@ -11,6 +11,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from types import FrameType, TracebackType
+from typing import NoReturn
 
 from etl_craft import __version__
 from etl_craft.agent.client import AgentClient
@@ -20,9 +21,10 @@ from etl_craft.config.loader_helpers import selected_agent_profiles
 from etl_craft.core import log
 from etl_craft.core.alerts import HTTP_TIMEOUT, RETRY_DELAYS
 from etl_craft.core.counts import Counts
-from etl_craft.core.enums import ActionName, AgentReport, AttemptStatus, Handler
+from etl_craft.core.enums import ActionName, AgentReport, AttemptStatus, FailureClass, Handler
 from etl_craft.core.error_anchors import capture_errors, recorded_errors
-from etl_craft.core.errors import ConfigurationError, EtlCraftError, ExitCode
+from etl_craft.core.errors import ConfigurationError, EtlCraftError, ExitCode, TransientError
+from etl_craft.core.failures import Failure
 from etl_craft.core.text import mask_arguments
 from etl_craft.core.time import as_utc
 from etl_craft.engine.resource_locks import holder_tag
@@ -38,6 +40,7 @@ from etl_craft.warehouse.fencing import cancellation_scope, confirm_stopped, sto
 
 # Named explicitly: this module runs as ``python -m``, where ``__name__`` is ``"__main__"``.
 logger = logging.getLogger("etl_craft.agent.child")
+START_RECEIPT_SECONDS = 6
 
 
 def _interrupt(signum: int, frame: FrameType | None) -> None:
@@ -95,9 +98,38 @@ def _start_receipt(folder: Path, handler: str, store: RemoteTaskStore) -> object
         )
     waiting = threading.Event()
     receipt = folder / "started"
-    while not receipt.is_file():
-        waiting.wait(0.05)
-    return json.loads(receipt.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + START_RECEIPT_SECONDS
+    while (remaining := deadline - time.monotonic()) > 0:
+        if receipt.is_file():
+            return json.loads(receipt.read_text(encoding="utf-8"))
+        waiting.wait(min(0.05, remaining))
+    _start_timeout(folder, store.attempt_id)
+
+
+def _write_result(folder: Path, result: AgentTask) -> None:
+    payload = encode(result)
+    assert isinstance(payload, dict)
+    (folder / "result").write_text(json.dumps(mask_arguments(payload)), encoding="utf-8")
+
+
+def _start_timeout(folder: Path, attempt_id: int) -> NoReturn:
+    error = TransientError(
+        f"attempt {attempt_id}: supervisor START was not acknowledged within "
+        f"{START_RECEIPT_SECONDS:g}s; restore the agent API and retry the attempt"
+    )
+    _write_result(
+        folder,
+        AgentTask(
+            version=__version__,
+            attempt_id=attempt_id,
+            operation=AgentReport.END,
+            status=AttemptStatus.FAILED,
+            error_message=str(error),
+            failure=Failure(FailureClass.TRANSIENT, type(error).__name__),
+            exit_code=error.exit_code,
+        ),
+    )
+    raise error
 
 
 def _run() -> int:
@@ -165,9 +197,7 @@ def _run() -> int:
         )
         raise
     finally:
-        payload = encode(result)
-        assert isinstance(payload, dict)
-        (folder / "result").write_text(json.dumps(mask_arguments(payload)), encoding="utf-8")
+        _write_result(folder, result)
     return int(result.exit_code or 0)
 
 
