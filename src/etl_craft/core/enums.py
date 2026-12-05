@@ -494,8 +494,8 @@ WITHOUT_SELECT = frozenset({SqlAction.DROP_TABLE, SqlAction.SETUP_TABLE})
 """Actions that take no SELECT: a drop, and a setup built from the table contract."""
 
 
-class DeploymentProfile(StrEnum):
-    """The deployment shape a team declares in ``Deployment.Profile``; never inferred."""
+class DeploymentTopology(StrEnum):
+    """The deployment shape a team declares in ``Deployment.Topology``; never inferred."""
 
     LAPTOP = "LAPTOP"
     CONTROLLER = "CONTROLLER"

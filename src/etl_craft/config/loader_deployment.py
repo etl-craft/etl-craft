@@ -1,59 +1,69 @@
-"""The declared deployment shape: ``Deployment.Profile``."""
+"""The declared deployment shape: ``Deployment.Topology``."""
 
 from __future__ import annotations
 
 import ipaddress
-from pathlib import Path
 
 from etl_craft.config.auth import EngineSpec
-from etl_craft.config.loader_helpers import mapping, reject_unknown
+from etl_craft.config.loader_helpers import (
+    mapping,
+    profile_blocks,
+    profiled_settings,
+    reject_unknown,
+)
 from etl_craft.config.model import parse_api_address
 from etl_craft.config.resolve import Resolver
-from etl_craft.core.enums import DeploymentProfile, enum_value
+from etl_craft.core.enums import DeploymentTopology, enum_value
 from etl_craft.core.errors import ConfigurationError
 
-DEPLOYMENT_KEYS = frozenset({"Profile"})
+DEPLOYMENT_KEYS = frozenset({"Topology"})
 
 
 def parse_deployment(
     raw: dict[str, object],
-    path: Path,
+    global_profile: str | None,
     resolver: Resolver,
     *,
     engine: EngineSpec,
     api_address: str,
-) -> DeploymentProfile | None:
-    """Read the optional profile; ``None`` keeps sizes from the Orchestration settings.
-
-    The section has no profile blocks: its ``Profile`` names the deployment profile, and a
-    value that differs per environment comes from a variable.
-    """
+) -> DeploymentTopology | None:
+    """Read the topology selected for this environment."""
+    path = resolver.path
     section = mapping(raw, "Deployment", path, required=False)
-    reject_unknown(section, DEPLOYMENT_KEYS, "Deployment", path)
-    written = resolver.text(section.get("Profile"), "Deployment.Profile")
+    old = resolver.resolve(section.get("Profile"), "Deployment.Profile")
+    if "Profile" in section:
+        if isinstance(old, str) and old in DeploymentTopology.__members__:
+            raise ConfigurationError(
+                f"{path}: Deployment.Profile={old!r}; use Deployment.Topology: {old}"
+            )
+        if not profile_blocks(section):
+            raise ConfigurationError(f"{path}: Deployment: unknown key Profile; expected Topology")
+    settings = profiled_settings("Deployment", raw, global_profile, resolver)
+    reject_unknown(settings.settings, DEPLOYMENT_KEYS, "Deployment", path)
+    written = settings.text("Topology")
     if written is None:
         return None
     profile = enum_value(
-        DeploymentProfile,
+        DeploymentTopology,
         written,
         ConfigurationError(
-            f"{path}: Deployment.Profile={written!r}; expected one of "
-            f"{', '.join(DeploymentProfile)}{resolver.hint('Deployment.Profile')}"
+            f"{path}: Deployment.Topology={written!r}; expected one of "
+            f"{', '.join(DeploymentTopology)}{resolver.hint('Deployment.Topology')}"
         ),
     )
-    if profile == DeploymentProfile.CONTROLLER_AGENTS and not engine.shared_by_hosts:
+    if profile == DeploymentTopology.CONTROLLER_AGENTS and not engine.shared_by_hosts:
         raise ConfigurationError(
-            f"{path}: Deployment.Profile is CONTROLLER_AGENTS, but the Engine DB is "
+            f"{path}: Deployment.Topology is CONTROLLER_AGENTS, but the Engine DB is "
             f"{engine.display_name}; "
             "agents share one PostgreSQL Engine DB. Use a PostgreSQL Engine profile, or choose "
             "LAPTOP or CONTROLLER"
         )
     host, _ = parse_api_address(api_address)
-    if profile == DeploymentProfile.LAPTOP and not _loopback(host):
+    if profile == DeploymentTopology.LAPTOP and not _loopback(host):
         raise ConfigurationError(
-            f"{path}: Deployment.Profile is LAPTOP, but Orchestration.Api_address={api_address!r} "
+            f"{path}: Deployment.Topology is LAPTOP, but Orchestration.Api_address={api_address!r} "
             "listens beyond this machine; a laptop controller binds to loopback. Use 127.0.0.1, "
-            "or choose the CONTROLLER profile"
+            "or choose the CONTROLLER topology"
         )
     return profile
 

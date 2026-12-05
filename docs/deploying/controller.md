@@ -39,7 +39,7 @@ the pipeline gates when there is no active sibling. Gate checks never sleep or e
 agent pool. Ready tasks are dispatched after each completion.
 Another scheduler can [submit a run over HTTP](http-api.md#starting-runs-from-another-scheduler).
 
-With a [deployment profile](sizing.md), the controller sizes its pool, threads and Engine DB pool
+With a [deployment topology](sizing.md), the controller sizes its pool, threads and Engine DB pool
 from the measured allocation. `CFG_PIPELINES.MAX_PARALLEL_TASKS` bounds each pipeline across
 its runs. The shared local pool keeps its measured machine-wide process cap;
 `Local_python_slots` sets the Python count within CPU, total and base-memory bounds;
@@ -239,6 +239,6 @@ policy for the configured shutdown grace and the task supervisor's final process
 Stop the old scheduling process before upgrading. Run `etl-craft migrate` to preserve its
 process history under `AUD_CONTROLLERS`, keyed by `CONTROLLER_ID`. Update process-manager
 commands to `etl-craft controller`; there is no alias for the previous command. Choose
-`laptop`, `controller` or `controller-agents` in `Deployment.Profile` and update any older
+`laptop`, `controller` or `controller-agents` in `Deployment.Topology` and update any older
 profile values. Agents execute tasks; the controller schedules and supervises them. Cluster
 agents are introduced separately from this naming change.

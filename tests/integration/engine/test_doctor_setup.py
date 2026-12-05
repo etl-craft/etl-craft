@@ -502,6 +502,27 @@ def test_doctor_reports_unset_reject_lifetimes_and_refuses_unsupported_maintenan
     )
 
 
+@pytest.mark.engine_sqlite
+def test_setup_and_doctor_json_report_deployment_topology(tmp_path, monkeypatch, capsys):
+    import io
+    import json
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("ETL_CRAFT_TOKEN", raising=False)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("synthetic-password-for-test\n"))
+    (tmp_path / "craft-connector.yml").write_text(
+        "Secrets:\n  Source_type: ENVIRONMENT\n"
+        "Deployment:\n  Topology: LAPTOP\n"
+        "Engine:\n  dev:\n    Jdbc_url: jdbc:sqlite:engine.db\n    Schema: main\n"
+    )
+    result = main(["setup", "--admin-name", "test-admin", "--password-stdin", "--format", "json"])
+    assert result == ExitCode.SUCCESS
+    assert json.loads(capsys.readouterr().out)["topology"] == "LAPTOP"
+    main(["doctor", "--format", "json"])
+    assert json.loads(capsys.readouterr().out)["topology"] == "LAPTOP"
+
+
 def test_doctor_probes_the_configured_log_store_before_any_attempt(config, tmp_path):
     from etl_craft.config.object_models import Logs
 

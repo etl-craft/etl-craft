@@ -179,7 +179,7 @@ Agents write to a temporary local file and send ordered UTF-8 chunks through the
 API. After committing the task outcome, the API publishes the complete acknowledged chunks to
 `Logs.Store` and records the location in `AUD_TASK_ATTEMPTS.LOG_PATH`. No agent opens a port or
 needs log-store credentials. The default store is `file://<Log_dir>/agents`; clustered API and
-controller copies must share that directory, or configure a shared S3 store with `Logs.Profile`.
+controller copies must share that directory, or configure a shared S3 store with `Logs.Object_store`.
 Keys use immutable identities:
 `engine-<Engine DB identity>/project-<id>/run-<id>/task-run-<id>/attempt-<id>.log`.
 The existing Engine DB identity separates deployments sharing one store prefix.

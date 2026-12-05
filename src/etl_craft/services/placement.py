@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy.engine import Connection
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.core.enums import DeploymentProfile
+from etl_craft.core.enums import DeploymentTopology
 from etl_craft.core.placement import ResourceRequest
 from etl_craft.engine.placement import check_pool
 from etl_craft.engine.queries import statement
@@ -45,7 +45,7 @@ def placement(conn: Connection, config: ConnectorConfig) -> Placement:
     }
     agents: dict[str, dict[int, ResourceRequest]] = {}
     local = None
-    if config.deployment == DeploymentProfile.CONTROLLER_AGENTS:
+    if config.deployment == DeploymentTopology.CONTROLLER_AGENTS:
         for row in conn.execute(statement(conn, "placement_agents")):
             agents.setdefault(row.pool, {})[int(row.agent_id)] = ResourceRequest(
                 row.cpu_capacity, row.memory_capacity_mb

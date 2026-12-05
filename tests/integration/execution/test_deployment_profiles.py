@@ -1,4 +1,4 @@
-"""Deployment profiles at role startup on both Engine DBs: refusals, pools and the budget."""
+"""Deployment topologys at role startup on both Engine DBs: refusals, pools and the budget."""
 
 from dataclasses import replace
 
@@ -8,7 +8,7 @@ from sqlalchemy import text
 from etl_craft.cli import main
 from etl_craft.config import load_config
 from etl_craft.config.sizing import start_role
-from etl_craft.core.enums import ApiRole, DeploymentProfile
+from etl_craft.core.enums import ApiRole, DeploymentTopology
 from etl_craft.core.errors import ConfigurationError
 from etl_craft.core.resources import GIB, Host
 from etl_craft.engine.connection import engine_db
@@ -40,7 +40,7 @@ def test_the_cluster_profile_refuses_sqlite_and_init_only_starts_nothing(ctx, ca
             {
                 "Secrets": raw["Secrets"],
                 "Orchestration": raw["Orchestration"],
-                "Deployment": {"Profile": "CONTROLLER_AGENTS"},
+                "Deployment": {"Topology": "CONTROLLER_AGENTS"},
                 "Engine": raw["Engine"],
                 "Artifacts": raw["Artifacts"],
             },
@@ -75,7 +75,7 @@ def test_the_cluster_profile_refuses_sqlite_and_init_only_starts_nothing(ctx, ca
 
 def test_a_sized_role_builds_its_pool_and_a_server_without_slots_admits_nothing(ctx):
     config = start_role(
-        replace(ctx.config, deployment=DeploymentProfile.CONTROLLER), server=True, host=MACHINE
+        replace(ctx.config, deployment=DeploymentTopology.CONTROLLER), server=True, host=MACHINE
     )
     assert config.sizing is not None
     engine = engine_db(config)

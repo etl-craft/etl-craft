@@ -16,7 +16,7 @@ from etl_craft.core.enums import (
     ActionName,
     ApiRole,
     AttemptStatus,
-    DeploymentProfile,
+    DeploymentTopology,
 )
 from etl_craft.core.ownership import attempt_holder
 from etl_craft.core.text import sha256_hex
@@ -46,7 +46,7 @@ def agent_scene(engine_db, tmp_path, monkeypatch):
     config = replace(
         engine_db.config,
         config_path=tmp_path / "craft-connector.yml",
-        deployment=DeploymentProfile.CONTROLLER_AGENTS,
+        deployment=DeploymentTopology.CONTROLLER_AGENTS,
         privacy_hmac_secret="ETL_CRAFT_TEST_PRIVACY_SECRET",
         warehouse=warehouse,
         log_dir=tmp_path / "logs",
@@ -351,7 +351,7 @@ def test_duplicate_upload_after_an_api_copy_restarts_is_still_idempotent(agent_s
     assert post(agent_scene, "log", **chunk).status_code == 200
     ctx = OperationContext(
         db.engine,
-        replace(db.config, deployment=DeploymentProfile.CONTROLLER_AGENTS),
+        replace(db.config, deployment=DeploymentTopology.CONTROLLER_AGENTS),
         SYSTEM_ACTOR,
         role=ApiRole.ADMIN,
     )
@@ -399,7 +399,7 @@ def second_agent(scene, *, measured=None, pool="default"):
     db, client, _, _, _, _ = scene
     ctx = OperationContext(
         db.engine,
-        replace(db.config, deployment=DeploymentProfile.CONTROLLER_AGENTS),
+        replace(db.config, deployment=DeploymentTopology.CONTROLLER_AGENTS),
         SYSTEM_ACTOR,
         role=ApiRole.ADMIN,
     )

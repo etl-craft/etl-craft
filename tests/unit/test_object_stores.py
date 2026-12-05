@@ -14,7 +14,7 @@ RAW = {
     "Secrets": {"Source_type": "ENVIRONMENT"},
     "Engine": {"dev": {"Jdbc_url": "jdbc:sqlite:engine.db", "Schema": "main"}},
     "Object_stores": {"artifacts": {"Auth_mode": "DEFAULT", "Url_style": "PATH"}},
-    "Artifacts": {"Store": "s3://bundles/project", "Profile": "artifacts"},
+    "Artifacts": {"Store": "s3://bundles/project", "Object_store": "artifacts"},
 }
 
 
@@ -60,7 +60,6 @@ def test_invalid_profiles_fail_without_echoing_secrets(tmp_path, field, value):
     "store,profile",
     [
         ("https://bucket/a", "artifacts"),
-        ("s3://bucket/a", "missing"),
         ("file://server/a", None),
         ("file:///a", "artifacts"),
         ("s3://key:secret@bucket/a", "artifacts"),
@@ -68,7 +67,7 @@ def test_invalid_profiles_fail_without_echoing_secrets(tmp_path, field, value):
 )
 def test_bad_store_locations_name_the_remedy(tmp_path, store, profile):
     raw = deepcopy(RAW)
-    raw["Artifacts"] = {"Store": store, "Profile": profile}
+    raw["Artifacts"] = {"Store": store, "Object_store": profile}
     with pytest.raises(ConfigurationError, match="correct the location/profile"):
         parse_config(raw, tmp_path / "craft-connector.yml")
 
@@ -133,7 +132,7 @@ def test_an_agent_can_load_profiles_without_artifact_credentials(tmp_path, monke
 @pytest.mark.parametrize("budget", [0, 11, 8192])
 def test_log_settings_use_explicit_profiles_and_byte_budgets(tmp_path, budget):
     raw = deepcopy(RAW)
-    raw["Logs"] = {"Store": "s3://logs/attempts", "Profile": "artifacts", "Tail_bytes": budget}
+    raw["Logs"] = {"Store": "s3://logs/attempts", "Object_store": "artifacts", "Tail_bytes": budget}
     config = parse_config(raw, tmp_path / "craft-connector.yml")
     assert config.logs.store == "s3://logs/attempts"
     assert config.logs.profile == "artifacts"
@@ -145,9 +144,9 @@ def test_log_settings_use_explicit_profiles_and_byte_budgets(tmp_path, budget):
 @pytest.mark.parametrize(
     "values",
     [
-        {"Store": "s3://logs/attempts", "Profile": "missing"},
-        {"Store": "file:///logs", "Profile": "artifacts"},
-        {"Profile": "artifacts"},
+        {"Store": "s3://logs/attempts", "Object_store": "missing"},
+        {"Store": "file:///logs", "Object_store": "artifacts"},
+        {"Object_store": "artifacts"},
         {"Tail_bytes": -1},
         {"Tail_bytes": True},
         {"Tail_bytes": 1.5},
@@ -204,7 +203,7 @@ def test_store_selects_environment_block(tmp_path, section):
         **RAW,
         section: {
             "dev": {"Store": "file:///dev"},
-            "prod": {"Store": "s3://shared/prod", "Profile": "artifacts"},
+            "prod": {"Store": "s3://shared/prod", "Object_store": "artifacts"},
         },
     }
     raw["Secrets"] = {"Source_type": "ENVIRONMENT", "Profile": "prod"}
@@ -218,3 +217,42 @@ def test_store_selects_environment_block(tmp_path, section):
     del raw[section]["prod"]
     with pytest.raises(ConfigurationError, match=rf"{section} has no profile 'prod'.*'dev'"):
         parse_config(raw, path)
+
+
+@pytest.mark.parametrize("section", ["Artifacts", "Logs", "Uploads.Archive_to"])
+def test_store_selector_requires_object_store_and_refuses_unknown_names(tmp_path, section):
+    raw = deepcopy(RAW)
+    location = {"Store": "s3://bucket/path"}
+    if section == "Uploads.Archive_to":
+        raw["Uploads"] = {"Archive_to": location}
+    else:
+        raw[section] = location
+    path = tmp_path / "craft-connector.yml"
+    with pytest.raises(
+        ConfigurationError, match=rf"{section}: missing Object_store.*Profile now selects"
+    ):
+        parse_config(raw, path)
+    location["Object_store"] = "unknown"
+    with pytest.raises(ConfigurationError, match=rf"{section}.*unknown.*entries.*artifacts"):
+        parse_config(raw, path)
+    location["Profile"] = "artifacts"
+    with pytest.raises(
+        ConfigurationError, match=r"no profile 'artifacts'.*use Object_store: artifacts"
+    ):
+        parse_config(raw, path)
+
+
+def test_artifacts_profile_overrides_environment_even_when_a_store_has_the_same_name(tmp_path):
+    raw = deepcopy(RAW)
+    raw["Secrets"]["Profile"] = "dev"
+    raw["Object_stores"]["uat"] = {"Auth_mode": "DEFAULT"}
+    raw["Artifacts"] = {
+        "Profile": "uat",
+        "dev": {"Store": "file:///dev"},
+        "uat": {"Store": "s3://bucket/uat", "Object_store": "artifacts"},
+    }
+    raw["Logs"] = {"dev": {"Store": "file:///dev/logs"}, "uat": {"Store": "file:///uat/logs"}}
+    config = parse_config(raw, tmp_path / "craft-connector.yml")
+    assert config.artifacts.store == "s3://bucket/uat"
+    assert config.artifacts.profile == "artifacts"
+    assert config.logs.store == "file:///dev/logs"

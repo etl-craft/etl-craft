@@ -6,7 +6,7 @@ import logging
 from dataclasses import replace
 
 from etl_craft.config.model import ConnectorConfig
-from etl_craft.core.enums import DeploymentProfile
+from etl_craft.core.enums import DeploymentTopology
 from etl_craft.core.errors import ConfigurationError
 from etl_craft.core.resources import (
     CONTROLLER_MEMORY,
@@ -55,12 +55,12 @@ def start_role(
         return config
     sizing = size(allocation, config.deployment, ceilings(config))
     sizing = replace(sizing, engine_pool=engine_pool(config))
-    if server or config.deployment != DeploymentProfile.CONTROLLER_AGENTS:
+    if server or config.deployment != DeploymentTopology.CONTROLLER_AGENTS:
         _refuse_unaffordable(allocation, sizing, server=server)
     logger.info(
         "%s sizing: %d task slots (%s), %d python (%s), %d warehouse, %d server threads, "
         "Engine DB pool %d%s",
-        sizing.profile,
+        sizing.topology,
         sizing.task_slots.value,
         sizing.task_slots.reason,
         sizing.python_slots.value,
@@ -98,7 +98,7 @@ def _refuse_unaffordable(allocation: Allocation, sizing: Sizing, *, server: bool
         return
     raise ConfigurationError(
         f"this allocation has {describe(allocation.cpus, 'CPUs')} and "
-        f"{describe(allocation.memory, 'bytes')}; after the {sizing.profile} reserve and the "
+        f"{describe(allocation.memory, 'bytes')}; after the {sizing.topology} reserve and the "
         f"etl-craft process no task slot fits ({sizing.task_slots.reason}; one task needs about "
         f"{cpu_cost:g} CPU and {memory_cost // MIB} MB). Raise the allocation, or choose the "
         "controller profile on a dedicated host"

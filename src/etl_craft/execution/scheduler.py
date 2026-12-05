@@ -17,7 +17,7 @@ from etl_craft.config import ConnectorConfig
 from etl_craft.core.enums import (
     SETTLED_STATUSES,
     ControlAction,
-    DeploymentProfile,
+    DeploymentTopology,
     Handler,
     RunStatus,
 )
@@ -91,7 +91,7 @@ class Scheduler:
         self.handlers: dict[int, str] = {}
         self.jobs: dict[int, ExecutionHandle] = (
             restore(engine, pipeline_run_id)
-            if config.deployment == DeploymentProfile.CONTROLLER_AGENTS
+            if config.deployment == DeploymentTopology.CONTROLLER_AGENTS
             else {}
         )
         self.event_stops: dict[int, threading.Event] = {}
@@ -530,7 +530,7 @@ class Scheduler:
 
     def close(self, *, interrupted: bool = False) -> None:
         """Stop the run's task processes on interruption, then wait for every attempt to end."""
-        if interrupted and self.config.deployment == DeploymentProfile.CONTROLLER_AGENTS:
+        if interrupted and self.config.deployment == DeploymentTopology.CONTROLLER_AGENTS:
             self.jobs.clear()
             interrupted = False
         if interrupted:

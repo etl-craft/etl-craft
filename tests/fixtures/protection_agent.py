@@ -10,7 +10,7 @@ from etl_craft import __version__
 from etl_craft.agent.task_store import RemoteTaskStore
 from etl_craft.api.app import create_app
 from etl_craft.core.actor import SYSTEM_ACTOR
-from etl_craft.core.enums import ActionName, ApiRole, AttemptStatus, DeploymentProfile, RunStatus
+from etl_craft.core.enums import ActionName, ApiRole, AttemptStatus, DeploymentTopology, RunStatus
 from etl_craft.engine import transitions
 from etl_craft.engine.migrations import mark_packaged_migrations_applied
 from etl_craft.engine.repository.tasks import resolve_task_id
@@ -26,7 +26,7 @@ from fixtures.agents import resources
 @contextmanager
 def recovery_agent(w, task_code="load"):
     """Return an actual remote store whose requests cross the authenticated HTTP boundary."""
-    config = replace(w.config, deployment=DeploymentProfile.CONTROLLER_AGENTS)
+    config = replace(w.config, deployment=DeploymentTopology.CONTROLLER_AGENTS)
     ctx = OperationContext(w.engine_db, config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
     with w.engine_db.begin() as conn:
         mark_packaged_migrations_applied(conn)

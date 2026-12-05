@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 from sqlalchemy.engine import Engine
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.core.enums import YesNo
+from etl_craft.core.enums import DeploymentTopology, YesNo
 from etl_craft.core.errors import ProjectNotSelectedError, UsageError
 from etl_craft.engine.connection import engine_db
 from etl_craft.engine.migrations import PROJECT, apply_pending_migrations, migration_streams
@@ -35,9 +36,11 @@ logger = logging.getLogger(__name__)
 class SetupResult:
     """What setup checked, and what it did once the checks passed."""
 
+    SCHEMA: ClassVar[str] = "etl-craft/setup/1"
     checks: list[Check]
     created_tables: bool = False
     applied_migrations: list[str] = field(default_factory=list)
+    topology: DeploymentTopology | None = None
 
     @property
     def failed(self) -> bool:
@@ -60,7 +63,7 @@ def require_setup_project(engine: Engine, config: ConnectorConfig) -> None:
 def setup(config: ConnectorConfig) -> SetupResult:
     """Check the configuration; when nothing fails, create and migrate the Engine DB."""
     checks = run_checks(config, engine_state=False)
-    result = SetupResult(checks)
+    result = SetupResult(checks, topology=config.deployment)
     if result.failed:
         logger.info("setup changed nothing: a check failed")
         return result
@@ -114,4 +117,6 @@ def setup(config: ConnectorConfig) -> SetupResult:
         )
     finally:
         engine.dispose()
-    return SetupResult(checks, created_tables=created, applied_migrations=applied)
+    return SetupResult(
+        checks, created_tables=created, applied_migrations=applied, topology=config.deployment
+    )

@@ -1,6 +1,6 @@
 # Agents and the PostgreSQL queue
 
-Set `Deployment.Profile: CONTROLLER_AGENTS` explicitly on the controller and API copies.
+Set `Deployment.Topology: CONTROLLER_AGENTS` explicitly on the controller and API copies.
 PostgreSQL alone does not select cluster execution. `LAPTOP`, `CONTROLLER` and an unset profile
 keep local execution, including with a PostgreSQL Engine DB. Cluster mode refuses SQLite.
 
@@ -135,7 +135,7 @@ Engine DB while the attempt runs, so any API copy can serve the live log after a
 restarts. Identical retries are acknowledged once; changed or out-of-order chunks fail by
 attempt and sequence. Every upload is fenced by live attempt ownership. After the outcome
 commits, the API publishes these chunks as a file to `Logs.Store` and acknowledges its location
-in `LOG_PATH`. Configure `Logs.Profile` explicitly for an S3 store. File stores must be shared
+in `LOG_PATH`. Configure `Logs.Object_store` explicitly for an S3 store. File stores must be shared
 by API/controller copies; agents use only HTTP and need no store credentials.
 
 A `RUN_PIPELINE` handoff has no task-script output: its empty log source commits atomically

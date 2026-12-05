@@ -46,9 +46,9 @@ def cluster_problem(config: ConnectorConfig) -> str | None:
     if dialect.session_fencing:
         return None
     return (
-        f"Deployment.Profile is CONTROLLER_AGENTS, but a {dialect.spec.display_name} warehouse "
+        f"Deployment.Topology is CONTROLLER_AGENTS, but a {dialect.spec.display_name} warehouse "
         "cannot stop an expired holder's statements, so a lock could pass while its query "
-        "still writes; use local execution (Deployment.Profile LAPTOP or CONTROLLER)"
+        "still writes; use local execution (Deployment.Topology LAPTOP or CONTROLLER)"
     )
 
 

@@ -7,7 +7,7 @@ from sqlalchemy.engine import Connection, Engine
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.sizing import ceilings
-from etl_craft.core.enums import DeploymentProfile, Handler
+from etl_craft.core.enums import DeploymentTopology, Handler
 from etl_craft.core.errors import MetadataError
 from etl_craft.core.placement import ResourceRequest
 from etl_craft.core.resources import CONTROLLER_CPUS, CONTROLLER_MEMORY, MIB, Sizing, discover, size
@@ -42,7 +42,7 @@ class LocalCapacity:
 def local_capacity(config: ConnectorConfig) -> LocalCapacity:
     """Keep a machine-wide measured cap even when each pipeline has its own limit."""
     allocation = discover()
-    sizing = size(allocation, config.deployment or DeploymentProfile.CONTROLLER, ceilings(config))
+    sizing = size(allocation, config.deployment or DeploymentTopology.CONTROLLER, ceilings(config))
     cpu = max(0, (allocation.cpus.value or 0) - (sizing.reserve_cpus or 0) - CONTROLLER_CPUS)
     memory = max(
         0, (allocation.memory.value or 0) - (sizing.reserve_memory or 0) - CONTROLLER_MEMORY
@@ -74,7 +74,7 @@ def check_admission(
     check_pool(detail.pool, detail.pool_active, task)
     request = resource_request(detail.handler, params, task)
     if (
-        config.deployment != DeploymentProfile.CONTROLLER_AGENTS
+        config.deployment != DeploymentTopology.CONTROLLER_AGENTS
         and detail.handler != Handler.EVENT_WAIT
     ):
         measured = local_capacity(config)
@@ -83,7 +83,7 @@ def check_admission(
         f"QUEUED in pool {detail.pool}: needs {request.memory_mb} MB and {request.cpu:g} CPU; "
         "waiting for an eligible agent and free slot. Add capacity or adjust task requests; "
         "no controller fallback"
-        if config.deployment == DeploymentProfile.CONTROLLER_AGENTS
+        if config.deployment == DeploymentTopology.CONTROLLER_AGENTS
         else None
     )
 

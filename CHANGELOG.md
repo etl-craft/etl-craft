@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- `Profile` selects connector environments. Use `Deployment.Topology` for deployment sizing
+  and `Object_store` in Artifacts, Logs and Uploads.Archive_to to name an S3 store.
+  The loader refuses old sizing values and S3 locations that omit `Object_store`, with the
+  replacement named in the message. Doctor and setup results expose `topology`.
+
 - Artifacts and Logs can select storage locations by connector profile. API-only agents can read
   the shared connector without Engine DB or host object-store credentials. Invalid explicit
   profile variables identify the variable, the problem and the defined profiles. The

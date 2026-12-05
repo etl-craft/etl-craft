@@ -161,13 +161,13 @@ Uploads:
   Archive_to: file:///srv/etl-archive/uploads
 ```
 
-For S3, `Archive_to` uses the same explicit Store/Profile shape as other object locations:
+For S3, `Archive_to` uses the same explicit Store/Object_store shape as other object locations:
 
 ```yaml
 Uploads:
   Archive_to:
     Store: s3://team-archive/uploads
-    Profile: archive
+    Object_store: archive
 ```
 
 `Object_stores.archive` must exist and name its credential environment variables. No profile

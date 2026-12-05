@@ -1,23 +1,22 @@
-# Deployment profiles and sizing
+# Deployment topologies and sizing
 
-etl-craft measures the CPU and memory its process may use. With a declared deployment profile,
+etl-craft measures the CPU and memory its process may use. With a declared deployment topology,
 `run`, `controller` and `ui` size task slots and HTTP server threads from that
-measurement; `Orchestration.Db_pool_size` sets their Engine DB pool ceiling. Without a profile,
+measurement; `Orchestration.Db_pool_size` sets their Engine DB pool ceiling. Without a topology,
 sizes come from the `Orchestration` settings and the measurement is only logged and shown by
 `doctor`.
 
-## Choose a profile
+## Choose a topology
 
 ```yaml
 Deployment:
-  Profile: CONTROLLER        # LAPTOP | CONTROLLER | CONTROLLER_AGENTS
+  Topology: CONTROLLER        # LAPTOP | CONTROLLER | CONTROLLER_AGENTS
 ```
 
-The `Deployment` section goes after `Orchestration`. It has no profile blocks: `Profile` names
-the deployment shape. For a different shape per environment, write a variable name and set it
-in each environment.
+The `Deployment` section goes after `Orchestration`. `Topology` names the deployment shape. Write environment blocks to set different
+topologies and use `Profile` to select a block explicitly.
 
-| Profile | For | Reserve for the rest of the host | Task slots | Server threads |
+| Topology | For | Reserve for the rest of the host | Task slots | Server threads |
 |---|---|---|---|---|
 | `LAPTOP` | a machine a person also uses | half the CPUs (at least 1) and half the memory (at least 2 GB) | from what is left | 4 per CPU, at most 4 |
 | `CONTROLLER` | a dedicated host running every role | a tenth of the CPUs (at least 0.5) and of the memory (at least 1 GB) | from what is left | 4 per CPU, at most 40 |
@@ -27,8 +26,8 @@ in each environment.
 requires a PostgreSQL Engine DB. The controller queues work for [API-only agents](agents.md);
 with no eligible agent it leaves attempts queued and never executes them locally.
 
-etl-craft never picks a profile for you and never writes `craft-connector.yml`. `doctor`
-recommends `LAPTOP` when no profile is set, because it cannot tell whether the host is shared;
+etl-craft never picks a topology for you and never writes `craft-connector.yml`. `doctor`
+recommends `LAPTOP` when no topology is set, because it cannot tell whether the host is shared;
 choose `CONTROLLER` for a dedicated host.
 
 ## How sizes are derived
@@ -37,7 +36,7 @@ choose `CONTROLLER` for a dedicated host.
    process's cgroup and every ancestor cgroup (v2, else v1), and the host CPU count. Memory is
    the smallest cgroup memory limit, else the host total. Each value is reported with the file
    or call it came from.
-2. **Reserve.** The profile's reserve is set aside, and the etl-craft process itself (the
+2. **Reserve.** The topology's reserve is set aside, and the etl-craft process itself (the
    controller and the HTTP server, counted once) takes 0.5 CPU and 256 MB.
 3. **Divide.** What is left becomes task slots at these estimates per task process:
 
@@ -55,7 +54,7 @@ choose `CONTROLLER` for a dedicated host.
    `Local_warehouse_slots` remains a ceiling. `CFG_PIPELINES.MAX_PARALLEL_TASKS`
    separately caps each pipeline.
 5. **Pool.** `Orchestration.Db_pool_size` defaults to 10 connections per process, with no
-   overflow. Profile sizing does not independently enlarge that declared ceiling.
+   overflow. Topology sizing does not independently enlarge that declared ceiling.
 
 `doctor` shows each step's result and the constraint that bound it, for example
 `26 (CPU: 6.7 free at 0.25 each)`.
@@ -116,7 +115,7 @@ holding a long-lived process reservation.
 ## Small Python agent containers
 
 Agents always use dedicated-agent sizing under `CONTROLLER_AGENTS`, including when their
-bootstrap configuration has no deployment profile. They reserve 80 MB for the supervisor
+bootstrap configuration has no deployment topology. They reserve 80 MB for the supervisor
 plus the larger of 32 MB or 10% of the allocation; they never use LAPTOP's 2 GB reserve.
 An empty agent and task measured 79.84 MB RSS and 79.47 MB peak RSS respectively on Linux
 Python 3.11. The named base costs round each up to 80 MB; application imports and buffers

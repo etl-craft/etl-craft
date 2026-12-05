@@ -28,7 +28,7 @@ Object_stores:
     Secret_access_key: ARTIFACT_SECRET_KEY
 Artifacts:
   Store: s3://project-artifacts/production
-  Profile: artifacts
+  Object_store: artifacts
 ```
 
 The key fields contain Secrets-provider variable names, never values. Loading an unused

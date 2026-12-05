@@ -152,7 +152,7 @@ class AgentLoop:
             "dedicated agent %s (%s): memory %.0f MB; reserve and supervisor %.0f MB; "
             "Python slots %d (%s)",
             measured.host,
-            measured.sizing.profile,
+            measured.sizing.topology,
             (measured.allocation.memory.value or 0) / MIB,
             (measured.sizing.reserve_memory or 0) / MIB,
             measured.sizing.python_slots.value,

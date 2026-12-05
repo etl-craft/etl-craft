@@ -155,9 +155,10 @@ def test_every_action_documents_its_request_and_response():
                 assert (
                     f"[`{schema}`](json-documents.md#{pages.document_anchor(schema)})" in section
                 ), name
-    for name in (pages.ActionName.SETUP, pages.ActionName.INIT_DB):
-        section = actions.split(f"### `{name}` ", 1)[1].split("\n### ", 1)[0]
-        assert "**Response:** No JSON document (host-only)" in section, name
+    setup = actions.split("### `setup` ", 1)[1].split("\n### ", 1)[0]
+    assert "[`etl-craft/setup/1`](json-documents.md#setup-1)" in setup
+    init = actions.split("### `init-db` ", 1)[1].split("\n### ", 1)[0]
+    assert "**Response:** No JSON document (host-only)" in init
     for name, cls in pages.HOST_JSON.items():
         assert is_dataclass(cls) and isinstance(cls.SCHEMA, str), name
         assert f"\n`{cls.SCHEMA}`\n" in documents, name

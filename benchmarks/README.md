@@ -10,7 +10,7 @@ Record its version, commit, wheel hash, CPU/memory allocations, PostgreSQL confi
 network placement with the report. The 24-hour reference run waits until the S8 Support
 Insights demo completes without failures. A small workstation run does not satisfy that gate.
 
-Prepare a normal `craft-connector.yml` with `Deployment.Profile: CONTROLLER_AGENTS`, a disposable
+Prepare a normal `craft-connector.yml` with `Deployment.Topology: CONTROLLER_AGENTS`, a disposable
 PostgreSQL Engine DB, `Artifacts.Store`, `Orchestration.Api_address`, and the team's existing
 Warehouse and Secrets configuration. Use absolute paths for local stores. Back up and restore
 procedures are in [Operations](../docs/deploying/operations.md). Initialize with `etl-craft setup`,

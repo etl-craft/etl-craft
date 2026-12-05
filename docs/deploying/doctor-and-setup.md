@@ -39,11 +39,11 @@ It exits 1 when any check fails, so it can gate a deployment. It checks:
 | Warehouse | the database cannot be reached, its `Schema` does not exist, it is an in-memory DuckDB, or a Trino catalog is not Iceberg | |
 | Email | the relay does not answer, TLS certificate or hostname verification fails, the CA file is unreadable, a login uses `Tls_mode: NONE`, or the `sendmail` program cannot be run | |
 | Engine DB connection budget | the registered deployment total (or proposed first controller) exceeds 80% of PostgreSQL `max_connections`; lower pools/local slots or raise the server limit | |
-| Resources and sizing | | a CPU or memory measurement is unavailable, so a stated fallback applies, or the profile is `controller-agents` |
+| Resources and sizing | | a CPU or memory measurement is unavailable, so a stated fallback applies, or the topology is `CONTROLLER_AGENTS` |
 
 The resource lines show the CPU and memory this process may use, where each was measured, the
-`Deployment.Profile` (or the recommended one when none is set) and every size it implies; see
-[deployment profiles](sizing.md). Doctor and setup only report: they never write
+`Deployment.Topology` (or the recommended one when none is set) and every size it implies; see
+[deployment topologies](sizing.md). Doctor and setup only report: they never write
 `craft-connector.yml`.
 
 The relay check uses the configured TLS mode and CA certificate and sends `NOOP` without logging
@@ -106,3 +106,5 @@ The existing password policy applies. This works only while no active admin exis
 use `account add` or `account reset-password`. Terminal stdin is refused with --password-stdin,
 so passwords cannot accidentally be typed visibly. Interactive setup retries a password that
 fails the policy up to three times.
+
+`doctor --format json` and `setup --format json` report the declared deployment as `topology`.

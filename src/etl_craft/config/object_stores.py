@@ -20,7 +20,7 @@ from etl_craft.core.text import mask_arguments
 STORE_KEYS = frozenset(
     {"Endpoint", "Region", "Url_style", "Auth_mode", "Access_key_id", "Secret_access_key"}
 )
-ARTIFACT_KEYS = frozenset({"Store", "Profile"})
+ARTIFACT_KEYS = frozenset({"Store", "Object_store"})
 LOG_KEYS = ARTIFACT_KEYS | {"Tail_bytes"}
 
 
@@ -90,20 +90,30 @@ def parse_location(
     values: dict[str, object], stores: dict[str, ObjectStore], path: Path, section: str
 ) -> Artifacts:
     """S3 locations name an explicit profile; file locations are absolute local paths."""
-    store, profile = values.get("Store"), values.get("Profile")
+    store, profile = values.get("Store"), values.get("Object_store")
     if store is None:
         if profile is not None:
             raise ConfigurationError(
-                f"{path}: {section}.Profile={profile!r} without Store; expected a store "
-                f"location; set Store or remove Profile"
+                f"{path}: {section}.Object_store={profile!r} without Store; expected a store "
+                f"location; set Store or remove Object_store"
             )
         return Artifacts()
     if not isinstance(store, str) or (profile is not None and not isinstance(profile, str)):
         raise ConfigurationError(
-            f"{path}: {section}={mask_arguments(values)!r}; expected text Store and Profile; "
+            f"{path}: {section}={mask_arguments(values)!r}; expected text Store and Object_store; "
             "correct the fields"
         )
     parsed = _address(store, f"{section}.Store", path)
+    if parsed.scheme == "s3" and profile is None:
+        raise ConfigurationError(
+            f"{path}: {section}: missing Object_store for S3 Store; "
+            "name an Object_stores entry in Object_store. Profile now selects the environment"
+        )
+    if parsed.scheme == "s3" and profile not in stores:
+        raise ConfigurationError(
+            f"{path}: {section}.Object_store={profile!r}; defined Object_stores entries "
+            f"are {sorted(stores)}. Select one of those entries"
+        )
     valid = not (parsed.query or parsed.fragment or parsed.username or parsed.password)
     if parsed.scheme == "file":
         valid = valid and not parsed.netloc and Path(parsed.path).is_absolute() and profile is None
@@ -114,7 +124,7 @@ def parse_location(
     if not valid:
         address = mask_arguments({"store": store})["store"]
         raise ConfigurationError(
-            f"{path}: {section}.Store={address!r}, Profile={profile!r}; expected "
+            f"{path}: {section}.Store={address!r}, Object_store={profile!r}; expected "
             f"file:///absolute/path or s3://bucket/prefix with an Object_stores profile; "
             f"correct the location/profile"
         )
@@ -131,7 +141,7 @@ def with_artifacts(
 ) -> ConnectorConfig:
     """Attach the host's storage settings and the log tail budget used by every role."""
     path = resolver.path
-    logs = profiled_settings("Logs", raw, profile, resolver, store_profile=True).settings
+    logs = profiled_settings("Logs", raw, profile, resolver).settings
     if not agent:
         reject_unknown(logs, LOG_KEYS, "Logs", path)
     try:
@@ -143,7 +153,7 @@ def with_artifacts(
     if agent:
         return replace(config, logs=Logs(tail_bytes=tail))
     stores = parse_stores(raw, path, resolver)
-    artifacts = profiled_settings("Artifacts", raw, profile, resolver, store_profile=True).settings
+    artifacts = profiled_settings("Artifacts", raw, profile, resolver).settings
     reject_unknown(artifacts, ARTIFACT_KEYS, "Artifacts", path)
     location = parse_location(logs, stores, path, "Logs")
     return replace(

@@ -90,7 +90,7 @@ def log_client(config: ConnectorConfig) -> S3Objects:
     profile = config.logs.profile
     if profile not in config.object_stores:
         raise ConfigurationError(
-            f"Logs.Store={config.logs.store!r}, Logs.Profile={profile!r}: missing profile; "
+            f"Logs.Store={config.logs.store!r}, Logs.Object_store={profile!r}: missing profile; "
             "expected a named Object_stores profile; restore that profile and retry"
         )
     assert profile is not None

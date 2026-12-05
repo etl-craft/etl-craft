@@ -12,7 +12,7 @@ from etl_craft.core.enums import (
     ActionName,
     ApiRole,
     AttemptStatus,
-    DeploymentProfile,
+    DeploymentTopology,
     Handler,
     RunStatus,
 )
@@ -851,7 +851,7 @@ def test_explicit_rerun_of_ended_parent_keeps_controller_wait_open(trigger_scene
         transitions.finalize_pipeline_run(conn, run, RunStatus.SUCCESS)
     # Under a controller the rerun only prepares: the run reopens with the request pending.
     controlled = replace(
-        ctx, config=replace(ctx.config, deployment=DeploymentProfile.CONTROLLER_AGENTS)
+        ctx, config=replace(ctx.config, deployment=DeploymentTopology.CONTROLLER_AGENTS)
     )
     result = invoke(
         controlled,

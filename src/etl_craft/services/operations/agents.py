@@ -15,7 +15,7 @@ from sqlalchemy.engine import Connection, Row
 from etl_craft import __version__
 from etl_craft.core.agent_resources import AgentResources, capacity
 from etl_craft.core.compatibility import require_peer_version
-from etl_craft.core.enums import AgentStatus, ApiRole, AttemptStatus, DeploymentProfile, SlotKind
+from etl_craft.core.enums import AgentStatus, ApiRole, AttemptStatus, DeploymentTopology, SlotKind
 from etl_craft.core.errors import (
     PermissionDeniedError,
     RunRefusedError,
@@ -140,7 +140,7 @@ class AgentsView:
     SCHEMA: ClassVar[str] = "etl-craft/agents/1"
     agents: tuple[AgentView, ...]
     pools: tuple[PoolCapacity, ...] = ()
-    deployment: DeploymentProfile | None = None
+    deployment: DeploymentTopology | None = None
 
 
 def check_agent(ctx: OperationContext, request: AgentRequest) -> int:
@@ -149,11 +149,11 @@ def check_agent(ctx: OperationContext, request: AgentRequest) -> int:
     if ctx.credential_token_id is None:
         raise RunRefusedError("agent token identity is missing; use an issued agent token")
     if (
-        ctx.config.deployment != DeploymentProfile.CONTROLLER_AGENTS
+        ctx.config.deployment != DeploymentTopology.CONTROLLER_AGENTS
         or not for_engine(ctx.engine).supports_api_replicas
     ):
         raise RunRefusedError(
-            f"Deployment.Profile={ctx.config.deployment}; agent execution requires "
+            f"Deployment.Topology={ctx.config.deployment}; agent execution requires "
             "CONTROLLER_AGENTS and PostgreSQL; choose that profile on the API and controller"
         )
     return ctx.credential_token_id

@@ -1175,8 +1175,8 @@ def test_api_agent_loads_shared_connector_without_host_credentials(tmp_path, mon
             },
         },
         Object_stores={"host": {"Endpoint": "UNSET_HOST_ENDPOINT"}},
-        Artifacts={"Store": "s3://bundles/dev", "Profile": "host"},
-        Logs={"Store": "s3://logs/dev", "Profile": "host", "Tail_bytes": 512},
+        Artifacts={"Store": "s3://bundles/dev", "Object_store": "host"},
+        Logs={"Store": "s3://logs/dev", "Object_store": "host", "Tail_bytes": 512},
         Privacy={"Hmac_secret": "PRIVACY_HMAC"},
     )
     path = _write(tmp_path, raw)

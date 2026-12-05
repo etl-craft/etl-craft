@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import ClassVar
 
 from etl_craft.config.targets import active_catalog
-from etl_craft.core.enums import ApiRole, DeploymentProfile
+from etl_craft.core.enums import ApiRole, DeploymentTopology
 from etl_craft.core.errors import ResourceNotFoundError, UsageError
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.lineage import fetch_lineage_versions
@@ -37,6 +37,7 @@ class DoctorView:
     checks: tuple[doctor.Check, ...]
     failed: bool
     agents: AgentsView | None = None
+    topology: DeploymentTopology | None = None
 
 
 def check_configuration(ctx: OperationContext, request: NoInput) -> DoctorView:
@@ -60,12 +61,12 @@ def check_configuration(ctx: OperationContext, request: NoInput) -> DoctorView:
     failed = any(c.status == doctor.Status.FAIL for c in checks)
     agents = (
         list_agents(ctx, NoInput())
-        if not failed and ctx.config.deployment == DeploymentProfile.CONTROLLER_AGENTS
+        if not failed and ctx.config.deployment == DeploymentTopology.CONTROLLER_AGENTS
         else None
     )
     if agents is not None and not any(any(a.free.values()) for a in agents.agents):
         checks += (doctor.warn("Agent availability", "no eligible agent; attempts stay QUEUED"),)
-    return DoctorView(checks, failed, agents)
+    return DoctorView(checks, failed, agents, ctx.config.deployment)
 
 
 def validate_metadata(ctx: OperationContext, request: ValidateInput) -> validate.Report:
