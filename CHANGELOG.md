@@ -6,6 +6,15 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Removed the Python task `SECRETS` parameter, `task.secret()`, and the agent claim's
+  `secret_values` and `secret_provider` fields. Scripts read source credentials from
+  their process environment. Remove `SECRETS` rows before upgrading.
+- Local tasks share host trust and inherit the host environment except
+  `ETL_CRAFT_TOKEN` and `ETL_CRAFT_ATTEMPT_OWNER`. API-only agent tasks inherit the agent
+  environment without `ETL_CRAFT_*` variables. Keep host credentials off agents.
+- An agent START report interrupted by a transport error records a transient failure so
+  the existing retry policy can dispatch the task again.
+
 - `Profile` selects connector environments. Use `Deployment.Topology` for deployment sizing
   and `Object_store` in Artifacts, Logs and Uploads.Archive_to to name an S3 store.
   The loader refuses old sizing values and S3 locations that omit `Object_store`, with the
@@ -13,8 +22,7 @@ All notable changes are recorded here. The format follows
 
 - Artifacts and Logs can select storage locations by connector profile. API-only agents can read
   the shared connector without Engine DB or host object-store credentials. Invalid explicit
-  profile variables identify the variable, the problem and the defined profiles. The
-  environment provider refuses to pass the host's `ETL_CRAFT_TOKEN` to tasks.
+  profile variables identify the variable, the problem and the defined profiles.
 
 - A run held by DRAIN now continues if the pipeline resumes just as task admission is refused.
   CLI callers that matched exit 10 for a DRAIN dispatch refusal now receive exit 35

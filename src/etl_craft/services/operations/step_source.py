@@ -11,13 +11,11 @@ from etl_craft.core.definitions import Definition, using
 from etl_craft.core.enums import Handler
 from etl_craft.core.errors import EtlCraftError, ResourceNotFoundError, RunStateError
 from etl_craft.core.redaction import mask_log, registering
-from etl_craft.core.task_secrets import declared
 from etl_craft.core.text import mask_arguments
 from etl_craft.engine.bundles import Bundle
 from etl_craft.engine.project_files import safe_path
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.tasks import fetch_task_execution_detail, fetch_task_parameters
-from etl_craft.handlers.task_secrets import resolve_names
 from etl_craft.services.operations.bundles import project_config_from_content
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.models import StepSource
@@ -50,7 +48,7 @@ def read_source(
         inline = params.get("SELECT_QUERY") if handler == Handler.SQL else None
         if inline is not None and row.bundle_id is not None:
             bundle = Bundle.load(conn, row.bundle_id)
-            with registering(*_source_secrets(ctx, bundle, (), label)):
+            with registering(*_source_secrets(ctx, bundle)):
                 return _display(version, None, inline, label)
         return _display(version, None, inline, label)
     return _file_source(conn, ctx, handler, params, _SourceIdentity(version, row.bundle_id, label))
@@ -96,9 +94,8 @@ def _file_source(
         raise RunStateError(
             f"{label}, file {name!r}: expected UTF-8 source; republish UTF-8 text"
         ) from None
-    names = declared(params, label) if handler == Handler.PYTHON else ()
-    if names or handler in {Handler.SQL, Handler.SQL_SCRIPT}:
-        with registering(*_source_secrets(ctx, bundle, names, label)):
+    if handler in {Handler.SQL, Handler.SQL_SCRIPT}:
+        with registering(*_source_secrets(ctx, bundle)):
             return _display(version, name, text, label)
     return _display(version, name, text, label)
 
@@ -106,15 +103,13 @@ def _file_source(
 def _source_secrets(
     ctx: OperationContext,
     bundle: Bundle,
-    names: tuple[str, ...],
-    label: str,
 ) -> tuple[str, ...]:
     config = project_config_from_content(
         ctx, {"craft-connector.yml": bundle.read(ctx.config, "craft-connector.yml")}
     )
     warehouse = config.warehouse
     password = profile_secret(config, warehouse) if warehouse is not None else ""
-    return (password, *resolve_names(config, names, label).values())
+    return (password,)
 
 
 def _display(version: str, file: str | None, text: str | None, label: str) -> StepSource:

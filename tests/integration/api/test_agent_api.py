@@ -2703,66 +2703,6 @@ def test_pending_deletion_candidates_match_without_disclosing_fingerprints(
     assert stale.status_code in {401, 409}, stale.text
 
 
-def test_claim_delivers_only_declared_secrets_over_tls(agent_scene, monkeypatch):
-    db, client, headers, human, _, _ = agent_scene
-    monkeypatch.setenv("SOURCE_TOKEN", "private-claim-value")
-    monkeypatch.setenv("UNDECLARED_TOKEN", "unrelated-value")
-    attempt = queue(db, "PYTHON", SECRETS="SOURCE_TOKEN")
-    client.base_url = "https://testserver"
-    response = client.post(
-        "/api/v1/agent/claim",
-        headers=headers,
-        json={"version": __version__, "free_kinds": ["python"]},
-    )
-    assert response.status_code == 200, response.text
-    assert response.json()["data"]["task"]["attempt_id"] == attempt
-    assert response.json()["data"]["secret_values"] == {"SOURCE_TOKEN": "private-claim-value"}
-    assert "unrelated-value" not in response.text
-    state = client.get("/api/v1/projects/default/status", headers=human)
-    assert "private-claim-value" not in state.text
-
-
-@pytest.mark.parametrize("refusal", ["http", "expired", "fenced"])
-def test_task_secrets_are_not_resolved_for_refused_claims(agent_scene, monkeypatch, refusal):
-    from etl_craft.services.operations import agent_claims, task_secrets
-
-    db, client, headers, _, agent_id, _ = agent_scene
-    attempt = queue(db, "PYTHON", SECRETS="SOURCE_TOKEN")
-    called = []
-    monkeypatch.setattr(task_secrets, "resolve", lambda task: called.append(task) or {})
-    if refusal != "http":
-        client.base_url = "https://testserver"
-    if refusal == "expired":
-        with db.engine.begin() as conn:
-            conn.execute(
-                text("UPDATE CFG_API_TOKENS SET EXPIRES_AT=:past WHERE TOKEN_ID=:id"),
-                {"past": datetime(2000, 1, 1, tzinfo=UTC), "id": agent_id},
-            )
-    if refusal == "fenced":
-
-        def expire(point):
-            if point == "agent.after_claim":
-                with db.engine.begin() as conn:
-                    conn.execute(
-                        text(
-                            "UPDATE AUD_TASK_ATTEMPTS SET LEASE_EXPIRES_AT=:past "
-                            "WHERE ATTEMPT_ID=:id"
-                        ),
-                        {"past": datetime(2000, 1, 1, tzinfo=UTC), "id": attempt},
-                    )
-
-        monkeypatch.setattr(agent_claims, "fault_point", expire)
-    response = client.post(
-        "/api/v1/agent/claim",
-        headers=headers,
-        json={"version": __version__, "free_kinds": ["python"]},
-    )
-    assert response.status_code != 200, response.text
-    assert called == []
-    if refusal == "http":
-        assert "HTTPS" in response.text and "localhost" in response.text
-
-
 def test_project_two_agent_setup_and_merge_keep_contracts_isolated(agent_scene, monkeypatch):
     from etl_craft.agent.task_store import RemoteTaskStore
     from etl_craft.core.counts import Counts
@@ -3026,6 +2966,7 @@ def test_start_response_loss_ends_the_claim_and_keeps_observed_identity(
     from etl_craft.agent import loop
     from etl_craft.core.errors import ServerError
     from etl_craft.execution.processes import ChildSpec, run_child
+    from etl_craft.services.operations.agent_models import AgentReply
 
     db, _, headers, _, _, config = agent_scene
     attempt = claim(agent_scene, "PYTHON")
@@ -3037,11 +2978,14 @@ def test_start_response_loss_ends_the_claim_and_keeps_observed_identity(
         nonlocal calls
         calls += 1
         if calls == 1 and not start_committed:
-            raise ServerError("START response lost; restore the API")
+            raise ServerError("START response lost; restore the API") from TimeoutError()
         response = post(agent_scene, "report", **encode(request))
         assert response.status_code == 200, response.text
         if calls == 1:
-            raise ServerError("START response lost after commit; restore the API")
+            raise ServerError(
+                "START response lost after commit; restore the API"
+            ) from TimeoutError()
+        return AgentReply(response.json().get("data"))
 
     client = SimpleNamespace(call=exchange, token=headers["Authorization"].removeprefix("Bearer "))
     agent = SimpleNamespace(client=client, config=config)
@@ -3064,7 +3008,7 @@ def test_start_response_loss_ends_the_claim_and_keeps_observed_identity(
         row = conn.execute(
             text(
                 "SELECT STATUS AS status,PID AS pid,PROCESS_START AS birth, "
-                "ERROR_MESSAGE AS message FROM AUD_TASK_ATTEMPTS "
+                "ERROR_MESSAGE AS message, FAILURE_CLASS AS failure_class FROM AUD_TASK_ATTEMPTS "
                 "WHERE ATTEMPT_ID=:id"
             ),
             {"id": attempt},
@@ -3078,6 +3022,7 @@ def test_start_response_loss_ends_the_claim_and_keeps_observed_identity(
             .all()
         )
     assert row.status == AttemptStatus.FAILED
+    assert row.failure_class == "TRANSIENT"
     assert row.pid == outcome.pid and row.birth == outcome.process_start
     assert "START" in row.message
     assert set(kinds) == {"PROCESS", "QUERIES"}
@@ -3235,7 +3180,7 @@ def test_agent_alert_delivery_uses_scoped_attempt_and_server_credentials(agent_s
     )
     assert claimed.status_code == 200, claimed.text
     data = claimed.json()["data"]
-    assert data["secret_values"] == {}
+    assert "secret_values" not in data and "secret_provider" not in data
     credential = {"Authorization": "Bearer " + data["credential"]}
     sent = []
     monkeypatch.setattr(

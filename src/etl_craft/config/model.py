@@ -91,6 +91,7 @@ class ConnectionProfile:
     extra: dict[str, Any] = field(default_factory=dict)
     schema: str = ""
     listen_jdbc_url: str | None = None
+    _secret_references: tuple[str, ...] = field(default=(), repr=False, compare=False)
 
     @property
     def managed_provider(self) -> ManagedProvider:

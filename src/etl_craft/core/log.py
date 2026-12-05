@@ -29,6 +29,7 @@ from etl_craft.core.text import mask_arguments
 ROOT_LOGGER = "etl_craft"
 LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 TEXT_FORMAT = "%(asctime)s %(levelname)s %(name)s%(context)s: %(message)s"
+_MARKER_NONCE = os.environ.pop(MARKER_NONCE_ENV, "")
 
 # Every attribute a plain LogRecord has; anything else on a record came from ``extra=``.
 _RECORD_ATTRIBUTES = frozenset(vars(logging.makeLogRecord({}))) | {
@@ -84,8 +85,7 @@ class ContextFilter(logging.Filter):
         record.context = f" [{rendered}]" if rendered else ""
         sequence = getattr(record, "event_sequence", None)
         if type(sequence) is int and sequence > 0:
-            nonce = os.environ.get(MARKER_NONCE_ENV, "")
-            record.msg = f"{nonce}[event {sequence}] {record.msg}"
+            record.msg = f"{_MARKER_NONCE}[event {sequence}] {record.msg}"
         return True
 
 

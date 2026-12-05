@@ -46,7 +46,7 @@ def test_invalid_pipe_payload_never_echoes_input(data):
     import io
 
     from etl_craft.core.errors import PermanentError
-    from etl_craft.execution.secret_pipe import read_values
+    from etl_craft.execution.channel_credentials import read_values
 
     with pytest.raises(PermanentError, match=r"credential pipe.*1 MiB.*restore") as error:
         read_values(io.StringIO(data))
@@ -58,8 +58,8 @@ def test_overlapping_secret_prefix_waits_for_the_longer_value(monkeypatch):
     import threading
     from unittest.mock import Mock
 
+    from etl_craft.execution.channel_credentials import RedactedOutput, capture_output
     from etl_craft.execution.log_positions import LogPositions
-    from etl_craft.execution.secret_pipe import RedactedOutput, capture_output
 
     chunks = iter([b"shared-prefix", b"-private-tail", b""])
     monkeypatch.setattr("os.read", lambda fd, size: next(chunks))
@@ -108,32 +108,12 @@ def test_unread_credential_pipe_does_not_block_task_timeout(monkeypatch):
                     process.kill()
 
 
-def test_claim_provider_is_a_closed_name():
-    from etl_craft.agent.loop import Work
-    from etl_craft.core.enums import SecretsSource
-    from etl_craft.core.errors import ServerError
-    from etl_craft.services.operations.serialization import from_json
-
-    claim = {
-        "task": {},
-        "lease_seconds": 60,
-        "timeout_seconds": 30,
-        "credential": "scoped",
-        "holder_id": "holder",
-        "secret_provider": "FILE",
-    }
-    work = from_json(Work, claim)
-    assert work.secret_provider is SecretsSource.FILE
-    with pytest.raises(ServerError, match="secret_provider"):
-        from_json(Work, claim | {"secret_provider": "not-a-provider"})
-
-
 def test_error_marker_sequence_survives_secret_redaction():
     from io import BytesIO
 
     from etl_craft.core.error_anchors import ErrorPosition
+    from etl_craft.execution.channel_credentials import RedactedOutput
     from etl_craft.execution.log_positions import LogPositions
-    from etl_craft.execution.secret_pipe import RedactedOutput
 
     output = BytesIO(b"setup\n")
     positions = LogPositions(output)
@@ -148,8 +128,8 @@ def test_error_marker_sequence_survives_secret_redaction():
 def test_tracked_log_flushes_short_live_output_without_waiting_for_a_marker():
     from io import BytesIO
 
+    from etl_craft.execution.channel_credentials import RedactedOutput
     from etl_craft.execution.log_positions import LogPositions
-    from etl_craft.execution.secret_pipe import RedactedOutput
 
     output = BytesIO()
     capture = RedactedOutput(LogPositions(output), (), "nonce")

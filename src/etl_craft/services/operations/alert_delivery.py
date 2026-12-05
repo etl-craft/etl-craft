@@ -17,7 +17,7 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_ope
 
 from sqlalchemy.engine import Connection, Row
 
-from etl_craft.config.resolve import resolve_named_secret
+from etl_craft.config.resolve import check_channel_secret, resolve_named_secret
 from etl_craft.core.actor import acting_as
 from etl_craft.core.alerts import (
     HTTP_TIMEOUT,
@@ -35,7 +35,6 @@ from etl_craft.core.errors import (
     StaleTransitionError,
 )
 from etl_craft.core.redaction import mask, registering
-from etl_craft.core.task_secrets import read
 from etl_craft.core.time import as_utc
 from etl_craft.engine.alert_channels import AlertChannel
 from etl_craft.engine.alert_deliveries import AlertEvent, DeliveryAttempt, append, event
@@ -100,18 +99,15 @@ def credentials(ctx: OperationContext, task: TaskContext, channel: AlertChannel)
     names = (channel.url_secret, channel.signing_secret)
     values = []
     for name in names:
+        check_channel_secret(ctx.config, f"channel {channel.channel_name}", name)
         try:
             value = (
                 resolve_named_secret(ctx.config, name)
-                if task._secret_values is None
-                else read(
-                    task._secret_values,
-                    tuple(names),
-                    f"channel {channel.channel_name}",
-                    str(ctx.config.source.type),
-                    name,
-                )
+                if task._channel_values is None
+                else task._channel_values.get(name)
             )
+            if value is None:
+                raise ConfigurationError(f"channel secret variable {name} is missing")
             values.append(value)
         except EtlCraftError:
             raise ConfigurationError(
@@ -433,13 +429,23 @@ def _attempts(delivery: Delivery, previous: Sequence[Row[tuple[object, ...]]]) -
     )
 
 
+def _require_live_agent(conn: Connection, ctx: OperationContext) -> None:
+    """Refuse a revoked agent before resolving or using server-owned credentials."""
+    agent = conn.execute(
+        statement(conn, "agent_get"), {"agent_id": ctx.credential_token_id}
+    ).one_or_none()
+    if agent is None or not agent.credential_live:
+        raise PermissionDeniedError(
+            f"agent {ctx.credential_token_id}: alert delivery requires a live credential; "
+            "stop the child and issue a valid agent token"
+        )
+
+
 def _record(delivery: Delivery, status: AlertStatus, attempt: DeliveryAttempt) -> None:
     task, ctx = delivery.task, delivery.ctx
     with ctx.engine.begin() as conn:
         if ctx.role == ApiRole.AGENT:
-            from etl_craft.services.operations.task_secrets import require_live
-
-            require_live(conn, ctx)
+            _require_live_agent(conn, ctx)
         if task.attempt_id is not None:
             found = conn.execute(
                 statement(conn, "alert_attempt_fence"),

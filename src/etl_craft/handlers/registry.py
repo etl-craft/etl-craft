@@ -74,8 +74,7 @@ class TaskContext:
     uploads: tuple[UploadWriter, ...] = ()
     upload_inputs: tuple[UploadInfo, ...] = ()
     _definition: Definition | None = None
-    _secret_provider: str | None = field(default=None, repr=False, compare=False)
-    _secret_values: Mapping[str, str] | None = field(default=None, repr=False, compare=False)
+    _channel_values: Mapping[str, str] | None = field(default=None, repr=False, compare=False)
 
 
 def require_event_files_unchanged(context: TaskContext) -> None:

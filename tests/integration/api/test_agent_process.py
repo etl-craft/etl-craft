@@ -369,6 +369,8 @@ def test_agent_killed_after_upload_leaves_chunks_for_a_restarted_controller(clus
 
 
 def test_children_never_receive_agent_token(cluster, monkeypatch):
+    import os
+
     import yaml
 
     from fixtures.cluster import start_ui
@@ -376,6 +378,8 @@ def test_children_never_receive_agent_token(cluster, monkeypatch):
     p, url, token, agent_dir = cluster
     bootstrap = agent_dir / "craft-connector.yml"
     raw = yaml.safe_load(bootstrap.read_text())
+    raw["Secrets"]["Profile"] = "ETL_CRAFT_AUTH"
+    monkeypatch.setenv("ETL_CRAFT_AUTH", "dev")
     raw["Orchestration"]["Email"] = {
         "Host": "localhost",
         "Port": 1025,
@@ -403,6 +407,9 @@ def test_children_never_receive_agent_token(cluster, monkeypatch):
         "    assert 'PINNED_PRIVACY_SECRET' not in os.environ\n"
         "    assert 'CURRENT_PRIVACY_SECRET' not in os.environ\n"
         "    assert 'ETL_CRAFT_REFRESH_TOKEN' not in os.environ\n"
+        "    assert not any(name.startswith('ETL_CRAFT_') for name in os.environ)\n"
+        "    assert os.environ['MONGO_PASSWORD'] == 'test-agent-source'\n"
+        f"    assert {p.config.engine.secret_var!r} not in os.environ\n"
         "    assert os.environ['PINNED_EMAIL_PASSWORD'] == 'pinned-example-only'\n"
         "    work = json.loads(Path(sys.argv[sys.argv.index('--work-file')+1]).read_text())\n"
         "    attempt = work['task']['attempt_id']\n"
@@ -440,6 +447,10 @@ def test_children_never_receive_agent_token(cluster, monkeypatch):
     p.wait_for("SELECT STATUS FROM AUD_TASK_ATTEMPTS", expected="QUEUED")
     monkeypatch.setenv("ETL_CRAFT_TOKEN", token.token)
     monkeypatch.setenv("ETL_CRAFT_REFRESH_TOKEN", "must-not-reach-the-task")
+    monkeypatch.setenv("MONGO_PASSWORD", "test-agent-source")
+    for name in ("PINNED_PRIVACY_SECRET", "CURRENT_PRIVACY_SECRET", p.config.engine.secret_var):
+        if name and name in os.environ:
+            monkeypatch.delenv(name)
     agent = p.start("agent", "--api", url, "--project-dir", str(agent_dir), "--drain-seconds", "0")
     try:
         p.wait_for("SELECT STATUS FROM AUD_TASK_ATTEMPTS", expected="SUCCESS", timeout=25)
@@ -645,151 +656,6 @@ def test_explicit_small_python_agent_records_success_or_memory_failure(
         raise AssertionError(f"{error}\nagent:\n{agent.output}") from error
 
 
-@pytest.fixture(params=["ENVIRONMENT", "FILE"])
-def secret_cluster(empty_engine_db, cli_project, monkeypatch, request):
-    import os
-
-    import yaml
-
-    monkeypatch.setenv("SOURCE_TOKEN", "task-private-test-value")
-    p = cli_project
-    if request.param == "FILE":
-        path = p.config.project_dir / "provider.env"
-        path.write_text(
-            "SOURCE_TOKEN=task-private-test-value\n"
-            + p.config.engine.secret_var
-            + "="
-            + os.environ[p.config.engine.secret_var]
-            + "\n"
-        )
-        raw = yaml.safe_load(p.config.config_path.read_text())
-        raw["Secrets"] = {"Source_type": "FILE", "Path": str(path)}
-        p.config.config_path.write_text(yaml.safe_dump(raw, sort_keys=False))
-        p.config = load_config(p.config.config_path)
-    cluster = request.getfixturevalue("cluster")
-    agent_dir = cluster[3]
-    path = agent_dir / "craft-connector.yml"
-    raw = yaml.safe_load(path.read_text())
-    raw["Secrets"] = {"Source_type": "ENVIRONMENT"}
-    path.write_text(yaml.safe_dump(raw, sort_keys=False))
-    return cluster
-
-
-@pytest.mark.parametrize("ending", ["success", "failure", "upload_retry"])
-def test_agent_receives_secrets_by_pipe_and_masks_all_output(
-    secret_cluster, monkeypatch, tmp_path, ending
-):
-    from etl_craft.services.operations.requests import AttemptId
-
-    fails = ending != "success"
-    p, url, token, agent_dir = secret_cluster
-    path = agent_dir / "python_scripts/load.py"
-    path.write_text(
-        "import os\nfrom etl_craft.scripting import ScriptResult, PermanentError\n"
-        "def run(task):\n"
-        "    assert 'SOURCE_TOKEN' not in os.environ\n"
-        "    value = task.secret('SOURCE_TOKEN')\n"
-        "    print(value)\n"
-        "    task.logger.warning('echo %s', value)\n"
-        + (
-            "    raise PermanentError(value)\n"
-            if fails
-            else "    return ScriptResult(1, variables={'echo': value, value: 'opaque'})\n"
-        )
-    )
-    with p.engine.begin() as conn:
-        conn.execute(
-            text(
-                "INSERT INTO CFG_TASK_PARAMETERS (TASK_ID,PARAMETER_NAME,PARAMETER_VALUE) "
-                "VALUES (:id,'SECRETS','SOURCE_TOKEN')"
-            ),
-            {"id": p.task_id},
-        )
-    publish_project(p, agent_dir)
-    controller = p.start("controller", "--no-ui")
-    code, output = p.run(
-        "run",
-        "--reason",
-        "test requested run",
-        "--pipeline-code",
-        "P",
-        "--init-only",
-        "--run-key",
-        "secret-test",
-    )
-    assert code == 0, output
-    monkeypatch.delenv("SOURCE_TOKEN")
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", token.token)
-    with monkeypatch.context() as agent_env:
-        if ending == "upload_retry":
-            injection = tmp_path / "upload-injection"
-            injection.mkdir()
-            (injection / "sitecustomize.py").write_text(
-                "from etl_craft.agent.client import AgentClient\n"
-                "from etl_craft.core.enums import ActionName\n"
-                "from etl_craft.core.errors import ServerError\n"
-                "original = AgentClient.call\n"
-                "failed = False\n"
-                "def call(self, name, request, **kwargs):\n"
-                "    global failed\n"
-                "    if name == ActionName.AGENT_LOG and not failed:\n"
-                "        failed = True\n"
-                "        raise ServerError('test interrupted log upload')\n"
-                "    return original(self, name, request, **kwargs)\n"
-                "AgentClient.call = call\n"
-            )
-            agent_env.setenv("PYTHONPATH", str(injection))
-        agent = p.start(
-            "agent", "--api", url, "--project-dir", str(agent_dir), "--drain-seconds", "0"
-        )
-    try:
-        p.wait_for(
-            "SELECT STATUS FROM AUD_TASK_ATTEMPTS",
-            expected="FAILED" if fails else "SUCCESS",
-            timeout=40,
-        )
-        with p.engine.connect() as conn:
-            attempt = conn.execute(
-                text(
-                    "SELECT ATTEMPT_ID AS id, ERROR_MESSAGE AS error, TASK_LOG AS log, "
-                    "FIRST_ERROR_SEQUENCE AS first_sequence, LAST_ERROR_SEQUENCE AS last_sequence, "
-                    "FIRST_ERROR_OFFSET AS first_offset, LAST_ERROR_OFFSET AS last_offset, "
-                    "FIRST_ERROR_LINE AS first_line, LAST_ERROR_LINE AS last_line "
-                    "FROM AUD_TASK_ATTEMPTS"
-                )
-            ).one()
-            chunks = conn.execute(
-                text(
-                    "SELECT CONTENT AS content FROM AUD_ATTEMPT_LOG_CHUNKS ORDER BY SEQUENCE_NUMBER"
-                )
-            ).all()
-        raw = "".join(row.content for row in chunks).encode()
-        assert "task-private-test-value" not in str(attempt)
-        assert b"task-private-test-value" not in raw and b"[REDACTED]" in raw
-        if fails:
-            assert attempt.first_sequence == attempt.last_sequence == 1
-            assert attempt.first_offset == attempt.last_offset
-            assert attempt.first_line == attempt.last_line
-            if ending == "upload_retry":
-                assert attempt.first_offset is attempt.first_line is None
-            else:
-                assert raw[: attempt.first_offset].count(b"\n") + 1 == attempt.first_line
-                assert b"[event 1]" in raw[attempt.first_offset :].splitlines()[0]
-            ctx = OperationContext(p.engine, p.config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
-            evidence = invoke(ctx, ActionName.ATTEMPT, AttemptId(attempt_id=attempt.id)).first_error
-            assert evidence is not None and evidence.event.error_class == "PermanentError"
-            assert evidence.text is not None and "[event 1]" in evidence.text
-        else:
-            assert attempt.first_sequence is attempt.last_sequence is None
-        assert "task-private-test-value" not in agent.output
-        for path in agent_dir.rglob("*"):
-            if path.is_file():
-                assert b"task-private-test-value" not in path.read_bytes()
-    finally:
-        agent.close()
-        controller.close()
-
-
 @pytest.mark.chaos
 @pytest.mark.parametrize("outcome", ["FAILED", "TIMED_OUT"])
 def test_agent_terminal_exit_records_real_evidence(cluster, monkeypatch, outcome):
@@ -867,3 +733,77 @@ def test_agent_terminal_exit_records_real_evidence(cluster, monkeypatch, outcome
     assert attempt.pid and attempt.birth and attempt.instance == registered
     agent.signal(signal.SIGTERM)
     assert agent.wait(timeout=40) == 0, agent.output + controller.output
+
+
+@pytest.mark.chaos
+def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypatch, tmp_path):
+    import socket
+
+    p, url, token, agent_dir = cluster
+    with p.engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO CFG_TASK_PARAMETERS (TASK_ID,PARAMETER_NAME,PARAMETER_VALUE) "
+                "SELECT TASK_ID,'RETRIES','1' FROM CFG_TASKS WHERE TASK_CODE='load'"
+            )
+        )
+    publish_project(p, agent_dir)
+    controller = p.start("controller", "--no-ui")
+    try:
+        code, output = p.run(
+            "run",
+            "--pipeline-code",
+            "P",
+            "--init-only",
+            "--run-key",
+            "start-transport-outage",
+            "--reason",
+            "test interrupted agent START exchange",
+        )
+        assert code == 0, output
+        p.wait_for("SELECT STATUS FROM AUD_TASK_ATTEMPTS", expected="QUEUED")
+        with socket.socket() as unavailable:
+            unavailable.bind(("127.0.0.1", 0))
+            port = unavailable.getsockname()[1]
+            (tmp_path / "sitecustomize.py").write_text(
+                "import json, os\n"
+                "from urllib.request import Request\n"
+                "from etl_craft.agent import client\n"
+                "original = client.open_request\n"
+                "failed = False\n"
+                "def open_request(request, timeout):\n"
+                "    global failed\n"
+                "    if not failed and request.full_url.endswith('/agent/report'):\n"
+                "        data = json.loads(request.data)\n"
+                "        if data.get('operation') == 'START' and data.get('pid') != os.getpid():\n"
+                "            failed = True\n"
+                f"            request = Request('http://127.0.0.1:{port}', method='POST')\n"
+                "    return original(request, timeout)\n"
+                "client.open_request = open_request\n"
+            )
+            monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+            monkeypatch.setenv("ETL_CRAFT_TOKEN", token.token)
+            agent = p.start(
+                "agent", "--api", url, "--project-dir", str(agent_dir), "--drain-seconds", "0"
+            )
+            try:
+                p.wait_for(
+                    "SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=45
+                )
+                with p.engine.connect() as conn:
+                    rows = conn.execute(
+                        text(
+                            "SELECT STATUS AS status, RETRYABLE AS retryable, "
+                            "FAILURE_CLASS AS failure_class, ERROR_MESSAGE AS message "
+                            "FROM AUD_TASK_ATTEMPTS ORDER BY ATTEMPT_NUMBER"
+                        )
+                    ).all()
+                failed, retried = rows
+                assert failed.status == "FAILED"
+                assert failed.retryable and failed.failure_class == "TRANSIENT"
+                assert "START report failed" in failed.message and "URLError" in failed.message
+                assert retried.status == "SUCCESS"
+            finally:
+                agent.close()
+    finally:
+        controller.close()

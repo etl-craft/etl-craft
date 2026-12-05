@@ -69,7 +69,7 @@ current re-parsed lineage, not a history of every run's SQL; nullable source col
 represent expressions with no source column.
 
 Serialize the selected rows into your destination's schema and deliver them with its ordinary
-client library. Keep destination credentials in `SECRETS` and read them with `task.secret`.
+client library. Set destination credentials on the task host or agent and read them from `os.environ`.
 Page large reads and close read transactions before slow network delivery. Do not export raw
 `ARGUMENTS`, metadata snapshots or credentials indiscriminately.
 

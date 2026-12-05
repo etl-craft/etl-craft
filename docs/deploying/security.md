@@ -9,18 +9,21 @@ A secret whose variable is not set or is empty stops every command when the file
 taken as written. Keep the secrets file out of version control and readable only by the account
 that runs etl-craft.
 
-Secrets never appear in logs, in error messages, or in the connection URLs etl-craft logs. An
-Python script receives its own settings through `CFG_TASK_PARAMETERS`, which are not secret:
-a Python task declares provider names in `SECRETS` and reads them with `task.secret(name)`.
-The controller/API resolves names from its secrets source; agent children receive only
-these values through a private pipe, never inherited environment variables. Values in
-`CFG_TASK_PARAMETERS` and anything a script prints or logs are the team's responsibility.
+Scripts read source credentials from their process environment. Set them on the host
+for local execution or on the agent that runs the task.
+
+API-only agents are the credential boundary. Their task processes inherit the agent's
+environment without `ETL_CRAFT_*` variables. Keep Engine DB, host store, privacy and host
+token credentials off API-only agents. Local task processes in `LAPTOP` and `CONTROLLER`
+share the host's trust boundary. They inherit the host environment except
+`ETL_CRAFT_TOKEN` and `ETL_CRAFT_ATTEMPT_OWNER`. Local task processes use Engine DB
+credentials to record attempts and the privacy HMAC for managed privacy operations.
+Use API-only agents where task code is not fully trusted.
 
 ### What etl-craft masks, and what it cannot
 
-etl-craft guarantees that its own secrets stay out of what it writes. Every secret value the
-engine resolves itself (the Engine DB, warehouse, email, cloning, docs-site and privacy secrets,
-and task `SECRETS`) is remembered by the process that resolved it and replaced with
+The engine remembers connector secret values it resolves, including Engine DB, warehouse,
+email, cloning, docs-site and privacy secrets. It replaces these values with
 `[REDACTED]` in its log lines, stored task logs and attempt log files for the rest of that
 process. Errors, audit arguments and API results mask the secrets of the operation that
 produced them, and keep other text exact. Values shorter than four characters are not
@@ -39,8 +42,8 @@ Redaction:
 ```
 
 etl-craft cannot mask what it never resolved: a value a script reads from elsewhere and prints,
-a secret pasted into a parameter whose name matches no pattern, or a short value. Keep secrets
-in the secrets source and read them through `SECRETS` and `task.secret(name)`.
+a secret pasted into a parameter whose name matches no pattern, or a short value. Scripts
+are responsible for keeping their source credentials out of logs and results.
 
 Audit arguments and structured log fields mask secret-named keys recursively, including mappings
 inside lists. Connection URL passwords and secret query parameters are redacted in audit
@@ -82,8 +85,8 @@ that period without a restart. Failures name the source, the secret and the reme
 
 `Secrets.Source_type`, `Path`, `Region` and `Address` can name environment variables, so one
 `craft-connector.yml` can select a manager on the controller and UI copies while agents keep
-`ENVIRONMENT`: agents resolve only their own connection secrets, and task `SECRETS` reach them
-through the claim as before.
+`ENVIRONMENT`. Agents resolve their own connection secrets and scripts read source credentials
+from the environment of their agent.
 
 ## Deployment accounts
 
@@ -329,15 +332,9 @@ valid request.
 A claim issues a hashed, attempt-only credential for the child's own renewal, report and log actions.
 The agent normally supervises renewal; an attempt credential can renew only its own lease,
 without changing agent capacity or acknowledging controls; the credential stops working when the attempt ends or its lease
-expires. It cannot claim work or address another attempt. Local and agent task interpreters
-use the same environment allowlist: PATH, PYTHONPATH, HOME, LANG, LANGUAGE, LC_* locale variables, TZ,
-TMPDIR/TMP/TEMP, USER/LOGNAME, SYSTEMROOT and TLS certificate locations, plus variables
-explicitly named by the loaded connection configuration. Local tasks require their configured
-Engine DB connection as well as warehouse connections. Task-source credentials are declared
-separately in SECRETS and travel by stdin pipe, with output redaction before log persistence. Deployment tokens and refresh/session
-credentials are not inherited. The task's attempt credential is passed in its private work
-file, never as ETL_CRAFT_TOKEN. Projects still share the instance's executable-code trust
-boundary; this is credential scoping, not a sandbox.
+expires. It cannot claim work or address another attempt. The task receives its scoped
+credential in its private work file. The agent's deployment token stays with the agent.
+Projects on one agent share its executable-code trust boundary.
 
 SSO sessions, including refreshes, expire absolutely within Auth.Session_hours from original
 sign-in. Refreshing never resets that boundary. Password-only local accounts retain
@@ -378,7 +375,8 @@ restore the database before starting work.
 
 [Alert channels](../guides/alerts.md#channels) keep the endpoint and signing key in the existing
 secrets provider. Only deployment admins manage channel routing, defaults and secret variable references.
-Developer config selects approved channel names; no task `SECRETS` declaration is used.
+Developer config selects approved channel names. Channel variable references must be separate
+from Engine DB, object-store and privacy credentials.
 Missing variables refuse naming the channel and variable,
 never the value. Credentials stay on the server, including for agent-dispatched alert tasks.
 Use trusted channel administrators: the configured receiver is an intentional outbound destination

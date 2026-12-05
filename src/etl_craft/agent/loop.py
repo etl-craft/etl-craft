@@ -20,9 +20,7 @@ from etl_craft import __version__
 from etl_craft.agent.client import AgentClient
 from etl_craft.agent.renewal import renewal_marker
 from etl_craft.agent.samples import SampledChild, sample
-from etl_craft.agent.task_store import RemoteTaskStore
 from etl_craft.config import ConnectorConfig
-from etl_craft.config.project import project_config
 from etl_craft.core import log
 from etl_craft.core.agent_resources import NO_DECLARATION, DeclaredCapacity, report
 from etl_craft.core.enums import (
@@ -42,7 +40,7 @@ from etl_craft.core.faults import fault_point
 from etl_craft.core.ownership import attempt_holder
 from etl_craft.core.placement import slot_kind
 from etl_craft.core.resources import MIB, Ceilings, discover
-from etl_craft.core.text import sha256_hex
+from etl_craft.core.text import is_secret_name, sha256_hex
 from etl_craft.engine.resource_locks import holder_tag
 from etl_craft.execution.child_environment import child_environment
 from etl_craft.execution.control_flow import process_local_queries
@@ -84,8 +82,6 @@ class Work:
     timeout_seconds: int
     credential: str
     holder_id: str
-    secret_values: dict[str, str] = field(default_factory=dict, repr=False)
-    secret_provider: SecretsSource | None = None
 
 
 @dataclass
@@ -107,6 +103,7 @@ class RunningTask:
         default_factory=lambda: codecs.getincrementaldecoder("utf-8")("replace")
     )
     forced_status: AttemptStatus | None = None
+    start_failure: Failure | None = None
     forced_message: str | None = None
     fenced: bool = False
     trigger: bool = False
@@ -281,24 +278,20 @@ class AgentLoop:
             ),
         )
 
-    def _environment(self, work: Work, folder: Path) -> dict[str, str]:
-        """Resolve allowed secret names from the pinned config before stripping the environment."""
-        if work.task.get("bundle_id") is None:
-            return child_environment(self.config)
-        store = RemoteTaskStore(
-            AgentClient(self.options.api, token=work.credential),
-            int(str(work.task["attempt_id"])),
-            lambda holder: None,
-            work.holder_id,
-        )
-        path = folder / "craft-connector.yml"
-        path.write_bytes(store.bundle_files(["craft-connector.yml"])["craft-connector.yml"])
-        pinned = project_config(self.config, path)
-        environment = child_environment(self.config) | child_environment(pinned)
-        for name in (self.config.privacy_hmac_secret, pinned.privacy_hmac_secret):
-            if name is not None:
-                environment.pop(name, None)
-        return environment
+    def _profile_variables(self) -> dict[str, str]:
+        """Keep environment selectors available to the connector loader only."""
+        if self.config.source.type != SecretsSource.ENVIRONMENT:
+            return {}
+        return {
+            name: os.environ[name]
+            for setting in self.config.settings
+            if setting.where.endswith(".Profile")
+            and (name := setting.variable) is not None
+            and name.startswith("ETL_CRAFT_")
+            and name != "ETL_CRAFT_ATTEMPT_OWNER"
+            and not is_secret_name(name)
+            and name in os.environ
+        }
 
     def _start(self, work: Work, started: float) -> None:
         attempt_id = int(str(work.task["attempt_id"]))
@@ -328,9 +321,7 @@ class AgentLoop:
                     "birth": self.birth,
                     "credential": work.credential,
                     "holder_id": work.holder_id,
-                    "secret_provider": (
-                        None if work.secret_provider is None else work.secret_provider.value
-                    ),
+                    "profiles": self._profile_variables(),
                 }
             ),
             encoding="utf-8",
@@ -339,6 +330,7 @@ class AgentLoop:
         spec = ChildSpec(
             (
                 sys.executable,
+                "-u",
                 "-m",
                 "etl_craft.agent.child",
                 "--config",
@@ -355,11 +347,9 @@ class AgentLoop:
             timeout_seconds=work.timeout_seconds,
             log_path=folder / "output",
             cwd=self.config.project_dir,
-            env=self._environment(work, folder),
+            env=child_environment(),
+            track_error_positions=True,
         )
-        from etl_craft.execution.secret_pipe import with_values
-
-        spec = with_values(spec, work.secret_values)
         with self.lock:
             self.tasks[attempt_id] = task
             task.future = self.executor.submit(
@@ -374,18 +364,25 @@ class AgentLoop:
     def _started(self, task: RunningTask, pid: int) -> None:
         """Pin the observed process before its bootstrap can time out."""
         try:
-            self._report_started(task, pid, process_start(pid))
+            started = self._report_started(task, pid, process_start(pid))
         except ServerError as error:
             task.forced_status = AttemptStatus.FAILED
+            task.start_failure = Failure(
+                FailureClass.TRANSIENT, type(error.__cause__ or error).__name__
+            )
             task.forced_message = (
                 f"attempt {task.attempt_id}: agent START report failed ({error}); "
                 "the supervisor stopped the child; restore the API and retry the failed attempt"
             )
             task.cancel.set()
+        else:
+            pending = task.folder / "starting"
+            pending.write_text(json.dumps(started), encoding="utf-8")
+            pending.replace(task.folder / "started")
 
-    def _report_started(self, task: RunningTask, pid: int, birth: str | None) -> None:
-        """Retry the same observed identity before reporting an ending."""
-        self.client.call(
+    def _report_started(self, task: RunningTask, pid: int, birth: str | None) -> object:
+        """Report the observed identity and retain the Engine DB start time."""
+        reply = self.client.call(
             ActionName.AGENT_REPORT,
             AgentTask(
                 version=__version__,
@@ -398,6 +395,7 @@ class AgentLoop:
         task.started_reported = True
         if birth is not None:
             task.child = SampledChild(task.attempt_id, pid, birth)
+        return reply.data
 
     def _heartbeats(self) -> None:
         while not self.closed.is_set():
@@ -574,6 +572,8 @@ class AgentLoop:
             )
         if task.forced_status is not None:
             ending = replace(ending, status=task.forced_status, error_message=task.forced_message)
+        if task.start_failure is not None:
+            ending = replace(ending, failure=task.start_failure, error_anchors=None)
         queries_ended = process_local_queries(self.config)
         assert self.client.token is not None
         if not queries_ended or outcome.cancelled or outcome.timed_out or outcome.returncode < 0:

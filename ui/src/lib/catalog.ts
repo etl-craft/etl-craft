@@ -62,7 +62,6 @@ export interface CatalogTask {
   retries: number | null;
   timeout_seconds: number | null;
   retry_on: string | null;
-  secrets: string[];
   upstream: [string, string, string][];
   downstream: [string, string, string][];
   rules: number[];

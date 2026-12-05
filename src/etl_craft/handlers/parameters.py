@@ -41,7 +41,7 @@ def parameter_problems(handler: str, params: Mapping[str, str]) -> list[str]:
     """Refuse unknown inputs to built-in handlers without constraining team scripts."""
     known = known_parameters(handler)
     if known is None:
-        return []
+        return [input_refusal(InputKind.PARAMETER, "SECRETS")] if "SECRETS" in params else []
     return [
         input_refusal(InputKind.PARAMETER, name)
         for name in sorted(params.keys() - known - COMMON_PARAMETERS)

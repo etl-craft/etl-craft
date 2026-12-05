@@ -1,10 +1,12 @@
-"""Read declared provider credentials without embedding them in metadata."""
+"""Read source credentials from the process environment without embedding them in metadata."""
+
+import os
 
 from etl_craft.scripting import ScriptResult
 
 
 def run(task):
-    """Use SECRETS=SOURCE_PASSWORD and configure the host provider before running."""
-    password = task.secret("SOURCE_PASSWORD")
+    """Set SOURCE_PASSWORD where this script runs."""
+    password = os.environ["SOURCE_PASSWORD"]
     task.logger.info("source credential is configured: %s", bool(password))
     return ScriptResult(0)

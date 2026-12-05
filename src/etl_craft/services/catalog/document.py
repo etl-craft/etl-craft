@@ -10,9 +10,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from etl_craft.core.enums import Handler
 from etl_craft.core.enums_lineage import DefinitionKind, LineageState
-from etl_craft.core.task_secrets import declared
 from etl_craft.services.catalog.collect import Catalog, PipelineAsset, TableAsset, TaskAsset
 from etl_craft.services.catalog.gaps import gap_snapshot
 from etl_craft.services.catalog.live import code_problem, definition_problem
@@ -97,7 +95,6 @@ def _task(catalog: Catalog, label: str, asset: TaskAsset) -> dict[str, Any]:
         "active_flag": row.active_flag,
         "target_active_flag": row.target_active_flag,
         **asset.execution,
-        "secrets": list(declared(asset.params, label)) if row.handler == Handler.PYTHON else [],
         "upstream": [
             [edge["source"], edge["edge_kind"], edge["consume_repairs"]]
             for edge in catalog.definition_edges

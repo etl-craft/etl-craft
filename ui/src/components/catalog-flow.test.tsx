@@ -38,7 +38,7 @@ describe("definition dependencies", () => {
     expect(definitionLabel({kind:"task", source:"a",target:"b",edge_kind:"SUCCESS",consume_repairs:"N"})).toContain("No repairs");
   });
   it.each(["A.SUCCESS AND B.SUCCESS", "A.SUCCESS OR B.SUCCESS", "AT_LEAST(2, A.SUCCESS, B.SUCCESS, C.SUCCESS)"])("explains %s", (condition) => {
-    const task = { label:"P.LOAD", pipeline:"P", handler:"SQL", documentation:null, documentation_version:null, target:null, sources:[], script:null, lineage:{state:"derived",reason:null}, mapping:{steps:[],edges:[],source:null,write:{action:null,managed_columns:[],keys:{}}}, script_kind:null, active_flag:"Y", target_active_flag:"Y", secrets:[], downstream:[], rules:[], runs:[], code:"LOAD", run_condition:condition,upstream:[["A","SUCCESS","Y"],["B","SUCCESS","Y"],["C","SUCCESS","Y"]], retries:3,retry_on:"TRANSIENT",timeout_seconds:1800 } as CatalogTask;
+    const task = { label:"P.LOAD", pipeline:"P", handler:"SQL", documentation:null, documentation_version:null, target:null, sources:[], script:null, lineage:{state:"derived",reason:null}, mapping:{steps:[],edges:[],source:null,write:{action:null,managed_columns:[],keys:{}}}, script_kind:null, active_flag:"Y", target_active_flag:"Y", downstream:[], rules:[], runs:[], code:"LOAD", run_condition:condition,upstream:[["A","SUCCESS","Y"],["B","SUCCESS","Y"],["C","SUCCESS","Y"]], retries:3,retry_on:"TRANSIENT",timeout_seconds:1800 } as CatalogTask;
     expect(runCondition(task)).toBe(condition);
     expect(runsWhen(task)).toContain("retries 3 times");
     expect(runsWhen(task)).toContain("30 minutes");
@@ -55,7 +55,7 @@ describe("definition dependencies", () => {
 beforeEach(()=>{captured.renderBoxes = false; vi.stubGlobal("ResizeObserver",class {observe(){} disconnect(){}});});
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 function taskForMapping(state: "derived" | "declared" | "unavailable", edges: CatalogEdge[] = []): CatalogTask {
-  return { label: "P.load", pipeline:"P", code:"load",handler:"PYTHON",run_condition:null,documentation:null,documentation_version:null,target:null,sources:[],script:null,lineage:{state,reason:state === "unavailable" ? "Python utility scripts run arbitrary code; lineage is not derived" : null},mapping:{steps:[],edges,source:null,write:{action:null,managed_columns:[],keys:{}}},script_kind:"UTILITY",active_flag:"Y",target_active_flag:"Y",retries:0,retry_on:"NONE",timeout_seconds:0,secrets:[],upstream:[],downstream:[],rules:[],runs:[] };
+  return { label: "P.load", pipeline:"P", code:"load",handler:"PYTHON",run_condition:null,documentation:null,documentation_version:null,target:null,sources:[],script:null,lineage:{state,reason:state === "unavailable" ? "Python utility scripts run arbitrary code; lineage is not derived" : null},mapping:{steps:[],edges,source:null,write:{action:null,managed_columns:[],keys:{}}},script_kind:"UTILITY",active_flag:"Y",target_active_flag:"Y",retries:0,retry_on:"NONE",timeout_seconds:0,upstream:[],downstream:[],rules:[],runs:[] };
 }
 it("labels declared lines distinctly and keeps derived lines plain", () => {
   expect(mappingLine("declared")).toEqual({ label:"Declared",style:{stroke:"var(--kind-out)",strokeDasharray:"5 4"}});
