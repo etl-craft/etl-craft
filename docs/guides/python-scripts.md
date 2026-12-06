@@ -269,6 +269,44 @@ The [retry policy](running-tasks.md#retries-and-force) still controls whether th
 eligible and how many additional attempts are allowed. The attempt retains the original
 exception class even when the script handler adds its script-name diagnostic.
 
+## Calling an external sync tool
+
+When another tool moves the data (a hosted ELT service, a CLI, a vendor job), a `UTILITY`
+script starts it, follows it and ends with it, so the task's status, retries, alerts and log
+are the tool's own.
+
+- **A tool you run locally** writes to the task's output: start it with `subprocess.run`
+  without capturing its output, and every line it prints lands in the attempt's log as it is
+  written. Check its exit code and raise when it fails.
+- **A hosted service** has no output to capture. The script starts the sync through the
+  service's API, polls its status, copies the service's job log into the attempt log, and
+  raises when the sync fails. The UI follows a running attempt's log, so the lines appear
+  while the sync runs.
+
+This example uses a generic API; replace the paths and fields with your tool's. Set
+`SCRIPT_KIND=UTILITY`, `SCRIPT_FILE=python_scripts/external_sync.py` and
+`INPUT_PARAMS={"connection_id": "orders", "poll_seconds": 30}`, and the `SYNC_API_URL` and
+`SYNC_API_TOKEN` variables where the task runs:
+
+```text
+--8<-- "docs/examples/python_scripts/external_sync.py"
+```
+
+- **Fail with the tool.** A sync that ends failed or cancelled raises `PermanentError`, naming
+  the job. Returning normally would record the task `SUCCESS`. Server errors and rate limits
+  raise `TransientError`; other HTTP errors raise `PermanentError`.
+- **Resume instead of repeating.** A utility task defaults to `RETRY_ON=NONE`, because starting
+  external work twice can be unsafe. This script first looks for the connection's running job,
+  so a retried attempt follows the sync already started; with that in place you can set
+  `RETRY_ON=TRANSIENT`.
+- **Allow the whole sync.** `TASK_TIMEOUT_SECONDS` covers the polling. Set it above the longest
+  sync you expect. A timeout stops the script, not the remote job; the next attempt resumes it.
+- **Keep secrets out.** Messages name the method, path and status, never the token or full URL.
+  Check what your tool writes into its own job log before copying it.
+- **Report what the tool measured.** `rows_synced` becomes the task's row count and the job id
+  a task variable, both in `AUD_TASK_RUN_LOG`. Leave the count out when the tool does not report
+  one: an unmeasured count stays NULL.
+
 ## Work items inside a task
 
 Use `task.fan_out(keys, fn, *, max_items, max_parallel=None, retries=0,
