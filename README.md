@@ -15,11 +15,17 @@ pip install 'etl-craft[duckdb]'
 Use `pip install etl-craft` for PostgreSQL, or select the `trino`, `databricks` or `snowflake`
 extra for your warehouse.
 
-Run five example pipelines on SQLite and DuckDB with the
-[Quick Start](https://docs.etl-craft.dev/quick-start/).
+## Start here
 
-Operate a server from your own installation without Engine DB or warehouse credentials.
-[Remote CLI guide](https://docs.etl-craft.dev/guides/remote-cli/)
+- **[Quick Start](https://docs.etl-craft.dev/quick-start/)**: one small pipeline from
+  `pip install` to a run, its lineage, the catalog and the browser UI, in about five minutes.
+- **[Package demo](https://github.com/etl-craft/etl-craft/tree/main/examples/demo)**: a feature tour of five pipelines, with Python
+  ingestion, business rules, alerts, a failure on purpose and its recovery.
+- **[Support Insights](https://github.com/etl-craft/support-insights)**: a production-shaped
+  project, with source systems, layers, stewardship and environments, to model your own on.
+
+Operate a server from your own installation without Engine DB or warehouse credentials:
+[Remote CLI guide](https://docs.etl-craft.dev/guides/remote-cli/).
 
 [Documentation](https://docs.etl-craft.dev)
 

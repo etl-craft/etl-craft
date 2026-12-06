@@ -240,7 +240,7 @@ item's text, or work done early under another item.
 | S8.F Acceptance checks | In progress | support-insights#40, #43, #512, #513, #525, #527 | Slices a to c: run outcomes, incremental pickup, views, catalog lineage, row reconciliation, Beta partition recovery, Gamma event keys, source outage and agent-kill recovery, and the SI_DM window oracle |
 | S8.G The release gate | Planned | | Validate demo wheel/commit/scenario evidence through S7.O without running the external demo in package CI |
 | S7.BP SCD2 stewardship through the upload path | Done | #552 | One SCD2 target written by a stewardable pipeline and a source feed, end to end through the real pipelines |
-| S7.BQ A hello-world Quick Start | Planned | | `pip install`, one small project authored through config files and `deploy`, running in five minutes; `examples/demo` stays the contract fixture |
+| S7.BQ A hello-world Quick Start | Done | #556 | `pip install`, one small project authored through config files and `deploy`, running in five minutes; `examples/demo` stays the contract fixture |
 | S8.H Support Insights scenario coverage | Planned | | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -248,6 +248,14 @@ item's text, or work done early under another item.
 
 ### Handover notes
 
+- **S7.BQ choices.** The hello world's two tasks are a `CREATE_TABLE` count and a `CREATE_VIEW`
+  over it, not the item's SCD1 merge: a merge needs a `SETUP_TABLE` task and a `columns.csv`
+  contract, doubling the files a first-time reader types. The seed is loaded by `deploy`, not
+  by a task. No package gap was found: `deploy` without `Artifacts.Store` reads the project
+  folder, and the UI signs in over `http://localhost` in Chromium, so the page needs no proxy.
+  The old Quick Start's test moved with its walkthrough to `tests/e2e/test_demo_tour.py`.
+  Acceptance availability: the new Quick Start test passed from a locally built wheel; the
+  demo tour needs Mailpit, which stayed down with the k3d cluster up, so CI runs it.
 - **S7.BO finding 16.** The owner chose process environment credentials for scripts.
   Local tasks share host trust, including Engine DB and privacy credentials. API-only
   agents are the credential boundary and receive only their own deployment credentials.

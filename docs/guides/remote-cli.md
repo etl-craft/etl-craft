@@ -112,7 +112,7 @@ checks and audit records.
 ## Connection failures and host work
 
 Use HTTPS. Plain HTTP is accepted only for this machine (`localhost`, `127.0.0.1`, `::1`),
-for example the [Quick Start's local server](../quick-start.md#operate-the-local-server).
+for example the [package demo's local server](https://github.com/etl-craft/etl-craft/blob/main/examples/demo/README.md#operate-the-local-server).
 Redirects are refused, so use the server's final address.
 
 An unreachable server, or a response that is not etl-craft JSON, exits **27**. Check the URL,

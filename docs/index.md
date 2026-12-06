@@ -1,12 +1,22 @@
 # etl-craft
 
-[Operate a server from your own installation](guides/remote-cli.md) without Engine DB or warehouse credentials.
-
 etl-craft is a metadata-driven ETL orchestration engine. Pipelines, their tasks and the
 dependencies between them are rows in a database, the **Engine DB**. etl-craft reads those rows
 and runs the work against one **warehouse**. The controller schedules and supervises its pipelines.
 
 [Concepts](concepts.md) explains execution and project boundaries; [Access](guides/access.md) explains roles and bindings.
+
+## Start here
+
+- [Quick Start](quick-start.md): one small pipeline from `pip install` to a run, its lineage,
+  the catalog and the browser UI, in about five minutes.
+- [Package demo](https://github.com/etl-craft/etl-craft/tree/main/examples/demo): a feature tour
+  of five pipelines, with Python ingestion, business rules, alerts, a failure on purpose and its
+  recovery.
+- [Support Insights](https://github.com/etl-craft/support-insights): a production-shaped
+  project, with source systems, layers, stewardship and environments, to model your own on.
+- [Operate a server from your own installation](guides/remote-cli.md) without Engine DB or
+  warehouse credentials.
 
 ## Core ideas
 
