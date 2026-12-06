@@ -10,7 +10,7 @@ from etl_craft.core.faults import fault_point
 from etl_craft.core.landing import LandingWrite
 from etl_craft.core.text import sha256_hex
 from etl_craft.dialects.warehouse.base import WarehouseDialect
-from etl_craft.dialects.warehouse.copying import MAX_BOUND_VALUES
+from etl_craft.dialects.warehouse.copying import STATEMENT_BYTES, value_bytes
 from etl_craft.dialects.warehouse.landing import TAGS, columns, publish_statements, stage_insert
 from etl_craft.dialects.warehouse.row_ids import (
     WRITER_SPAN,
@@ -19,17 +19,16 @@ from etl_craft.dialects.warehouse.row_ids import (
     writer_floor,
 )
 
-BATCH_BYTES = 256 * 1024
 ROW_BYTES = 16 * 1024 * 1024
 
 
 def batches(
-    rows: Iterable[Mapping[str, object]], names: tuple[str, ...]
+    rows: Iterable[Mapping[str, object]], names: tuple[str, ...], bound_values: int
 ) -> Iterator[list[tuple[object, ...]]]:
     """Bound each batch by bind values and bytes independently of input length."""
     chunk: list[tuple[object, ...]] = []
     used = 0
-    width = max(1, MAX_BOUND_VALUES // len(names))
+    width = max(1, bound_values // len(names))
     for index, row in enumerate(rows, 1):
         if set(row) != set(names):
             raise HandlerError(
@@ -37,16 +36,13 @@ def batches(
                 f"{names}; remedy: supply exactly the declared business columns"
             )
         values = tuple(row[name] for name in names)
-        size = sum(
-            len(v) * 4 if isinstance(v, str) else len(v) if isinstance(v, bytes) else 64
-            for v in values
-        )
+        size = value_bytes(values)
         if size > ROW_BYTES:
             raise HandlerError(
                 f"replace_landing row {index}: {size} bytes exceeds {ROW_BYTES}; "
                 "remedy: reduce the individual source record"
             )
-        if chunk and (used + size > BATCH_BYTES or len(chunk) >= width):
+        if chunk and (used + size > STATEMENT_BYTES or len(chunk) >= width):
             yield chunk
             chunk, used = [], 0
         chunk.append(values)
@@ -86,7 +82,7 @@ def publish(
     conn.execute(text(ddl))
     count = 0
     try:
-        for chunk in batches(rows, tuple(kinds)):
+        for chunk in batches(rows, tuple(kinds), dialect.bound_values):
             conn.execute(*stage_insert(stage, kinds, chunk))
             count += len(chunk)
         conn.commit()

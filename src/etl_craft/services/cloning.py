@@ -31,7 +31,6 @@ from etl_craft.dialects.engine.metadata import CREDENTIAL_COLUMNS
 from etl_craft.dialects.engine.tables import CONFIG_TABLES
 from etl_craft.dialects.warehouse import WarehouseDialect
 from etl_craft.dialects.warehouse.cloning import replace_keys, write_rows
-from etl_craft.dialects.warehouse.copying import MAX_BOUND_VALUES
 from etl_craft.engine import locks, resource_locks
 from etl_craft.engine.audit import ActionRequest
 from etl_craft.engine.cloning import CloneState
@@ -251,12 +250,16 @@ def _clone_table(
                 conn.execute(text(f"TRUNCATE TABLE {mirror}"))
                 rows = 0
                 for batch in _batches(engine, table, columns, config.sensitive_patterns):
-                    write_rows(conn, mirror, names, batch)
+                    write_rows(conn, mirror, names, batch, dialect.bound_values)
                     rows += len(batch)
             fault_point("clone.after_mirror_commit")
         else:
             rows = _incremental(
-                engine, warehouse, state, (mirror, columns, keys), config.sensitive_patterns
+                engine,
+                warehouse,
+                state,
+                (mirror, columns, keys, dialect.bound_values),
+                config.sensitive_patterns,
             )
         if table.startswith("AUD_"):
             state.complete(engine)
@@ -307,12 +310,12 @@ def _incremental(
     engine: Engine,
     warehouse: Engine,
     state: CloneState,
-    target: tuple[str, list[tuple[str, TypeEngine[Any]]], list[str]],
+    target: tuple[str, list[tuple[str, TypeEngine[Any]]], list[str], int],
     patterns: tuple[str, ...],
 ) -> int:
-    mirror, columns, keys = target
+    mirror, columns, keys, bound_values = target
     names = [name for name, _ in columns]
-    size = min(BATCH_ROWS, MAX_BOUND_VALUES // max(1, len(keys)))
+    size = min(BATCH_ROWS, bound_values // max(1, len(keys)))
     after = ""
     rows = 0
     while changes := state.pending(engine, after, size):
@@ -327,7 +330,7 @@ def _incremental(
             ]
         with warehouse.begin() as destination:
             replace_keys(destination, mirror, keys, values)
-            write_rows(destination, mirror, names, batch)
+            write_rows(destination, mirror, names, batch, bound_values)
         fault_point("clone.after_mirror_commit")
         state.acknowledge(engine, changes)
         rows += len(batch)

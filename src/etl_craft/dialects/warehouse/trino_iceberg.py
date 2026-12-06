@@ -34,6 +34,9 @@ class TrinoIcebergWarehouse(WarehouseDialect):
 
     session_fencing = True
     timestamp_default_precision = 3
+    # The Trino client sends values inside EXECUTE IMMEDIATE text, and Iceberg commits each
+    # statement as a snapshot: few, large statements, bounded by copying.STATEMENT_BYTES.
+    bound_values = 20_000
 
     def audit_column_type(self, column: str) -> str:
         """Declare microsecond audit instants explicitly for Iceberg."""

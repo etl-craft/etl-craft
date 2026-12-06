@@ -41,7 +41,7 @@ def test_streaming_batches_do_not_materialize_the_input():
             seen += 1
             yield {"id": value}
 
-    iterator = batches(source(), ("id",))
+    iterator = batches(source(), ("id",), 250)
     first = next(iterator)
     assert len(first) == 250
     assert seen == 251

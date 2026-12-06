@@ -398,7 +398,7 @@ def load(key):
     return ScriptResult(count)
 ```
 
-Each staged batch is bounded by the existing bind-value limit and a 256 KiB byte allowance.
+Each staged batch is bounded by the warehouse's bind-value limit and a 256 KiB byte allowance.
 An individual row above the 16 MiB conservative allowance is refused. Readers must still
 bound their own source buffers and use measured `MEMORY_REQUEST_MB`; the helper cannot
 bound memory already allocated by a caller. See the [executable example](../examples/python_scripts/fan_out.py).
