@@ -85,7 +85,7 @@ class ProtectionSql:
     def prevented(
         self, stage: str, columns: tuple[str, ...], *, delete: bool, preserve: bool = False
     ) -> str:
-        """Count attempted protected changes separately from unchanged input."""
+        """Count attempted changes to locked business ``columns``, apart from unchanged input."""
         key = self.key_hash.replace("t.", "s.")
         join = f"FROM {stage} s JOIN ({self.current()}) t ON {self.key_hash} = {key} "
         state = self.state()
@@ -100,7 +100,6 @@ class ProtectionSql:
             f"(SELECT 1 FROM ({state}) p WHERE p.key_hash = {key} AND p.locked "
             f"AND p.column_name IN ('*', '{column.lower()}'))"
             for column in columns
-            if column.lower() != "locked"
         )
 
     def invalid_keys(self, keys: tuple[str, ...], *, scd2: bool) -> str:

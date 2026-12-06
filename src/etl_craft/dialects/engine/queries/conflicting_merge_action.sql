@@ -1,4 +1,5 @@
-SELECT DISTINCT upper(trim(a.PARAMETER_VALUE)) AS sql_action
+SELECT p.PIPELINE_CODE || '.' || t.TASK_CODE || ' ('
+       || upper(trim(a.PARAMETER_VALUE)) || ')' AS writer
 FROM CFG_TASKS t
 JOIN CFG_PIPELINES p ON p.PIPELINE_ID = t.PIPELINE_ID AND p.ACTIVE_FLAG = 'Y'
 JOIN CFG_TASKS origin ON origin.TASK_ID=:task_id
@@ -10,4 +11,5 @@ WHERE t.ACTIVE_FLAG = 'Y' AND t.HANDLER = 'SQL' AND t.TASK_ID <> :task_id
   AND t.TARGET_ACTIVE_FLAG='Y' AND origin.TARGET_ACTIVE_FLAG='Y'
   AND upper(trim(a.PARAMETER_VALUE)) IN ('SCD1_MERGE', 'SCD2_MERGE')
   AND upper(trim(a.PARAMETER_VALUE)) <> :sql_action
+ORDER BY t.TASK_ID
 LIMIT 1

@@ -9,6 +9,7 @@ WITH origin AS (
     WHERE t.TASK_ID=:task_id
 ), writers AS (
     SELECT t.TASK_ID AS task_id, t.TASK_CODE AS task_code, t.PIPELINE_ID AS pipeline_id,
+           p.PIPELINE_CODE AS pipeline_code,
            p.ACTIVE_FLAG AS pipeline_active, a.PARAMETER_VALUE AS sql_action
     FROM CFG_TASKS t
     JOIN origin ON origin.TARGET_TABLE_ID=t.TARGET_TABLE_ID
@@ -27,9 +28,10 @@ SELECT origin.catalog_name AS catalog_name, origin.schema_name AS schema_name,
            off.PENDING_UPPER_BOUND AS pending_upper_bound,
        peer.task_id AS task_id, peer.task_code AS task_code, peer.sql_action AS sql_action,
        r.STATUS AS status,
-       (SELECT upper(trim(w.sql_action)) FROM writers w WHERE w.pipeline_active='Y'
+       (SELECT w.pipeline_code || '.' || w.task_code || ' (' || upper(trim(w.sql_action)) || ')'
+        FROM writers w WHERE w.pipeline_active='Y'
         AND upper(trim(w.sql_action)) IN ('SCD1_MERGE','SCD2_MERGE')
-        AND upper(trim(w.sql_action))<>:sql_action LIMIT 1) AS merge_conflict
+        AND upper(trim(w.sql_action))<>:sql_action ORDER BY w.task_id LIMIT 1) AS merge_conflict
 FROM origin
 LEFT JOIN AUD_TASK_OFFSET_TRACKER off ON off.TASK_ID=origin.TASK_ID
   AND origin.watermark_enabled

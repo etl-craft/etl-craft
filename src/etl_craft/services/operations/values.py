@@ -36,7 +36,7 @@ from etl_craft.handlers.sql.protection import (
     exists,
 )
 from etl_craft.handlers.sql.session import Session
-from etl_craft.handlers.sql.spec import SqlTask, read_sql_task
+from etl_craft.handlers.sql.spec import SqlTask, lifecycle_conflict, read_sql_task
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.recording import recorded
 from etl_craft.services.operations.requests import Request
@@ -120,10 +120,8 @@ def value_task(ctx: OperationContext, pipeline: str, task: str) -> tuple[TaskCon
     with ctx.engine.connect() as conn:
         other = conflicting_merge_action(conn, context.task_id, spec.action)
     if other is not None:
-        raise SqlGuardError(
-            f"{spec.target_object}: {spec.action} conflicts with an active {other} writer; "
-            "give the target one merge action before editing"
-        )
+        writer = f"{context.pipeline_code}.{context.task_code} ({spec.action})"
+        raise SqlGuardError(lifecycle_conflict(spec.target_object, (writer, other)))
     return context, spec
 
 

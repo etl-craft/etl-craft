@@ -118,10 +118,12 @@ def test_upload_rows_name_their_own_writer(sql_world, kind):
             .mappings()
             .all()
         )
-    assert [(r["id"], r["creator"], r["writer"]) for r in rows] == [
-        (1, "bob", "bob"),
-        (2, "alice", "alice"),
-    ]
+    # An SCD1 update keeps the row's creator; an SCD2 change creates a version of its own.
+    assert [(r["id"], r["creator"], r["writer"]) for r in rows] == (
+        [(1, "alice", "bob"), (2, "bob", "alice")]
+        if kind == "SCD1_MERGE"
+        else [(1, "bob", "bob"), (2, "alice", "alice")]
+    )
 
 
 @pytest.mark.parametrize("value", ["NULL", "99"])

@@ -39,7 +39,7 @@ from etl_craft.handlers.sql.protection import (
 )
 from etl_craft.handlers.sql.session import Session
 from etl_craft.handlers.sql.spec import MERGES as MERGES
-from etl_craft.handlers.sql.spec import SqlTask, read_sql_task
+from etl_craft.handlers.sql.spec import SqlTask, lifecycle_conflict, read_sql_task
 from etl_craft.handlers.sql.watermarks import source_pipelines
 from etl_craft.warehouse.connection import open_warehouse, task_warehouse_dialect, warehouse_task
 
@@ -186,10 +186,8 @@ def _read_state(task: SqlTask, context: TaskContext, store: TaskStore) -> TaskSt
     if task.action in {SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE}:
         assert state is not None
         if (other := state.merge_conflict) is not None:
-            raise SqlGuardError(
-                f"{task.target_object}: {task.action} conflicts with an active {other} writer; "
-                "give the target one merge action before running"
-            )
+            writer = f"{context.pipeline_code}.{context.task_code} ({task.action})"
+            raise SqlGuardError(lifecycle_conflict(task.target_object, (writer, other)))
     return state
 
 

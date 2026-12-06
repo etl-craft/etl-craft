@@ -86,7 +86,8 @@ Python loading scripts read `task.uploads`, retaining every row's `UPLOAD_ID`. M
 must SELECT that column explicitly; `$$upload_ids` expands to bound ids of this run's accepted
 files. Set `MERGE_DEDUPE_ORDER=UPLOAD_ID ASC` on stewardship merges. The engine binds the account
 for each staged row's upload, refuses missing or foreign ids before mutation, and stamps
-`CREATED_BY`/`UPDATED_BY` from that mapping. Landing rows carry `UPLOAD_ID` (and `LOCKED` when used) as ordinary declared columns.
+`CREATED_BY`/`UPDATED_BY` from that mapping: both on a row it inserts, and only `UPDATED_BY` on a
+row it changes, closes or deletes, so a row keeps its creator. Landing rows carry `UPLOAD_ID` (and `LOCKED` when used) as ordinary declared columns.
 `task.replace_landing` adds no actor columns. Carry `UPLOAD_ID` explicitly through PRS,
 CDC and PRE_ODS to each merge. Every upload-bound APPEND_TABLE, OVERWRITE_TABLE and SCD
 merge requires UPLOAD_ID in both the SELECT and target, and refuses missing or foreign ids
@@ -128,6 +129,30 @@ execution shares the same fenced read function. Both runners stream into a priva
 verify size and SHA-256 before any script sees the file. No host path or storage credential is
 sent to an agent.
 
+
+## A target that stewards and a feed both write
+
+Stewards usually correct a current-state (SCD1) layer, and history layers derive from it. When
+your architecture stewards a history table directly, one SCD2 target can take both an upload
+pipeline's merge and a source pipeline's merge:
+
+- Both tasks use `SCD2_MERGE` on the same `TARGET_OBJECT`. `validate` (and so `deploy`) refuses
+  SCD1 and SCD2 writers of one target, naming each `PIPELINE.TASK (ACTION)`; a run that reaches
+  such a merge fails the same way before it writes.
+- The source pipeline's SELECT returns the target's `UPLOAD_ID` column as
+  `CAST(NULL AS BIGINT) AS UPLOAD_ID`, since merge targets never lose a column. Its rows are
+  written by the service account.
+- An uploaded value stays locked through every later feed run, which versions the key's other
+  values as usual and counts what it could not change as `PROTECTED_VALUES` (business columns
+  only, never `UPLOAD_ID`). Another steward may replace the locked value; an upload with
+  `LOCKED=false` releases it, and the next feed run owns the key again.
+- A feed's `DELETE_ROWS` never deletes a locked key; it counts it as `PROTECTED_ROWS`. A key the
+  feed deleted comes back as a new version when the feed sends it again.
+
+Each version records its writer in `CREATED_BY`, the writer that closed it in `UPDATED_BY`, and
+the upload it came from in `UPLOAD_ID`.
+[`test_scd2_stewardship_feed.py`](https://github.com/etl-craft/etl-craft/blob/main/tests/integration/warehouse/test_scd2_stewardship_feed.py)
+runs this through both pipelines and compares the history with an independently computed one.
 
 ## Storage, retention and recovery
 

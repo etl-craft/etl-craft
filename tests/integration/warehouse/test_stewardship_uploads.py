@@ -218,7 +218,14 @@ def test_complete_protected_upload_flow_orders_files_and_locks_each_writer(uploa
             .mappings()
             .all()
         )
-    assert all(r["creator"] == r["writer"] for r in rows)
+    # Each file merges in turn: an SCD1 key keeps its creator; an SCD2 version is bob's own.
+    scd1 = w.rows(f"SELECT COUNT(*) FROM {w.name('uploaded')}")[0][0] == len(rows)
+    assert [(r["id"], r["creator"]) for r in rows] == [
+        (0, "alice"),
+        (1, "alice" if scd1 else "bob"),
+        (2, "alice"),
+        (3, "bob"),
+    ]
     assert [(r["id"], r["name"], r["writer"]) for r in rows] == [
         (0, "warmup", "alice"),
         (1, "newest", "bob"),

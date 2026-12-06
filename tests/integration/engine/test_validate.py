@@ -432,6 +432,45 @@ def test_alert_tasks_are_checked_against_their_channel(project, params, message)
     assert re.search(message, got[0][2]), got
 
 
+@pytest.mark.parametrize("other", ["SCD1_MERGE", "SCD2_MERGE"])
+def test_scd1_and_scd2_writers_of_one_target_are_refused_naming_both(project, other):
+    engine, config, _ = project
+    merge = {"MERGE_KEY": "id", "MERGE_COMPARE_COLUMNS": "name"}
+    with engine.begin() as conn:
+        uploads, feed = add_pipeline(conn, "UPLOADS"), add_pipeline(conn, "FEED")
+        add_task(
+            conn,
+            uploads,
+            "apply",
+            SQL_ACTION="SCD2_MERGE",
+            TARGET_OBJECT="dwh.customers",
+            SELECT_QUERY="SELECT 1 AS id, 'a' AS name",
+            **merge,
+        )
+        add_task(
+            conn,
+            feed,
+            "merge",
+            SQL_ACTION=other,
+            TARGET_OBJECT="DWH.CUSTOMERS",
+            SELECT_QUERY="SELECT 1 AS id, 'b' AS name",
+            **merge,
+        )
+    conflicts = [f for f in validate(engine, config).findings if "written by" in f.message]
+    if other == "SCD2_MERGE":
+        assert conflicts == []
+        return
+    assert {f.where for f in conflicts} == {"UPLOADS.apply", "FEED.merge"}
+    for finding in conflicts:
+        for expected in (
+            "UPLOADS.apply (SCD2_MERGE)",
+            "FEED.merge (SCD1_MERGE)",
+            "one merge action",
+            "same SQL_ACTION",
+        ):
+            assert expected in finding.message, finding.message
+
+
 @pytest.mark.parametrize("default", ["NATIVE", "ICEBERG"])
 @pytest.mark.parametrize("conflicting", [False, True])
 @pytest.mark.parametrize("active", [False, True])

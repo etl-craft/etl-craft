@@ -82,6 +82,17 @@ WRITERS = frozenset(
 )
 """The actions that write rows into their target, and so have audit columns of their own."""
 KEYED = MERGES | {SqlAction.DELETE_ROWS}
+
+
+def lifecycle_conflict(target: str, writers: tuple[str, ...]) -> str:
+    """Refuse SCD1 and SCD2 writers of one target, naming each ``PIPELINE.TASK (ACTION)``."""
+    return (
+        f"{target}: written by {' and '.join(writers)}; SCD1_MERGE keeps one row per key and "
+        "SCD2_MERGE keeps every version, so one target takes one merge action; give these "
+        "tasks the same SQL_ACTION, or write them to separate TARGET_OBJECTs"
+    )
+
+
 SCREENED = MERGES | {SqlAction.APPEND_TABLE, SqlAction.OVERWRITE_TABLE}
 """The actions that take ``REJECT_LIMIT``: they write into a target whose types already exist."""
 

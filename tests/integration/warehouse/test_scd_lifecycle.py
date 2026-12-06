@@ -56,7 +56,9 @@ def test_merge_refuses_opposite_writer_in_another_pipeline_with_a_qualified_alia
         "MERGE_KEY": "id",
         "MERGE_COMPARE_COLUMNS": "name",
     }
-    with pytest.raises(HandlerError, match="conflicts with an active SCD2_MERGE writer"):
+    with pytest.raises(
+        HandlerError, match=r"P\.load \(SCD1_MERGE\) and OTHER\.other \(SCD2_MERGE\)"
+    ):
         w.run("load", **params)
     assert w.rows(f"SELECT COUNT(*) FROM {w.name('shared')}") == [(0,)]
     with w.engine_db.begin() as conn:
