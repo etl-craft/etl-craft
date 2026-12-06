@@ -8,7 +8,8 @@ SELECT p.PIPELINE_ID AS pipeline_id, p.PIPELINE_CODE AS pipeline_code,
            r.FULL_REFRESH AS full_refresh,
            r.STARTED_BY AS started_by,
            r.STARTED_BY_KIND AS started_by_kind,
-       r.ENDED_BY AS ended_by, r.ENDED_BY_KIND AS ended_by_kind
+       r.ENDED_BY AS ended_by, r.ENDED_BY_KIND AS ended_by_kind,
+       r.BUNDLE_ID AS bundle_id, r.METADATA_VERSION AS metadata_version
 FROM AUD_PIPELINES_RUN_LOG r
 JOIN CFG_PIPELINES p ON p.PIPELINE_ID = r.PIPELINE_ID
 WHERE r.PIPELINE_ID IN :pipeline_ids
