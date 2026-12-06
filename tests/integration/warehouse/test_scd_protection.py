@@ -540,7 +540,9 @@ def test_manual_edit_refuses_conflicting_merge_lifecycles(sql_world):
                 "TARGET_OBJECT": w.name("protected"),
             },
         )
-    with pytest.raises(HandlerError, match="conflicts with an active SCD2_MERGE writer"):
+    with pytest.raises(
+        HandlerError, match=r"P\.load \(SCD1_MERGE\) and OTHER\.other \(SCD2_MERGE\)"
+    ):
         act(
             ctx,
             ActionName.DATA_EDIT,

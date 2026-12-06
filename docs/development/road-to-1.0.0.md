@@ -239,7 +239,7 @@ item's text, or work done early under another item.
 | S8.E The CI pipelines | Done | support-insights#39, #509, #510 | Manual `e2e.yml` recreates the demo from a verified candidate wheel, runs batches and checks, and writes the results manifest |
 | S8.F Acceptance checks | In progress | support-insights#40, #43, #512, #513, #525, #527 | Slices a to c: run outcomes, incremental pickup, views, catalog lineage, row reconciliation, Beta partition recovery, Gamma event keys, source outage and agent-kill recovery, and the SI_DM window oracle |
 | S8.G The release gate | Planned | | Validate demo wheel/commit/scenario evidence through S7.O without running the external demo in package CI |
-| S7.BP SCD2 stewardship through the upload path | Planned | | One SCD2 target written by a stewardable pipeline and a source feed, end to end through the real pipelines |
+| S7.BP SCD2 stewardship through the upload path | Done | #552 | One SCD2 target written by a stewardable pipeline and a source feed, end to end through the real pipelines |
 | S8.H Support Insights scenario coverage | Planned | | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -262,6 +262,23 @@ item's text, or work done early under another item.
   its SCD2 layers (`dwh`, `dm`) are derived and take no human writes. Step 3's "names the SCD2
   target that demonstrates SCD2 protection" is met by S7.BP's package test. The example's
   coverage row says SCD2 stewardship does not apply by design and links that test.
+- **S7.BP choices that differ from the item text.**
+  - "A deleted key revived by the feed keeps its lock" cannot arise: a feed's `DELETE_ROWS`
+    never deletes a locked key (it counts it as `PROTECTED_ROWS`), and no human action deletes
+    one. The test proves that refusal, and that an unlocked key the feed deleted comes back as
+    a new version.
+  - "Refused before work starts" is met by `validate` and `deploy`, which now refuse SCD1 and
+    SCD2 writers of one target. A run whose metadata bypassed them still refuses at the merge,
+    before any target write; earlier tasks of that run (validation, landing) have already run.
+  - The test found two defects, fixed here: an upload that closed or changed a row overwrote
+    its `CREATED_BY`, and `PROTECTED_VALUES` counted the `UPLOAD_ID` a feed must send as NULL.
+    The `CREATED_BY` fix applies to every upload write, SCD1 updates included: S7.M had made
+    an SCD1 key's latest uploader its creator. Now `CREATED_BY` is the creator everywhere, as
+    for service writes and human edits; `UPDATED_BY` names the latest writer.
+- **S7.BP Acceptance availability.** The k3d demo cluster was running, so the package service
+  stack stayed down: SQLite and DuckDB ran locally; PostgreSQL (Engine DB and warehouse), Trino
+  Iceberg and DuckDB Iceberg ran in CI only. Cloud suites did not run (no cloud budget for
+  this change).
 - **S8.H generators.** The client generators wrapped IDs inside a fixed 10,000-key space, so
   every load after saturation was update-only. They now issue IDs from a growing sequence
   (support-insights#54); scenario keys stay outside it.

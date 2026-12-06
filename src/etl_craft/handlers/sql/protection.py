@@ -251,7 +251,7 @@ class Protection:
             self._load(stage)
         s = self.session
         columns = tuple(c for c, _ in s.columns(stage))
-        attempts = self.sql.prevented(stage, columns, delete=delete)
+        attempts = self.sql.prevented(stage, business_columns(columns), delete=delete)
         self.prevented_rows += s.count(
             f"SELECT COUNT(DISTINCT key_hash) FROM ({attempts}) p", step="prevented row changes"
         )

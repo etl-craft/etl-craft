@@ -138,7 +138,7 @@ def _soft(session: Session, action: ActionContext, stage: str, count_sql: str) -
         "UPDATED_BY": writer,
     }
     if action.uploads:
-        assignments.update(UPLOAD_ID="s.UPLOAD_ID", CREATED_BY=writer)
+        assignments["UPLOAD_ID"] = "s.UPLOAD_ID"
     if request is not None:
         assignments["ETL_PROTECTION_REQUEST_ID"] = ":protection_request_id"
     condition = "t.ACTIVE_FLAG='Y' AND t.DELETE_FLAG='N'"

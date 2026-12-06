@@ -6,6 +6,16 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- One SCD2 target can be written by a stewardship upload pipeline and a source pipeline; the
+  stewardship guide describes the setup. `validate` and `deploy` now refuse SCD1 and SCD2
+  writers of one target, naming each `PIPELINE.TASK (ACTION)`; the run-time refusal and the
+  value-edit refusal name both writers too.
+- An upload that changes, closes or deletes a row no longer overwrites its `CREATED_BY`; only
+  `UPDATED_BY` names the uploader, as for service writes. Before, an upload closing a feed's
+  SCD2 version stamped the uploader as that version's creator.
+- `PROTECTED_VALUES` counts business values only. A feed writing NULL `UPLOAD_ID` to a
+  row-locked key no longer counts `UPLOAD_ID` as a protected value.
+
 - A published project's settings always belong to the project that published them. Runs,
   agents, re-parse, seeds, erasure and warehouse comparisons no longer need
   `Orchestration.Project` in the connector. Before, a connector without it failed deploy's

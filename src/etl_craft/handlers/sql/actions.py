@@ -475,8 +475,6 @@ def _scd1_update(
         DELETE_FLAG="'N'",
         ACTIVE_FLAG="'Y'",
     )
-    if action.uploads:
-        assignments["CREATED_BY"] = writer_expression(action.uploads, "s.UPLOAD_ID")
     business = business_columns(stage_columns)
     baseline(session, task, business)
     assignments.update(_protection_assignments(session, business, preserve=task.preserve_target))
@@ -541,11 +539,6 @@ def _version_assignments(action: ActionContext) -> dict[str, str]:
         "ACTIVE_FLAG": "'N'",
         "UPDATE_DATE": ":now",
         "UPDATED_BY": writer_expression(action.uploads, "s.UPLOAD_ID"),
-        **(
-            {"CREATED_BY": writer_expression(action.uploads, "s.UPLOAD_ID")}
-            if action.uploads
-            else {}
-        ),
         "PIPELINE_RUN_ID": ":pipeline_run_id",
         "TASK_RUN_ID": ":task_run_id",
         "PIPELINE_ID": ":pipeline_id",

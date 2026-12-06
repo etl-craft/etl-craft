@@ -178,7 +178,7 @@ def test_admitted_target_keeps_live_cross_pipeline_protection(engine_db):
                     "catalog": "warehouse",
                 },
             ).all()
-        assert rows[0].merge_conflict == "SCD2_MERGE"
+        assert rows[0].merge_conflict.endswith(" (SCD2_MERGE)")
 
 
 def test_rule_reporting_uses_admitted_rules_after_they_are_disabled(engine_db):

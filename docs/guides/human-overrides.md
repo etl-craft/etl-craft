@@ -19,9 +19,11 @@ a business-value lock or an editable value.
 - Column locks preserve the effective value while other columns change. Hashing and normal
   insert/update counts use the effective values. Input that differs only in a protected value
   creates no new SCD2 version. `PROTECTED_ROWS` and `PROTECTED_VALUES` in the task log report
-  prevented changes separately from normal unchanged rows.
+  prevented changes separately from normal unchanged rows; `PROTECTED_VALUES` counts business
+  values only, never `UPLOAD_ID`.
 
-SCD1 keeps the original creation attribution. A deliberate SCD2 change closes the previous
+SCD1 keeps the original creation attribution, and so does every upload: a write that changes,
+closes or deletes a row updates `UPDATED_BY` and never `CREATED_BY`. A deliberate SCD2 change closes the previous
 version and creates a new attributed version, including edits outside `MERGE_COMPARE_COLUMNS`.
 A deliberate edit has no execution run: its affected audit run/task IDs are NULL, and its
 warehouse evidence records a unique request ID instead. ETL writes retain their execution IDs.

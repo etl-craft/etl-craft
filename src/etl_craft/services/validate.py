@@ -77,7 +77,7 @@ from etl_craft.handlers.registry import TaskContext
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.handlers.sql import task_dialect
 from etl_craft.handlers.sql.creation import contract_problem, writer_action
-from etl_craft.handlers.sql.spec import WRITERS, SqlTask, read_sql_task
+from etl_craft.handlers.sql.spec import MERGES, WRITERS, SqlTask, lifecycle_conflict, read_sql_task
 from etl_craft.handlers.sql.tables import ENGINE_COLUMNS
 from etl_craft.handlers.sql.watermarks import source_pipelines
 from etl_craft.services.calendar_checks import schedule_findings
@@ -286,7 +286,7 @@ def validate_on(
         report.fail(where, problem)
     _pipelines(conn, config, data, report, (issue, relevant))
     _dependencies(data, report)
-    _target_formats(config, data, report, mine)
+    _target_writers(config, data, report, mine)
 
     # Every task check reports under its own task, so other pipelines' tasks add nothing here.
     for task in data.tasks:
@@ -477,12 +477,13 @@ def _context(config: ConnectorConfig, task: ActiveTask, params: Mapping[str, str
     )
 
 
-def _target_formats(
+def _target_writers(
     config: ConnectorConfig, data: _Metadata, report: Report, mine: Callable[[str], bool]
 ) -> None:
     """Compare active writers across pipelines using their resolved, qualified targets.
 
-    Only writers of a target that a selected pipeline's task also writes are compared.
+    Writers of one target must share a table format and, when they merge, a merge action. Only
+    writers of a target that a selected pipeline's task also writes are compared.
     """
     if config.warehouse is None:
         return
@@ -496,7 +497,7 @@ def _target_formats(
 
     sql = [task for task in data.tasks if task.handler == Handler.SQL]
     wanted = {written(task) for task in sql if mine(task.label)}
-    targets: dict[str, list[tuple[str, str]]] = {}
+    targets: dict[str, list[tuple[str, str, SqlAction]]] = {}
     for task in sql:
         if written(task) not in wanted:
             continue
@@ -510,15 +511,20 @@ def _target_formats(
         if spec.action in {SqlAction.DROP_TABLE, SqlAction.CREATE_VIEW}:
             continue
         target = qualify(spec.target_object, catalog).lower()
-        targets.setdefault(target, []).append((task.label, dialect.spec.table_format))
+        targets.setdefault(target, []).append((task.label, dialect.spec.table_format, spec.action))
     for target, writers in targets.items():
-        if len({table_format for _, table_format in writers}) < 2:
+        merges = [(label, action) for label, _, action in writers if action in MERGES]
+        if len({action for _, action in merges}) > 1:
+            listed = tuple(f"{label} ({action})" for label, action in merges)
+            for label, _ in merges:
+                report.fail(label, lifecycle_conflict(target, listed))
+        if len({table_format for _, table_format, _ in writers}) < 2:
             continue
-        listed = ", ".join(f"{label} ({table_format})" for label, table_format in writers)
-        for label, _ in writers:
+        listed_formats = ", ".join(f"{label} ({fmt})" for label, fmt, _ in writers)
+        for label, _, _ in writers:
             report.fail(
                 label,
-                f"{target}: tasks resolve to different table formats: {listed}; "
+                f"{target}: tasks resolve to different table formats: {listed_formats}; "
                 "use the same TABLE_FORMAT for every task writing this target, "
                 "or give different formats separate TARGET_OBJECTs",
             )
