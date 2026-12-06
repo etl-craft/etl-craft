@@ -500,10 +500,15 @@ def test_an_active_run_graph_refreshes_task_states_without_the_run_tab(site):
     with sync_playwright() as pw:
         browser, page, problems = open_page(pw, viewport={"width": 1280, "height": 900})
         sign_in(page, url, f"/ui/projects/default/pipelines/LIVE?run={run}")
-        page.get_by_role("button", name="Graph", exact=True).click()
+        graph_view = page.get_by_role("button", name="Graph", exact=True)
+        graph_view.click()
+        # Selection buttons build the next address from the rendered one: wait for the view to
+        # render before the next click, or the click restores the grid.
+        expect(graph_view).to_have_attribute("aria-pressed", "true")
         page.get_by_role("navigation", name="Selection").get_by_role(
             "button", name="LIVE", exact=True
         ).click()
+        expect(graph_view).to_have_attribute("aria-pressed", "true")
         expect(page.get_by_role("tab", name="Overview", exact=True)).to_have_attribute(
             "aria-selected", "true"
         )
