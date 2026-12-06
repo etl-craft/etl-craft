@@ -36,6 +36,7 @@ CONFIG_FILENAME = "craft-connector.yml"
 PROJECT_DIRNAME = "etl-craft"
 SQL_SCRIPTS_DIRNAME = "sql_scripts"
 PYTHON_SCRIPTS_DIRNAME = "python_scripts"
+VALIDATION_SCRIPTS_DIRNAME = "validation_scripts"
 MIGRATIONS_DIRNAME = "migrations"
 EXAMPLE_PATH = "docs/craft-connector.example.yml"
 DEFAULT_TASK_TIMEOUT_SECONDS = 6 * 60 * 60
@@ -399,6 +400,11 @@ class ConnectorConfig:
     def python_scripts_dir(self) -> Path:
         """Where Python scripts are found: ``python_scripts/`` in the project."""
         return self.project_dir / PYTHON_SCRIPTS_DIRNAME
+
+    @property
+    def validation_scripts_dir(self) -> Path:
+        """Where FILE_VALIDATION scripts are found: ``validation_scripts/`` in the project."""
+        return self.project_dir / VALIDATION_SCRIPTS_DIRNAME
 
     @property
     def migrations_dir(self) -> Path:

@@ -446,6 +446,10 @@ class Handler(StrEnum):
     RUN_PIPELINE = "RUN_PIPELINE"
 
 
+SCRIPT_HANDLERS = frozenset({Handler.PYTHON, Handler.FILE_VALIDATION})
+"""Handlers that run a team's Python file named by ``SCRIPT_FILE``."""
+
+
 class GateOutcome(StrEnum):
     """A dependency gate's judgement; ``WAIT`` is a check still waiting, and is never recorded."""
 

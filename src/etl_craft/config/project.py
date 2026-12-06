@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from etl_craft.config.loader import parse_config, read_config
 from etl_craft.config.managed_engine import managed_cloning_problem
 from etl_craft.config.model import ConnectorConfig
+from etl_craft.core.enums import Handler
 from etl_craft.core.errors import ConfigurationError, MetadataError
 from etl_craft.core.text import sha256_hex, suggest
 
@@ -66,6 +67,20 @@ def sql_script(config: ConnectorConfig, name: str, *, setting: str = "SCRIPT_FIL
 def python_script(config: ConnectorConfig, name: str, *, setting: str = "SCRIPT_FILE") -> Path:
     """Return the ``.py`` script ``name``, a project path inside ``python_scripts/``."""
     return project_file(config.python_scripts_dir, name, setting=setting, suffix=".py")
+
+
+def validation_script(config: ConnectorConfig, name: str) -> Path:
+    """Return the ``.py`` script ``name``, a project path inside ``validation_scripts/``."""
+    return project_file(config.validation_scripts_dir, name, setting="SCRIPT_FILE", suffix=".py")
+
+
+def task_script(config: ConnectorConfig, handler: str, name: str) -> Path | None:
+    """Return the Python file a ``PYTHON`` or ``FILE_VALIDATION`` task runs; else ``None``."""
+    if handler == Handler.PYTHON:
+        return python_script(config, name)
+    if handler == Handler.FILE_VALIDATION:
+        return validation_script(config, name)
+    return None
 
 
 def project_file(directory: Path, name: str, *, setting: str, suffix: str) -> Path:

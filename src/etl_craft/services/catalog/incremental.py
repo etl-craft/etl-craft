@@ -10,7 +10,7 @@ from importlib import resources
 from pathlib import Path
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.config.project import python_script, sql_script
+from etl_craft.config.project import sql_script, task_script
 from etl_craft.core.errors import ConfigurationError, EtlCraftError
 from etl_craft.core.text import sha256_hex
 from etl_craft.services.catalog.collect import Catalog, TaskAsset
@@ -61,7 +61,9 @@ def _task_inputs(task: TaskAsset, config: ConnectorConfig, sql_scripts: SqlFiles
         files.append(fingerprint((type(value).__name__, str(value))))
     if task.script:
         try:
-            files.append(sha256_hex(python_script(config, task.script).read_bytes()))
+            path = task_script(config, task.row.handler, task.script)
+            assert path is not None
+            files.append(sha256_hex(path.read_bytes()))
         except (OSError, EtlCraftError) as error:
             files.append(f"{type(error).__name__}: {error}")
     return replace(task, row=replace(task.row, last_run=None), runs=[]), files
