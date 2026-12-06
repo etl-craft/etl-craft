@@ -19,7 +19,7 @@ it("keeps an unprojected predicate field from its declared source schema",()=>{
 });
 
 describe("flowLayout", () => {
-  it("stacks a join chain in one column, each join beside the table it brings in", async () => {
+  it("places each step right of its deepest input, centred on the tables that feed it", async () => {
     const { flowLayout } = await import("@/lib/mapping-logic");
     const step = (id: string, kind: string, expression: string, inputs: string[] = []) => ({ id, kind, expression, name: "", inputs });
     const flow = [
@@ -32,10 +32,11 @@ describe("flowLayout", () => {
     // Tables in column 0, one row each; the calls filter sits beside its table.
     expect(["s0", "s2", "s3"].map(id => [layout.column.get(id), layout.row.get(id)])).toEqual([[0, 0], [0, 1], [0, 2]]);
     expect([layout.column.get("f1"), layout.row.get("f1")]).toEqual([1, 0]);
-    // Both joins share a column, each on its joined table's row, the second right below the first.
-    expect([layout.column.get("j4"), layout.row.get("j4")]).toEqual([1, 1]);
-    expect([layout.column.get("j5"), layout.row.get("j5")]).toEqual([1, 2]);
-    expect([layout.column.get("f6"), layout.row.get("f6")]).toEqual([2, 2]);
+    // Each join takes the next column, centred on every table it has read so far.
+    expect([layout.column.get("j4"), layout.row.get("j4")]).toEqual([2, 0.5]);
+    expect([layout.column.get("j5"), layout.row.get("j5")]).toEqual([3, 1]);
+    // The last step sits on the middle of all three tables.
+    expect([layout.column.get("f6"), layout.row.get("f6")]).toEqual([4, 1]);
     expect(layout.root).toBe("f6");
     expect(layout.table.get("s2")).toBe("ds.agents");
   });

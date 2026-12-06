@@ -128,18 +128,31 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
   const add = (id:string,title:string,x:number,y:number,columns:Port[],icon:LucideIcon,description?:string,conditions?:string[]) => {
     const open = expansion.isExpanded(id);
     const object = (id.startsWith("source:") || id.startsWith("target:")) && doc.tables.some(table=>table.name===title);
-    nodes.push({id,type:"mapping",position:{x,y},dragHandle:".mapping-drag-handle",data:{details:{to:catalogPath(doc.project,object ? "tables" : "tasks",object ? title : task.label)},selection:id,title,description,columns,icon,conditions,kind:id.startsWith("step:") ? stages[Number(id.slice(5))]!.kind : id.split(":")[0]!,declared,selected:selected ? highlights : new Set(),onSelect:port=>{setConnection(null);setSelected(port);},expanded:open,onExpanded:() => expansion.toggle(id),tableLevel:(declared && !edges.length) || (ruleTask && (id.startsWith("source:") || id==="rules")) || (rowset && (id.startsWith("source:") || id.startsWith("step:") || (id==="expression" && activeEdges.some(({edge}) => !edge.source_column)))),size:sizes[id],onResize:(id,size)=>{setPositions(Object.fromEntries(nodes.map(node=>[node.id,node.position])));resize(id,size);}}});
+    // `y` is the flow's centre line through the box header, so a box grows downward when it
+    // is expanded, resized or shows more columns, and nothing else moves.
+    nodes.push({id,type:"mapping",position:{x,y:y-HEADER_HEIGHT/2},dragHandle:".mapping-drag-handle",data:{details:{to:catalogPath(doc.project,object ? "tables" : "tasks",object ? title : task.label)},selection:id,title,description,columns,icon,conditions,kind:id.startsWith("step:") ? stages[Number(id.slice(5))]!.kind : id.split(":")[0]!,declared,selected:selected ? highlights : new Set(),onSelect:port=>{setConnection(null);setSelected(port);},expanded:open,onExpanded:() => expansion.toggle(id),tableLevel:(declared && !edges.length) || (ruleTask && (id.startsWith("source:") || id==="rules")) || (rowset && (id.startsWith("source:") || id.startsWith("step:") || (id==="expression" && activeEdges.some(({edge}) => !edge.source_column)))),size:sizes[id],onResize:(id,size)=>{setPositions(Object.fromEntries(nodes.map(node=>[node.id,node.position])));resize(id,size);}}});
   };
   const nodeHeight = (id: string, rows: number) => sizes[id]?.height ?? HEADER_HEIGHT + Math.min(rows, SHOWN_ROWS) * ROW_HEIGHT + COLUMN_PADDING;
-  const rowY: number[] = [];
+  const rowTop: number[] = [];
+  const rowHeight: number[] = [];
   const columnOf = (id: string) => layout.column.get(id) ?? 0;
-  for (let index = 0, y = 0; index < layout.rows; index++) {
-    rowY.push(y);
-    const ids = flow.filter(step => layout.row.get(step.id!) === index).map(step => nodeOf(step.id!));
-    y += Math.max(160, ...ids.filter(id => expansion.isExpanded(id)).map(id => nodeHeight(id, SHOWN_ROWS) + 80));
+  for (let index = 0, top = 0; index < layout.rows; index++) {
+    const ids = flow.filter(step => Math.round(layout.row.get(step.id!)!) === index).map(step => nodeOf(step.id!));
+    const height = Math.max(160, ...ids.filter(id => expansion.isExpanded(id)).map(id => nodeHeight(id, SHOWN_ROWS) + 80));
+    rowTop.push(top);
+    rowHeight.push(height);
+    top += height;
   }
+  // A row's line runs through the headers at its top; a fractional row lies between the lines
+  // of the rows around it.
+  const rowLine = (index: number) => rowTop[index]! + HEADER_HEIGHT / 2;
+  const centreOf = (row: number) => {
+    if (!layout.rows) return HEADER_HEIGHT / 2;
+    const low = Math.floor(row), high = Math.ceil(row);
+    return rowLine(low) + (row - low) * (rowLine(high) - rowLine(low));
+  };
   const tableStep = (source: string) => [...layout.table].find(([, name]) => name === source)?.[0];
-  let sourceY = rowY.length ? rowY.at(-1)! + 160 : 0;
+  let sourceY = layout.rows ? rowTop.at(-1)! + rowHeight.at(-1)! : 0;
   sources.forEach(source => {
     const columns = doc.tables.find(table => table.name === source)?.columns ?? [];
     const checked = ownRules.filter(rule => rule.table === source).flatMap(rule => (rule.logic ?? []).flatMap(row => row.columns.map(column => column.split(".").at(-1)!)));
@@ -147,7 +160,7 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
     const names = new Set([...columns.filter(column => all || used.has(column.name)).map(column => column.name),...used].filter((name):name is string => !!name));
     const shown = [...names].filter(name => !query || visible.has(`source:${source}:${name}`) || name.toLowerCase().includes(query));
     const placed = tableStep(source);
-    add(`source:${source}`,source.replace(/^external:/,""),0,placed !== undefined ? rowY[layout.row.get(placed)!]! : sourceY,shown.map(name => ({name,detail:columns.find(column => column.name === name)?.declared_type ?? "",input:false})),Database);
+    add(`source:${source}`,source.replace(/^external:/,""),0,placed !== undefined ? centreOf(layout.row.get(placed)!) : sourceY + HEADER_HEIGHT / 2,shown.map(name => ({name,detail:columns.find(column => column.name === name)?.declared_type ?? "",input:false})),Database);
     if (placed === undefined) sourceY += expansion.isExpanded(`source:${source}`) ? Math.max(160, nodeHeight(`source:${source}`, shown.length) + 80) : 160;
   });
   const stageSpacing=mappingWidth("write",declared)+80;
@@ -155,7 +168,7 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
   const relational: string[] = [];
   let x = left;
   const last = stages.length ? Math.max(...stages.map(step => columnOf(step.id!))) : 0;
-  const y = layout.root ? rowY[layout.row.get(layout.root)!] ?? 0 : 0;
+  const y = layout.root ? centreOf(layout.row.get(layout.root)!) : 0;
   stages.forEach((step,index)=>{
     const id=`step:${index}`;relational.push(id);
     x = left + (columnOf(step.id!) - 1) * stageSpacing;
@@ -164,7 +177,7 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
     const reaches=(port:Port)=>{const along=through(port.name.slice(0,port.name.lastIndexOf(".")));return !along.length||along.includes(id);};
     const columns:Port[]=orderedFields.filter(reaches).map(port=>({...port,logic:stageRows(task,rows,port.name,doc.tables).map(row=>row.label ? `${row.label}: ${row.expression}` : row.expression).join(" · ") || undefined}));
     rows.filter(row=>row.label==="Output").forEach(row=>columns.push({name:row.columns[0]!,detail:"",selection:`target:${task.target}:${row.columns[0]}`,logic:row.expression.replace(/^(.*) AS (\w+)$/i,"$2 = $1"),input:false}));
-    add(id,stepTitle(step,layout.table,flow),x,rowY[layout.row.get(step.id!)!] ?? 0,columns,({join:GitMerge,filter:Filter,aggregate:Sigma,set:Layers}[step.kind]??FunctionSquare),undefined,rows.filter(row=>row.label!=="Output"&&!mappingFields(task,row.columns,doc.tables).length).map(row=>row.expression));
+    add(id,stepTitle(step,layout.table,flow),x,centreOf(layout.row.get(step.id!)!),columns,({join:GitMerge,filter:Filter,aggregate:Sigma,set:Layers}[step.kind]??FunctionSquare),undefined,rows.filter(row=>row.label!=="Output"&&!mappingFields(task,row.columns,doc.tables).length).map(row=>row.expression));
   });
   x = left + (stages.length ? last : 0) * stageSpacing;
   const expressions=[...new Set(activeEdges.filter(({edge})=>edge.transformation!=="copy"&&edge.transformation!=="declared"&&!/^(SUM|COUNT|AVG|MIN|MAX)\(/i.test(edge.transformation)).map(({edge})=>edge.target_column))];

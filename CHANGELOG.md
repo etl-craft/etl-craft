@@ -11,6 +11,12 @@ All notable changes are recorded here. The format follows
   `Orchestration.Project` in the connector. Before, a connector without it failed deploy's
   re-parse with a bare `NoResultFound`.
 
+- A task's mapping diagram is arranged symmetrically, as a mapping's Arrange All places it:
+  tables stack on the left, each step sits one column right of its deepest input and is
+  centred on the tables that feed it, and boxes line up on their headers. A chain of joins
+  now steps in toward the middle, and the target sits level with the middle of its sources.
+  Expanding or resizing a box grows it downward without moving it.
+
 - `deploy` over the API applies config to the selected project when the project's
   `craft-connector.yml` names no `Orchestration.Project`. It used to refuse with
   `project '': expected an active project`.

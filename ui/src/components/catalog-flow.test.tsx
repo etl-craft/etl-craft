@@ -114,7 +114,8 @@ it("keeps named column ports through joins, filters, expressions and the write",
   const doc = {tables:[{name:"raw.orders",columns:[column("id"),column("price"),column("quantity")]},{name:"mart.orders",columns:[column("id"),column("total")]}],rules:[]} as unknown as CatalogDoc;
   render(<TaskMapping doc={doc} task={task}/>);
   const stages=["step:0","step:1","expression","write","target:mart.orders"].map(id=>captured.nodes.find(node=>node.id===id)!);
-  expect(stages.every(node=>node.position.y===0)).toBe(true);
+  // Every stage's header sits on one line, whatever its height.
+  expect(new Set(stages.map(node=>node.position.y)).size).toBe(1);
   expect(stages.every((node,index)=>index===0||node.position.x>stages[index-1]!.position.x)).toBe(true);
   expect(screen.getByRole("button",{name:"Reset zoom"})).toBeTruthy();
   expect(captured.edges.every(edge => edge.type === "mapping")).toBe(true);
