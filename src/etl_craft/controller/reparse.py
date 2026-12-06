@@ -69,8 +69,11 @@ def _changed(ctx: OperationContext) -> bool:
     return False
 
 
-def initialize(ctx: OperationContext) -> None:
-    """Seed every configured or published project before schedule admission starts."""
+def initialize(ctx: OperationContext) -> list[OperationContext]:
+    """Seed every configured or published project before schedule admission starts.
+
+    Returns each project's system context, for the work the controller does once per start.
+    """
     with ctx.engine.connect() as conn:
         projects = conn.execute(
             statement(conn, "clone_projects"),
@@ -78,6 +81,7 @@ def initialize(ctx: OperationContext) -> None:
                 "bootstrap_project": ctx.config.project,
             },
         ).all()
+    initialized: list[OperationContext] = []
     for project in projects:
         scoped = replace(
             ctx,
@@ -86,6 +90,7 @@ def initialize(ctx: OperationContext) -> None:
             project=project.project_code,
             project_id=int(project.project_id),
         )
+        initialized.append(scoped)
         with acting_as(SYSTEM_ACTOR), selected_project(project.project_id):
             if project.project_code != ctx.config.project:
                 scoped = project_settings(scoped, ActionName.CLONE, ReparseInput())
@@ -93,3 +98,4 @@ def initialize(ctx: OperationContext) -> None:
             from etl_craft.services.protection import startup
 
             startup(scoped.engine, scoped.config)
+    return initialized

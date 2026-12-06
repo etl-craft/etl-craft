@@ -6,6 +6,14 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- `deploy` over the API applies config to the selected project when the project's
+  `craft-connector.yml` names no `Orchestration.Project`. It used to refuse with
+  `project '': expected an active project`.
+- The catalog builds itself. `deploy` rebuilds it as its last step, and its JSON output has a
+  new `catalog` key with the pages written. A controller start rebuilds each published
+  project's catalog once, as the system actor. A deployer needs no separate `generate-docs`
+  grant for this.
+
 - Removed the Python task `SECRETS` parameter, `task.secret()`, and the agent claim's
   `secret_values` and `secret_provider` fields. Scripts read source credentials from
   their process environment. Remove `SECRETS` rows before upgrading.

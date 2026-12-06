@@ -252,9 +252,19 @@ Docs_site:
     Output: /srv/etl-craft-docs  # optional: the folder generate-docs writes; default catalog/
 ```
 
+The catalog rebuilds itself whenever what it shows changes:
+
+- **Every deploy** rebuilds it as its last step, once the config, seeds and re-parse
+  succeeded, so its pages show what the deployment published. A deployer needs no separate
+  grant for `generate-docs`.
+- **Every controller start** rebuilds each published project's catalog once, as the system
+  actor, so a new installation or a package upgrade serves current pages.
+- **`Docs_site.Schedule`** rebuilds it on that schedule to refresh run details and KPIs.
+
 Run `etl-craft controller` with a SERVICE account. The leader builds the catalog on
 `Docs_site.Schedule` in the project's timezone, using the configured output folder or
-`catalog/`. Without a schedule, only explicit `generate-docs` calls build the site.
+`catalog/`. Without a schedule, run details refresh at the next deploy, controller start or
+explicit `generate-docs` call.
 
 Only one scheduled build runs at a time. It runs in a background thread so task leases and
 pipeline dispatch continue. The controller waits for an admitted build before releasing

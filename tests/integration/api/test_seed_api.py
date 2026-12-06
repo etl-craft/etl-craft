@@ -1,7 +1,9 @@
 """Deploy, including its seed loads, goes through the authenticated HTTP interface."""
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from etl_craft.api.app import create_app
 from etl_craft.core.enums import ActionName, ApiRole
@@ -100,3 +102,33 @@ def test_missing_alert_channel_names_admin_remedy(seed_project, operation):
     assert "missing or inactive" in failure["message"]
     assert "administrator" in failure["message"]
     assert "etl-craft alert-channel set" in failure["message"]
+
+
+def test_deploy_applies_config_to_the_selected_project_when_the_connector_names_none(
+    seed_project,
+):
+    ctx, _, _ = seed_project
+    root = ctx.config.project_dir
+    connector = root / "craft-connector.yml"
+    raw = yaml.safe_load(connector.read_text())
+    del raw["Orchestration"]["Project"]
+    connector.write_text(yaml.safe_dump(raw, sort_keys=False))
+    (root / "config").mkdir()
+    (root / "config" / "pipelines.csv").write_text(
+        "PIPELINE_CODE,PIPELINE_NAME,REFRESH_TYPE,ACTIVE_FLAG\nSELECTED,Selected,FULL,Y\n"
+    )
+    admin = act(ctx, ActionName.TOKEN_CREATE, name="selected-deployer", role=ApiRole.ADMIN)
+    with TestClient(create_app(ctx)) as client:
+        response = client.post(
+            "/api/v1/projects/default/deploy",
+            headers={"Authorization": f"Bearer {admin.token}"},
+            json={"files": collect(root)},
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["config"]["applied"]
+    with ctx.engine.connect() as conn:
+        project_id = conn.execute(
+            text("SELECT PROJECT_ID AS project_id FROM CFG_PIPELINES WHERE PIPELINE_CODE = :code"),
+            {"code": "SELECTED"},
+        ).scalar_one()
+    assert project_id == ctx.project_id

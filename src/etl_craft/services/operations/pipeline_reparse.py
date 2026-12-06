@@ -34,7 +34,7 @@ from etl_craft.services.doctor import Status
 from etl_craft.services.operations.bundles import PublishBundle, publish
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.permissions import pipeline_access
-from etl_craft.services.operations.requests import Request
+from etl_craft.services.operations.requests import InternalRequest, Request
 from etl_craft.services.reparse_changes import differences
 from etl_craft.services.reparse_models import PipelineReparse, ReparseFinding
 from etl_craft.services.reparse_models import ReparseResults as ReparseResults
@@ -53,7 +53,7 @@ class ReparseInput(Request):
 
 
 @dataclass(frozen=True, kw_only=True)
-class InternalReparse(ReparseInput):
+class InternalReparse(ReparseInput, InternalRequest):
     """A re-parse called by deployment or controller maintenance."""
 
 

@@ -124,7 +124,9 @@ def assert_self_disable_reason(name, message):
         assert part in message
 
 
-def test_authorized_deploy_can_refresh_without_a_standalone_refresh_grant(cli_project):
+def test_authorized_deploy_refreshes_and_rebuilds_the_catalog_without_standalone_grants(
+    cli_project,
+):
     ctx = OperationContext(cli_project.engine, cli_project.config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
     headers = credential(ctx, ApiRole.DEVELOPER, "release-service")
     act(
@@ -142,6 +144,8 @@ def test_authorized_deploy_can_refresh_without_a_standalone_refresh_grant(cli_pr
             f"{PROJECT}/pipelines/re-parse", headers=headers, json={"internal": True}
         )
         assert forged.status_code == 400, forged.text
+        docs = client.post(f"{PROJECT}/docs", headers=headers, json={})
+        assert docs.status_code == 403, docs.text
         deployed = client.post(
             f"{PROJECT}/deploy",
             headers=headers,
@@ -152,6 +156,7 @@ def test_authorized_deploy_can_refresh_without_a_standalone_refresh_grant(cli_pr
             row["pipeline_code"] == "P" and row["status"] == "SUCCESS"
             for row in deployed.json()["reparses"]
         )
+        assert deployed.json()["catalog"]["pages"] > 0
 
 
 def test_account_disable_and_its_availability_share_self_protection(engine_db):

@@ -259,6 +259,13 @@ item's text, or work done early under another item.
 - **S8.H generators.** The client generators wrapped IDs inside a fixed 10,000-key space, so
   every load after saturation was update-only. They now issue IDs from a growing sequence
   (support-insights#54); scenario keys stay outside it.
+- **S8.K package defects.** The fresh PROD rebuild showed two defects.
+  - Deploy over the API ignored the selected project when the connector named none, and
+    refused with `project ''`. Bundle-pinned configs now carry the operation's project.
+  - Nothing built the catalog on a new installation. Deploy now rebuilds it as its last
+    step, and a controller start rebuilds each published project's catalog once. Internal
+    engine requests share one authorization exemption (`InternalRequest`): deploy's re-parse
+    and catalog build, and the start build.
 - **S7.BG.3 choices that differ from the item text.** Agents, Groups and Roles show the
   selection in a card below the list rather than the resizable workspace: these pages scroll
   as documents and hold no grid to compare. An agent lists its running attempt numbers without

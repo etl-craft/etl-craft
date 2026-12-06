@@ -7,9 +7,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import text
 
+from etl_craft.config.object_models import Artifacts
 from etl_craft.controller.leadership import leadership
+from etl_craft.controller.reparse import initialize
 from etl_craft.controller.schedules import Schedules
-from etl_craft.core.actor import Actor, ActorKind
+from etl_craft.core.actor import Actor, ActorKind, acting_as
 from etl_craft.core.enums import ActionName, ActionOutcome, ApiRole
 from etl_craft.core.errors import ExitCode, MetadataError
 from etl_craft.engine import audit
@@ -224,3 +226,21 @@ def test_disabled_and_stopping_catalog_preserve_the_last_build(catalog_context, 
         assert rows(ctx) == previous
     finally:
         schedules.catalog.close()
+
+
+def test_controller_start_builds_each_project_catalog_as_the_system_actor(
+    catalog_context, tmp_path
+):
+    store = Artifacts(store=(tmp_path / "store").as_uri())
+    ctx = replace(catalog_context, config=replace(catalog_context.config, artifacts=store))
+    schedules = Schedules()
+    with leadership(ctx.engine), acting_as(ctx.actor):
+        try:
+            schedules.catalog.startup(initialize(ctx))
+            schedules.catalog.build.result(timeout=30)
+        finally:
+            schedules.catalog.close()
+    records = rows(ctx)
+    assert [row.outcome for row in records] == [ActionOutcome.REQUESTED, ActionOutcome.SUCCESS]
+    assert {row.kind for row in records} == {ActorKind.SYSTEM}
+    assert (ctx.config.project_dir / "catalog" / "index.html").exists()

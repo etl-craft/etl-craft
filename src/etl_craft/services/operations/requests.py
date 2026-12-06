@@ -66,6 +66,13 @@ def optional_text(name: str, value: str | None) -> None:
         raise UsageError(f"`{name}` must not be blank when given")
 
 
+class InternalRequest:
+    """A request the engine makes for its own work, authorized by the action that makes it.
+
+    Interfaces parse only an action's declared request type, so no caller can send one.
+    """
+
+
 @dataclass(frozen=True, kw_only=True)
 class Request:
     """Every action's request: keyword fields, validated when built.

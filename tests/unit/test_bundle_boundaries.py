@@ -2,6 +2,7 @@
 
 import base64
 import io
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -275,3 +276,16 @@ def test_implicit_email_profile_names_are_part_of_the_approved_connection_contra
         hosts.append(project_config(config(tmp_path), path).email.host)
     assert hosts == ["dev.example.com", "prod.example.com"]
     assert hashes[0] != hashes[1]
+
+
+def test_a_pinned_config_keeps_the_host_directory_when_the_host_has_no_file(tmp_path, monkeypatch):
+    host_dir = tmp_path / "host"
+    host_dir.mkdir()
+    monkeypatch.chdir(host_dir)
+    host = replace(config(tmp_path), config_path=None)
+    bundle = tmp_path / "bundle-cache"
+    bundle.mkdir()
+    (bundle / "craft-connector.yml").write_text("Secrets:\n  Source_type: ENVIRONMENT\n")
+    pinned = project_config(host, bundle / "craft-connector.yml")
+    assert pinned.project_dir == bundle
+    assert pinned.host_dir == host_dir
