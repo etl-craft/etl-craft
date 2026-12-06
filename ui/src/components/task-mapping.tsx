@@ -128,9 +128,9 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
   const add = (id:string,title:string,x:number,y:number,columns:Port[],icon:LucideIcon,description?:string,conditions?:string[]) => {
     const open = expansion.isExpanded(id);
     const object = (id.startsWith("source:") || id.startsWith("target:")) && doc.tables.some(table=>table.name===title);
-    // `y` is the box's centre line: boxes of different heights stay centred on their flow.
-    const height = expansion.isExpanded(id) ? nodeHeight(id, columns.length) : HEADER_HEIGHT;
-    nodes.push({id,type:"mapping",position:{x,y:y-height/2},dragHandle:".mapping-drag-handle",data:{details:{to:catalogPath(doc.project,object ? "tables" : "tasks",object ? title : task.label)},selection:id,title,description,columns,icon,conditions,kind:id.startsWith("step:") ? stages[Number(id.slice(5))]!.kind : id.split(":")[0]!,declared,selected:selected ? highlights : new Set(),onSelect:port=>{setConnection(null);setSelected(port);},expanded:open,onExpanded:() => expansion.toggle(id),tableLevel:(declared && !edges.length) || (ruleTask && (id.startsWith("source:") || id==="rules")) || (rowset && (id.startsWith("source:") || id.startsWith("step:") || (id==="expression" && activeEdges.some(({edge}) => !edge.source_column)))),size:sizes[id],onResize:(id,size)=>{setPositions(Object.fromEntries(nodes.map(node=>[node.id,node.position])));resize(id,size);}}});
+    // `y` is the flow's centre line through the box header, so a box grows downward when it
+    // is expanded, resized or shows more columns, and nothing else moves.
+    nodes.push({id,type:"mapping",position:{x,y:y-HEADER_HEIGHT/2},dragHandle:".mapping-drag-handle",data:{details:{to:catalogPath(doc.project,object ? "tables" : "tasks",object ? title : task.label)},selection:id,title,description,columns,icon,conditions,kind:id.startsWith("step:") ? stages[Number(id.slice(5))]!.kind : id.split(":")[0]!,declared,selected:selected ? highlights : new Set(),onSelect:port=>{setConnection(null);setSelected(port);},expanded:open,onExpanded:() => expansion.toggle(id),tableLevel:(declared && !edges.length) || (ruleTask && (id.startsWith("source:") || id==="rules")) || (rowset && (id.startsWith("source:") || id.startsWith("step:") || (id==="expression" && activeEdges.some(({edge}) => !edge.source_column)))),size:sizes[id],onResize:(id,size)=>{setPositions(Object.fromEntries(nodes.map(node=>[node.id,node.position])));resize(id,size);}}});
   };
   const nodeHeight = (id: string, rows: number) => sizes[id]?.height ?? HEADER_HEIGHT + Math.min(rows, SHOWN_ROWS) * ROW_HEIGHT + COLUMN_PADDING;
   const rowTop: number[] = [];
@@ -143,12 +143,13 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
     rowHeight.push(height);
     top += height;
   }
-  // A fractional row lies between the centres of the rows around it.
-  const rowCentre = (index: number) => rowTop[index]! + rowHeight[index]! / 2;
+  // A row's line runs through the headers at its top; a fractional row lies between the lines
+  // of the rows around it.
+  const rowLine = (index: number) => rowTop[index]! + HEADER_HEIGHT / 2;
   const centreOf = (row: number) => {
-    if (!layout.rows) return 0;
+    if (!layout.rows) return HEADER_HEIGHT / 2;
     const low = Math.floor(row), high = Math.ceil(row);
-    return rowCentre(low) + (row - low) * (rowCentre(high) - rowCentre(low));
+    return rowLine(low) + (row - low) * (rowLine(high) - rowLine(low));
   };
   const tableStep = (source: string) => [...layout.table].find(([, name]) => name === source)?.[0];
   let sourceY = layout.rows ? rowTop.at(-1)! + rowHeight.at(-1)! : 0;
@@ -159,8 +160,7 @@ export function TaskMapping({ doc, task }: { doc: CatalogDoc; task: CatalogTask 
     const names = new Set([...columns.filter(column => all || used.has(column.name)).map(column => column.name),...used].filter((name):name is string => !!name));
     const shown = [...names].filter(name => !query || visible.has(`source:${source}:${name}`) || name.toLowerCase().includes(query));
     const placed = tableStep(source);
-    const ownHeight = expansion.isExpanded(`source:${source}`) ? nodeHeight(`source:${source}`, shown.length) : HEADER_HEIGHT;
-    add(`source:${source}`,source.replace(/^external:/,""),0,placed !== undefined ? centreOf(layout.row.get(placed)!) : sourceY + ownHeight / 2,shown.map(name => ({name,detail:columns.find(column => column.name === name)?.declared_type ?? "",input:false})),Database);
+    add(`source:${source}`,source.replace(/^external:/,""),0,placed !== undefined ? centreOf(layout.row.get(placed)!) : sourceY + HEADER_HEIGHT / 2,shown.map(name => ({name,detail:columns.find(column => column.name === name)?.declared_type ?? "",input:false})),Database);
     if (placed === undefined) sourceY += expansion.isExpanded(`source:${source}`) ? Math.max(160, nodeHeight(`source:${source}`, shown.length) + 80) : 160;
   });
   const stageSpacing=mappingWidth("write",declared)+80;

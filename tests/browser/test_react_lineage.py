@@ -970,7 +970,7 @@ def test_mapping_draws_the_select_as_a_flow_with_two_input_joins(join_flow, appe
             const box=node.getBoundingClientRect();
             return [node.dataset.id,{x:box.x,y:box.y,title:node.innerText.split('\\n')[0]}];}))""")
         joins = sorted(
-            (b for b in boxes.values() if "join" in b["title"].lower()), key=lambda b: b["y"]
+            (b for b in boxes.values() if "join" in b["title"].lower()), key=lambda b: b["x"]
         )
         # Each join names its kind and the table it brings in.
         assert [j["title"] for j in joins] == ["Join ds.agents", "Left join ds.areas"]
@@ -978,11 +978,12 @@ def test_mapping_draws_the_select_as_a_flow_with_two_input_joins(join_flow, appe
             (b for b in boxes.values() if b["title"] == "Filter"), key=lambda b: b["x"]
         )
         tables = {name: boxes[f"source:{name}"] for name in ("cdc.calls", "ds.agents", "ds.areas")}
-        # Two joins of two inputs each, stacked in one column beside the table each brings in.
-        assert len(joins) == 2 and abs(joins[0]["x"] - joins[1]["x"]) < 1
-        assert joins[0]["y"] < joins[1]["y"]
-        assert abs(joins[0]["y"] - tables["ds.agents"]["y"]) < 1
-        assert abs(joins[1]["y"] - tables["ds.areas"]["y"]) < 1
+        # Each join takes the next column, its header centred on the tables it has read: the
+        # first midway between calls and agents, the second level with the middle of all three.
+        assert len(joins) == 2 and joins[0]["x"] < joins[1]["x"]
+        calls, agents = tables["cdc.calls"]["y"], tables["ds.agents"]["y"]
+        assert abs(joins[0]["y"] - (calls + agents) / 2) < 1
+        assert abs(joins[1]["y"] - agents) < 1
         # Calls and agents are filtered before the join; the cross-table filter runs after both.
         assert len(filters) == 3
         assert all(f["x"] < joins[0]["x"] for f in filters[:2])
