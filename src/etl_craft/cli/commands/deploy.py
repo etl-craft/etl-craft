@@ -70,6 +70,8 @@ def _render(out: Output, done: Deployment, files: int) -> None:
         out.line(f"{checked.pipeline_code}: re-parse {checked.status}")
         for finding in checked.findings:
             out.line(f"  {finding.file}: {finding.message}; {finding.remedy}")
+    if done.catalog is not None:
+        out.line(f"catalog: wrote {done.catalog.pages} page(s) to {done.catalog.folder}")
     out.line("deploy stopped at the failure above" if done.failed else "deployed")
 
 

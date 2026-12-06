@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import ClassVar
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.config.project import project_config
 from etl_craft.core.enums import ActionName, ApiRole, RunStatus, Transport
 from etl_craft.core.enums_uploads import SeedStatus
 from etl_craft.core.errors import UsageError
@@ -29,6 +28,7 @@ from etl_craft.services.config_files import ConfigSync
 from etl_craft.services.operations import bundles
 from etl_craft.services.operations.config_files import sync_folder
 from etl_craft.services.operations.context import OperationContext
+from etl_craft.services.operations.documents import DocsBuild, InternalDocs
 from etl_craft.services.operations.requests import Request
 from etl_craft.services.operations.seeds import SeedLoad, apply_seeds
 from etl_craft.services.reparse_models import PipelineReparse, ReparseResults
@@ -59,6 +59,8 @@ class Deployment:
     """The seed tables the project declares, loaded or (in a plan) to be loaded."""
     seed_loads: tuple[SeedLoad, ...] = ()
     reparses: tuple[PipelineReparse, ...] = ()
+    catalog: DocsBuild | None = None
+    """The catalog rebuilt from the deployed metadata, once every earlier step succeeded."""
 
     @property
     def failed(self) -> bool:
@@ -88,11 +90,11 @@ def deploy(ctx: OperationContext, request: DeployInput) -> Deployment:
         bundles.check_upload(ctx, bundles.PublishBundle(files=request.files))
         with tempfile.TemporaryDirectory(prefix="etl-craft-deploy-") as scratch:
             root = _unpack(request.files, Path(scratch))
-            return _steps(ctx, request, project_config(ctx.config, root / CONNECTOR), None)
+            return _steps(ctx, request, bundles.selected_config(ctx, root / CONNECTOR), None)
     published = bundles.publish(ctx, bundles.PublishBundle(files=request.files))
     with ctx.engine.connect() as conn:
         root = Bundle.select(conn, ctx.project_id, published.bundle_id).materialize(ctx.config)
-    config = project_config(ctx.config, root / CONNECTOR)
+    config = bundles.selected_config(ctx, root / CONNECTOR)
     return _steps(ctx, request, config, published.bundle_id)
 
 
@@ -143,7 +145,19 @@ def _steps(
     done = replace(done, seed_loads=apply_seeds(replace(ctx, config=config), seeds).loads)
     if done.failed:
         return done
-    return replace(done, reparses=_reparse(ctx, bundle_id))
+    done = replace(done, reparses=_reparse(ctx, bundle_id))
+    if done.failed:
+        return done
+    return replace(done, catalog=_catalog(ctx))
+
+
+def _catalog(ctx: OperationContext) -> DocsBuild:
+    """Rebuild the catalog, so its pages show what this deployment published."""
+    from etl_craft.services.operations.actions import invoke
+
+    built = invoke(ctx, ActionName.GENERATE_DOCS, InternalDocs())
+    assert isinstance(built, DocsBuild)
+    return built
 
 
 def _reparse(ctx: OperationContext, bundle_id: str | None) -> tuple[PipelineReparse, ...]:

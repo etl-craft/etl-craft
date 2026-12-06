@@ -53,6 +53,7 @@ from etl_craft.services.operations import (
     alert_channels,
     announcements,
     authorization,
+    bundles,
     capabilities,
     catalog,
     catalog_pages,
@@ -114,6 +115,7 @@ from etl_craft.services.operations.requests import (
     ControlId,
     ControlRequest,
     HistoryInput,
+    InternalRequest,
     LineageInput,
     LineageReparseInput,
     LogEventsInput,
@@ -530,9 +532,7 @@ def authorize_action(
     """Check action admission without running the action or recording the request."""
     # Definition availability already checks the password restriction at admission.
     authorize_identity(ctx, action, request, password_checked=snapshot is not None)
-    if action.name == ActionName.PIPELINE_REPARSE and isinstance(
-        request, pipeline_reparse.InternalReparse
-    ):
+    if isinstance(request, InternalRequest):
         return
     authorization.authorize(ctx, action, request, required, snapshot=snapshot)
     if action.name == ActionName.PIPELINE_REPARSE:
@@ -650,7 +650,6 @@ def project_settings(ctx: OperationContext, name: ActionName, request: object) -
         ActionName.REJECT_BREAKDOWN,
     }:
         return ctx
-    from etl_craft.config.project import project_config
     from etl_craft.engine.bundles import Bundle
 
     with ctx.engine.connect() as conn:
@@ -664,8 +663,8 @@ def project_settings(ctx: OperationContext, name: ActionName, request: object) -
             )
         return ctx
     root = bundle.materialize(ctx.config)
-    pinned = project_config(ctx.config, root / "craft-connector.yml")
-    return replace(ctx, config=replace(pinned, project=ctx.project, timezone=ctx.config.timezone))
+    pinned = bundles.selected_config(ctx, root / "craft-connector.yml")
+    return replace(ctx, config=replace(pinned, timezone=ctx.config.timezone))
 
 
 def _access_project(ctx: OperationContext, request: object) -> OperationContext:

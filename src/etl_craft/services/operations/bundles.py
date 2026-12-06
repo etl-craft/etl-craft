@@ -4,7 +4,7 @@ import base64
 import json
 import tempfile
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import ClassVar
@@ -141,6 +141,15 @@ def project_config_from_content(
         path = Path(scratch) / "craft-connector.yml"
         path.write_bytes(content["craft-connector.yml"])
         return project_config(ctx.config, path)
+
+
+def selected_config(ctx: OperationContext, connector: Path) -> ConnectorConfig:
+    """Pin a published connector to the operation's selected project.
+
+    A connector may leave ``Orchestration.Project`` unset; publication already refuses one
+    that names another project, so the selected project is the one its files belong to.
+    """
+    return replace(project_config(ctx.config, connector), project=ctx.project)
 
 
 BATCH_BYTES = 8 * 1024 * 1024

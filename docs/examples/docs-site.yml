@@ -3,7 +3,8 @@
 # Generate with --with-warehouse to compare metadata, then open docs-site/gaps.html;
 # docs-site/gaps.json carries the structured report. Without the flag checks are Unchecked.
 #
-# The controller rebuilds the catalog on Schedule; manual generate-docs also stays available.
+# Deploy and controller start rebuild the catalog; Schedule also refreshes run details.
+# Manual generate-docs stays available.
 #
 # Each setting is marked `# variable` or `# value`. A variable is looked up in
 # the secrets source (here: the process environment); when it is not set, the
