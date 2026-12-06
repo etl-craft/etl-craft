@@ -4,7 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from etl_craft.dialects.cloning import key_predicate
-from etl_craft.dialects.warehouse.copying import MAX_BOUND_VALUES, insert_rows
+from etl_craft.dialects.warehouse.copying import insert_rows, statements
 
 
 def replace_keys(
@@ -16,9 +16,12 @@ def replace_keys(
 
 
 def write_rows(
-    conn: Connection, mirror: str, names: list[str], rows: list[tuple[object, ...]]
+    conn: Connection,
+    mirror: str,
+    names: list[str],
+    rows: list[tuple[object, ...]],
+    bound_values: int,
 ) -> None:
-    """Keep mirror inserts below the existing warehouse bind-value budget."""
-    size = max(1, MAX_BOUND_VALUES // len(names))
-    for start in range(0, len(rows), size):
-        conn.execute(*insert_rows(mirror, names, rows[start : start + size]))
+    """Insert ``rows`` in as few statements as the dialect's bound values allow."""
+    for chunk in statements(rows, len(names), bound_values):
+        conn.execute(*insert_rows(mirror, names, chunk))

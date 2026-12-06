@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Engine DB cloning into a Trino Iceberg warehouse writes each batch in a few statements
+  instead of one statement per 20 rows. Iceberg commits every statement as a snapshot, so a
+  busy audit table took up to 18 minutes a pass and held back every later table. Each
+  warehouse dialect now sets its own bound-value limit (Databricks stays at 250), and every
+  statement is also held under 256 KiB of values. Archives and script landing batches use the
+  same limits.
+
 - `history --format json` names each run's `bundle_id` and `metadata_version`; it reported
   both as null although the run had recorded them.
 

@@ -25,7 +25,7 @@ from etl_craft.dialects.warehouse.archive import (
     create_table,
     read_rows,
 )
-from etl_craft.dialects.warehouse.copying import MAX_BOUND_VALUES, insert_rows
+from etl_craft.dialects.warehouse.copying import insert_rows, statements
 
 
 @dataclass
@@ -69,9 +69,8 @@ class ArchiveWriter:
                 if part.digest(row, batch.version) not in existing
             ]
             names = [c.name for c in part.columns] + list(META_COLUMNS)
-            per_statement = max(1, MAX_BOUND_VALUES // len(names))
-            for offset in range(0, len(rows), per_statement):
-                conn.execute(*insert_rows(table, names, rows[offset : offset + per_statement]))
+            for chunk in statements(rows, len(names), self.dialect.bound_values):
+                conn.execute(*insert_rows(table, names, chunk))
                 fault_point("archive.during_write")
         fault_point("archive.after_warehouse_commit")
         with self.engine.connect() as conn:

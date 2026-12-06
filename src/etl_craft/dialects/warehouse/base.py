@@ -121,6 +121,10 @@ class WarehouseDialect(LiveReads):
     # keeps them only with COPY GRANTS, and Databricks only when the view is altered in place.
     view_replacement: Literal["or_replace", "copy_grants", "alter"] = "or_replace"
 
+    # Values bound in one statement. Databricks' native parameters stop at 256; drivers that
+    # put the values into the statement text are bounded by copying.STATEMENT_BYTES instead.
+    bound_values = 250
+
     # Whether CREATE TEMPORARY TABLE exists and behaves. Trino has none; Databricks refuses
     # DROP on a name it shares with a temporary table.
     temporary_tables: bool = True
