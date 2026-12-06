@@ -241,6 +241,7 @@ item's text, or work done early under another item.
 | S8.G The release gate | Planned | | Validate demo wheel/commit/scenario evidence through S7.O without running the external demo in package CI |
 | S7.BP SCD2 stewardship through the upload path | Done | #552 | One SCD2 target written by a stewardable pipeline and a source feed, end to end through the real pipelines |
 | S7.BQ A hello-world Quick Start | Done | #556 | `pip install`, one small project authored through config files and `deploy`, running in five minutes; `examples/demo` stays the contract fixture |
+| S7.BR Alerts from run conditions | Planned | | An `ALERT` task with a `RUN_CONDITION` sends inside the run when its condition holds and is skipped otherwise; event alerts leave ordinary runs |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11377,6 +11378,61 @@ blueprint.
   - [ ] The README and `index.md` point new users to the Quick Start, the demo and Support
         Insights, each by its purpose.
 
+### S7.BR Alerts from run conditions
+
+Owner, 2026-12-06, from the demo: an alert task appears at the start of every Support Insights
+run and succeeds there, which reads as an alert that ran before anything it reports on. Alerts
+follow PowerCenter here: its Email task is linked into the workflow by a condition such as
+`$s_load.Status = FAILED`. This item changes the 2026-11-18 event-only alert design.
+
+- *Problem.*
+  - An `ALERT` task without dependencies is scheduled in every ordinary run, does nothing and
+    ends `SUCCESS` before the first data task finishes. Delivery happens only in a separate run
+    that an event (`ALERT_ON`) starts.
+  - A team cannot send mail about specific tasks: when `load_a` or `load_b` fails, when both
+    succeed, or when a load succeeds with rejects. An alert task with a `RUN_CONDITION` waits
+    for it, but then refuses to send (`deliver` returns "event admission owns delivery").
+- *Change.*
+  - An `ALERT` task with a `RUN_CONDITION` is an ordinary task of its run. When the condition
+    is true it sends through `ALERT_CHANNEL`, records each attempt in `AUD_ALERT_DELIVERIES`
+    with trigger `CONDITION` and the run as its source, and ends `SUCCESS`. When the condition
+    is false it is `SKIPPED`. The existing grammar covers the cases: `a.FAILED OR b.FAILED`,
+    `a.SUCCESS AND b.SUCCESS`, `a.SUCCESS AND a.REJECTED > 0`, `AT_LEAST(2, ...)`,
+    `NOT a.HAS_DATA`. A failure is read only once it is final, so a retry that succeeds sends
+    nothing.
+  - The built-in subject and body name the condition and the facts that made it true, from the
+    recorded gate decision. `ALERT_SUBJECT`, `ALERT_BODY` and the email templates work as for
+    event alerts, with the run so far as their context.
+  - An `ALERT` task without a `RUN_CONDITION` is an event alert. It is no longer scheduled in
+    ordinary runs: it appears only in the runs its events (`ALERT_ON`) start. Events still cover
+    what no task condition can see: `LOST`, `SLA_BREACH`, `GATE_WAIT_OVER_<minutes>`, and a run
+    failed by the engine rather than by a task.
+  - An `ALERT` task with both a `RUN_CONDITION` and `ALERT_ON` is refused by `validate` and
+    `deploy`, naming the task and both values.
+  - An alert never changes its run's outcome; a failed send is recorded on the alert task, as
+    today.
+  - No new table, column, setting or parameter: `RUN_CONDITION` and `AUD_ALERT_DELIVERIES`
+    exist, and `TRIGGER` gains the value `CONDITION` in `core.enums`.
+  - Support Insights' alert tasks move to conditions where they report on tasks, and keep
+    `ALERT_ON` for `LOST` and SLA events.
+- *Tests.*
+  - A condition alert on `a.FAILED OR b.FAILED`: `a` fails after a retry that also fails, one
+    delivery is recorded and the alert ends `SUCCESS`; with both succeeding it is `SKIPPED` and
+    nothing is sent; a failure followed by a successful retry sends nothing.
+  - A success alert, a rejects alert (`REJECTED > 0`) and an `AT_LEAST` alert, each
+    through Mailpit and a webhook receiver.
+  - A failed send leaves the run's outcome as its data tasks decide it.
+  - An event alert does not appear in an ordinary run's task list, grid or `status` output, and
+    still delivers for `FAILURE`, `LOST` and `SLA_BREACH`.
+  - `validate` refuses `RUN_CONDITION` together with `ALERT_ON`, with the message.
+- *Done when.*
+  - [ ] An `ALERT` task with a `RUN_CONDITION` sends inside its run when the condition is true
+        and is `SKIPPED` when it is false, with each delivery recorded.
+  - [ ] Event alerts no longer appear in ordinary runs and still deliver for their events.
+  - [ ] `validate` and `deploy` refuse an alert task with both a condition and `ALERT_ON`.
+  - [ ] `docs/guides/alerts.md`, the run-conditions guide, `examples/demo` and Support
+        Insights show condition alerts; CHANGELOG records the change.
+
 ## Release candidate: the Support Insights example
 
 **Goal.** Prove 1.0.0 on a real project before it is released. The
@@ -12002,7 +12058,7 @@ defect.
    loop running, and fix what it finds as S8 defects (one package PR per batch). The stage ends
    after three consecutive days with no new confirmed defect.
 3. **Close the open package items that the checklist names.** S7.BO (no shortcuts), S7.P's
-   remaining catalog rows, S7.R.2's coverage audit and S8.K's environments.
+   remaining catalog rows, S7.R.2's coverage audit, S8.K's environments and S7.BR's condition alerts.
 4. **Produce the evidence.** S7.G's rolling-compatibility certification, the S7.I one-week
    endurance run with its fix-and-rerun cycle, S7.H cloud evidence (Snowflake within its
    remaining budget), and S8.G's release gate over the candidate wheel and the pinned demo.
