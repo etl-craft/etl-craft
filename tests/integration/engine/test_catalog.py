@@ -191,6 +191,27 @@ def test_the_catalog_joins_tasks_tables_and_rules(project):
     assert catalog.scripts["python_scripts/crm/orders.py"].exists
 
 
+def test_a_validation_script_is_a_script_of_the_catalog(project, tmp_path):
+    from dataclasses import replace
+
+    engine, config, _ = project
+    config = replace(config, docs_site=replace(config.docs_site, show_definition=True))
+    name = "validation_scripts/agents.py"
+    (config.project_dir / "validation_scripts").mkdir()
+    (config.project_dir / name).write_text("def validate(task):\n    pass\n")
+    with engine.begin() as conn:
+        pipeline = add_pipeline(conn, "STEWARD")
+        add_task(conn, pipeline, "validate_file", "FILE_VALIDATION", SCRIPT_FILE=name)
+    catalog = build_catalog(engine, config)
+    assert catalog.tasks["STEWARD.validate_file"].script == name
+    assert catalog.scripts[name].exists
+    assert catalog.scripts[name].tasks == ["STEWARD.validate_file"]
+    folder = write_site(catalog, config, tmp_path / "site").folder
+    page = next(folder.rglob("tasks/STEWARD*validate_file*.html")).read_text()
+    assert "scripts/validation_scripts_agents.py" in page
+    assert "cannot be read" not in page
+
+
 def test_a_tables_graph_runs_to_the_first_source_and_the_last_consumer(project):
     engine, config, _ = project
     drawing = lineage_drawing(build_catalog(engine, config), "sales.orders")

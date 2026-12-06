@@ -21,7 +21,14 @@ from etl_craft.config.loader_helpers import selected_agent_profiles
 from etl_craft.core import log
 from etl_craft.core.alerts import HTTP_TIMEOUT, RETRY_DELAYS
 from etl_craft.core.counts import Counts
-from etl_craft.core.enums import ActionName, AgentReport, AttemptStatus, FailureClass, Handler
+from etl_craft.core.enums import (
+    SCRIPT_HANDLERS,
+    ActionName,
+    AgentReport,
+    AttemptStatus,
+    FailureClass,
+    Handler,
+)
 from etl_craft.core.error_anchors import capture_errors, recorded_errors
 from etl_craft.core.errors import ConfigurationError, EtlCraftError, ExitCode, TransientError
 from etl_craft.core.failures import Failure
@@ -59,9 +66,6 @@ def _watch(parent: int, birth: str, lease: Path) -> None:
         if process_start(parent) != birth or time.monotonic() >= deadline:
             os.killpg(os.getpid(), signal.SIGKILL)
             return
-
-
-SCRIPT_HANDLERS = frozenset({Handler.PYTHON, Handler.FILE_VALIDATION})
 
 
 def _arguments() -> argparse.Namespace:

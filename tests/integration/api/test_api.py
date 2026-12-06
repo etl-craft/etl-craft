@@ -1446,3 +1446,47 @@ def test_statistics_read_is_scoped_and_preserves_absent_attempt_values(api):
     ):
         assert denied.status_code in (403, 404), denied.text
         assert "attempts" not in denied.json() and "rows" not in denied.json()
+
+
+def test_steps_source_reads_a_pinned_validation_script(api, tmp_path):
+    from base64 import b64encode
+
+    from etl_craft.config.object_models import Artifacts
+    from etl_craft.services.operations.bundles import PublishBundle, publish
+
+    ctx, _, creds, _, _ = api
+    ctx = replace(
+        ctx,
+        config=replace(ctx.config, artifacts=Artifacts((tmp_path / "store").as_uri())),
+        project="default",
+        project_id=1,
+    )
+    config = (
+        b"Secrets:\n  Source_type: ENVIRONMENT\nEngine:\n"
+        b"  dev:\n    Jdbc_url: jdbc:sqlite:engine.db\n    Schema: main\n"
+    )
+    path = "validation_scripts/agents.py"
+    script = b"def validate(task):\n    next(task.reader.rows())\n"
+    publish(
+        ctx,
+        PublishBundle(
+            files={
+                "craft-connector.yml": b64encode(config).decode("ascii"),
+                path: b64encode(script).decode("ascii"),
+            }
+        ),
+    )
+    ctx.engine.update_execution_options(bundles_enabled=True)
+    with ctx.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "STEWARD")
+        add_task(conn, pipeline, "validate_file", "FILE_VALIDATION", SCRIPT_FILE=path)
+        run = start_run(conn, pipeline)
+    with TestClient(create_app(ctx)) as client:
+        response = client.get(
+            "/api/v1/projects/default/steps",
+            headers=headers(creds[ApiRole.VIEWER]),
+            params={"pipeline_code": "STEWARD", "run_id": run, "source_task": "validate_file"},
+        )
+    assert response.status_code == 200, response.text
+    source = response.json()["source"]
+    assert (source["file"], source["text"]) == (path, script.decode())

@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A `FILE_VALIDATION` task's validation script is a script like a Python task's. The UI's
+  "SQL / script" tab shows it as deployed for the run, and the catalog links it from the task
+  and gives it a script page. Before, the tab said the handler had no script, and a catalog
+  built with task definitions shown reported the file as unreadable.
+
 - One SCD2 target can be written by a stewardship upload pipeline and a source pipeline; the
   stewardship guide describes the setup. `validate` and `deploy` now refuse SCD1 and SCD2
   writers of one target, naming each `PIPELINE.TASK (ACTION)`; the run-time refusal and the

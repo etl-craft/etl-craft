@@ -30,7 +30,7 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.config.project import python_script
+from etl_craft.config.project import task_script
 from etl_craft.config.targets import active_catalog
 from etl_craft.core import enums
 from etl_craft.core.business_rules import RuleObservation
@@ -199,8 +199,8 @@ class TaskAsset:
 
     @property
     def script(self) -> str | None:
-        """The Python script a ``PYTHON`` task runs."""
-        if self.row.handler != Handler.PYTHON:
+        """The Python script a ``PYTHON`` or ``FILE_VALIDATION`` task runs."""
+        if self.row.handler not in enums.SCRIPT_HANDLERS:
             return None
         return (self.params.get("SCRIPT_FILE") or "").strip() or None
 
@@ -246,7 +246,7 @@ class RuleAsset:
 
 @dataclass
 class ScriptAsset:
-    """A Python script, the tasks that run it, and whether the file is there."""
+    """A Python or validation script, the tasks that run it, and whether the file is there."""
 
     name: str
     tasks: list[str] = field(default_factory=list)
@@ -565,13 +565,14 @@ def _connect_task(
         )
         task.sources = (f"{EXTERNAL_PREFIX}{source}",) if source else ()
         mapping.declare_columns(task)
-        if task.script is not None:
-            script = catalog.scripts.setdefault(task.script, ScriptAsset(task.script))
-            script.tasks.append(task.label)
-            try:
-                script.exists = python_script(config, task.script).is_file()
-            except EtlCraftError:
-                script.exists = False
+    if task.script is not None:
+        script = catalog.scripts.setdefault(task.script, ScriptAsset(task.script))
+        script.tasks.append(task.label)
+        try:
+            path = task_script(config, handler, task.script)
+            script.exists = path is not None and path.is_file()
+        except EtlCraftError:
+            script.exists = False
     _connect_tables(catalog, task, lineage)
 
 

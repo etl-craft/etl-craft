@@ -6,6 +6,11 @@ from dataclasses import dataclass
 
 from sqlalchemy.engine import Connection
 
+from etl_craft.config.model import (
+    PYTHON_SCRIPTS_DIRNAME,
+    SQL_SCRIPTS_DIRNAME,
+    VALIDATION_SCRIPTS_DIRNAME,
+)
 from etl_craft.config.resolve import profile_secret
 from etl_craft.core.definitions import Definition, using
 from etl_craft.core.enums import Handler
@@ -21,6 +26,13 @@ from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.models import StepSource
 
 SOURCE_LIMIT = 256 * 1024
+SOURCE_FOLDERS: dict[str, tuple[str, str]] = {
+    Handler.PYTHON: (PYTHON_SCRIPTS_DIRNAME, ".py"),
+    Handler.FILE_VALIDATION: (VALIDATION_SCRIPTS_DIRNAME, ".py"),
+    Handler.SQL: (SQL_SCRIPTS_DIRNAME, ".sql"),
+    Handler.SQL_SCRIPT: (SQL_SCRIPTS_DIRNAME, ".sql"),
+}
+"""The project folder and suffix of the file each script-running handler names."""
 
 
 @dataclass(frozen=True)
@@ -42,7 +54,7 @@ def read_source(
     version = row.version or row.bundle_id or "unversioned"
     label = f"run {run_id}, task {task!r}, version {version}"
     name = (params.get("SCRIPT_FILE") or "").strip()
-    if handler not in {Handler.PYTHON, Handler.SQL, Handler.SQL_SCRIPT}:
+    if handler not in SOURCE_FOLDERS:
         return StepSource(version, None, None, None)
     if not name:
         inline = params.get("SELECT_QUERY") if handler == Handler.SQL else None
@@ -63,9 +75,7 @@ def _file_source(
 ) -> StepSource:
     label, version = source.label, source.version
     name = params["SCRIPT_FILE"].strip()
-    folder, suffix = (
-        ("python_scripts", ".py") if handler == Handler.PYTHON else ("sql_scripts", ".sql")
-    )
+    folder, suffix = SOURCE_FOLDERS[handler]
     try:
         path = safe_path(name)
     except EtlCraftError:

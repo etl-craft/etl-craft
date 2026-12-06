@@ -9,7 +9,7 @@ from types import MappingProxyType
 
 from sqlalchemy.engine import Engine
 
-from etl_craft.config.project import project_file
+from etl_craft.config.project import validation_script
 from etl_craft.core.enums import YesNo
 from etl_craft.core.enums_uploads import UploadFormat
 from etl_craft.core.errors import HandlerError, PermanentError
@@ -91,9 +91,7 @@ def settings(context: TaskContext) -> tuple[str, UploadFormat, int]:
             f"{context.config.uploads.max_file_mb}; correct MAX_FILE_MB and upload a corrected file"
         )
     name = params.get("SCRIPT_FILE", "")
-    path = project_file(
-        context.config.project_dir / "validation_scripts", name, setting="SCRIPT_FILE", suffix=".py"
-    )
+    path = validation_script(context.config, name)
     if problem := script_definition_problem(path, name, "validate"):
         raise HandlerError(
             f"{where}: {problem}; fix validate(task) before uploading a corrected file"
@@ -114,9 +112,7 @@ def run(context: TaskContext, backend: Engine | TaskStore) -> HandlerResult:
     name, file_format, maximum = settings(context)
     if (wait_code := source_event(context)) is not None:
         return _run_event_files(context, backend, wait_code, name, file_format, maximum)
-    path = project_file(
-        context.config.project_dir / "validation_scripts", name, setting="SCRIPT_FILE", suffix=".py"
-    )
+    path = validation_script(context.config, name)
     entry = None
     store = task_store(context, backend)
     uploads = store.upload_files()
@@ -195,9 +191,7 @@ def _run_event_files(
 ) -> HandlerResult:
     """Validate the files the named wait admitted in this run; record each file's decision."""
     where = f"{context.pipeline_code}.{context.task_code}"
-    path = project_file(
-        context.config.project_dir / "validation_scripts", name, setting="SCRIPT_FILE", suffix=".py"
-    )
+    path = validation_script(context.config, name)
     store = task_store(context, backend)
     admitted = store.event_file_candidates(wait_code)
     if not admitted and require_uploads(context):
