@@ -6,6 +6,12 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Engine DB copies on Trino keep only their ten newest Iceberg metadata files
+  (`delete_after_commit_enabled`, `max_previous_versions = 10`). Each commit writes a metadata
+  file listing every snapshot, so a frequently refreshed copy grew by gigabytes an hour and its
+  catalog ran out of memory. The cloning guide and README warn to set snapshot retention for
+  every frequently written Iceberg table.
+
 - Engine DB cloning into a Trino Iceberg warehouse writes each batch in a few statements
   instead of one statement per 20 rows. Iceberg commits every statement as a snapshot, so a
   busy audit table took up to 18 minutes a pass and held back every later table. Each
