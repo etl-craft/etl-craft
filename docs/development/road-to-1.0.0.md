@@ -239,6 +239,7 @@ item's text, or work done early under another item.
 | S8.E The CI pipelines | Done | support-insights#39, #509, #510 | Manual `e2e.yml` recreates the demo from a verified candidate wheel, runs batches and checks, and writes the results manifest |
 | S8.F Acceptance checks | In progress | support-insights#40, #43, #512, #513, #525, #527 | Slices a to c: run outcomes, incremental pickup, views, catalog lineage, row reconciliation, Beta partition recovery, Gamma event keys, source outage and agent-kill recovery, and the SI_DM window oracle |
 | S8.G The release gate | Planned | | Validate demo wheel/commit/scenario evidence through S7.O without running the external demo in package CI |
+| S7.BP SCD2 stewardship through the upload path | Planned | | One SCD2 target written by a stewardable pipeline and a source feed, end to end through the real pipelines |
 | S8.H Support Insights scenario coverage | Planned | | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -254,8 +255,13 @@ item's text, or work done early under another item.
   `FILE_FORMAT` per FILE_VALIDATION pipeline: business interactions and support areas take CSV,
   agents take XLSX, customer types take pipe-delimited TXT (support-insights#53).
 - **S8.H open package gap.** One SCD2 target written by both a source feed and steward uploads
-  (mixed-writer protection) is not protected yet; the example records it as open. It needs its
-  own item before 0.9.0.
+  (mixed-writer protection) is not proven through the upload path. S7.BP (owner, 2026-12-06)
+  proves it in the package, before S8.H.
+- **S8.H choices that differ from the item text: no SCD2 stewardship target.** Owner,
+  2026-12-06: Support Insights stewards correct the SCD1 current-state layers (`ods`, `ds`);
+  its SCD2 layers (`dwh`, `dm`) are derived and take no human writes. Step 3's "names the SCD2
+  target that demonstrates SCD2 protection" is met by S7.BP's package test. The example's
+  coverage row says SCD2 stewardship does not apply by design and links that test.
 - **S8.H generators.** The client generators wrapped IDs inside a fixed 10,000-key space, so
   every load after saturation was update-only. They now issue IDs from a growing sequence
   (support-insights#54); scenario keys stay outside it.
@@ -11245,6 +11251,40 @@ alone); project-wide `history` reads each visible pipeline separately (about 2 s
 - [ ] Clicking a cell shows that task's name, status and log in the first screen; a running
       task's log grows while it runs.
 - [ ] A failing SQL task's log contains the failing statement, the error and the remedy.
+
+### S7.BP SCD2 stewardship through the upload path
+
+Before S8.H. Owner, 2026-12-06: prove SCD2 stewardship in the package; Support Insights does not
+demonstrate it, because its stewards correct the SCD1 current-state layers (`ods`, `ds`) and its
+SCD2 layers (`dwh`, `dm`) are derived from them.
+
+- *Problem.* SCD2 protection is tested at the merge (`test_scd_protection.py`): locked values
+  survive service merges, history is kept and unlocks release them. No test takes one SCD2
+  target through the whole upload path while a source feed also merges into it. Teams whose
+  architecture stewards a history table directly depend on that path.
+- *Change.* One test project with an SCD2 target written by two pipelines: a stewardable
+  pipeline (`FILE_VALIDATION`, landing, `SCD2_MERGE` from the upload) and a source pipeline
+  (`SCD2_MERGE` from its feed). Fix what the test finds. A combination the package does not
+  support is refused before work starts, naming both writers, their actions and the remedy;
+  it never merges partly.
+- *Tests.* Through `etl-craft run` and the upload operation, on DuckDB and PostgreSQL, and on
+  every local warehouse the protection suite covers:
+  - an upload inserts a key, then a feed run changes the same key: the uploaded row stays
+    locked, and the feed's other columns version normally;
+  - an upload corrects one value: the next feed run keeps the value, versions the rest, and
+    counts `PROTECTED_VALUES`;
+  - each version records its writer (`CREATED_BY`/`UPDATED_BY` is the uploader or the
+    service) and its upload id;
+  - a second steward updates the locked value; an upload with `LOCKED=FALSE` releases it,
+    and the next feed run owns it again;
+  - a deleted key revived by the feed keeps its lock; history (`ACTIVE_FLAG`, `DELETE_FLAG`,
+    closed versions) is identical to an independently computed expectation.
+- *Done when.*
+  - [ ] Both writers merge into one SCD2 target through the real pipelines, with locks,
+        attribution and history as listed under Tests.
+  - [ ] Any unsupported writer combination is refused before work starts, with a message
+        naming both writers and the remedy.
+  - [ ] `docs/guides/stewardship.md` says where SCD2 stewardship applies and links the test.
 
 ## Release candidate: the Support Insights example
 
