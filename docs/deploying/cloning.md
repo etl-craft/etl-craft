@@ -45,6 +45,24 @@ database: it would empty the tables it copies. `doctor` reports that as a failed
 - Two runs that end together never clone at once: the second waits, then copies the newer state.
   On a DuckDB warehouse, cloning waits for any task writing to it.
 
+## Storage on Iceberg warehouses
+
+!!! warning "Expire the snapshots of Iceberg copies"
+    Every clone commit adds a snapshot, and Iceberg writes a new metadata file listing every
+    snapshot the table still keeps. Without expiry, a copy refreshed every few minutes keeps
+    thousands of snapshots and its metadata grows with the square of their number: one copy
+    reached 66 GB of metadata files in a day while its rows used 39 MB, and the Iceberg catalog
+    ran out of memory reading it.
+
+    - On Trino, etl-craft creates each copy keeping only its ten newest metadata files
+      (`delete_after_commit_enabled`, `max_previous_versions = 10`).
+    - List every copy in `tables.csv` with `SNAPSHOT_RETENTION_DAYS` and
+      `ORPHAN_RETENTION_DAYS` (seven days is the shortest Trino allows by default), so the
+      daily retention job expires old snapshots and deletes their files.
+    - Choose `Every_minutes` from how fresh the reports must be, not lower.
+
+    The same holds for any Iceberg table a pipeline writes many times a day.
+
 ## When cloning fails
 
 Cloning runs independently of pipeline execution, so a failure does not change a run's status. It is logged

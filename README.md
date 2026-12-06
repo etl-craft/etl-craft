@@ -29,6 +29,12 @@ Operate a server from your own installation without Engine DB or warehouse crede
 
 [Documentation](https://docs.etl-craft.dev)
 
+> [!CAUTION]
+> On Iceberg warehouses, give every frequently written table, Engine DB copies included, a
+> snapshot retention in `tables.csv`. Iceberg metadata grows with every commit and is never
+> trimmed on its own; see
+> [Storage on Iceberg warehouses](docs/deploying/cloning.md#storage-on-iceberg-warehouses).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor setup and workflow.

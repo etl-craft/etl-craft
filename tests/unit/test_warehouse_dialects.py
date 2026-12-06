@@ -313,6 +313,13 @@ def test_task_storage_problem_reports_without_raising():
     assert for_key("postgres").task_storage_problem({"EXTERNAL_VOLUME": "V"}) is None
 
 
+def test_trino_mirrors_delete_old_metadata_files():
+    assert for_key("trino_iceberg").mirror_table_ddl("m", "id INT", CloningConfig()) == (
+        "CREATE TABLE m (id INT) "
+        "WITH (delete_after_commit_enabled = true, max_previous_versions = 10)"
+    )
+
+
 def test_snowflake_iceberg_mirrors_need_both_cloning_settings():
     dialect = for_key("snowflake_iceberg")
     cloning = CloningConfig(external_volume="VOL", base_location="clones")

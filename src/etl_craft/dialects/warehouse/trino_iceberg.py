@@ -25,7 +25,7 @@ from etl_craft.dialects.warehouse.metadata import unbounded_varchar
 from etl_craft.dialects.warehouse.replacement import replacement_ddl
 
 if TYPE_CHECKING:
-    from etl_craft.config import ConnectionProfile
+    from etl_craft.config import CloningConfig, ConnectionProfile
     from etl_craft.config.targets import WarehouseUrl
 
 
@@ -49,6 +49,13 @@ class TrinoIcebergWarehouse(WarehouseDialect):
     ) -> TextClause | None:
         """Keep the catalog's own retention floor in force for file maintenance."""
         return text(f"ALTER TABLE {table} EXECUTE {action}(retention_threshold => '{days}d')")
+
+    def mirror_table_ddl(self, name: str, column_ddl: str, cloning: CloningConfig) -> str | None:
+        """Keep ten metadata files; each commit writes one that lists every snapshot."""
+        return (
+            f"CREATE TABLE {name} ({column_ddl}) "
+            "WITH (delete_after_commit_enabled = true, max_previous_versions = 10)"
+        )
 
     def archive_type_matches(self, actual: str, expected: str) -> bool:
         """Iceberg reports microsecond precision explicitly for archive timestamps."""
