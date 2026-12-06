@@ -240,6 +240,7 @@ item's text, or work done early under another item.
 | S8.F Acceptance checks | In progress | support-insights#40, #43, #512, #513, #525, #527 | Slices a to c: run outcomes, incremental pickup, views, catalog lineage, row reconciliation, Beta partition recovery, Gamma event keys, source outage and agent-kill recovery, and the SI_DM window oracle |
 | S8.G The release gate | Planned | | Validate demo wheel/commit/scenario evidence through S7.O without running the external demo in package CI |
 | S7.BP SCD2 stewardship through the upload path | Done | #552 | One SCD2 target written by a stewardable pipeline and a source feed, end to end through the real pipelines |
+| S7.BQ A hello-world Quick Start | Planned | | `pip install`, one small project authored through config files and `deploy`, running in five minutes; `examples/demo` stays the contract fixture |
 | S8.H Support Insights scenario coverage | Planned | | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11302,6 +11303,51 @@ SCD2 layers (`dwh`, `dm`) are derived from them.
   - [ ] Any unsupported writer combination is refused before work starts, with a message
         naming both writers and the remedy.
   - [ ] `docs/guides/stewardship.md` says where SCD2 stewardship applies and links the test.
+
+### S7.BQ A hello-world Quick Start
+
+Before the 0.9.0 docs cleanup. Owner, 2026-12-06: the Quick Start becomes a hello-world project;
+`examples/demo` stays the package's contract fixture (S7.O) and Support Insights the production
+blueprint.
+
+- *Problem.*
+  - The Quick Start runs `examples/demo`, the fixture S7.O cut down to exercise every SQL
+    action, a Python offset, a business rule, an event wait, Mailpit alerts and server mode.
+    A first-time user clones the repository, runs Docker for Mailpit and `prepare.py`, and
+    reads five pipelines and a deliberate failure before seeing one result.
+  - It loads metadata through SQL migrations copied by `prepare.py`. Teams author pipelines
+    through config files and `deploy`, which the Quick Start never shows.
+- *Change.*
+  - `docs/quick-start.md` builds one project from nothing after `pip install "etl-craft[duckdb]"`:
+    no clone, no Docker, no helper script. The page lists every file in full:
+    `craft-connector.yml` (SQLite Engine DB, DuckDB warehouse, a local folder artifact store), one
+    seed CSV, one SQL file, and `config/pipelines.csv`, `config/tasks.csv` and
+    `config/task_parameters.csv` for one pipeline of two or three tasks (the seed, an SCD1
+    merge into a target, a view).
+  - The commands are `setup`, `login`, `deploy`, `run`, then the UI and the catalog. The page
+    shows each command's expected output.
+  - The page ends with where to go next: `examples/demo` as a feature tour (failures,
+    retries, alerts, event waits), Support Insights as the production blueprint, and the
+    guides.
+  - `examples/demo`, its installed-wheel tests and `release/README.md` stay as S7.O left them.
+    The demo's README becomes its feature-tour walkthrough, holding the steps the old Quick
+    Start had.
+  - The project writes into DuckDB's default `main` schema, which always exists, so the page
+    creates no warehouse schema (etl-craft never creates one).
+  - Anything the walkthrough cannot do with the package alone, such as `deploy` to a local
+    folder artifact store, is a package defect fixed in this item, not a workaround on the
+    page.
+- *Tests.*
+  - `tests/e2e/test_quick_start.py` writes the page's files from its blocks into an empty
+    folder and runs its commands as written from the installed wheel, as it does today. It
+    needs no Mailpit and no `examples/demo`.
+  - The feature-tour steps keep their installed-wheel coverage on `examples/demo`.
+- *Done when.*
+  - [ ] The Quick Start runs from `pip install` to a run, the UI and the catalog with only the
+        files the page lists, tested as written.
+  - [ ] `examples/demo`'s README walks through the steps the old Quick Start had.
+  - [ ] The README and `index.md` point new users to the Quick Start, the demo and Support
+        Insights, each by its purpose.
 
 ## Release candidate: the Support Insights example
 
