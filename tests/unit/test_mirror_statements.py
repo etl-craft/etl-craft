@@ -1,9 +1,13 @@
-"""Mirror and archive inserts: as few statements as each warehouse's parameter limit allows."""
+"""Mirror writes: few statements per warehouse limit, and change keys compared as typed."""
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from sqlalchemy.types import DateTime, String
 
+from etl_craft.dialects.engine.postgres import PostgresEngineDialect
+from etl_craft.dialects.engine.sqlite import SqliteEngineDialect
 from etl_craft.dialects.warehouse import for_key
 from etl_craft.dialects.warehouse.cloning import write_rows
 from etl_craft.dialects.warehouse.copying import STATEMENT_BYTES, value_bytes
@@ -45,3 +49,12 @@ def test_long_text_splits_statements_by_bytes():
         values = list(params.values())
         chunk = [tuple(values[i : i + 12]) for i in range(0, len(values), 12)]
         assert len(chunk) == 1 or sum(value_bytes(row) for row in chunk) <= STATEMENT_BYTES
+
+
+def test_postgres_compares_timestamp_change_keys_as_instants():
+    recorded = "2026-12-06T16:55:29.123456+00:00"
+    assert PostgresEngineDialect().clone_key_value(recorded, DateTime(timezone=True)) == (
+        datetime(2026, 12, 6, 16, 55, 29, 123456, tzinfo=UTC)
+    )
+    assert PostgresEngineDialect().clone_key_value("p", String()) == "p"
+    assert SqliteEngineDialect().clone_key_value(recorded, DateTime()) == recorded

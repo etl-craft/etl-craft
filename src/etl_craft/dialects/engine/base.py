@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import TextClause, bindparam, inspect, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.types import TypeEngine
 
 from etl_craft.config.auth import EngineSpec
 from etl_craft.core.actor import Actor
@@ -295,6 +296,10 @@ class EngineDialect(ABC):
         for table in tables:
             first = inspect(conn).get_columns(self.stored_name(table))[0]["name"]
             self._insert_history(conn, table, first, ("INSERT", migration, actor, now))
+
+    def clone_key_value(self, value: object, kind: TypeEngine[Any]) -> object:
+        """Return a recorded change key's value as its source column compares it."""
+        return value
 
     def clone_statement(self, table: str, columns: list[str]) -> TextClause:
         """Select project-owned rows through their closest retained ownership key."""

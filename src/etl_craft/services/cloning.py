@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy import column, inspect, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.types import TypeEngine
+from sqlalchemy.types import DateTime, TypeEngine
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.managed_engine import managed_cloning_problem
@@ -25,6 +25,7 @@ from etl_craft.core.errors import CloningError, ConfigurationError, LockTimeoutE
 from etl_craft.core.faults import fault_point
 from etl_craft.core.redaction import public_parameters
 from etl_craft.core.text import parse_jdbc_url, qualify, sha256_hex
+from etl_craft.core.time import as_utc
 from etl_craft.dialects.engine import for_engine
 from etl_craft.dialects.engine.cloning import INTERNAL, changed_statement, source_keys
 from etl_craft.dialects.engine.metadata import CREDENTIAL_COLUMNS
@@ -318,24 +319,38 @@ def _incremental(
     size = min(BATCH_ROWS, bound_values // max(1, len(keys)))
     after = ""
     rows = 0
+    kinds = [{name.upper(): kind for name, kind in columns}[key] for key in keys]
     while changes := state.pending(engine, after, size):
         values = [json.loads(key) for key, _ in changes]
         with engine.connect() as source:
-            query = changed_statement(
-                for_engine(source), state.table_name, names, keys, values
-            ).columns(*(column(name, kind) for name, kind in columns))
+            dialect = for_engine(source)
+            recorded = [
+                [dialect.clone_key_value(*pair) for pair in zip(row, kinds, strict=True)]
+                for row in values
+            ]
+            query = changed_statement(dialect, state.table_name, names, keys, recorded).columns(
+                *(column(name, kind) for name, kind in columns)
+            )
             batch = [
                 _public(state.table_name, names, row, patterns)
                 for row in source.execute(query, {"project_id": current_project_id()})
             ]
         with warehouse.begin() as destination:
-            replace_keys(destination, mirror, keys, values)
+            replace_keys(destination, mirror, keys, [_mirror_keys(row, kinds) for row in values])
             write_rows(destination, mirror, names, batch, bound_values)
         fault_point("clone.after_mirror_commit")
         state.acknowledge(engine, changes)
         rows += len(batch)
         after = changes[-1][0]
     return rows
+
+
+def _mirror_keys(row: list[object], kinds: list[TypeEngine[Any]]) -> list[object]:
+    """Warehouse copies type their timestamp columns; change keys hold them as JSON text."""
+    return [
+        as_utc(value) if value is not None and isinstance(kind, DateTime) else value
+        for value, kind in zip(row, kinds, strict=True)
+    ]
 
 
 def _batches(

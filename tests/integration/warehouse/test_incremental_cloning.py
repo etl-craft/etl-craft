@@ -3,6 +3,7 @@
 import json
 import logging
 from dataclasses import replace
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import text
@@ -44,6 +45,27 @@ def test_gate_waits_with_null_task_identity_are_cloned_and_removed(sql_world, mo
     assert clone(world.engine_db, config)[0].rows == 0
     with world.warehouse.connect() as conn:
         assert conn.execute(text(f"SELECT COUNT(*) FROM {world.name(table)}")).scalar_one() == 0
+
+
+def test_timestamp_primary_keys_clone_incrementally(sql_world, monkeypatch):
+    world = sql_world
+    table = "AUD_ERASURE_SUBJECTS"
+    only_table(monkeypatch, table)
+    config = configured(world)
+    clone(world.engine_db, config)
+    with world.engine_db.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO AUD_ERASURE_SUBJECTS "
+                "(PROJECT_ID,TABLE_NAME,COLUMN_NAME,SUBJECT_KEY,KEY_HMAC,REASON,"
+                "CREATED_BY,CREATED_AT,KEY_CHECK) VALUES "
+                "(1,'warehouse.ds.people','person','private',:digest,'request','owner',:now,:check)"
+            ),
+            {"digest": "a" * 64, "check": "c" * 64, "now": datetime.now(UTC)},
+        )
+    assert clone(world.engine_db, config)[0].rows == 1
+    with world.warehouse.connect() as conn:
+        assert conn.execute(text(f"SELECT COUNT(*) FROM {world.name(table)}")).scalar_one() == 1
 
 
 def assert_source(world):
