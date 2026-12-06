@@ -16,6 +16,7 @@ from sqlalchemy.engine import URL, Connection, Engine
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import NullPool
+from sqlalchemy.types import DateTime, TypeEngine
 
 from etl_craft.config.auth import POSTGRES_AUTH_FIELDS, engine_for_jdbc_url
 from etl_craft.config.managed_engine import validate_managed_engine
@@ -25,6 +26,7 @@ from etl_craft.core.enums import AuthMode, ManagedProvider
 from etl_craft.core.errors import ConfigurationError, EngineDbError, LockTimeoutError
 from etl_craft.core.outage import OutageBudget
 from etl_craft.core.text import JdbcUrl, parse_jdbc_url, public_url_query
+from etl_craft.core.time import as_utc
 from etl_craft.dialects import credentials
 from etl_craft.dialects.engine.base import EngineDialect
 from etl_craft.dialects.engine.cloning import refresh_postgres
@@ -40,6 +42,10 @@ C = TypeVar("C")
 
 class PostgresEngineDialect(EngineDialect):
     """PostgreSQL: transactional DDL and advisory locks."""
+
+    def clone_key_value(self, value: object, kind: TypeEngine[Any]) -> object:
+        """Change keys hold timestamps as JSON text; PostgreSQL compares typed instants."""
+        return as_utc(value) if value is not None and isinstance(kind, DateTime) else value
 
     def admitted_query(self, sql: str, definition: Definition, *, name: str = "") -> str:
         """Expand an admitted definition through PostgreSQL composite row types."""

@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- Cloning copies changes to Engine DB tables whose primary key includes a timestamp, such as
+  `AUD_ERASURE_SUBJECTS`. The recorded change key holds the timestamp as text, and PostgreSQL
+  refused to compare it with the typed column, so every clone cycle failed at that table once
+  an erasure was registered, and the tables after it stopped refreshing.
+
 - Engine DB copies on Trino keep only their ten newest Iceberg metadata files
   (`delete_after_commit_enabled`, `max_previous_versions = 10`). Each commit writes a metadata
   file listing every snapshot, so a frequently refreshed copy grew by gigabytes an hour and its
