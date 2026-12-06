@@ -6,6 +6,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { dependencyStyle, dependencyBadge, dependencySentence, definitionLabel, runCondition, runsWhen } from "@/lib/catalog-flow";
 import { cleanup, render as rawRender, screen, fireEvent, within } from "@testing-library/react";
 import { ColumnSources } from "@/components/column-sources";
+import { COLUMN_PADDING, HEADER_HEIGHT, ROW_HEIGHT, SHOWN_ROWS } from "@/components/mapping-node";
 import { TaskMapping, mappingLine, columnPaths } from "@/components/task-mapping";
 import type { CatalogTask, CatalogEdge, CatalogDoc } from "@/lib/catalog";
 import { MarkerType } from "@xyflow/react";
@@ -114,7 +115,10 @@ it("keeps named column ports through joins, filters, expressions and the write",
   const doc = {tables:[{name:"raw.orders",columns:[column("id"),column("price"),column("quantity")]},{name:"mart.orders",columns:[column("id"),column("total")]}],rules:[]} as unknown as CatalogDoc;
   render(<TaskMapping doc={doc} task={task}/>);
   const stages=["step:0","step:1","expression","write","target:mart.orders"].map(id=>captured.nodes.find(node=>node.id===id)!);
-  expect(stages.every(node=>node.position.y===0)).toBe(true);
+  // Boxes of different heights share one centre line.
+  const centre=(node:Node)=>{const data=node.data as {expanded:boolean;columns:unknown[]};return node.position.y+(data.expanded ? HEADER_HEIGHT+Math.min(data.columns.length,SHOWN_ROWS)*ROW_HEIGHT+COLUMN_PADDING : HEADER_HEIGHT)/2;};
+  expect(new Set(stages.map(centre)).size).toBe(1);
+  expect(new Set(stages.map(node=>node.position.y)).size).toBeGreaterThan(1);
   expect(stages.every((node,index)=>index===0||node.position.x>stages[index-1]!.position.x)).toBe(true);
   expect(screen.getByRole("button",{name:"Reset zoom"})).toBeTruthy();
   expect(captured.edges.every(edge => edge.type === "mapping")).toBe(true);

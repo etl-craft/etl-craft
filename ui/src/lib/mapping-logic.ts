@@ -39,9 +39,10 @@ export function stageLabel(kind:string):string {return ({join:"Join",filter:"Fil
 type FlowStep = { kind: string; expression: string; name: string; id?: string; inputs?: string[] };
 
 /**
- * Where each step of a SELECT's flow sits: tables in column 0, a step one column right of its
- * input; a join or set operation in the column after its joined branch but never left of its
- * first input, so a chain of joins stacks in one column, each on its joined table's row.
+ * Where each step of a SELECT's flow sits, as a mapping's Arrange All places it: tables in
+ * column 0, one row each in reading order; every other step one column right of its deepest
+ * input and centred on the tables that feed it, so its row is the mean of theirs and may be
+ * fractional, and the flow's last step sits on the middle of all its tables.
  * `table` maps a table step to its source table; `consumer` gives the step that reads each one.
  */
 export function flowLayout(steps: FlowStep[], sources: string[]) {
@@ -58,17 +59,18 @@ export function flowLayout(steps: FlowStep[], sources: string[]) {
   const root = steps.filter(step => step.id && !consumer.has(step.id)).at(-1);
   const column = new Map<string,number>();
   const row = new Map<string,number>();
+  const leaves = new Map<string,number[]>();
   let rows = 0;
   const place = (id: string): void => {
     if (column.has(id)) return;
     const step = byId.get(id)!;
     const inputs = step.inputs ?? [];
     inputs.forEach(place);
-    if (!inputs.length) { column.set(id, 0); row.set(id, rows++); return; }
-    const combining = step.kind === "join" || step.kind === "set";
-    const after = (ids: string[]) => Math.max(...ids.map(input => column.get(input)! + 1));
-    column.set(id, combining && inputs.length > 1 ? Math.max(column.get(inputs[0]!)!, after(inputs.slice(1))) : after(inputs));
-    row.set(id, row.get(inputs.at(-1)!)!);
+    if (!inputs.length) { column.set(id, 0); row.set(id, rows); leaves.set(id, [rows++]); return; }
+    column.set(id, Math.max(...inputs.map(input => column.get(input)! + 1)));
+    const fed = [...new Set(inputs.flatMap(input => leaves.get(input)!))];
+    leaves.set(id, fed);
+    row.set(id, fed.reduce((sum, at) => sum + at, 0) / fed.length);
   };
   if (root?.id) place(root.id);
   return { table, consumer, column, row, rows, root: root?.id };
