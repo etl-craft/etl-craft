@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import text
 
+from etl_craft.config.object_models import Artifacts
 from etl_craft.controller.leadership import leadership
 from etl_craft.controller.reparse import initialize
 from etl_craft.controller.schedules import Schedules
@@ -227,8 +228,11 @@ def test_disabled_and_stopping_catalog_preserve_the_last_build(catalog_context, 
         schedules.catalog.close()
 
 
-def test_controller_start_builds_each_project_catalog_as_the_system_actor(catalog_context):
-    ctx = catalog_context
+def test_controller_start_builds_each_project_catalog_as_the_system_actor(
+    catalog_context, tmp_path
+):
+    store = Artifacts(store=(tmp_path / "store").as_uri())
+    ctx = replace(catalog_context, config=replace(catalog_context.config, artifacts=store))
     schedules = Schedules()
     with leadership(ctx.engine), acting_as(ctx.actor):
         try:

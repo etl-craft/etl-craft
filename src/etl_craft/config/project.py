@@ -155,7 +155,7 @@ def project_config(host: ConnectorConfig, path: Path) -> ConnectorConfig:
     scoped = replace(
         pinned,
         config_path=path,
-        _host_config_path=bootstrap,
+        _host_config_path=bootstrap or host.project_dir / "craft-connector.yml",
         source=host.source,
         engine=host.engine,
         db_pool_size=host.db_pool_size,
