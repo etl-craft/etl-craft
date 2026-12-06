@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from etl_craft.config import ConnectorConfig
+from etl_craft.config.project import pinned_config
 from etl_craft.core.enums import ActionName, ApiRole, RunStatus, Transport
 from etl_craft.core.enums_uploads import SeedStatus
 from etl_craft.core.errors import UsageError
@@ -90,11 +91,12 @@ def deploy(ctx: OperationContext, request: DeployInput) -> Deployment:
         bundles.check_upload(ctx, bundles.PublishBundle(files=request.files))
         with tempfile.TemporaryDirectory(prefix="etl-craft-deploy-") as scratch:
             root = _unpack(request.files, Path(scratch))
-            return _steps(ctx, request, bundles.selected_config(ctx, root / CONNECTOR), None)
+            config = pinned_config(ctx.config, root / CONNECTOR, ctx.project)
+            return _steps(ctx, request, config, None)
     published = bundles.publish(ctx, bundles.PublishBundle(files=request.files))
     with ctx.engine.connect() as conn:
-        root = Bundle.select(conn, ctx.project_id, published.bundle_id).materialize(ctx.config)
-    config = bundles.selected_config(ctx, root / CONNECTOR)
+        bundle = Bundle.select(conn, ctx.project_id, published.bundle_id)
+    config = bundle.config(ctx.config)
     return _steps(ctx, request, config, published.bundle_id)
 
 

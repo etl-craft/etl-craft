@@ -5,7 +5,6 @@ from dataclasses import replace
 from sqlalchemy.engine import Engine
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.config.project import project_config
 from etl_craft.core.enums import DeploymentTopology
 from etl_craft.core.errors import ConfigurationError
 from etl_craft.engine.bundles import Bundle
@@ -24,8 +23,7 @@ def prepare_task(engine: Engine, context: TaskContext) -> TaskContext:
         return context
     with engine.connect() as conn:
         bundle = Bundle.load(conn, context.bundle_id)
-    root = bundle.materialize(context.config)
-    return replace(context, config=project_config(context.config, root / "craft-connector.yml"))
+    return replace(context, config=bundle.config(context.config))
 
 
 def run_config(engine: Engine, config: ConnectorConfig, run_id: int) -> ConnectorConfig:
@@ -45,5 +43,4 @@ def run_config(engine: Engine, config: ConnectorConfig, run_id: int) -> Connecto
         return config
     with engine.connect() as conn:
         bundle = Bundle.load(conn, bundle_id)
-    root = bundle.materialize(config)
-    return project_config(config, root / "craft-connector.yml")
+    return bundle.config(config)

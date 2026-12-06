@@ -298,7 +298,7 @@ class RemoteTaskStore:
 
     def project(self, config: ConnectorConfig, bundle_id: str) -> ConnectorConfig:
         """Download only this attempt's bundle through the API, retaining host credentials."""
-        from etl_craft.config.project import project_config
+        from etl_craft.config.project import pinned_config
         from etl_craft.engine.project_files import materialize
 
         answer = self.call(self.request(AgentReport.BUNDLE))
@@ -306,6 +306,12 @@ class RemoteTaskStore:
             raise ServerError(
                 f"attempt {self.attempt_id}: bundle identity differs; expected "
                 f"{bundle_id}; refresh the claim and inspect the API"
+            )
+        project = answer.get("project")
+        if not isinstance(project, str) or not project:
+            raise ServerError(
+                f"bundle {bundle_id}: no owning project in the manifest; expected its project "
+                "code; upgrade the server to the agent's version"
             )
         files = answer.get("files")
         if not isinstance(files, dict) or not all(
@@ -327,7 +333,7 @@ class RemoteTaskStore:
             return fetched.pop(name)
 
         root = materialize(bundle_id, files, read)
-        return project_config(config, root / "craft-connector.yml")
+        return pinned_config(config, root / "craft-connector.yml", project)
 
     def bundle_files(self, paths: list[str]) -> dict[str, bytes]:
         """Read the first path, and as many of the rest as the API's batch holds, in order."""

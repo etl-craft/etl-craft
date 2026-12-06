@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from etl_craft.api.app import create_app
 from etl_craft.core.enums import ActionName, ApiRole
+from etl_craft.engine.bundles import Bundle
 from etl_craft.engine.project_files import collect
 from fixtures.actions import act
 from fixtures.metadata import add_pipeline, add_task
@@ -132,3 +133,9 @@ def test_deploy_applies_config_to_the_selected_project_when_the_connector_names_
             {"code": "SELECTED"},
         ).scalar_one()
     assert project_id == ctx.project_id
+    with ctx.engine.connect() as conn:
+        latest = conn.execute(
+            text("SELECT BUNDLE_ID AS bundle_id FROM AUD_PROJECT_BUNDLES ORDER BY CREATED_AT DESC")
+        ).first()
+        bundle = Bundle.load(conn, latest.bundle_id)
+    assert bundle.config(ctx.config).project == "default"

@@ -53,7 +53,6 @@ from etl_craft.services.operations import (
     alert_channels,
     announcements,
     authorization,
-    bundles,
     capabilities,
     catalog,
     catalog_pages,
@@ -662,9 +661,7 @@ def project_settings(ctx: OperationContext, name: ActionName, request: object) -
                 "definitions; publish this project as an admin before using warehouse operations"
             )
         return ctx
-    root = bundle.materialize(ctx.config)
-    pinned = bundles.selected_config(ctx, root / "craft-connector.yml")
-    return replace(ctx, config=replace(pinned, timezone=ctx.config.timezone))
+    return replace(ctx, config=replace(bundle.config(ctx.config), timezone=ctx.config.timezone))
 
 
 def _access_project(ctx: OperationContext, request: object) -> OperationContext:

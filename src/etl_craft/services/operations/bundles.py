@@ -4,7 +4,7 @@ import base64
 import json
 import tempfile
 from contextlib import nullcontext
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import ClassVar
@@ -13,7 +13,7 @@ from uuid import uuid4
 from sqlalchemy.engine import Connection
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.config.project import connection_sha256, project_config
+from etl_craft.config.project import connection_sha256, pinned_config, project_config
 from etl_craft.core.actor import current_actor
 from etl_craft.core.enums import ApiRole, YesNo
 from etl_craft.core.errors import ConfigurationError, PermissionDeniedError
@@ -140,16 +140,7 @@ def project_config_from_content(
     with tempfile.TemporaryDirectory(prefix="etl-craft-config-") as scratch:
         path = Path(scratch) / "craft-connector.yml"
         path.write_bytes(content["craft-connector.yml"])
-        return project_config(ctx.config, path)
-
-
-def selected_config(ctx: OperationContext, connector: Path) -> ConnectorConfig:
-    """Pin a published connector to the operation's selected project.
-
-    A connector may leave ``Orchestration.Project`` unset; publication already refuses one
-    that names another project, so the selected project is the one its files belong to.
-    """
-    return replace(project_config(ctx.config, connector), project=ctx.project)
+        return pinned_config(ctx.config, path, ctx.project)
 
 
 BATCH_BYTES = 8 * 1024 * 1024
@@ -161,7 +152,11 @@ def file_reply(
 ) -> dict[str, object]:
     """Return hashes, or the requested files in order up to the batch size (at least one)."""
     if not paths:
-        return {"bundle_id": bundle.bundle_id, "files": dict(bundle.files)}
+        return {
+            "bundle_id": bundle.bundle_id,
+            "project": bundle.project,
+            "files": dict(bundle.files),
+        }
     read = bundle.reader(config)
     content: dict[str, str] = {}
     size = 0

@@ -7,7 +7,6 @@ from pathlib import Path
 from sqlalchemy.engine import Connection, Engine
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.config.project import project_config
 from etl_craft.config.targets import active_catalog, parse_warehouse_url
 from etl_craft.core.errors import EtlCraftError
 from etl_craft.engine.bundles import Bundle
@@ -29,7 +28,7 @@ def approved_connector(conn: Connection, config: ConnectorConfig) -> ConnectorCo
     if identity is None:
         return None
     bundle = Bundle.load(conn, identity)
-    return project_config(config, bundle.materialize(config) / "craft-connector.yml")
+    return bundle.config(config)
 
 
 def shared_warehouses(engine: Engine, config: ConnectorConfig) -> WarehouseComparison:
