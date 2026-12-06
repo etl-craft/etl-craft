@@ -241,7 +241,7 @@ item's text, or work done early under another item.
 | S8.G The release gate | Planned | | Validate demo wheel/commit/scenario evidence through S7.O without running the external demo in package CI |
 | S7.BP SCD2 stewardship through the upload path | Done | #552 | One SCD2 target written by a stewardable pipeline and a source feed, end to end through the real pipelines |
 | S7.BQ A hello-world Quick Start | Done | #556 | `pip install`, one small project authored through config files and `deploy`, running in five minutes; `examples/demo` stays the contract fixture |
-| S8.H Support Insights scenario coverage | Planned | | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
+| S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
 | S8.K Production-shaped environments | In progress | | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
@@ -260,6 +260,17 @@ item's text, or work done early under another item.
   Local tasks share host trust, including Engine DB and privacy credentials. API-only
   agents are the credential boundary and receive only their own deployment credentials.
 
+- **S8.H slice 4 (owner, 2026-12-06).** Slices 1 to 3 shipped. Slice 4's coverage audit
+  found about 113 matrix rows without live evidence, closed in this order:
+  - **A.** Read-only checks against the live demo (Engine DB, warehouse, API) for features
+    every demo run already exercises, writing their evidence into the e2e results manifest.
+  - **B.** Scripted operations on the live demo, a few areas per pull request: backfills,
+    holds, cancellation, triggers, fan-out, file waits, retries, alerts, redaction, renames,
+    multiple projects and erasure of generated scenario keys. The owner approved all of them.
+  - **C.** The failure drills of item 8 and backup and restore, in one window the owner
+    approves separately.
+  - **D.** Rows one stack cannot show (endurance, cloud warehouses, upgrades, the ANSI dialect,
+    packaging, the candidate manifest) link the owning package item and its evidence.
 - **S8.H choices that differ from the item text.** S7.M's upload formats are read as one
   `FILE_FORMAT` per FILE_VALIDATION pipeline: business interactions and support areas take CSV,
   agents take XLSX, customer types take pipe-delimited TXT (support-insights#53).
