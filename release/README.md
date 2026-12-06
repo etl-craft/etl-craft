@@ -9,7 +9,7 @@ a named, collected test in `regressions.toml`.
 The installed-wheel suites and the Quick Start use the small package project in
 `examples/demo`, on both Engine DBs and all four local warehouses. Pip and uv
 installation and wheel/sdist checks remain required PR checks. S7.I supplies the
-72-hour endurance runner for the S8 deployment; the retired 0.4 soak is not reused.
+one-week endurance runner for the S8 deployment; the retired 0.4 soak is not reused.
 
 ## Recording evidence
 

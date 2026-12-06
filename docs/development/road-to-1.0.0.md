@@ -188,7 +188,7 @@ item's text, or work done early under another item.
 | S7.F Packaging and deployment | Done | #227, #231, #316 | Wheel-built role images, tagged release smoke and publishing, Compose/Kubernetes manifests and systemd units |
 | S7.G Compatibility policy | In progress | #379; rolling checks | Policy, shared same-major admission, additive SQL/ledger checks and installed input registry implemented; actual mixed-version certification waits for the 0.9.0 release gate |
 | S7.H Cloud acceptance | In progress | #104–#110, #208, #231, #236, #247 | Native/Iceberg and managed-engine contracts exist; complete candidate evidence and unavailable provider cases remain |
-| S7.I The endurance run | Planned |  | 72-hour accelerated Support Insights candidate run, faults and bounded growth evidence after S8 is running |
+| S7.I The endurance run | Planned |  | One-week accelerated Support Insights candidate run that survives laptop restarts, with faults and bounded growth evidence, after S8 is running |
 | S7.J Documentation to finish | Done | #85, #227, #277, #441, #442, #443, #448 | Closes S7.J.4 with generated action requests and versioned JSON documents |
 | S7.L ETL Craft logo and CLI banner | Done | #277, #400, #442 | Owner-supplied logo, vector sources, theme-aware favicon and documentation assets, taller CLI banner and branding guidance are done |
 | S7.AL Pre-demo package gaps | Done | #314, #315, #337, #417, S7.AL.5 PR | Duplicate counts, current references, guarded-table validation guidance, event-file validation, the run timeline with recorded gate and event waits, and erasure physical-retention reporting. |
@@ -9347,20 +9347,28 @@ volume, and the managed PostgreSQL Engine DBs (`S5.I`).
 
 ### S7.I The endurance run
 
-A 72-hour accelerated run replaces a 30-day soak (owner, 21 October 2026). A long-lived process's
+An accelerated run replaces a 30-day soak (owner, 21 October 2026); it lasts one week and rides
+out restarts of the reference laptop (owner, 2026-12-06). A long-lived process's
 leaks and slowdowns come from the number of runs, not the number of days, and rare events are
 tested directly with explicit times, so a month of calendar time adds nothing a high run rate and
 those tests do not already show.
 
 Run the Support Insights example ([the release-candidate stage](#release-candidate-the-support-insights-example))
-for 72 hours on the reference cluster (S8's laptop k3d deployment):
+for one week (168 hours) on the reference cluster (S8's laptop k3d deployment):
 
 - **Accelerated schedules.** Every client pipeline runs every minute and `SI_REFERENCE` hourly,
-  with the generators' caps raised to match, so the 72 hours carry roughly a month of the
+  with the generators' caps raised to match, so the week carries roughly three and a half months of the
   15-minute production schedule's runs and history.
 - **Faults.** A `kill -9` of a random agent every 6 hours, of the controller every 24 hours, one
   Engine DB failover, one warehouse outage of at least 15 minutes, and one upgrade from the
   previous release candidate to this one mid-run. S8.H's failure scenarios run once in the window.
+- **Restarts.** The laptop may reboot during the week, and the deployment comes back without an
+  operator: Docker starts at boot, the k3d nodes, load balancer and runner containers restart
+  unless stopped, and the generator resumes the loops that were started. The measurement
+  sampler runs in the cluster, so it resumes too. A reboot counts as an unplanned whole-cluster
+  outage: the success criteria hold across it, the measurements show its gap, and the run
+  continues rather than restarting. The laptop does not sleep during the run: lid and idle
+  suspend are disabled. One planned reboot before the week proves the recovery.
 - **Measured every 10 minutes** and written to the results manifest: resident memory and open
   Engine DB and warehouse connections for the controller and each `ui` copy and agent, Engine DB
   size per table, and the controller's tick duration.
@@ -9371,7 +9379,8 @@ for 72 hours on the reference cluster (S8's laptop k3d deployment):
   - every incident explained by `explain` and the intervention log;
   - the controller's tick duration at the 95th percentile under one second throughout;
   - memory and connection counts level off: over the last 24 hours, no process's memory grows by
-    more than 10% and no connection count rises at all; a steady rise fails the run, naming the
+    more than 10% and no connection count rises at all, counting each process from an hour
+    after its last start; a steady rise fails the run, naming the
     process and the measure;
   - Engine DB and log growth stay within the retention budget S6.A sets.
 - **Rare events are tests, not waiting.** Daylight-saving changes, month ends, calendar holiday
@@ -11994,7 +12003,7 @@ defect.
    after three consecutive days with no new confirmed defect.
 3. **Close the open package items that the checklist names.** S7.BO (no shortcuts), S7.P's
    remaining catalog rows, S7.R.2's coverage audit and S8.K's environments.
-4. **Produce the evidence.** S7.G's rolling-compatibility certification, the S7.I 72-hour
+4. **Produce the evidence.** S7.G's rolling-compatibility certification, the S7.I one-week
    endurance run with its fix-and-rerun cycle, S7.H cloud evidence (Snowflake within its
    remaining budget), and S8.G's release gate over the candidate wheel and the pinned demo.
 5. **Audit as a product.** The `product-audit` skill and context-free agents on the candidate,
@@ -12050,7 +12059,7 @@ Moved after 0.9.0, because no checklist line needs them and users never see them
       cold- and warm-cache evidence, without omitted tests, weaker coverage or removed matrix
       contracts.
 - [ ] Every row of S7.P's obvious-failure catalog names a passing regression test.
-- [ ] The 72-hour endurance run passed.
+- [ ] The one-week endurance run passed.
 - [ ] Every required suite, cloud included, has evidence matched to the release commit and wheel,
       and the release gate rejects incomplete evidence.
 
