@@ -166,11 +166,9 @@ def prepare(
             detail = fetch_pipeline_detail(conn, pipeline_id)
             handlers = fetch_pipeline_handlers(conn, pipeline_id)
         if run_id is None and definition is not None and definition.bundle_id is not None:
-            from etl_craft.config.project import project_config
             from etl_craft.engine.bundles import Bundle
 
-            bundle = Bundle.load(conn, definition.bundle_id)
-            config = project_config(config, bundle.materialize(config) / "craft-connector.yml")
+            config = Bundle.load(conn, definition.bundle_id).config(config)
     if run_id is not None:
         from etl_craft.execution.bundle_files import run_config
 

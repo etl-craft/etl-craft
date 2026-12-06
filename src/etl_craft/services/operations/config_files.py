@@ -27,7 +27,6 @@ from etl_craft.engine.bundles import Bundle
 from etl_craft.engine.queries import statement
 from etl_craft.services import config_files
 from etl_craft.services.config_models import TagAccessChange
-from etl_craft.services.operations import bundles
 from etl_craft.services.operations.authorization import allows
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.permissions import (
@@ -98,7 +97,7 @@ def _config_folder(
             f"bundle {bundle.bundle_id}: no config/ folder; expected the project's config files "
             "in the published project; add config/ and publish the project again"
         )
-    return folder, bundle.bundle_id, bundles.selected_config(ctx, root / "craft-connector.yml")
+    return folder, bundle.bundle_id, bundle.config(ctx.config)
 
 
 def plan_config(ctx: OperationContext, request: ConfigDirectory) -> config_files.ConfigSync:

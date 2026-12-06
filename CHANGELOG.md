@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- A published project's settings always belong to the project that published them. Runs,
+  agents, re-parse, seeds, erasure and warehouse comparisons no longer need
+  `Orchestration.Project` in the connector. Before, a connector without it failed deploy's
+  re-parse with a bare `NoResultFound`.
+
 - `deploy` over the API applies config to the selected project when the project's
   `craft-connector.yml` names no `Orchestration.Project`. It used to refuse with
   `project '': expected an active project`.

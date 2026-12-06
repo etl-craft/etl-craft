@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 from sqlalchemy.engine import Connection
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.config.project import project_config
 from etl_craft.core.enums import RunStatus
 from etl_craft.core.enums_access import Governance
 from etl_craft.core.errors import (
@@ -265,7 +264,7 @@ def _project_bundle(
         if selector is not None:
             with ctx.engine.connect() if connection is None else nullcontext(connection) as conn:
                 chosen = Bundle.select(conn, ctx.project_id, selector)
-            config = project_config(config, chosen.materialize(config) / "craft-connector.yml")
+            config = chosen.config(config)
             return config, chosen.bundle_id, None
         files = collect(config.project_dir)
         manifest, _ = decode_files(files)
@@ -286,7 +285,7 @@ def _project_bundle(
             bundle_id = publish(ctx, PublishBundle(files=files), connection=connection).bundle_id
         with ctx.engine.connect() if connection is None else nullcontext(connection) as conn:
             bundle = Bundle.load(conn, bundle_id)
-        config = project_config(config, bundle.materialize(config) / "craft-connector.yml")
+        config = bundle.config(config)
     except EtlCraftError as error:
         bundle_problem = ReparseFinding(
             str(config.config_path),

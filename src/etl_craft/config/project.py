@@ -110,6 +110,15 @@ def project_file(directory: Path, name: str, *, setting: str, suffix: str) -> Pa
     return path
 
 
+def pinned_config(host: ConnectorConfig, path: Path, project: str) -> ConnectorConfig:
+    """Pin a published project's settings to the project that owns the publication.
+
+    The connector may leave ``Orchestration.Project`` unset; publication refuses one that names
+    another project.
+    """
+    return replace(project_config(host, path), project=project)
+
+
 def project_config(host: ConnectorConfig, path: Path) -> ConnectorConfig:
     """Pin project files without distributing Engine DB or artifact-store credentials."""
     try:

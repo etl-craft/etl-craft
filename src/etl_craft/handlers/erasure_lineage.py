@@ -6,7 +6,7 @@ from sqlalchemy.engine import Engine
 from sqlglot import exp
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.config.project import project_config, sql_script
+from etl_craft.config.project import sql_script
 from etl_craft.config.targets import active_catalog
 from etl_craft.core.definitions import Definition, using
 from etl_craft.core.enums import Handler, RefreshType
@@ -83,11 +83,7 @@ def project_graph(
     with engine.connect() as conn:
         for pipeline, bundle_id in bundles.items():
             configs[pipeline] = (
-                config
-                if bundle_id is None
-                else project_config(
-                    config, Bundle.load(conn, bundle_id).materialize(config) / "craft-connector.yml"
-                )
+                config if bundle_id is None else Bundle.load(conn, bundle_id).config(config)
             )
     with using(definition), engine.connect() as conn:
         tasks = fetch_active_tasks(conn)

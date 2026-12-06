@@ -10,7 +10,6 @@ from uuid import uuid4
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
-from etl_craft.config.project import project_config
 from etl_craft.config.resolve import source_values
 from etl_craft.config.targets import active_catalog
 from etl_craft.core.actor import acting_as
@@ -155,9 +154,7 @@ def _locked(conn: Connection, ctx: OperationContext, seed: Seed) -> str | None:
                         "restore the recorded bundle before deploying"
                     )
                 bundle = Bundle.load(conn, run.bundle_id)
-                pinned = project_config(
-                    ctx.config, bundle.materialize(ctx.config) / "craft-connector.yml"
-                )
+                pinned = bundle.config(ctx.config)
                 language = warehouse_dialect(pinned).sqlglot_dialect
                 definition = Definition.read(run.snapshot, run.run_id)
                 for task in definition.rows["CFG_TASKS"]:

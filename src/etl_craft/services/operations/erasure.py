@@ -7,7 +7,6 @@ from typing import ClassVar
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from etl_craft.config.project import project_config
 from etl_craft.core.actor import acting_as
 from etl_craft.core.erasure import ErasureEntry, ErasureReport
 from etl_craft.core.errors import HandlerError, UsageError
@@ -48,8 +47,7 @@ def deployment(ctx: OperationContext) -> OperationContext:
         bundle_id = conn.execute(statement(conn, "bundle_latest")).scalar_one_or_none()
         bundle = Bundle.load(conn, bundle_id) if bundle_id is not None else None
     if bundle is not None:
-        config = project_config(ctx.config, bundle.materialize(ctx.config) / "craft-connector.yml")
-        return replace(ctx, config=config)
+        return replace(ctx, config=bundle.config(ctx.config))
     return ctx
 
 

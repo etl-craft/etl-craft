@@ -27,6 +27,8 @@ class Bundle:
     files: Mapping[str, str]
     store: str
     profile: str | None
+    project: str
+    """The code of the project that published it."""
 
     @classmethod
     def load(cls, conn: Connection, bundle_id: str) -> Bundle:
@@ -39,7 +41,9 @@ class Bundle:
             )
         try:
             data = json.loads(row.manifest)
-            return cls(bundle_id, data["files"], data["store"], data["profile"])
+            return cls(
+                bundle_id, data["files"], data["store"], data["profile"], str(row.project_code)
+            )
         except (ValueError, TypeError, KeyError) as error:
             raise ConfigurationError(
                 f"bundle {bundle_id}: invalid manifest; expected its recorded "
@@ -63,6 +67,12 @@ class Bundle:
                 "id recorded for this project; run `etl-craft deploy`"
             )
         return cls.load(conn, found)
+
+    def config(self, host: ConnectorConfig) -> ConnectorConfig:
+        """Pin this publication's project settings to its own project, on this host."""
+        from etl_craft.config.project import pinned_config
+
+        return pinned_config(host, self.materialize(host) / "craft-connector.yml", self.project)
 
     def read(self, config: ConnectorConfig, path: str) -> bytes:
         """Read one manifest file."""
