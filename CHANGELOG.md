@@ -6,6 +6,9 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- `history --format json` names each run's `bundle_id` and `metadata_version`; it reported
+  both as null although the run had recorded them.
+
 - A `FILE_VALIDATION` task's validation script is a script like a Python task's. The UI's
   "SQL / script" tab shows it as deployed for the run, and the catalog links it from the task
   and gives it a script page. Before, the tab said the handler had no script, and a catalog

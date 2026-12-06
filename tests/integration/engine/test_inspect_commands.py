@@ -212,3 +212,29 @@ def test_unknown_codes_and_limits_are_named(project, capsys):
     assert "did you mean: SALES" in capsys.readouterr().err
     assert main(["history", "--pipeline-code", "SALES", "--task-code", "lod"]) == ExitCode.METADATA
     assert main(["history", "--pipeline-code", "SALES", "--limit", "0"]) == ExitCode.USAGE
+
+
+def test_history_json_names_each_runs_bundle_and_metadata_version(project, capsys):
+    import json
+
+    code, out = run(capsys, "history", "--pipeline-code", "SALES", "--all", "--format", "json")
+    assert code == ExitCode.SUCCESS
+    listed = {entry["pipeline_run_id"]: entry for entry in json.loads(out)["entries"]}
+    code, out = run(
+        capsys,
+        "status",
+        "--pipeline-code",
+        "SALES",
+        "--run-id",
+        str(project["second"]),
+        "--format",
+        "json",
+    )
+    assert code == ExitCode.SUCCESS
+    run_document = json.loads(out)["run"]
+    assert run_document["metadata_version"]
+    entry = listed[project["second"]]
+    assert (entry["bundle_id"], entry["metadata_version"]) == (
+        run_document["bundle_id"],
+        run_document["metadata_version"],
+    )
