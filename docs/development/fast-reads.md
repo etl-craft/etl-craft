@@ -135,7 +135,7 @@ Use `Cache-Control: private, no-cache`. Include representation identity and effe
 ## Owner decisions and release order
 
 1. Finish [S7.BD](road-to-1.0.0.md#s7bd-bounded-catalog-lineage-lookup) first. Add the indexed trigger-reference lookup and keep the output-equality test. The measured assembly time fell from 110.5 s to 25.9 s.
-2. Implement [S7.BF Scoped catalog reads](road-to-1.0.0.md#s7bf-scoped-catalog-reads) before 0.9.0, after S7.BD. Persist one slice per pipeline and a project index with the pipeline list, cross-pipeline table-level lineage edges and search entries. Use the index to preserve search and follow-lineage navigation. Apply grants to the served slices and index rows.
+2. Implement [S7.BF Scoped catalog reads](road-to-1.0.0.md#s7bf-scoped-catalog-reads) after 0.9.0 (moved in [Path to 0.9.0](road-to-1.0.0.md#path-to-090)). Persist one slice per pipeline and a project index with the pipeline list, cross-pipeline table-level lineage edges and search entries. Use the index to preserve search and follow-lineage navigation. Apply grants to the served slices and index rows.
 3. Refuse new definition requests during an Engine DB outage. Open pages retain displayed content with a “can't refresh” notice. Cached definitions are never served stale.
 4. Each API replica checks the stored version on every request. Notification subscriptions are out of scope.
 5. Use persisted slices. Reconsider in-process RAM only with a same-shape benchmark.
