@@ -145,10 +145,10 @@ def fetch_target_task_states(
     )
 
 
-def conflicting_merge_action(conn: Connection, task_id: int, sql_action: str) -> str | None:
-    """Find an active opposite merge writer sharing this task's target reference."""
+def conflicting_merge_writer(conn: Connection, task_id: int, sql_action: str) -> str | None:
+    """Name an active opposite merge writer of this task's target as ``PIPELINE.TASK (ACTION)``."""
     found = conn.execute(
-        statement(conn, "conflicting_merge_action"),
+        statement(conn, "conflicting_merge_writer"),
         {
             "task_id": task_id,
             "sql_action": sql_action,

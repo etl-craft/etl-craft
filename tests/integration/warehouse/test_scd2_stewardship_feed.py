@@ -183,6 +183,8 @@ def locked_keys(w):
     }
 
 
+# Eight pipeline runs; on Trino Iceberg each takes over ten seconds.
+@pytest.mark.timeout(300)
 def test_upload_and_feed_share_one_scd2_target_through_the_real_pipelines(feed_world):
     w, owner = feed_world
     expected = Expected()
@@ -213,9 +215,9 @@ def test_upload_and_feed_share_one_scd2_target_through_the_real_pipelines(feed_w
     feed({1: "feed-a3"})
     # LOCKED=false releases key 1, and the next feed run owns it again.
     steward("alice", b"id|name|LOCKED\n1|alice-final|false\n", {1: "alice-final"}, lock=False)
-    feed({1: "feed-a4"})
-    # The feed deletes key 2 but not alice's locked key 3; it revives 2 as a new version.
-    feed({}, gone=(2, 3))
+    # The same run deletes key 2 but not alice's locked key 3.
+    feed({1: "feed-a4"}, gone=(2, 3))
+    # The feed revives key 2 as a new version.
     feed({2: "feed-b5", 3: "feed-c5"})
     assert {row[0] for row in history(w) if row[3] == "Y"} == {2}
 
