@@ -212,19 +212,19 @@ item's text, or work done early under another item.
 | S7.W Docs toolchain after MkDocs 1.x | Done | #498 | Zensical 0.1.4 evaluated: it does not run mkdocs-gen-files or section-index, so the site stays on MkDocs 1.6.x |
 | S7.AY ROW_IDs derived from the task run | Done | #470 | `ROW_ID = TASK_RUN_ID × 2^32 + n` on every warehouse; `AUD_TARGET_ROW_IDS`, the reservation report and ROW_ID generators are gone |
 | S7.AZ Re-parse, not refresh | Done | #472 | `pipelines re-parse`, `lineage --re-parse`, re-parse routes, actions, UI labels, Engine DB names and docs; "refresh" means data only |
-| S7.BA Run conditions on task and pipeline rows | In progress | [#474](https://github.com/etl-craft/etl-craft/pull/474), [#475](https://github.com/etl-craft/etl-craft/pull/475) | S7.BA.2 and S7.BA.3 done. Tasks declare run conditions and pipelines declare start conditions. Support Insights remains a follow-up. |
+| S7.BA Run conditions on task and pipeline rows | Done | [#474](https://github.com/etl-craft/etl-craft/pull/474), [#475](https://github.com/etl-craft/etl-craft/pull/475), support-insights#38 | Tasks declare run conditions and pipelines declare start conditions; Support Insights converted in support-insights#38, and `s8h-task-conditions` checks its graph |
 | S7.BB Run monitoring | Done | #480, #481, #483, #488, #489, #491, #492 | Attempt evidence, triage and statistics, log events, waits and agents, and the cross-project Monitor with missed starts, schedule previews and the Home strip. |
 | S7.BC Incident handoff | Done | #499 | Environment-first alert subjects, the failed attempt's class and code with the SLA deadline, server-relative links, a copyable run handoff, the failed run's next commands and doctor's leadership check |
 | S7.BD Bounded catalog lineage lookup | Done | #500, #502, #504 | Bounded reads and batched writes, per-catalog page lookups, a parse memo for unchanged SQL tasks and a one-pipeline re-parse in about 5 s at 5,000 pipelines; incremental catalog assembly is after 0.9.0 |
 | S7.BE Cross-project condition safety | Done | #478 | Refuse definition changes that would break another project's conditions |
-| S7.BF Scoped catalog reads | Planned | | Before 0.9.0, after S7.BD. Persisted slices with grant-filtered search and cross-pipeline lineage |
+| S7.BF Scoped catalog reads | Moved after 0.9.0 | | Persisted slices with grant-filtered search and cross-pipeline lineage; see Path to 0.9.0 |
 | S7.BG Operator workspaces | Done | #485, #486, #487 | Six destinations, Pipelines Monitor, PowerCenter-style selection panes and list/detail admin pages |
 | S7.BH Queue aging | Done | #494 | Attempts queued 30 minutes or more are claimed first, oldest first, by local runs and agents; explain and Waiting show it |
 | S7.BI Run statistics in alerts | Done | #493 | Alert tokens, the built-in body and email, templates and webhook payloads carry the run's duration, task outcomes and row counts |
 | S7.BJ Table and column documentation | Done | #495 | `DOCUMENTATION` on `tables.csv` and `columns.csv`; catalog table pages show it, labelled warehouse comments, and the live DDL |
 | S7.BK SETUP_TABLE from the table contract | Done | #497 | SETUP_TABLE builds its target from `columns.csv`, refuses a SELECT, a missing contract and engine columns; export seeds existing targets |
 | S7.BL Inactive writers and the contract comparison | Done | #506 | Only active writers shape a table in the catalog; a table without one is compared as a plain source, as `validate` does |
-| S7.BM Quality baseline to zero | Planned | | Refactors that bring every quality score to zero, apart from named process boundaries |
+| S7.BM Quality baseline to zero | Moved after 0.9.0 | | Refactors that bring every quality score to zero, apart from named process boundaries; see Path to 0.9.0 |
 | S7.BN Readable query catalog | Done | #514, support-insights#41 | Every SQL file in both repositories fits 100 columns, proven layout-only, and `make sql-layout` keeps it |
 | S7.BO No shortcuts | In progress | #539, #543, #546 | DRAIN dispatch refusal, environment selector naming and the script credential boundary are covered |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
@@ -11980,6 +11980,35 @@ rollback and the README. Package defects found go into one etl-craft pull reques
   keep the log tail budget and privacy marker used by tasks without host storage credentials.
 - Environment-specific alert recipients use the existing audited project channel operation.
   No package alert setting is needed. Slice 2 supplies the four concurrent isolated deployments.
+
+## Path to 0.9.0
+
+Owner, 2026-12-06. The release waits for evidence, not features: the checklist below is the
+gate, and these stages reach it in order. A stage starts when the one before it has no open
+defect.
+
+1. **Finish S8.H on the demo.** Group B slices 2 and 3 (data operations, UI and access), the
+   group C failure drills in one approved window, then the group D links.
+2. **Run the demo until it stops finding defects.** Repin Support Insights to main, leave every
+   loop running, and fix what it finds as S8 defects (one package PR per batch). The stage ends
+   after three consecutive days with no new confirmed defect.
+3. **Close the open package items that the checklist names.** S7.BO (no shortcuts), S7.P's
+   remaining catalog rows, S7.R.2's coverage audit and S8.K's environments.
+4. **Produce the evidence.** S7.G's rolling-compatibility certification, the S7.I 72-hour
+   endurance run with its fix-and-rerun cycle, S7.H cloud evidence (Snowflake within its
+   remaining budget), and S8.G's release gate over the candidate wheel and the pinned demo.
+5. **Audit as a product.** The `product-audit` skill and context-free agents on the candidate,
+   then the docs cleanup, `docs/reference/design.md`, the home page and its video.
+6. **Release.** Tag only the commit the evidence ran on.
+
+Moved after 0.9.0, because no checklist line needs them and users never see them:
+
+- **S7.BM Quality baseline to zero.** Behaviour-preserving refactors; the baseline already
+  refuses any growth, so the release ships no worse than today.
+- **S7.BF Scoped catalog reads.** The slow catalog appears at 5,000 pipelines and 50,000
+  tasks. A first public user starts far below that; the item ships in the first minor release
+  after 0.9.0. Until then the catalog stays fail-closed: a viewer who can see only part of a
+  project is refused the whole catalog, never shown a hidden pipeline.
 
 ## 0.9.0 release checklist
 
