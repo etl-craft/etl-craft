@@ -246,7 +246,8 @@ item's text, or work done early under another item.
 | S7.BT Task panels by handler | Planned | | One task-panel template with a design per handler; an alert shows what it sent, not a log |
 | S7.BU End alerts inside their run | Planned | | An end alert runs as the last task of the run it reports on, after the outcome commits; no separate alert runs |
 | S7.BV Run duration and run date everywhere | Planned | | Duration is active time in every view, the grid bar included; the run date shows date and time |
-| S7.BW Task source in the catalog | Planned | | Bundled projects keep the host's `Show_definition`; the catalog and run panel follow one rule |
+| S7.BW Code and DDL settings | Planned | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings |
+| S7.BX Host settings out of craft-connector.yml | Planned | | Admin and host sections move to an admin-owned host file; the project file is refused if it carries them |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11601,33 +11602,77 @@ The run date shows only the date.
   - [ ] Every view of a run's duration shows active time, the grid bar included.
   - [ ] The run date shows date and time.
 
-### S7.BW Task source in the catalog
+### S7.BW Code and DDL settings
 
 Owner, 2026-12-07, from the demo: a task's SQL shows in the pipeline window's task panel, but
 its catalog page says "its SQL and script are not shown in this environment; set
 Show_definition: true", although Support Insights sets `Show_definition: true` for every
-profile.
+profile. Owner decision the same day: two settings, one for code and one for DDL.
 
 - *Problem.*
   - `pinned_config` (`config/project.py`) drops `Docs_site` from a published bundle's config,
     since the host owns it, but does not copy the host's `docs_site` back as it does for
     `auth`, `logs` and the other host settings. The catalog, built from the bundle's config,
-    sees the default (`Show_definition` off) and hides code and live DDL.
-  - The run panel's source view does not consult `Show_definition`, so the two views disagree.
+    sees the default and hides code and live DDL.
+  - The run panel's source view does not consult the setting, so the two views disagree.
+  - One switch covers two different things: task code, and the live DDL and grants read from
+    the warehouse.
 - *Change.*
+  - `Docs_site.Show_definition` is replaced by two settings per profile:
+    - `Show_code`: task SQL and script code, in the pipeline views (the run panel's
+      "SQL / script") and the catalog together. One rule: code is shown in both or in neither.
+    - `Show_ddl`: a table's live DDL and grants in the catalog; with it off the warehouse is not
+      queried for them.
+  - Both are off by default, as `Show_definition` was. `validate` refuses `Show_definition`,
+    naming the two settings that replace it.
   - The bundle's config takes `docs_site` from the host, like the other host settings.
-  - One rule for both views: `Show_definition` decides whether the catalog and the run panel
-    show a task's SQL, script and live DDL.
-  - Attempt logs keep every statement in full whatever `Show_definition` says (owner,
-    2026-12-07: logs are for debugging). Reading code there is governed by the log-read
-    permission; the guide says `Show_definition` is a documentation setting, not a way to hide
-    code.
-- *Tests.* A project deployed as a bundle with `Show_definition: true` shows task source and
-  live DDL in the catalog; with `false`, neither the catalog nor the run panel shows them, each
-  naming the setting.
+  - Attempt logs keep every statement in full whatever the settings say (owner, 2026-12-07:
+    logs are for debugging). Reading code there is governed by the log-read permission; the
+    guide says the settings are documentation settings, not a way to hide code.
+  - Where these settings live moves with S7.BX.
+- *Tests.*
+  - A project deployed as a bundle with `Show_code: true` shows task source in the catalog and
+    the run panel; with `false`, neither shows it, each naming the setting; attempt logs show
+    statements either way.
+  - `Show_ddl` shows or hides live DDL and grants independently of `Show_code`, and with it off
+    no DDL query reaches the warehouse.
+  - `Show_definition` is refused with the message.
 - *Done when.*
-  - [ ] The catalog honours the host's `Show_definition` for bundled projects.
-  - [ ] The run panel follows the same setting; attempt logs still show every statement.
+  - [ ] `Show_code` governs code in the pipeline views and the catalog alike, for bundled
+        projects too.
+  - [ ] `Show_ddl` governs live DDL and grants.
+  - [ ] Attempt logs keep full statements; docs, examples, Support Insights and CHANGELOG
+        updated.
+
+### S7.BX Host settings out of craft-connector.yml
+
+Owner, 2026-12-07: "we should somehow protect the craft connector, it has admin options that
+I did not realize. We are exposing admin options there." Support Insights'
+`project/craft-connector.yml`, the file the team edits, carries `Engine`, `Deployment`,
+`Docs_site`, `Object_stores`, `Artifacts`, `Logs`, `Retention` and `Privacy`, and the demo's
+server loads that same file as its own configuration. Published bundles already have these
+sections stripped (`pinned_config`), but a host that runs from the project file takes them from
+whoever edits it, against the rule that admin settings never live in team files.
+
+- *Change.*
+  - An admin-owned host file holds the host sections. The controller, the API and agents read
+    it; it lives outside the project repository and is managed by administrators.
+  - `craft-connector.yml` holds project settings only (secret variable names, orchestration,
+    warehouse, cloning and other project behaviour). `validate` and `deploy` refuse a host
+    section in it, naming the section and the host file it belongs in.
+  - Settings an administrator changes without a deployment (`Show_code`, `Show_ddl`,
+    retention, privacy) are reviewed for admin commands instead of a file. The design lists
+    each host setting with its new home before code starts.
+  - Support Insights moves its host sections into a host file under `infra/`.
+- *Upgrade.* A released installation with host sections in its project file gets a refusal
+  naming each section and the command or file that replaces it; no setting is silently
+  ignored.
+- *Tests.* A project file with a host section is refused by `validate` and `deploy`; the server
+  starts from the host file alone; a deployed bundle cannot change a host setting.
+- *Done when.*
+  - [ ] No host or admin setting is read from `craft-connector.yml`.
+  - [ ] Support Insights runs with an admin-owned host file; the configuration guide and
+        CHANGELOG describe the split.
 
 ## Release candidate: the Support Insights example
 
