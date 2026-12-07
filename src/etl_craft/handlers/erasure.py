@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from graphlib import CycleError, TopologicalSorter
@@ -103,6 +104,20 @@ class Coverage:
 _COVERAGE: dict[str, Coverage] = {}
 
 
+def _canonical(text: str) -> str:
+    """Order each table's rows: a run pins its own pipeline's rows last, which changes nothing."""
+    data = json.loads(text)
+    return json.dumps(
+        {
+            name: sorted(json.dumps(row, sort_keys=True) for row in table["rows"])
+            if isinstance(table, dict)
+            else table
+            for name, table in data.items()
+        },
+        sort_keys=True,
+    )
+
+
 def project_coverage(engine: Engine, config: ConnectorConfig) -> Coverage:
     """Build the pinned project graph shared by every entry in an erasure pass.
 
@@ -112,7 +127,7 @@ def project_coverage(engine: Engine, config: ConnectorConfig) -> Coverage:
     graph, scripts = project_graph(engine, config)
     key = sha256(
         "\0".join(
-            (engine.url.render_as_string(), config.project, graph.text, repr(scripts))
+            (engine.url.render_as_string(), config.project, _canonical(graph.text), repr(scripts))
         ).encode()
     ).hexdigest()
     if key in _COVERAGE:

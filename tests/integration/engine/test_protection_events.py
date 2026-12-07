@@ -393,6 +393,57 @@ def test_erasure_coverage_is_traced_once_per_definition(engine_db, monkeypatch):
     assert ("DATABASE.SCHEMA.PEOPLE_COPY", "id") in reached
 
 
+def test_erasure_coverage_ignores_the_row_order_a_run_pins(engine_db, monkeypatch):
+    import json
+    from dataclasses import replace
+
+    from etl_craft.config import ConnectionProfile
+    from etl_craft.core.definitions import Definition
+    from etl_craft.handlers import erasure
+
+    config = replace(
+        engine_db.config,
+        warehouse=ConnectionProfile(
+            "WAREHOUSE",
+            "dev",
+            "jdbc:snowflake://account.snowflakecomputing.com/?db=database&schema=schema",
+            "",
+            "NONE",
+            extra={"database": "database", "schema": "schema"},
+        ),
+    )
+    with acting_as(ACTOR), engine_db.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "P")
+        for code, target in (("T", "people"), ("U", "places")):
+            add_task(
+                conn,
+                pipeline,
+                code,
+                SQL_ACTION="SCD1_MERGE",
+                TARGET_OBJECT=f"database.schema.{target}",
+                SELECT_QUERY="SELECT 1 AS id",
+                MERGE_KEY="id",
+                MERGE_COMPARE_COLUMNS="id",
+            )
+    traces = []
+    traced = erasure.collect
+    monkeypatch.setattr(erasure, "collect", lambda *a, **k: traces.append(1) or traced(*a, **k))
+    first = erasure.project_coverage(engine_db.engine, config)
+    pinned = erasure.project_graph
+
+    def reordered(engine, config):
+        graph, scripts = pinned(engine, config)
+        data = json.loads(graph.text)
+        for table in data.values():
+            if isinstance(table, dict):
+                table["rows"].reverse()
+        return Definition.read(json.dumps(data)), scripts
+
+    monkeypatch.setattr(erasure, "project_graph", reordered)
+    assert erasure.project_coverage(engine_db.engine, config) is first
+    assert len(traces) == 1
+
+
 def test_native_key_labels_and_canonical_cells_share_private_value_identity(engine_db):
     with acting_as(ACTOR), engine_db.engine.begin() as conn:
         append(
