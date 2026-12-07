@@ -11730,7 +11730,8 @@ installs the package the way a user will.
 - *Change.*
   - Versions `0.9.0a1`, `0.9.0a2`, ... from `main`, about one per weekend after that weekend's
     fixes merge. `0.9.0` stays the first stable release.
-  - An alpha tag (`v0.9.0aN`, matching `pyproject.toml`) runs its own workflow:
+  - `release.yml` publishes every version (owner, 2026-12-07: one workflow, one trusted
+    publisher). It reads the tag: an alpha tag (`v0.9.0aN`, matching `pyproject.toml`) runs:
     1. The tagged commit must have passed CI on `main`.
     2. It builds one wheel and one sdist, and builds both images (`<version>` and
        `<version>-ui`) from that same wheel.
@@ -11739,14 +11740,14 @@ installs the package the way a user will.
     4. It publishes the wheel and sdist to PyPI by trusted publishing (no stored token), and
        pushes the tested images to GHCR under the exact version tag only; no `latest` tag.
     5. It creates a GitHub pre-release with the CHANGELOG section.
-  - The release workflow ignores alpha tags. Final and `rc` tags keep the release gate and the
-    evidence, and also publish the wheel to PyPI the same way.
+  - An `rc` or final tag runs the release gate and the evidence jobs first, then the same build,
+    smoke test and publish steps, so all versions publish the same way.
   - Alphas need a green CI, not release evidence. The rule that a published release is exactly
     the code its gate tested applies from `0.9.0`.
   - Alphas promise no upgrade path. Each alpha may change the Engine DB baseline: recreate the
     Engine DB. Upgrades are supported from `0.9.0` on.
-  - Owner steps outside the repository: register `etl-craft/etl-craft` and the alpha and
-    release workflows as PyPI trusted publishers, and make the GHCR packages public.
+  - Owner steps outside the repository: register `etl-craft/etl-craft`, workflow `release.yml`,
+    environment `pypi` as the PyPI trusted publisher, and make the GHCR packages public.
   - The documentation site matches PyPI (owner, 2026-12-07): it lists exactly the versions
     published there, each under its own version (`0.9.0a1`, `0.9.0a2`, ...), the newest with
     the `latest` alias, plus `dev` from `main`. The publish workflow rebuilds and deploys the
