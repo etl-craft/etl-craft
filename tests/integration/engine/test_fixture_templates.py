@@ -1,5 +1,7 @@
 """Schema templates save preparation without sharing writable databases between tests."""
 
+from pathlib import Path
+
 import pytest
 from sqlalchemy import text
 
@@ -97,3 +99,10 @@ def test_database_cleanup_finishes_telemetry_before_dropping_its_database(
         release.set()
         if "worker" in state:
             original_join(state["worker"], timeout=5)
+
+
+@pytest.mark.engine_postgres
+def test_a_postgres_engine_db_keeps_project_files_out_of_the_working_folder(monkeypatch):
+    with postgres_engine_db(monkeypatch) as db:
+        assert db.config.project_dir != Path.cwd()
+        assert db.config.host_dir == db.config.project_dir
