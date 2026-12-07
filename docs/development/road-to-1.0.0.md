@@ -11629,6 +11629,12 @@ profile. Owner decision the same day: two settings, one for code and one for DDL
   - Attempt logs keep every statement in full whatever the settings say (owner, 2026-12-07:
     logs are for debugging). Reading code there is governed by the log-read permission; the
     guide says the settings are documentation settings, not a way to hide code.
+  - `SQL_SCRIPT` stops replacing string literals with `[REDACTED]` in the recorded execution
+    text, its log lines and its failure messages (owner, 2026-12-07: the source shown above it
+    has the same literals). The literals are in the deployed file, so masking them hides
+    nothing from a reader who can see the source. Values passed in `INPUT_PARAMS` stay out,
+    because they are bound and never in the text. A secret written as a literal is the file's
+    problem; the guide says to pass secrets as binds.
 - *Tests.*
   - A project deployed as a bundle with `Show_code: true` shows task source in the catalog and
     the run panel; with `false`, neither shows it, each naming the setting; attempt logs show
@@ -11636,6 +11642,8 @@ profile. Owner decision the same day: two settings, one for code and one for DDL
   - `Show_ddl` shows or hides live DDL and grants independently of `Show_code`, and with it off
     no DDL query reaches the warehouse.
   - `Show_definition` is refused with the message.
+  - A `SQL_SCRIPT` statement with string literals records them as written in the execution
+    text, the log and a failure message; an `INPUT_PARAMS` value appears in none of them.
 - *Done when.*
   - [ ] `Show_code` governs code in the pipeline views and the catalog alike, for bundled
         projects too.
