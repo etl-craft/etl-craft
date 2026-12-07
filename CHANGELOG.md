@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- **Alert tasks show what they sent.** Selecting an `ALERT` task in a run shows its outcome
+  (sent, not delivered, sending, skipped or waiting), the reason, and each delivery's channel,
+  trigger, time and alert run, in place of the log and source tabs. End alerts have a grid cell
+  in every whole run again, drawn from that run's deliveries. `explain` JSON gains an `alert`
+  object. Selecting an end alert no longer fails with "Request failed; check the server log".
 - **Alerts from run conditions.** An `ALERT` task with a `RUN_CONDITION` is now a condition
   alert: it sends inside its run when the condition is true (`load_a.FAILED OR load_b.FAILED`,
   `load.SUCCESS AND load.REJECTED > 0`), records the delivery with trigger `CONDITION`, and is

@@ -717,8 +717,10 @@ def condition_met(ctx, run, task):
 def test_a_condition_alert_sends_once_inside_its_own_run(alerts, monkeypatch):
     import json
 
+    from etl_craft.core.enums import ActionName
     from etl_craft.services.operations import alert_delivery
     from etl_craft.services.operations.alert_admission import admit_pending
+    from fixtures.actions import act
 
     ctx, pipeline, source, task, channel, data = alerts
     with ctx.engine.begin() as conn:
@@ -733,6 +735,10 @@ def test_a_condition_alert_sends_once_inside_its_own_run(alerts, monkeypatch):
         assert alert_delivery.deliver(ctx, context).variables["ALERT_SENT"] is True
         assert alert_delivery.deliver(ctx, context).variables["ALERT_SENT"] is True
     assert len(received) == 1
+    with acting_as(SYSTEM_ACTOR):
+        shown = act(ctx, ActionName.EXPLAIN, pipeline_code="ALERT_SOURCE", task_code="notify")
+    assert (shown.alert.outcome, shown.alert.condition) == ("SENT", True)
+    assert "load.FAILED=true" in shown.alert.reason
     sent = json.loads(received[0])
     assert sent["run"]["id"] == source
     assert "load.FAILED=true" in json.dumps(sent)
@@ -773,3 +779,39 @@ def test_a_local_condition_alert_receives_its_channel_credentials(alerts):
         add_dependency(conn, pipeline, task, data, "FAILURE")
         task_run = transitions.find_or_create_task_run(conn, task, source).task_run_id
     assert set(task_values(ctx.engine, ctx.config, task_run)) == {"ALERT_URL", "ALERT_KEY"}
+
+
+def test_an_end_alert_shows_what_it_sent_for_each_run(alerts, monkeypatch):
+    from etl_craft.core.enums import ActionName
+    from etl_craft.services.operations import alert_delivery
+    from etl_craft.services.operations.alert_admission import admit_pending
+    from etl_craft.services.operations.alert_outcome import end_alert_cells
+    from fixtures.actions import act
+
+    ctx, pipeline, source, task, _channel, _data = alerts
+    monkeypatch.setattr(alert_delivery, "post", lambda url, body, headers: (204, None))
+    with acting_as(SYSTEM_ACTOR):
+        failed_source(alerts)
+        (alert_run,) = admit_pending(ctx)
+        assert alert_delivery.deliver(ctx, task_for(ctx, alert_run, task)).variables["ALERT_SENT"]
+        with ctx.engine.begin() as conn:
+            quiet = start_run(conn, pipeline)
+            transitions.finalize_pipeline_run(conn, quiet, RunStatus.SUCCESS)
+        with ctx.engine.connect() as conn:
+            cells = {c.pipeline_run_id: c for c in end_alert_cells(conn, [source, quiet])}
+        sent = act(
+            ctx, ActionName.EXPLAIN, pipeline_code="ALERT_SOURCE", task_code="notify", run_id=source
+        ).alert
+        skipped = act(
+            ctx, ActionName.EXPLAIN, pipeline_code="ALERT_SOURCE", task_code="notify", run_id=quiet
+        ).alert
+    assert (cells[source].task_code, cells[source].status) == ("notify", RunStatus.SUCCESS)
+    assert cells[quiet].status == RunStatus.SKIPPED
+    assert (sent.outcome, sent.condition) == ("SENT", False)
+    assert [(d.trigger, d.status, d.alert_run_id) for d in sent.deliveries][-1] == (
+        "FAILURE",
+        "SENT",
+        alert_run,
+    )
+    assert skipped.outcome == "SKIPPED"
+    assert skipped.reason.startswith("Nothing was sent: no event in ALERT_ON")

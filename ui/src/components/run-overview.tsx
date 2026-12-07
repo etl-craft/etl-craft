@@ -14,6 +14,7 @@ import { ActionButton } from "@/components/action-button";
 import { CopyButton } from "@/components/copy-button";
 import { AttemptDetails, AttemptLog, LIVE, type LogJump } from "@/components/attempt-details";
 import { WaitingEvidence } from "@/components/waiting-evidence";
+import { ALERT_OUTCOME, AlertOutcome } from "@/components/alert-outcome";
 import { WorkItems } from "@/components/work-items";
 import { useToast } from "@/components/toast";
 import { controlAnswers, DANGER, EFFECT, label as actionLabel, ScopeControls } from "@/components/scope-controls";
@@ -118,6 +119,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, action, cell, 
     refetchInterval: run.status === "IN-PROGRESS" ? 3_000 : false,
   });
   const summary = explanation.data?.task;
+  const alert = explanation.data?.alert;
   const attempts = summary?.attempts ?? [];
   const latest = attempts.at(-1);
   const attempt = tryNumber === null ? latest : attempts.find(item => item.attempt_number === tryNumber);
@@ -144,25 +146,26 @@ export function TaskDetails({ code, pipeline, run, task, handler, action, cell, 
   const column = <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto [&>*:not([role=tabpanel])]:shrink-0">
     <div className="flex flex-wrap items-center gap-2">
       <h2 className="break-all text-lg font-semibold">{task}</h2>
-      <StatusBadge status={status} />
+      {alert ? <StatusBadge status={ALERT_OUTCOME[alert.outcome].status} label={ALERT_OUTCOME[alert.outcome].label} /> : <StatusBadge status={status} />}
       <span className="text-xs text-muted">Run #{runId}</span>
       {handler ? <span className="text-xs text-muted">{handlerLabel(handler)}</span> : null}
       <Link className="text-xs text-accent hover:underline" to={catalogPath(code, "tasks", `${pipeline}.${task}`, "mapping")}>Open in catalog</Link>
       {attempt && attempt.attempt_number > 1 ? <span className="text-xs">Try {attempt.attempt_number}</span> : null}
     </div>
-    <FactList inline>
+    {handler === "ALERT" ? null : <FactList inline>
       {start ? <Fact inline label="Started"><When iso={start} now={!end ? Math.max(now, Date.parse(start)) : now} /></Fact> : null}
       {end ? <Fact inline label="Ended"><When iso={end} /></Fact> : null}
       {start && !attempt ? <Fact inline label="Duration">{formatDuration(start, end ?? null, now)}</Fact> : null}
-    </FactList>
-    {attempts.length > 1 ? <SelectField compact label="Try" value={String(tryNumber ?? "")} onChange={(value) => onTry(value ? Number(value) : null)}>
+    </FactList>}
+    {attempts.length > 1 && handler !== "ALERT" ? <SelectField compact label="Try" value={String(tryNumber ?? "")} onChange={(value) => onTry(value ? Number(value) : null)}>
       <option value="">Latest ({latest?.attempt_number})</option>
       {attempts.filter(item => item !== latest).map(item => <option key={item.attempt_id} value={item.attempt_number}>{item.attempt_number}</option>)}
     </SelectField> : null}
-    {attempt ? <AttemptMetrics attempt={attempt} action={action} now={now}
+    {attempt && handler !== "ALERT" ? <AttemptMetrics attempt={attempt} action={action} now={now}
       onRejects={attempt === latest && !LIVE.has(attempt.status) ? () => setRejectAttempt(attempt.attempt_id) : undefined}
       onTimings={handler === "SQL" || handler === "SQL_SCRIPT" ? () => showLog("timings") : undefined} /> : null}
     {attempt && rejectAttempt === attempt.attempt_id && attempt === latest ? <RejectBreakdown code={code} run={run} task={task} close={() => setRejectAttempt(undefined)} /> : null}
+    {handler === "ALERT" ? <AlertOutcome code={code} pipeline={pipeline} task={task} explanation={explanation} /> : <>
     {explanation.data ? <WaitingEvidence explanation={explanation.data} /> : null}
     <Tabs tabs={tabs} value={selectedTab} onChange={onTab} panelId="task-instance-tab" />
     <div role="tabpanel" id="task-instance-tab" aria-labelledby={`tab-${selectedTab}`} className={cn("grid content-start gap-3 lg:min-h-48 lg:flex-1 lg:overscroll-contain", selectedTab === "logs" && attempt ? "lg:flex lg:flex-col lg:overflow-hidden" : "lg:overflow-auto")}>
@@ -193,6 +196,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, action, cell, 
       </li>)}
     </ul> : null}
     </div>
+    </>}
     </div>;
   return <section ref={panel} aria-label={`Task ${task}`} className="grid scroll-mt-14 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)]">
     {column}

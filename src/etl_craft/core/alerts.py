@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from etl_craft.core.enums_alerts import AlertErrorClass as AlertErrorClass
 from etl_craft.core.enums_alerts import AlertKind as AlertKind
+from etl_craft.core.enums_alerts import AlertOutcome as AlertOutcome
 from etl_craft.core.enums_alerts import AlertStatus as AlertStatus
 from etl_craft.core.enums_alerts import AlertTrigger as AlertTrigger
 from etl_craft.core.errors import MetadataError

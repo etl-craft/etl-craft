@@ -29,3 +29,13 @@ class AlertErrorClass(StrEnum):
 
     HTTP = "HTTPError"
     TRANSPORT = "TransportError"
+
+
+class AlertOutcome(StrEnum):
+    """What an alert task did for one run, as the run's grid and task panel show it."""
+
+    SENT = "SENT"
+    FAILED = RunStatus.FAILED
+    SENDING = "SENDING"
+    SKIPPED = RunStatus.SKIPPED
+    WAITING = "WAITING"

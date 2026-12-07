@@ -261,7 +261,16 @@ export interface GateWait {
   wait_kind: "DEPENDENCY" | "EVENT" | "PIPELINE_RUN";
 }
 
+export interface AlertDeliveryFact { channel: string; trigger: string; status: string; created_at: string; alert_run_id: number }
+export interface AlertState {
+  condition: boolean;
+  outcome: "SENT" | "FAILED" | "SENDING" | "SKIPPED" | "WAITING";
+  reason: string;
+  deliveries: AlertDeliveryFact[];
+}
+
 export interface Explanation {
+  alert?: AlertState | null;
   task?: TaskRunView | null;
   pipeline?: { paused: { paused_at: string; paused_by: string; reason: string } | null };
   run_condition: string;
