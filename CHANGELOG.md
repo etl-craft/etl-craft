@@ -20,7 +20,7 @@ All notable changes are recorded here. The format follows
 - SQL writes no longer time out asking for erasure filters once a key is erased. The server
   re-traced the project's lineage for every write (2 to 3 seconds on the demo), past the agent's
   5-second limit when several writes asked at once; it now keeps the traced coverage per
-  deployed definition and task SQL.
+  deployed definition and task SQL, whichever pipeline's run asks.
 - The Administration page's section list shows links in the text colour, with a hover and an
   accent bar for the current section, so they no longer look like the group headings.
 
