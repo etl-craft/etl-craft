@@ -40,6 +40,7 @@ from etl_craft.engine.repository.tasks import (
 )
 from etl_craft.engine.run_definitions import for_run
 from etl_craft.engine.runlog import select_run
+from etl_craft.services.operations.alert_outcome import end_alert_cells
 from etl_craft.services.operations.attempt_log_stream import canonical_log
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.models import (
@@ -357,7 +358,9 @@ def _history_cells(conn: Connection, run_ids: set[int]) -> tuple[GridCell, ...]:
     rows = conn.execute(query, {"run_ids": sorted(run_ids)}).all()
     items = summaries(conn, [row.task_run_id for row in rows])
     states = item_states(conn, [run for run, progress in items.items() if progress.total])
-    return tuple(
+    # An end alert has no task row in the runs it reports on; its deliveries give its cell.
+    alerts = end_alert_cells(conn, sorted(run_ids))
+    return tuple(alerts) + tuple(
         GridCell(
             row.task_code,
             row.task_run_id,

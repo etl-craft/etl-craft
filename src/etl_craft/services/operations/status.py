@@ -27,6 +27,7 @@ from etl_craft.core.enums import (
     DeploymentTopology,
     EdgeKind,
     GatePolicy,
+    Handler,
     RunStatus,
     WaitKind,
 )
@@ -39,7 +40,7 @@ from etl_craft.core.graph import (
     build_graph,
 )
 from etl_craft.core.time import as_utc, elapsed_seconds
-from etl_craft.engine import controls, run_scopes, runlog, standing_pauses
+from etl_craft.engine import controls, runlog, standing_pauses
 from etl_craft.engine.connection import read_snapshot
 from etl_craft.engine.placement import QUEUE_AGING
 from etl_craft.engine.queries import statement
@@ -58,6 +59,7 @@ from etl_craft.engine.repository.tasks import resolve_task_id
 from etl_craft.engine.standing_pauses import TaskPause
 from etl_craft.execution.gates import bind_pipeline, fresh
 from etl_craft.services.operations.agents import AgentsView, list_agents
+from etl_craft.services.operations.alert_outcome import AlertState, AlertTask, alert_state
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.models import AttemptView, PipelineView, RunView, TaskRunView
 from etl_craft.services.operations.permissions import visible_codes, visible_dependents
@@ -147,6 +149,8 @@ class Explanation:
     retry_source: str | None = None
     aged_at: datetime | None = None
     """When a queued attempt aged: claims take it ahead of newer, higher-priority work."""
+    alert: AlertState | None = None
+    """An alert task's outcome for the run: sent, failed, sending, skipped or waiting."""
 
 
 def _pause_action(snapshot: TaskSnapshot) -> str | None:
@@ -362,8 +366,6 @@ def _admitted_snapshots(
     run = run_view(conn, pipeline_id, run_id)
     pipeline = pipeline_view(conn, pipeline_id)
     data = fetch_pipeline_graph(conn, pipeline_id)
-    if run_scopes.fetch_selection(conn, run.pipeline_run_id) is None:
-        data = run_scopes.scheduled(data, None)
     graph = build_graph(data.tasks, data.same_pipeline_edges)
     state = runlog.fetch_run_state(conn, run.pipeline_run_id, graph.task_ids)
     impossible = set(graph.unsatisfiable(state))
@@ -385,9 +387,8 @@ def _admitted_snapshots(
     snapshots = []
     effects = standing_pauses.effects(conn, pipeline_id, run_id, now)
     permits_paused = controls.permits_paused(conn, run_id)
-    order = {task: index for index, task in enumerate(t for wave in graph.waves() for t in wave)}
     for definition in definitions:
-        if task_code not in {None, definition.task_code} or definition.task_id not in order:
+        if task_code is not None and definition.task_code != task_code:
             continue
         task = task_run_view(
             conn,
@@ -427,6 +428,7 @@ def _admitted_snapshots(
                 permits_paused,
             )
         )
+    order = {task: index for index, task in enumerate(t for wave in graph.waves() for t in wave)}
     return sorted(snapshots, key=lambda snapshot: order[snapshot.task_id])
 
 
@@ -763,13 +765,15 @@ def explain_task(ctx: OperationContext, request: TaskSelection) -> Explanation:
         from etl_craft.engine.run_definitions import for_run
         from etl_craft.execution.retries import task_retry_policy
 
-        with for_run(conn, snapshots[0].run.pipeline_run_id):
-            task_id = snapshots[0].task_id
-            policy = task_retry_policy(
-                fetch_task_parameters(conn, task_id),
-                ctx.config,
-                fetch_task_execution_detail(conn, task_id).handler,
-            )
+        snapshot = snapshots[0]
+        with for_run(conn, snapshot.run.pipeline_run_id):
+            params = fetch_task_parameters(conn, snapshot.task_id)
+            handler = fetch_task_execution_detail(conn, snapshot.task_id).handler
+            policy = task_retry_policy(params, ctx.config, handler)
+            alert = None
+            if handler == Handler.ALERT:
+                facts = AlertTask(snapshot.run, snapshot.task_id, snapshot.task, params)
+                alert = alert_state(conn, facts, snapshot.run_condition)
     actual: str | None = policy.retry_on
     source = policy.source
     task = snapshots[0].task
@@ -784,6 +788,7 @@ def explain_task(ctx: OperationContext, request: TaskSelection) -> Explanation:
         dependents=dependents,
         retry_on=actual,
         retry_source=source,
+        alert=alert,
     )
 
 
