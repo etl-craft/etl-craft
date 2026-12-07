@@ -246,7 +246,7 @@ item's text, or work done early under another item.
 | S7.BT Task panels by handler | Planned | | One task-panel template with a design per handler; an alert shows what it sent, not a log |
 | S7.BU End alerts inside their run | Planned | | An end alert runs as the last task of the run it reports on, after the outcome commits; no separate alert runs |
 | S7.BV Run duration and run date everywhere | Planned | | Duration is active time in every view, the grid bar included; the run date shows date and time |
-| S7.BW Task source in the catalog | Planned | | A catalog task page shows the task's deployed SQL or script, as the run panel does |
+| S7.BW Task source in the catalog | Planned | | Bundled projects keep the host's `Show_definition`; the catalog and run panel follow one rule |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11603,23 +11603,27 @@ The run date shows only the date.
 
 ### S7.BW Task source in the catalog
 
-Owner, 2026-12-07, from the demo: a task's SQL or script shows in the pipeline window's task
-panel, but not on its catalog page.
+Owner, 2026-12-07, from the demo: a task's SQL shows in the pipeline window's task panel, but
+its catalog page says "its SQL and script are not shown in this environment; set
+Show_definition: true", although Support Insights sets `Show_definition: true` for every
+profile.
 
-- *Problem.* The catalog task page's "SQL / script" view (`ui/src/components/catalog-pages.tsx`)
-  fetches the source through the task's latest run and shows "has not run yet" without one, so
-  a task whose catalog entry lists no run shows no code. The source is part of the deployed
-  definition and needs no run.
+- *Problem.*
+  - `pinned_config` (`config/project.py`) drops `Docs_site` from a published bundle's config,
+    since the host owns it, but does not copy the host's `docs_site` back as it does for
+    `auth`, `logs` and the other host settings. The catalog, built from the bundle's config,
+    sees the default (`Show_definition` off) and hides code and live DDL.
+  - The run panel's source view does not consult `Show_definition`, so the two views disagree.
 - *Change.*
-  - Find why the demo's catalog task pages show no source while the run panel does, and fix
-    the cause.
-  - The catalog shows the task's source as currently deployed, with or without a run; the run
-    panel keeps showing the source pinned to its run.
-- *Tests.* A deployed task that has never run shows its SQL on its catalog page; a task whose
-  deployed SQL changed after a run shows the new SQL in the catalog and the old SQL in that
-  run's panel.
+  - The bundle's config takes `docs_site` from the host, like the other host settings.
+  - One rule for both views: `Show_definition` decides whether the catalog and the run panel
+    show a task's SQL, script and live DDL.
+- *Tests.* A project deployed as a bundle with `Show_definition: true` shows task source and
+  live DDL in the catalog; with `false`, neither the catalog nor the run panel shows them, each
+  naming the setting.
 - *Done when.*
-  - [ ] Every catalog task page with a SQL or script source shows it.
+  - [ ] The catalog honours the host's `Show_definition` for bundled projects.
+  - [ ] The run panel follows the same setting.
 
 ## Release candidate: the Support Insights example
 
