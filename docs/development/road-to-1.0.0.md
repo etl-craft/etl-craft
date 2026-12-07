@@ -247,7 +247,7 @@ item's text, or work done early under another item.
 | S7.BU End alerts inside their run | Planned | | An end alert runs as the last task of the run it reports on, after the outcome commits; no separate alert runs |
 | S7.BV Run duration and run date everywhere | Planned | | Duration is active time in every view, the grid bar included; the run date shows date and time |
 | S7.BW Code and DDL settings | Planned | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings |
-| S7.BX Keeping the connector private (docs) | Planned | | A documented two-repository layout: an admin's manual remote-CLI deploy adds the private connector; project repositories refuse a tracked one |
+| S7.BX Connector deploys apart from code deploys | Planned | | Code-only and connector-only deploys; a documented admin-only connector repository deploys connectors by hand |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11643,43 +11643,66 @@ profile. Owner decision the same day: two settings, one for code and one for DDL
   - [ ] Attempt logs keep full statements; docs, examples, Support Insights and CHANGELOG
         updated.
 
-### S7.BX Keeping the connector private (docs)
+### S7.BX Connector deploys apart from code deploys
 
 Owner, 2026-12-07: `craft-connector.yml` stays team-owned and git-reviewed; a team that wants
-its settings private can keep the connectors in a repository of their own. Docs only: the
-package does not change.
+its settings private keeps the connectors in an admin-only repository. Code changes often and
+deploys from the project repository; connector changes are rare and an administrator deploys
+them by hand ("manual steps are kind of buffers for mistakes"), even when no code changed.
 
-- *Change.* A "Keeping the connector private" section in the configuration guide:
-  - Two kinds of repository: one admin-only repository holding each project's
-    `craft-connector.yml`, and one repository per project holding everything else.
-  - The connector repository's workflow is a remote CLI client (`remote-cli.md`). It never
-    runs on merge (owner, 2026-12-07: manual steps are buffers for mistakes): an
-    administrator starts it by hand with the project, its API URL and the project commit
-    (default: the project repository's main). It checks out the project repository at that
-    commit, adds the project's connector and runs `etl-craft deploy --api <url> --project
-    <name> --project-dir <folder>` with an admin service token injected from the CI's secret
-    store. The server receives the bundle over the API, as from a laptop.
-  - Before deploying it fails, naming the input, the values allowed and the remedy, unless the
+- *Problem.* Every deploy publishes one bundle holding the project's code and its
+  `craft-connector.yml` together, and a bundle without the connector is refused. A project
+  repository without the connector cannot deploy, and an administrator cannot change a
+  setting without redeploying code.
+- *Change.*
+  - `deploy` gains two modes over the existing bundle path:
+    - Connector only (administrators): publishes the project's `craft-connector.yml` and keeps
+      the currently deployed code.
+    - Code only: publishes the project's code and config files and keeps the last published
+      connector. A project folder that holds a `craft-connector.yml` is refused in this mode,
+      naming the file and the remedy, so a file nobody deploys never sits beside the code.
+  - Without a mode, `deploy` publishes both, as today: a one-developer project keeps one
+    repository and one command.
+  - Each publication records which part it changed (code, connector or both) and who
+    published it. A code-only deploy of a project that has never had a connector published
+    fails, naming the project and the remedy (an administrator deploys its connector first).
+  - `--plan` covers both modes. Project CI validates code against the published connector
+    through the API; the design checks how `validate` runs remotely today before choosing the
+    call.
+  - The flag names, and whether connector-only is its own action in the access matrix, are
+    settled in the design note before code starts.
+- *Docs.* A "Keeping the connector private" section in the configuration guide:
+  - Two kinds of repository: an admin-only repository holding each project's connector, and
+    one repository per project holding everything else.
+  - The connector repository's workflow is a remote CLI client (`remote-cli.md`) that never
+    runs on merge: an administrator starts it with the project and its API URL. Before
+    deploying it fails, naming the input, the values allowed and the remedy, unless the
     repository holds a connector for that project whose `Orchestration.Project` matches, the
-    API URL is one the repository lists for that project's environment, and
-    `etl-craft validate` passes; a protected environment's approval still applies.
-  - The project repository does not deploy. It gitignores `craft-connector.yml`, and its CI
-    fails if the repository tracks one, naming the file and the remedy (remove it and keep it
-    ignored), so no file there is silently replaced.
+    URL is one the repository lists for that project's environment, and the plan passes; a
+    protected environment's approval still applies. It then runs the connector-only deploy
+    with an admin service token from the CI's secret store.
+  - The project repository deploys code-only on merge, gitignores `craft-connector.yml`, and
+    its CI fails if the repository tracks one. Its workflow never handles the connector, so
+    editing it cannot reveal the connector.
   - Developers keep a personal connector for local `validate` and DuckDB runs, gitignored; the
     guide shows a minimal one.
-  - What it hides: settings and topology (retention, privacy, connection details, timeouts).
-    Secrets are never in the connector (it names variables), so this is not secret
-    protection. Whoever can change the connector repository's workflow can read the
-    connectors; the guide names the CI controls for it (CODEOWNERS and required reviews on
-    the workflow, a protected environment with required reviewers). It also says where a
-    developer still sees the effective settings, after checking what the UI and `doctor` show
-    today.
-  - Sample workflows for GitHub Actions, the connector repository's and the project's; other
-    CI follows the same steps.
+  - What it hides: settings and topology. Secrets are never in the connector (it names
+    variables), so this is not secret protection. Whoever can change the connector
+    repository's workflow can read the connectors; the guide names CODEOWNERS, required
+    reviews and a protected environment for it.
+  - Sample workflows for GitHub Actions; other CI follows the same steps.
+- *Tests.*
+  - A connector-only deploy changes the connector and leaves the deployed code; a code-only
+    deploy changes the code and keeps the connector; a plain deploy changes both.
+  - A code-only deploy with a `craft-connector.yml` in the folder is refused; one for a
+    project with no published connector is refused; a developer's connector-only deploy is
+    refused for lack of the admin role. Each message is checked.
+  - Each publication's record names the part it changed and its actor; runs started after a
+    connector-only deploy use the new connector.
 - *Done when.*
-  - [ ] The guide has the section with both sample workflows and the project CI's
-        tracked-file check.
+  - [ ] Code and connector deploy independently, and a plain deploy still publishes both.
+  - [ ] The guide has the two-repository section with both sample workflows; CHANGELOG and
+        `remote-cli.md` describe the modes.
 
 ## Release candidate: the Support Insights example
 
