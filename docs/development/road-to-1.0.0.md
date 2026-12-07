@@ -242,6 +242,8 @@ item's text, or work done early under another item.
 | S7.BP SCD2 stewardship through the upload path | Done | #552 | One SCD2 target written by a stewardable pipeline and a source feed, end to end through the real pipelines |
 | S7.BQ A hello-world Quick Start | Done | #556 | `pip install`, one small project authored through config files and `deploy`, running in five minutes; `examples/demo` stays the contract fixture |
 | S7.BR Alerts from run conditions | Done | #567 | Condition alerts send inside their run and are skipped otherwise; end alerts leave ordinary runs and send only from their admitted alert run |
+| S7.BS Erasure filters at the registered table only | Planned | | Writes filter erased keys only into the table and column an entry registers, by DROP or ANONYMIZE; no lineage after the first erasure and no API call per write |
+| S7.BT Task panels by handler | Planned | | One task-panel template with a design per handler; an alert shows what it sent, not a log |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11457,6 +11459,90 @@ follow PowerCenter here: its Email task is linked into the workflow by a conditi
   - [ ] `validate` and `deploy` refuse an alert task with both a condition and `ALERT_ON`.
   - [ ] `docs/guides/alerts.md`, the run-conditions guide, `examples/demo` and Support
         Insights show condition alerts; CHANGELOG records the change.
+
+### S7.BS Erasure filters at the registered table only
+
+Owner, 2026-12-07, from the demo: task attempts fail with "agent API unavailable
+(TimeoutError)" at the start of scheduled waves. Every managed SQL write asks the API for
+erasure filters, and the API rebuilds the project's lineage to answer: about 0.4 s per call on
+a warm cache, 1.6 s on a miss, and a wave of a dozen writes queues past the 5-second agent
+deadline (#567 and #568 reduced it; 3 of 74 attempts still failed). This item changes S7.U's
+"every write keeps erased identifiers out" through lineage.
+
+- *Problem.*
+  - Filtering descendants is unnecessary. An entry registers the first table where the
+    identifier lands (`erase --table raw.people --column customer_id`). Once that table never
+    receives an erased key again, nothing downstream can, because every descendant is built
+    from it.
+  - The per-write lineage costs time on every SQL write in every project with an active
+    entry, and an API call that can time out, for no protection the landing filter does not
+    already give.
+  - Keys also land in other tables that do not descend from the registered one: a
+    transactions feed carries `customer_id` beside the profile feed. Leaving those rows as
+    "orphans" keeps a pseudonymous identifier that joins back to the person, so it is still
+    personal data.
+- *Change.*
+  - The first erasure is unchanged: it registers the entry, then follows lineage to delete
+    existing copies in descendants.
+  - From then on, a write filters erased keys only when its target is an entry's registered
+    table, on that entry's registered column. No lineage, no coverage cache and no project
+    trace on the write path: the filter is the active entries for the target, read with the
+    attempt's other inputs. Python script tasks keep deleting from their registered
+    `TARGET_OBJECT` after the script ends.
+  - Each entry has an action, given at registration: `DROP` (the row is not written) or
+    `ANONYMIZE` (the row is written with the registered column NULL). `DROP` is the default.
+    An `ANONYMIZE` entry on a column that cannot hold NULL fails the write before any change,
+    naming the table, column and remedy (make the column nullable or register `DROP`).
+    `ANONYMIZE` clears only the registered column: the guide says that a team choosing it owns
+    that the row carries no other personal field.
+  - A person whose key lands in several tables gets one entry per landing table and column, so
+    `raw.transactions.customer_id` is registered beside `raw.people.customer_id`.
+  - Delete the per-write coverage (`write_filters`, `project_coverage`, `_COVERAGE`) and the
+    agent's per-write `ERASURE_FILTERS` report, with their tests and docs.
+- *Public surface.* `erase` gains `--action DROP|ANONYMIZE`; the API, the admin page and
+  `erase --list` show it; the Engine DB entry gains its action (a migration in both dialects
+  once `v0.9.0` is tagged, otherwise both `schema.sql` files).
+- *Tests.*
+  - A registered landing table drops a resent key with `DROP` and writes the row with the
+    column NULL with `ANONYMIZE`; a descendant built from it never sees the key; rows with a
+    NULL key are kept.
+  - A managed SQL write between unregistered tables makes no filter request and reads no
+    lineage (statement count).
+  - Twelve concurrent writes to registered targets finish without an agent API call per write.
+  - `ANONYMIZE` on a NOT NULL column fails with the message, and nothing is written.
+  - The first erasure still deletes existing copies through lineage; lifting an entry stops
+    its filter on the next write.
+- *Done when.*
+  - [ ] Only writes to a registered table filter, by the entry's `DROP` or `ANONYMIZE` action.
+  - [ ] No write calls the API or traces lineage for erasure; the demo runs a week of waves
+        with no "agent API unavailable" attempt.
+  - [ ] `docs/guides/erasure.md`, CHANGELOG and Support Insights (a transactions entry with
+        `ANONYMIZE`) show it.
+
+### S7.BT Task panels by handler
+
+Owner, 2026-12-07, from the demo: selecting an alert task showed "Not started", Logs, SQL /
+script and Attempts tabs and "Request failed". "Email tasks don't need logs, they need status,
+and the status does not need to be a tab. Every handler should have a specific task panel
+design: one template, different designs." #569 fixed the alert case inside the shared panel.
+
+- *Problem.* `TaskDetails` (`ui/src/components/run-overview.tsx`) gives every handler the
+  same tabs. A send has no log worth reading, an upload's story is its file and rows, a gate
+  task's is what it waited for; handler branches are being added one at a time inside the
+  shared panel.
+- *Change.*
+  - One task-panel template: heading (task, status, run, handler, catalog link), a facts row,
+    and a body each handler supplies. Shared parts stay shared components.
+  - A design per handler, each deciding its primary status and the views it needs: SQL
+    actions (rows written, rejects, timings, log, SQL), `SQL_SCRIPT` (statements, log),
+    `PYTHON` (log, items), `ALERT` (what it sent, from #569), uploads, `ERASURE` and gate or
+    trigger tasks. Views a handler does not need are absent, not empty.
+  - The ALERT branch in `TaskDetails` moves into the template.
+- *Tests.* A component test per handler design for its primary status and its views; browser
+  screenshots light, dark and 390 px reviewed for each.
+- *Done when.*
+  - [ ] Every handler renders through the one template with its own design, and no handler
+        branch remains in the shared panel.
 
 ## Release candidate: the Support Insights example
 
