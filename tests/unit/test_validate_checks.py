@@ -46,7 +46,7 @@ def test_alert_settings_are_checked_against_the_channel_kind():
     ) == [
         "ALERT_BODY uses unknown token(s) $$x; the tokens are $$trigger, $$status, $$pipeline_id, "
         "$$pipeline_run_id, $$task_run_id, $$pipeline_code, $$task_code, $$error_message, "
-        "$$duration, $$tasks_succeeded, $$tasks_failed, $$tasks_skipped, $$rows_read, "
+        "$$condition, $$duration, $$tasks_succeeded, $$tasks_failed, $$tasks_skipped, $$rows_read, "
         "$$rows_written, $$rows_rejected",
         "EMAIL_TEMPLATE applies to EMAIL channels only; this task's channel is WEBHOOK; remove "
         "EMAIL_TEMPLATE or select an EMAIL channel",

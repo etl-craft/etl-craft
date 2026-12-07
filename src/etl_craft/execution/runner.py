@@ -404,10 +404,10 @@ def preflight(
             backfill = runlog.fetch_run_kind(conn, pipeline_run_id).backfill
             queued_here = _queued_retry(conn, pipeline_run_id, task_id)
             run_scopes.check_task(conn, pipeline_run_id, task_id)
-            graph_data = fetch_pipeline_graph(conn, pipeline_id)
-            scope = run_scopes.fetch_selection(conn, pipeline_run_id)
-            if scope is not None:
-                graph_data = run_scopes.selected_graph(graph_data, scope)
+            graph_data = run_scopes.scheduled(
+                fetch_pipeline_graph(conn, pipeline_id),
+                run_scopes.fetch_selection(conn, pipeline_run_id),
+            )
             run_state = runlog.fetch_run_state(
                 conn, pipeline_run_id, [task.task_id for task in graph_data.tasks]
             )

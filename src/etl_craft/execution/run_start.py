@@ -128,8 +128,7 @@ def load_pipeline(
         )
         data = graph_data or fetch_pipeline_graph(conn, pipeline_id)
         scope = None if run_id is None else run_scopes.fetch_selection(conn, run_id)
-        if scope is not None:
-            data = run_scopes.selected_graph(data, scope)
+        data = run_scopes.scheduled(data, scope)
         codes = {task.task_id: task.task_code or str(task.task_id) for task in data.tasks}
         return (
             detail,

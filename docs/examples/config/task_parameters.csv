@@ -13,9 +13,8 @@ SALES_DAILY,load_orders,DOCUMENTATION,Appends the day's orders to the region's t
 SALES_DAILY,load_orders,RETRIES,1,Y
 SALES_DAILY,load_orders,SCRIPT_FILE,sql_scripts/sales/orders_uk.sql,Y
 SALES_DAILY,load_orders,SQL_ACTION,APPEND_TABLE,Y
-SALES_DAILY,on_failure,ALERT_BODY,Run $$pipeline_run_id failed: $$error_message,Y
+SALES_DAILY,on_failure,ALERT_BODY,Run $$pipeline_run_id: $$condition. $$error_message,Y
 SALES_DAILY,on_failure,ALERT_CHANNEL,sales_oncall,Y
-SALES_DAILY,on_failure,ALERT_ON,FAILURE,Y
 SALES_DAILY,on_failure,ALERT_SUBJECT,$$pipeline_code: a step failed,Y
 SALES_DAILY,setup_orders,SQL_ACTION,SETUP_TABLE,Y
 SALES_DAILY,validate_feed,INPUT_PARAMS,"{""table"": ""lnd.orders_uk"", ""min_rows"": 1}",Y
@@ -35,9 +34,8 @@ SALES_DAILY_EU,fetch_orders,TASK_TIMEOUT_SECONDS,1800,Y
 SALES_DAILY_EU,load_orders,DOCUMENTATION,Appends the day's orders to the region's table.,Y
 SALES_DAILY_EU,load_orders,SCRIPT_FILE,sql_scripts/sales/orders_eu.sql,Y
 SALES_DAILY_EU,load_orders,SQL_ACTION,APPEND_TABLE,Y
-SALES_DAILY_EU,on_failure,ALERT_BODY,Run $$pipeline_run_id failed: $$error_message,Y
+SALES_DAILY_EU,on_failure,ALERT_BODY,Run $$pipeline_run_id: $$condition. $$error_message,Y
 SALES_DAILY_EU,on_failure,ALERT_CHANNEL,sales_oncall,Y
-SALES_DAILY_EU,on_failure,ALERT_ON,FAILURE,Y
 SALES_DAILY_EU,on_failure,ALERT_SUBJECT,$$pipeline_code: a step failed,Y
 SALES_DAILY_EU,setup_orders,SQL_ACTION,SETUP_TABLE,Y
 SALES_MART,alert,ALERT_BODY,Run $$pipeline_run_id ended $$status.,Y

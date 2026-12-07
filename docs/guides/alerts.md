@@ -1,16 +1,53 @@
 # Alerts
 
-An alert is a task with `HANDLER = 'ALERT'` that names a project **channel** and the **events**
-it reports. The controller watches the recorded run history; when a named event happens, it
-admits a separate run of that one task, which delivers through the channel and records every
-attempt. Email, HTTPS webhooks and Slack work the same way.
+An alert is a task with `HANDLER = 'ALERT'` that names a project **channel**. There are two
+kinds, and the task's `RUN_CONDITION` decides which one it is:
+
+- An **end alert** has no `RUN_CONDITION`. It names the **events** it reports in `ALERT_ON`.
+  The controller watches the recorded run history; when a named event happens, it admits a
+  separate run of that one task, which delivers through the channel and records every attempt.
+- A **condition alert** has a `RUN_CONDITION` and no `ALERT_ON`. It is an ordinary task of its
+  run: when its condition is true it sends, and when it is false it is `SKIPPED`.
+
+Email, HTTPS webhooks and Slack work the same way for both.
 
 ```text
-source run ends FAILED  ──►  controller admits an alert run  ──►  ALERT task sends  ──►  AUD_ALERT_DELIVERIES
+end alert:        source run ends FAILED  ──►  controller admits an alert run  ──►  ALERT task sends
+condition alert:  load.FAILED is true     ──►  ALERT task sends inside the same run
 ```
 
-The source run is never changed or delayed by its alerts. Inside an ordinary run an alert task
-does nothing and succeeds; it needs no dependencies, because the event starts it.
+!!! warning "End alerts do not appear in the pipeline's runs"
+    An end alert is not part of its pipeline's ordinary runs: the run grid, `status` and the run
+    history of an ordinary run do not show it. It appears only in its own alert run, one per
+    event, which the controller admits after the source run has ended (or, for `SLA_BREACH`,
+    `LOST` and `GATE_WAIT_OVER_<minutes>`, when that happens). A condition alert does appear in
+    its run, as the task its condition places there.
+
+The source run is never changed or delayed by its alerts; a failed send is recorded on the
+alert task and never changes the run's outcome.
+
+## Condition alerts
+
+A condition alert reports on specific tasks, with the condition grammar every task uses
+([Dependencies](dependencies.md)):
+
+| `RUN_CONDITION` | Sends when |
+|---|---|
+| `load_a.FAILED OR load_b.FAILED` | either load fails |
+| `load_a.SUCCESS AND load_b.SUCCESS` | both loads succeed |
+| `load.SUCCESS AND load.REJECTED > 0` | the load succeeds with rejected rows |
+| `AT_LEAST(2, a.FAILED, b.FAILED, c.FAILED)` | at least two of the three fail |
+| `NOT load.HAS_DATA` | the load found nothing to load |
+
+A failure is read only once it is final, so a task that fails and then succeeds on a retry sends
+nothing. Each delivery is recorded in `AUD_ALERT_DELIVERIES` with trigger `CONDITION` and the
+run as its source, once per run: a retried alert task does not send again after a send was
+accepted. The built-in body names the condition and the values that made it true, such as
+`condition [load.FAILED] is met: load.FAILED=true`; `$$condition` gives the same text to
+`ALERT_SUBJECT` and `ALERT_BODY`.
+
+A task with both a `RUN_CONDITION` and `ALERT_ON` is refused by `validate` and `deploy`. A
+condition alert ignores its channel's default events.
 
 ## Channels
 
@@ -54,13 +91,13 @@ delivery starts.
 | Parameter | Value |
 |---|---|
 | `ALERT_CHANNEL` | the project channel's name; required |
-| `ALERT_ON` | events separated by `\|`; the channel's default when absent, none when empty |
+| `ALERT_ON` | end alerts: events separated by `\|`; the channel's default when absent, none when empty |
 | `ALERT_SUBJECT` | the subject or headline; built in when absent |
 | `ALERT_BODY` | the message; built in when absent |
 | `EMAIL_TEMPLATE`, `EMAIL_TEMPLATE_TEXT` | `EMAIL` channels: HTML and plain-text templates under `email_templates/` |
 | `EMAIL_PIPELINES` | `EMAIL` channels: `ALL`, or pipeline codes separated by `\|`, adds each one's latest run |
 
-The events:
+The events an end alert reports:
 
 | Event | When |
 |---|---|
@@ -83,7 +120,8 @@ Subjects and bodies may use these tokens:
 
 | Token | Becomes |
 |---|---|
-| `$$trigger` | the event, such as `FAILURE` or `GATE_WAIT_OVER_30` |
+| `$$trigger` | the event, such as `FAILURE` or `GATE_WAIT_OVER_30`; `CONDITION` for a condition alert |
+| `$$condition` | a condition alert's condition and the values that made it true; empty for end alerts |
 | `$$status` | the source run's status |
 | `$$pipeline_id`, `$$pipeline_run_id` | the pipeline definition and the source run |
 | `$$task_run_id` | this alert task's execution |

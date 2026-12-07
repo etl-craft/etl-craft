@@ -142,9 +142,7 @@ def preview_recovery(
         copy_for_restart(conn, run_id, pipeline_id)
         with for_admission(conn, pipeline_id):
             scope = restart_selection(conn, selected, task_id)
-            graph_data = fetch_pipeline_graph(conn, pipeline_id)
-            if scope is not None:
-                graph_data = run_scopes.selected_graph(graph_data, scope)
+            graph_data = run_scopes.scheduled(fetch_pipeline_graph(conn, pipeline_id), scope)
             detail, graph, codes = load_pipeline(conn, pipeline_id, graph_data=graph_data)
         return replace(
             plan_tasks(graph, codes, {}),

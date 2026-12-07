@@ -71,7 +71,7 @@ FROM (VALUES
     ('SALES_DAILY', 'setup_orders', 'ETL', 'SQL', NULL),
     ('SALES_DAILY', 'load_orders', 'ETL', 'SQL', 'fetch_orders.SUCCESS AND setup_orders.SUCCESS'),
     ('SALES_DAILY', 'check_orders', 'ETL', 'BUSINESS_RULES', 'load_orders.HAS_DATA'),
-    ('SALES_DAILY', 'on_failure', 'ETL', 'ALERT', NULL),
+    ('SALES_DAILY', 'on_failure', 'ETL', 'ALERT', 'fetch_orders.FAILED OR load_orders.FAILED'),
     ('SALES_DAILY', 'alert', 'ETL', 'ALERT', NULL)
 ) v
 LEFT JOIN CFG_PIPELINES p ON p.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
@@ -115,9 +115,9 @@ FROM (VALUES
         'Appends the day''s orders to the region''s table.'
         ),
     ('SALES_DAILY', 'on_failure', 'ALERT_CHANNEL', 'sales_oncall'),
-    ('SALES_DAILY', 'on_failure', 'ALERT_ON', 'FAILURE'),
     ('SALES_DAILY', 'on_failure', 'ALERT_SUBJECT', '$$pipeline_code: a step failed'),
-    ('SALES_DAILY', 'on_failure', 'ALERT_BODY', 'Run $$pipeline_run_id failed: $$error_message'),
+    ('SALES_DAILY', 'on_failure', 'ALERT_BODY',
+        'Run $$pipeline_run_id: $$condition. $$error_message'),
     ('SALES_DAILY', 'alert', 'ALERT_CHANNEL', 'sales_data'),
     ('SALES_DAILY', 'alert', 'ALERT_ON', 'SUCCESS|COMPLETED_WITH_ERRORS|FAILURE'),
     ('SALES_DAILY', 'alert', 'ALERT_SUBJECT', '$$pipeline_code: $$trigger'),

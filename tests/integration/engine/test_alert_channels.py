@@ -29,7 +29,6 @@ def alerts(engine_db, monkeypatch):
             "ALERT",
             ALERT_CHANNEL="ops",
         )
-        add_dependency(conn, pipeline, task, data, "ALWAYS")
         channel = conn.execute(
             text(
                 "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,URL_SECRET,"
@@ -700,3 +699,77 @@ def test_loading_channel_refuses_engine_credential_variable(alerts):
         match="channel ops, variable ALERT_KEY: reserved for host infrastructure",
     ):
         alert_delivery.deliver(ctx, context)
+
+
+def condition_met(ctx, run, task):
+    """Record the gate decision that admits a condition alert, as the scheduler does."""
+    with ctx.engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO AUD_GATE_DECISIONS (PIPELINE_RUN_ID,TASK_ID,CONDITION_TEXT,RESULT,"
+                "REASON) VALUES (:run,:task,'load.FAILED','SATISFIED',"
+                "'condition [load.FAILED] is met: load.FAILED=true')"
+            ),
+            {"run": run, "task": task},
+        )
+
+
+def test_a_condition_alert_sends_once_inside_its_own_run(alerts, monkeypatch):
+    import json
+
+    from etl_craft.services.operations import alert_delivery
+    from etl_craft.services.operations.alert_admission import admit_pending
+
+    ctx, pipeline, source, task, channel, data = alerts
+    with ctx.engine.begin() as conn:
+        add_dependency(conn, pipeline, task, data, "FAILURE")
+    received = []
+    monkeypatch.setattr(
+        alert_delivery, "post", lambda url, body, headers: received.append(body) or (204, None)
+    )
+    with acting_as(SYSTEM_ACTOR):
+        condition_met(ctx, source, task)
+        context = task_for(ctx, source, task)
+        assert alert_delivery.deliver(ctx, context).variables["ALERT_SENT"] is True
+        assert alert_delivery.deliver(ctx, context).variables["ALERT_SENT"] is True
+    assert len(received) == 1
+    sent = json.loads(received[0])
+    assert sent["run"]["id"] == source
+    assert "load.FAILED=true" in json.dumps(sent)
+    with ctx.engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT PIPELINE_RUN_ID AS run, SOURCE_RUN_ID AS source, CHANNEL_ID AS channel, "
+                "TRIGGER AS trigger, STATUS AS status FROM AUD_ALERT_DELIVERIES"
+            )
+        ).all()
+    assert {(r.run, r.source, r.channel, r.trigger) for r in rows} == {
+        (source, source, channel, "CONDITION")
+    }
+    assert "ADMITTED" not in {r.status for r in rows}
+    with ctx.engine.begin() as conn:
+        transitions.finalize_pipeline_run(conn, source, RunStatus.FAILED)
+    with acting_as(SYSTEM_ACTOR):
+        assert admit_pending(ctx) == ()
+
+
+def test_end_alerts_stay_out_of_whole_pipeline_runs(alerts):
+    from etl_craft.engine.repository.dependencies import fetch_pipeline_graph
+    from etl_craft.engine.run_scopes import TaskSelection, scheduled
+
+    ctx, pipeline, _source, task, _channel, data = alerts
+    with ctx.engine.connect() as conn:
+        graph = fetch_pipeline_graph(conn, pipeline)
+    assert [t.task_id for t in scheduled(graph, None).tasks] == [data]
+    alert_run = scheduled(graph, TaskSelection((task,), ignore_dependencies=True))
+    assert [t.task_id for t in alert_run.tasks] == [task]
+
+
+def test_a_local_condition_alert_receives_its_channel_credentials(alerts):
+    from etl_craft.execution.channel_credentials import task_values
+
+    ctx, pipeline, source, task, _channel, data = alerts
+    with ctx.engine.begin() as conn:
+        add_dependency(conn, pipeline, task, data, "FAILURE")
+        task_run = transitions.find_or_create_task_run(conn, task, source).task_run_id
+    assert set(task_values(ctx.engine, ctx.config, task_run)) == {"ALERT_URL", "ALERT_KEY"}
