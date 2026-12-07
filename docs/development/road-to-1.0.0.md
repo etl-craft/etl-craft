@@ -244,6 +244,8 @@ item's text, or work done early under another item.
 | S7.BR Alerts from run conditions | Done | #567 | Condition alerts send inside their run and are skipped otherwise; end alerts leave ordinary runs and send only from their admitted alert run |
 | S7.BS Erasure filters at the registered table only | Planned | | Writes filter erased keys only into the table and column an entry registers, by DROP or ANONYMIZE; no lineage after the first erasure and no API call per write |
 | S7.BT Task panels by handler | Planned | | One task-panel template with a design per handler; an alert shows what it sent, not a log |
+| S7.BU End alerts inside their run | Planned | | An end alert runs as the last task of the run it reports on, after the outcome commits; no separate alert runs |
+| S7.BV Run duration and run date everywhere | Planned | | Duration is active time in every view, the grid bar included; the run date shows date and time |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11543,6 +11545,60 @@ design: one template, different designs." #569 fixed the alert case inside the s
 - *Done when.*
   - [ ] Every handler renders through the one template with its own design, and no handler
         branch remains in the shared panel.
+
+### S7.BU End alerts inside their run
+
+Owner, 2026-12-07, from the demo: SI_CLIENT_GAMMA's grid shows a run after each failure in
+which only `gamma_failure_alert` ran. "Why is it a separate run? It should be in the same
+run." S7.BR's item text placed the end alert last in its own run; #567 sent it from a separate
+one-task alert run instead (recorded under Handover notes, S7.BR). This item returns to the
+item text.
+
+- *Problem.* Every ending that matches `ALERT_ON` adds a run to the pipeline: an extra grid
+  column, history row and run id that did no data work, and the alert's result lives in a run
+  other than the one it reports on.
+- *Change.*
+  - An end alert (an `ALERT` task without a `RUN_CONDITION`) is the last task of every whole
+    run. It starts only once the run has ended: every other task is final, `LOST` attempts are
+    reconciled and the outcome is committed, including a run the engine failed.
+  - It sends when the committed outcome is in `ALERT_ON` and is `SKIPPED` otherwise. It never
+    changes the run's outcome; a failed send is recorded on the alert task.
+  - The controller starts it from the recorded ending, so a controller kill, a lost agent or a
+    reboot between the ending and the send delays it but never loses or repeats it.
+  - `SLA_BREACH`, `LOST` and `GATE_WAIT_OVER_<minutes>` happen while the run is going; they keep
+    sending at that moment, recorded on the same run's alert task rather than a new run.
+  - Delete the one-task alert run path for end alerts, its admission records' run creation, and
+    the grid cells #569 derives from those deliveries.
+- *Tests.*
+  - A failing run's end alert sends once inside that run and the run keeps its outcome; a
+    succeeding run's end alert is `SKIPPED` when `ALERT_ON` is `FAILURE`.
+  - No run is created for an end alert; the pipeline's history lists only data runs.
+  - Chaos: kill the controller between the ending and the send; after recovery exactly one
+    delivery is recorded on the run.
+- *Done when.*
+  - [ ] End alerts run and are recorded inside the run they report on, after its outcome.
+  - [ ] No separate alert runs exist; the grid shows the alert in its own run's column.
+  - [ ] `docs/guides/alerts.md` and CHANGELOG describe it; the "End alerts do not appear in the
+        pipeline's runs" warning is removed.
+
+### S7.BV Run duration and run date everywhere
+
+Owner, 2026-12-07, from the demo: after #572, run #323 of SI_CLIENT_ALPHA still showed Duration
+5h 41m with no Elapsed, and its grid bar stayed full height. "The bar should reflect it too."
+The run date shows only the date.
+
+- *Change.*
+  - Find why the deployed run header shows the clock span (a run endpoint that does not carry
+    `active_seconds`, or a stale bundle) and fix it.
+  - Every run duration uses active time: run header, grid bars, pipeline charts, run lists,
+    catalog insights (average and longest run) and the monitor page. Elapsed stays beside it
+    in the run header when they differ.
+  - The run date shows date and time everywhere it appears.
+- *Tests.* A run with overlapping attempts and an idle gap shows its active time in each view
+  that lists runs, and the grid bar's height follows it; the run date renders with its time.
+- *Done when.*
+  - [ ] Every view of a run's duration shows active time, the grid bar included.
+  - [ ] The run date shows date and time.
 
 ## Release candidate: the Support Insights example
 
