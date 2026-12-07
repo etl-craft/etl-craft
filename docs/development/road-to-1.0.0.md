@@ -247,7 +247,7 @@ item's text, or work done early under another item.
 | S7.BU End alerts inside their run | Planned | | An end alert runs as the last task of the run it reports on, after the outcome commits; no separate alert runs |
 | S7.BV Run duration and run date everywhere | Planned | | Duration is active time in every view, the grid bar included; the run date shows date and time |
 | S7.BW Code and DDL settings | Planned | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings |
-| S7.BX Keeping the connector private (docs) | Planned | | A documented two-repository layout: an admin-only repository places each connector on its deploy machine; project deploys refuse a tracked connector |
+| S7.BX Keeping the connector private (docs) | Planned | | A documented two-repository layout: an admin starts a manual, validated connector deploy per project and API URL; project deploys refuse a tracked connector |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11652,9 +11652,14 @@ package does not change.
 - *Change.* A "Keeping the connector private" section in the configuration guide:
   - Two kinds of repository: one admin-only repository holding each project's
     `craft-connector.yml`, and one repository per project holding everything else.
-  - The connector repository's CD workflow only places each project's `craft-connector.yml`
-    on that project's deploy machine, in its project folder, and triggers the project's
-    deploy there.
+  - The connector repository's workflow never runs on merge (owner, 2026-12-07: manual steps
+    are buffers for mistakes). An administrator starts it by hand with two inputs, the
+    project and its API URL. Before placing or running anything it fails, naming the input,
+    the values allowed and the remedy, unless the repository holds a connector for that
+    project whose `Orchestration.Project` matches, the API URL is one the repository lists for
+    that project's environment, and `etl-craft validate` passes against the connector. Then it
+    places the connector on that project's deploy runner, in its project folder, and runs the
+    deploy there; a protected environment's approval still applies.
   - The project repository gitignores `craft-connector.yml`, and its own deploy workflow fails
     before deploying if the repository tracks one, naming the file and the remedy (remove it
     and keep it ignored), so no file in the project repository is silently replaced.
