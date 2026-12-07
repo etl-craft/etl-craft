@@ -241,7 +241,7 @@ item's text, or work done early under another item.
 | S8.G The release gate | Planned | | Validate demo wheel/commit/scenario evidence through S7.O without running the external demo in package CI |
 | S7.BP SCD2 stewardship through the upload path | Done | #552 | One SCD2 target written by a stewardable pipeline and a source feed, end to end through the real pipelines |
 | S7.BQ A hello-world Quick Start | Done | #556 | `pip install`, one small project authored through config files and `deploy`, running in five minutes; `examples/demo` stays the contract fixture |
-| S7.BR Alerts from run conditions | Planned | | An `ALERT` task with a `RUN_CONDITION` sends inside the run when its condition holds and is skipped otherwise; standing end alerts run last, after the run ends, and survive restarts |
+| S7.BR Alerts from run conditions | Done | #567 | Condition alerts send inside their run and are skipped otherwise; end alerts leave ordinary runs and send only from their admitted alert run |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -332,6 +332,18 @@ item's text, or work done early under another item.
   cross-project feed. Its newest run comes from the five recent runs, so a successful manual
   task selection after a failed whole run hides that failure; S7.BB.6 reads the latest whole
   run instead. Pipeline list views are one Show control rather than a second tab row (owner).
+
+- **S7.BR Choices that differ from the item text.** End alerts do not run as the last task of
+  the run they report on (owner, 2026-12-07): they are left out of ordinary runs entirely and
+  send only from the one-task alert run the controller admits from the recorded ending, as
+  before. That admission already survives controller kills, lost agents and reboots with one
+  delivery per event, so no new chaos tests were written for it; the existing admission,
+  replay and concurrency tests cover it. The ordinary run's grid and `status` no longer list
+  end alerts, and the docs say so. Condition alerts are recognised by the run's recorded
+  condition decision for the task; one without that decision (a manual `--task-code` run of an
+  end alert) sends nothing. Delivery tests use the webhook receiver; Mailpit, rejects and
+  `AT_LEAST` alerts use the same path and were not added separately. Support Insights moves its
+  alert tasks to conditions at the next repin.
 
 - **S7.BG navigation decision.** The [operator workspaces plan](operator-workspaces.md)
   supersedes the sidebar grouping in S7.AS and the side-by-side operational task panel in

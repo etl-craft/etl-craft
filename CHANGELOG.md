@@ -6,6 +6,24 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- **Alerts from run conditions.** An `ALERT` task with a `RUN_CONDITION` is now a condition
+  alert: it sends inside its run when the condition is true (`load_a.FAILED OR load_b.FAILED`,
+  `load.SUCCESS AND load.REJECTED > 0`), records the delivery with trigger `CONDITION`, and is
+  `SKIPPED` when the condition is false. Its built-in body names the condition and the values
+  that made it true; `$$condition` gives them to `ALERT_SUBJECT` and `ALERT_BODY`.
+- **End alerts no longer appear in their pipeline's ordinary runs.** An `ALERT` task without a
+  `RUN_CONDITION` (an `ALERT_ON` alert) used to be scheduled in every run, where it succeeded at
+  the start without sending. It now appears only in its own alert run, which the controller
+  admits from the recorded ending, as before. Look for its deliveries in those alert runs, not
+  in the source run's grid or `status`.
+- `validate` and `deploy` refuse an `ALERT` task with both a `RUN_CONDITION` and `ALERT_ON`.
+- SQL writes no longer time out asking for erasure filters once a key is erased. The server
+  re-traced the project's lineage for every write (2 to 3 seconds on the demo), past the agent's
+  5-second limit when several writes asked at once; it now keeps the traced coverage per
+  deployed definition and task SQL.
+- The Administration page's section list shows links in the text colour, with a hover and an
+  accent bar for the current section, so they no longer look like the group headings.
+
 - Cloning copies changes to Engine DB tables whose primary key includes a timestamp, such as
   `AUD_ERASURE_SUBJECTS`. The recorded change key holds the timestamp as text, and PostgreSQL
   refused to compare it with the typed column, so every clone cycle failed at that table once

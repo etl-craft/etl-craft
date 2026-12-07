@@ -25,6 +25,7 @@ from etl_craft.core.alerts import (
     AlertErrorClass,
     AlertKind,
     AlertStatus,
+    AlertTrigger,
 )
 from etl_craft.core.enums import ApiRole, Handler, RunStatus, YesNo
 from etl_craft.core.errors import (
@@ -143,8 +144,8 @@ def credentials(ctx: OperationContext, task: TaskContext, channel: AlertChannel)
     return url, key
 
 
-def deliver(ctx: OperationContext, task: TaskContext) -> HandlerResult:
-    """Deliver for an ordinary alert task; never send from event observation."""
+def _authorized(ctx: OperationContext, task: TaskContext) -> None:
+    """Only the server's own ALERT operation, or the agent holding this attempt, may send."""
     if ctx.role not in {ApiRole.ADMIN, ApiRole.AGENT} or task.handler != Handler.ALERT:
         raise PermissionDeniedError(
             f"alert task {task.task_code}: role={ctx.role}, handler={task.handler}; expected the "
@@ -156,18 +157,41 @@ def deliver(ctx: OperationContext, task: TaskContext) -> HandlerResult:
         raise PermissionDeniedError(
             "alert task: mismatched credential attempt; use the exact admitted claim"
         )
+
+
+# An end alert run as an ordinary task sends nothing: it sends from the alert run its
+# admission creates after the run ends.
+def _condition_event(task: TaskContext, channel_id: int) -> AlertEvent:
+    """Return a condition alert's event: its own run, once per task and channel."""
+    return AlertEvent(
+        task.pipeline_run_id,
+        channel_id,
+        f"task:{task.task_id}:channel:{channel_id}:{AlertTrigger.CONDITION}:"
+        f"run:{task.pipeline_run_id}",
+        AlertTrigger.CONDITION,
+    )
+
+
+def deliver(ctx: OperationContext, task: TaskContext) -> HandlerResult:
+    """Send an admitted event alert, or a condition alert whose recorded condition was met."""
+    _authorized(ctx, task)
     with acting_as(ctx.actor), ctx.engine.connect() as conn:
         source = event(conn, task.pipeline_run_id)
+        condition = None
         if source is None:
-            return HandlerResult(
-                variables={"ALERT_SENT": False, "REASON": "event admission owns delivery"}
-            )
+            condition = conn.execute(
+                statement(conn, "alert_condition"),
+                {"run_id": task.pipeline_run_id, "task_id": task.task_id},
+            ).scalar_one_or_none()
+            if condition is None:
+                return HandlerResult(variables={"ALERT_SENT": False, "REASON": "end alert"})
+        source_run_id = task.pipeline_run_id if source is None else source.source_run_id
         row = conn.execute(
-            statement(conn, "alert_source"), {"source_run_id": source.source_run_id}
+            statement(conn, "alert_source"), {"source_run_id": source_run_id}
         ).one_or_none()
         if row is None:
             raise HandlerError(
-                f"alert run {task.pipeline_run_id}: source run {source.source_run_id} "
+                f"alert run {task.pipeline_run_id}: source run {source_run_id} "
                 "is missing; expected retained event history; restore it or cancel this alert run"
             )
         project_id = conn.execute(
@@ -179,8 +203,11 @@ def deliver(ctx: OperationContext, task: TaskContext) -> HandlerResult:
                 statement(conn, "alert_channel"),
                 {"channel_name": task.task_params["ALERT_CHANNEL"]},
             ).one_or_none()
+        if source is None and channel is not None:
+            source = _condition_event(task, channel.channel_id)
         if (
             channel is None
+            or source is None
             or channel.channel_id != source.channel_id
             or channel.active_flag != YesNo.YES
         ):
@@ -189,7 +216,8 @@ def deliver(ctx: OperationContext, task: TaskContext) -> HandlerResult:
                 "admitted project channel; restore the channel before retrying"
             )
         previous = conn.execute(
-            statement(conn, "alert_delivery_attempts"), {"run_id": task.pipeline_run_id}
+            statement(conn, "alert_delivery_attempts"),
+            {"channel_id": source.channel_id, "event_id": source.event_id},
         ).all()
         with selected_project(ctx.project_id):
             statuses = fetch_task_statuses_for_run(conn, row.pipeline_id, row.run_id)
@@ -210,6 +238,7 @@ def deliver(ctx: OperationContext, task: TaskContext) -> HandlerResult:
             "pipeline_code": row.pipeline_code,
             "task_code": task.task_code,
             "error_message": row.error_message or "",
+            "condition": condition or "",
             **run.tokens(),
         },
         handoff,

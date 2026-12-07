@@ -684,6 +684,14 @@ def _alert(conn: Connection, context: TaskContext, data: _Metadata) -> list[str]
     triggers(params.get("ALERT_ON", channel.default_alert_on))
     kind = AlertKind(channel.kind)
     problems = parameter_problems(params, kind)
+    conditions = {(e.pipeline_code, e.task_code): e.run_condition for e in data.edges}
+    condition = conditions.get((context.pipeline_code, context.task_code))
+    if condition and params.get("ALERT_ON"):
+        problems.append(
+            f"RUN_CONDITION={condition!r} with ALERT_ON={params['ALERT_ON']!r}: a condition "
+            "alert sends when its condition is true, an end alert when the run ends; remove "
+            "ALERT_ON for a condition alert or RUN_CONDITION for an end alert"
+        )
     if kind == AlertKind.EMAIL:
         problems.extend(validate_templates(context.config, params))
         if context.config.email is None:

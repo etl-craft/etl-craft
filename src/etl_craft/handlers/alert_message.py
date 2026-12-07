@@ -1,7 +1,9 @@
 """What an alert says: one subject and body for every channel kind, and the email around them.
 
 ``ALERT_SUBJECT`` and ``ALERT_BODY`` may use ``$$trigger`` (the event: ``FAILURE``,
-``SUCCESS``, ``COMPLETED_WITH_ERRORS``, ``SLA_BREACH``, ``LOST`` or ``GATE_WAIT_OVER_<n>``),
+``SUCCESS``, ``COMPLETED_WITH_ERRORS``, ``SLA_BREACH``, ``LOST``, ``GATE_WAIT_OVER_<n>``, or
+``CONDITION`` for a condition alert), ``$$condition`` (a condition alert's condition and the
+values that made it true; empty for event alerts),
 ``$$status`` (the source run's status), ``$$pipeline_id``, ``$$pipeline_run_id`` (the source
 run), ``$$task_run_id`` (this alert task's run), ``$$pipeline_code``, ``$$task_code`` and
 ``$$error_message``, and the source run's figures: ``$$duration``, ``$$tasks_succeeded``,
@@ -39,6 +41,7 @@ TOKENS = (
     "pipeline_code",
     "task_code",
     "error_message",
+    "condition",
     "duration",
     "tasks_succeeded",
     "tasks_failed",
@@ -56,6 +59,11 @@ PARAMETERS = frozenset(
 DEFAULT_SUBJECT = "$$pipeline_code: $$trigger · run $$pipeline_run_id"
 DEFAULT_BODY = (
     "Run $$pipeline_run_id of $$pipeline_code ended the event $$trigger ($$status).\n"
+    "$$duration · tasks: $$tasks_succeeded succeeded, $$tasks_failed failed, $$tasks_skipped "
+    "skipped · rows read $$rows_read, written $$rows_written, rejected $$rows_rejected"
+)
+CONDITION_BODY = (
+    "Run $$pipeline_run_id of $$pipeline_code ($$status): $$condition.\n"
     "$$duration · tasks: $$tasks_succeeded succeeded, $$tasks_failed failed, $$tasks_skipped "
     "skipped · rows read $$rows_read, written $$rows_written, rejected $$rows_rejected"
 )
@@ -247,7 +255,8 @@ def compose(params: Mapping[str, str], values: Mapping[str, str], handoff: Hando
 
     The environment always leads the subject; the built-in body also carries the handoff.
     """
-    body = substitute(params.get("ALERT_BODY") or DEFAULT_BODY, values, "ALERT_BODY")
+    default = CONDITION_BODY if values.get("trigger") == AlertTrigger.CONDITION else DEFAULT_BODY
+    body = substitute(params.get("ALERT_BODY") or default, values, "ALERT_BODY")
     if not params.get("ALERT_BODY"):
         body = "\n".join([body, *handoff.lines()])
         if values.get("error_message"):

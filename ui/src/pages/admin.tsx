@@ -1,6 +1,6 @@
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AppLink as Link } from "@/components/navigation";
-import { PageHeader, SelectField } from "@/components/common";
+import { Eyebrow, PageHeader, SelectField } from "@/components/common";
 import { cn } from "@/lib/utils";
 import { useHealth } from "@/hooks";
 import { adminPath } from "@/lib/routes";
@@ -44,13 +44,16 @@ export function Admin() {
         <nav aria-label="Administration sections" className="grid content-start gap-4 max-sm:hidden">
           {GROUPS.map(([group, tabs]) => (
             <div key={group} className="grid gap-0.5">
-              <span className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-muted">{group}</span>
+              <Eyebrow className="px-2 pb-1">{group}</Eyebrow>
               {tabs.map((t) => (
                 <Link
                   key={t}
                   to={adminPath(t, project)}
                   aria-current={t === tab ? "page" : undefined}
-                  className={cn("rounded-md px-2 py-1.5 text-sm hover:bg-surface-2", t === tab ? "bg-surface-2 font-medium text-fg" : "text-muted")}
+                  className={cn(
+                    "relative rounded-md px-2 py-1.5 text-sm text-fg",
+                    t === tab ? "bg-sidebar-active font-medium before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:bg-accent" : "hover:bg-fg/5",
+                  )}
                 >
                   {label(t)}
                 </Link>

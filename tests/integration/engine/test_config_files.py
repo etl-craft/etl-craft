@@ -165,7 +165,7 @@ def test_apply_inserts_updates_and_preserves_absent_keys(exported):
     )
     rules = {
         ("SALES_DAILY", "check_orders"): "load_orders.HAS_DATA",
-        ("SALES_MART", "alert"): "archive.FINISHED",
+        ("SALES_MART", "totals_by_region"): "daily_totals.FINISHED",
     }
     edit(
         folder / "tasks.csv",
@@ -193,13 +193,13 @@ def test_apply_inserts_updates_and_preserves_absent_keys(exported):
     assert by_operation["update"] == {
         ("task_parameters.csv", "SALES_DAILY.alert ALERT_SUBJECT"),
         ("tasks.csv", "SALES_DAILY.check_orders"),
-        ("tasks.csv", "SALES_MART.alert"),
+        ("tasks.csv", "SALES_MART.totals_by_region"),
     }
     assert exported.rows(
         "SELECT RUN_CONDITION AS condition FROM CFG_TASKS t "
         "JOIN CFG_PIPELINES p ON p.PIPELINE_ID=t.PIPELINE_ID "
-        "WHERE p.PIPELINE_CODE='SALES_MART' AND t.TASK_CODE='alert'"
-    ) == [("archive.FINISHED",)]
+        "WHERE p.PIPELINE_CODE='SALES_MART' AND t.TASK_CODE='totals_by_region'"
+    ) == [("daily_totals.FINISHED",)]
     assert "retire" not in by_operation
 
     assert exported.rows(

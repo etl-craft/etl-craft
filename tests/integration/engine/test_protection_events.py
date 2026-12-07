@@ -340,6 +340,59 @@ def test_erasure_normalizes_unquoted_managed_sql_targets(engine_db):
     assert reached == [("DATABASE.SCHEMA.PEOPLE", "id")]
 
 
+def test_erasure_coverage_is_traced_once_per_definition(engine_db, monkeypatch):
+    from dataclasses import replace
+
+    from etl_craft.config import ConnectionProfile
+    from etl_craft.core.erasure import ErasureEntry
+    from etl_craft.handlers import erasure
+
+    config = replace(
+        engine_db.config,
+        warehouse=ConnectionProfile(
+            "WAREHOUSE",
+            "dev",
+            "jdbc:snowflake://account.snowflakecomputing.com/?db=database&schema=schema",
+            "",
+            "NONE",
+            extra={"database": "database", "schema": "schema"},
+        ),
+    )
+    traces = []
+    traced = erasure.collect
+    monkeypatch.setattr(erasure, "collect", lambda *a, **k: traces.append(1) or traced(*a, **k))
+    entry = ErasureEntry("DATABASE.SCHEMA.PEOPLE", "ID", "1", "a" * 64)
+    with acting_as(ACTOR), engine_db.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "P")
+        add_task(
+            conn,
+            pipeline,
+            "T",
+            SQL_ACTION="SCD1_MERGE",
+            TARGET_OBJECT="database.schema.people",
+            SELECT_QUERY="SELECT 1 AS id",
+            MERGE_KEY="id",
+            MERGE_COMPARE_COLUMNS="id",
+        )
+    first = erasure.project_coverage(engine_db.engine, config)
+    assert erasure.project_coverage(engine_db.engine, config) is first
+    assert len(traces) == 1
+    with acting_as(ACTOR), engine_db.engine.begin() as conn:
+        add_task(
+            conn,
+            pipeline,
+            "COPY",
+            SQL_ACTION="SCD1_MERGE",
+            TARGET_OBJECT="database.schema.people_copy",
+            SELECT_QUERY="SELECT id FROM database.schema.people",
+            MERGE_KEY="id",
+            MERGE_COMPARE_COLUMNS="id",
+        )
+    reached, _ = erasure.coverage(config, entry, erasure.project_coverage(engine_db.engine, config))
+    assert len(traces) == 2
+    assert ("DATABASE.SCHEMA.PEOPLE_COPY", "id") in reached
+
+
 def test_native_key_labels_and_canonical_cells_share_private_value_identity(engine_db):
     with acting_as(ACTOR), engine_db.engine.begin() as conn:
         append(

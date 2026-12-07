@@ -146,7 +146,14 @@ EXPECTED = {
     enums.ApiRole: {"viewer", "operator", "developer", "admin", "agent"},
     enums.SlaStatus: {"MET", "BREACHED"},
     enums.RefreshType: {"FULL", "INCREMENTAL"},
-    enums.AlertTrigger: {"FAILURE", "SUCCESS", "COMPLETED_WITH_ERRORS", "SLA_BREACH", "LOST"},
+    enums.AlertTrigger: {
+        "FAILURE",
+        "SUCCESS",
+        "COMPLETED_WITH_ERRORS",
+        "SLA_BREACH",
+        "LOST",
+        "CONDITION",
+    },
     enums.EdgeKind: {"SUCCESS", "FAILURE", "ALWAYS", "HAS_DATA", "CONDITION"},
     enums.Handler: {
         "FILE_VALIDATION",

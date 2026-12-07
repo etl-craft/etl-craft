@@ -296,6 +296,25 @@ def test_task_definitions_are_checked_with_the_handlers_own_rules(project):
     assert "BAD.rebuild" not in by_task
 
 
+def test_an_alert_with_both_a_condition_and_alert_on_is_refused(project):
+    engine, config, _ = project
+    with engine.begin() as conn:
+        p = good_pipeline(conn)
+        load = conn.execute(
+            text("SELECT TASK_ID FROM CFG_TASKS WHERE TASK_CODE='load' AND PIPELINE_ID=:p"),
+            {"p": p},
+        ).scalar_one()
+        both = add_task(conn, p, "both", "ALERT", ALERT_CHANNEL="ops", ALERT_ON="FAILURE")
+        add_dependency(conn, p, both, load, "FAILURE")
+    assert (
+        "SALES.both",
+        Status.FAIL,
+        "RUN_CONDITION='load.FAILED' with ALERT_ON='FAILURE': a condition alert sends when its "
+        "condition is true, an end alert when the run ends; remove ALERT_ON for a condition "
+        "alert or RUN_CONDITION for an end alert",
+    ) in found(validate(engine, config))
+
+
 def test_dependencies_and_pipeline_settings(project):
     engine, config, _ = project
     with engine.begin() as conn:

@@ -50,6 +50,11 @@ Tasks in the same pipeline read each other's state under the same run. A failed
 upstream may still be retried, so its dependents wait until that failure is final.
 Tasks already successful or skipped under the run stay settled.
 
+An `ALERT` task with a condition is a condition alert: it sends when the condition is true,
+for example `load_a.FAILED OR load_b.FAILED`, and is skipped otherwise. An `ALERT` task without
+a condition is an end alert, which is not part of the pipeline's ordinary runs: it sends from
+its own alert run after the run ends ([Alerts](alerts.md)).
+
 ## Dependencies on other pipelines
 
 A reference to another pipeline reads the latest finished output. The gate can

@@ -368,8 +368,11 @@ def test_a_failed_warehouse_connection_test_starts_no_run(config, pipeline, monk
 def test_an_alert_only_pipeline_keeps_its_alert_outcome(config, engine_db, status):
     engine = engine_db.engine
     with engine.begin() as conn:
+        upstream = add_pipeline(conn, "LOADS")
+        load = add_task(conn, upstream, "load")
         pipeline_id = add_pipeline(conn, "ONLY_MAIL")
         alert_id = add_task(conn, pipeline_id, "notify", "ALERT")
+        add_dependency(conn, pipeline_id, alert_id, load, "FAILURE", upstream_pipeline=upstream)
         run_id = start_run(conn, pipeline_id)
         task_run(conn, alert_id, run_id, status)
     assert finalize_pipeline(engine, config, "ONLY_MAIL").status == status
@@ -403,6 +406,8 @@ def test_failed_task_uses_pipeline_fail_option(config, engine_db, handler, flag)
         pipeline_id = add_pipeline(conn, "OPTIONS")
         required = add_task(conn, pipeline_id, "required")
         maybe = add_task(conn, pipeline_id, "maybe", handler, **params)
+        if handler == "ALERT":
+            add_dependency(conn, pipeline_id, maybe, required, "SUCCESS")
         run_id = start_run(conn, pipeline_id)
         task_run(conn, required, run_id, "SUCCESS")
         task_run(conn, maybe, run_id, "FAILED")

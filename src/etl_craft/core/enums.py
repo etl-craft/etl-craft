@@ -421,6 +421,7 @@ class AlertTrigger(StrEnum):
     COMPLETED_WITH_ERRORS = "COMPLETED_WITH_ERRORS"
     SLA_BREACH = "SLA_BREACH"
     LOST = "LOST"
+    CONDITION = "CONDITION"
 
 
 class EdgeKind(StrEnum):

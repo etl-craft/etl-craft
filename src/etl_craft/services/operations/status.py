@@ -39,7 +39,7 @@ from etl_craft.core.graph import (
     build_graph,
 )
 from etl_craft.core.time import as_utc, elapsed_seconds
-from etl_craft.engine import controls, runlog, standing_pauses
+from etl_craft.engine import controls, run_scopes, runlog, standing_pauses
 from etl_craft.engine.connection import read_snapshot
 from etl_craft.engine.placement import QUEUE_AGING
 from etl_craft.engine.queries import statement
@@ -362,6 +362,8 @@ def _admitted_snapshots(
     run = run_view(conn, pipeline_id, run_id)
     pipeline = pipeline_view(conn, pipeline_id)
     data = fetch_pipeline_graph(conn, pipeline_id)
+    if run_scopes.fetch_selection(conn, run.pipeline_run_id) is None:
+        data = run_scopes.scheduled(data, None)
     graph = build_graph(data.tasks, data.same_pipeline_edges)
     state = runlog.fetch_run_state(conn, run.pipeline_run_id, graph.task_ids)
     impossible = set(graph.unsatisfiable(state))
@@ -383,8 +385,9 @@ def _admitted_snapshots(
     snapshots = []
     effects = standing_pauses.effects(conn, pipeline_id, run_id, now)
     permits_paused = controls.permits_paused(conn, run_id)
+    order = {task: index for index, task in enumerate(t for wave in graph.waves() for t in wave)}
     for definition in definitions:
-        if task_code is not None and definition.task_code != task_code:
+        if task_code not in {None, definition.task_code} or definition.task_id not in order:
             continue
         task = task_run_view(
             conn,
@@ -424,9 +427,6 @@ def _admitted_snapshots(
                 permits_paused,
             )
         )
-    order = {
-        task: index for index, task in enumerate(task for wave in graph.waves() for task in wave)
-    }
     return sorted(snapshots, key=lambda snapshot: order[snapshot.task_id])
 
 

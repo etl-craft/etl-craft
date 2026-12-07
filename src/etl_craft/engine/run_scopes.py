@@ -146,6 +146,17 @@ def selected_graph(data: PipelineGraphData, scope: TaskSelection) -> PipelineGra
     )
 
 
+def scheduled(data: PipelineGraphData, scope: TaskSelection | None) -> PipelineGraphData:
+    """Return what a run schedules: a selection's tasks, or a whole run without end alerts.
+
+    An end alert (an ``ALERT`` task without a ``RUN_CONDITION``) sends from the recorded
+    ending, in the alert run its admission creates.
+    """
+    if scope is not None:
+        return selected_graph(data, scope)
+    return replace(data, tasks=[t for t in data.tasks if t.task_id not in data.event_alerts])
+
+
 def create_manual_run(
     conn: Connection,
     pipeline_id: int,
