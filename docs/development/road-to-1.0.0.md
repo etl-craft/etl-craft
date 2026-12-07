@@ -11747,9 +11747,12 @@ installs the package the way a user will.
     Engine DB. Upgrades are supported from `0.9.0` on.
   - Owner steps outside the repository: register `etl-craft/etl-craft` and the alpha and
     release workflows as PyPI trusted publishers, and make the GHCR packages public.
-  - The documentation site follows the alphas (owner, 2026-12-07). `scripts/build_docs_site.py`
-    also builds the `0.9` line from the newest `v0.9.0aN` tag, titles it with that version and
-    "alpha", and gives it the `latest` alias; `dev` stays.
+  - The documentation site matches PyPI (owner, 2026-12-07): it lists exactly the versions
+    published there, each under its own version (`0.9.0a1`, `0.9.0a2`, ...), the newest with
+    the `latest` alias, plus `dev` from `main`. The publish workflow rebuilds and deploys the
+    site only after the PyPI upload succeeds, so a version never appears on the site before
+    PyPI has it. `scripts/build_docs_site.py` takes its versions from the published tags and
+    labels alphas as such. The home page stays for later.
   - 0.1.0, 0.2.0 and 0.3.0 are removed (owner, 2026-12-07: they are a hindrance):
     - their GitHub releases and their `v0.1.0`, `v0.2.0` and `v0.3.0` tags, so the site drops
       those versions and `pip`/GHCR users never meet them;
@@ -11767,7 +11770,8 @@ installs the package the way a user will.
   - The CHANGELOG gets a section per alpha.
   - AGENTS.md's release rule names the alpha exception.
 - *Tests.*
-  - `build_docs_site.py` builds `0.9` from the newest alpha tag and marks it `latest`.
+  - `build_docs_site.py` builds one site version per published tag, alphas included, and marks
+    the newest `latest`; a tag without a PyPI release is not built.
   - The workflow refuses a tag that does not match the package version, and one whose commit
     has no passing CI on `main`.
   - Smoke test: the published wheel installs into a fresh virtual environment, and the
@@ -11778,8 +11782,9 @@ installs the package the way a user will.
   - [ ] Support Insights installs that version, and its demo repin uses a version instead of a
         commit.
   - [ ] The docs, CHANGELOG and AGENTS.md describe alphas and their lack of an upgrade path.
-  - [ ] docs.etl-craft.dev shows `dev` and the newest alpha as `latest`, and no 0.1 to 0.3; no
-        release, tag, image or CHANGELOG section of 0.1.0 to 0.3.0 remains.
+  - [ ] docs.etl-craft.dev lists the same versions as PyPI plus `dev`, the newest as `latest`,
+        and each new release adds its version; no 0.1 to 0.3 remains anywhere (releases, tags,
+        images, CHANGELOG sections, site versions).
 
 ## Release candidate: the Support Insights example
 
