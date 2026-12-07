@@ -248,6 +248,7 @@ item's text, or work done early under another item.
 | S7.BV Run duration and run date everywhere | Planned | | Duration is active time in every view, the grid bar included; the run date shows date and time |
 | S7.BW Code and DDL settings | Planned | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings |
 | S7.BX Connector deploys apart from code deploys | Planned | | Three deploy modes (code and connector, connector only, code only); a documented admin-only connector repository |
+| S7.BY Alpha releases on PyPI and GHCR | Planned | | `0.9.0aN` wheels on PyPI and their Docker and Kubernetes images on GHCR, from main, gated by CI |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11716,6 +11717,56 @@ them by hand ("manual steps are kind of buffers for mistakes"), even when no cod
   - [ ] The guide has the two-repository section with both sample workflows; CHANGELOG and
         `remote-cli.md` describe the modes.
 
+### S7.BY Alpha releases on PyPI and GHCR
+
+Owner, 2026-12-07: put the package on PyPI early, as `0.9.0aN` alphas, with the Docker and
+Kubernetes images beside it. The name `etl-craft` is still free on PyPI, and today nothing
+installs the package the way a user will.
+
+- *Problem.* The release workflow publishes only images, only for a final or `rc` tag, and only
+  after the full release evidence passes. Nothing publishes the wheel. The demo, the
+  context-free agents and early users all build from a commit instead of installing a
+  published version.
+- *Change.*
+  - Versions `0.9.0a1`, `0.9.0a2`, ... from `main`, about one per weekend after that weekend's
+    fixes merge. `0.9.0` stays the first stable release.
+  - An alpha tag (`v0.9.0aN`, matching `pyproject.toml`) runs its own workflow:
+    1. The tagged commit must have passed CI on `main`.
+    2. It builds one wheel and one sdist, and builds both images (`<version>` and
+       `<version>-ui`) from that same wheel.
+    3. It runs the existing Compose and Kubernetes smoke test (`scripts/deployment/smoke.sh
+       --k3d`) against those images.
+    4. It publishes the wheel and sdist to PyPI by trusted publishing (no stored token), and
+       pushes the tested images to GHCR under the exact version tag only; no `latest` tag.
+    5. It creates a GitHub pre-release with the CHANGELOG section.
+  - The release workflow ignores alpha tags. Final and `rc` tags keep the release gate and the
+    evidence, and also publish the wheel to PyPI the same way.
+  - Alphas need a green CI, not release evidence. The rule that a published release is exactly
+    the code its gate tested applies from `0.9.0`.
+  - Alphas promise no upgrade path. Each alpha may change the Engine DB baseline: recreate the
+    Engine DB. Upgrades are supported from `0.9.0` on.
+  - Owner steps outside the repository: register `etl-craft/etl-craft` and the alpha and
+    release workflows as PyPI trusted publishers, and make the GHCR packages public.
+- *Docs.*
+  - The PyPI description and the install page say "alpha" first: no upgrade path between
+    alphas, and `pip install etl-craft` installs the latest alpha while no stable release
+    exists.
+  - The Compose and Kubernetes pages (`docs/deploying/compose/`, `docs/deploying/kubernetes/`)
+    pin an alpha image by its exact version.
+  - The CHANGELOG gets a section per alpha.
+  - AGENTS.md's release rule names the alpha exception.
+- *Tests.*
+  - The workflow refuses a tag that does not match the package version, and one whose commit
+    has no passing CI on `main`.
+  - Smoke test: the published wheel installs into a fresh virtual environment, and the
+    published images pass `smoke.sh` pulled from GHCR, not from the local build.
+  - `uvx --from actionlint-py actionlint` passes.
+- *Done when.*
+  - [ ] `0.9.0a1` is on PyPI and both of its images are on GHCR, built from the same wheel.
+  - [ ] Support Insights installs that version, and its demo repin uses a version instead of a
+        commit.
+  - [ ] The docs, CHANGELOG and AGENTS.md describe alphas and their lack of an upgrade path.
+
 ## Release candidate: the Support Insights example
 
 **Goal.** Prove 1.0.0 on a real project before it is released. The
@@ -12335,6 +12386,8 @@ Owner, 2026-12-06. The release waits for evidence, not features: the checklist b
 gate, and these stages reach it in order. A stage starts when the one before it has no open
 defect.
 
+0. **Publish alphas (S7.BY).** From now on, `0.9.0aN` from main about once a weekend; the demo
+   and the context-free agents install the latest alpha.
 1. **Finish S8.H on the demo.** Group B slices 2 and 3 (data operations, UI and access), the
    group C failure drills in one approved window, then the group D links.
 2. **Run the demo until it stops finding defects.** Repin Support Insights to main, leave every
