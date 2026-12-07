@@ -244,6 +244,10 @@ item's text, or work done early under another item.
 | S7.BR Alerts from run conditions | Done | #567 | Condition alerts send inside their run and are skipped otherwise; end alerts leave ordinary runs and send only from their admitted alert run |
 | S7.BS Erasure filters at the registered table only | Planned | | Writes filter erased keys only into the table and column an entry registers, by DROP or ANONYMIZE; no lineage after the first erasure and no API call per write |
 | S7.BT Task panels by handler | Planned | | One task-panel template with a design per handler; an alert shows what it sent, not a log |
+| S7.BU End alerts inside their run | Planned | | An end alert runs as the last task of the run it reports on, after the outcome commits; no separate alert runs |
+| S7.BV Run duration and run date everywhere | Planned | | Duration is active time in every view, the grid bar included; the run date shows date and time |
+| S7.BW Code and DDL settings | Planned | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings |
+| S7.BX Connector deploys apart from code deploys | Planned | | Three deploy modes (code and connector, connector only, code only); a documented admin-only connector repository |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11543,6 +11547,166 @@ design: one template, different designs." #569 fixed the alert case inside the s
 - *Done when.*
   - [ ] Every handler renders through the one template with its own design, and no handler
         branch remains in the shared panel.
+
+### S7.BU End alerts inside their run
+
+Owner, 2026-12-07, from the demo: SI_CLIENT_GAMMA's grid shows a run after each failure in
+which only `gamma_failure_alert` ran. "Why is it a separate run? It should be in the same
+run." S7.BR's item text placed the end alert last in its own run; #567 sent it from a separate
+one-task alert run instead (recorded under Handover notes, S7.BR). This item returns to the
+item text.
+
+- *Problem.* Every ending that matches `ALERT_ON` adds a run to the pipeline: an extra grid
+  column, history row and run id that did no data work, and the alert's result lives in a run
+  other than the one it reports on.
+- *Change.*
+  - An end alert (an `ALERT` task without a `RUN_CONDITION`) is the last task of every whole
+    run. It starts only once the run has ended: every other task is final, `LOST` attempts are
+    reconciled and the outcome is committed, including a run the engine failed.
+  - It sends when the committed outcome is in `ALERT_ON` and is `SKIPPED` otherwise. It never
+    changes the run's outcome; a failed send is recorded on the alert task.
+  - The controller starts it from the recorded ending, so a controller kill, a lost agent or a
+    reboot between the ending and the send delays it but never loses or repeats it.
+  - `SLA_BREACH`, `LOST` and `GATE_WAIT_OVER_<minutes>` happen while the run is going; they keep
+    sending at that moment, recorded on the same run's alert task rather than a new run.
+  - Delete the one-task alert run path for end alerts, its admission records' run creation, and
+    the grid cells #569 derives from those deliveries.
+- *Tests.*
+  - A failing run's end alert sends once inside that run and the run keeps its outcome; a
+    succeeding run's end alert is `SKIPPED` when `ALERT_ON` is `FAILURE`.
+  - No run is created for an end alert; the pipeline's history lists only data runs.
+  - Chaos: kill the controller between the ending and the send; after recovery exactly one
+    delivery is recorded on the run.
+- *Done when.*
+  - [ ] End alerts run and are recorded inside the run they report on, after its outcome.
+  - [ ] No separate alert runs exist; the grid shows the alert in its own run's column.
+  - [ ] `docs/guides/alerts.md` and CHANGELOG describe it; the "End alerts do not appear in the
+        pipeline's runs" warning is removed.
+
+### S7.BV Run duration and run date everywhere
+
+Owner, 2026-12-07, from the demo: after #572, run #323 of SI_CLIENT_ALPHA still showed Duration
+5h 41m with no Elapsed, and its grid bar stayed full height. "The bar should reflect it too."
+The run date shows only the date.
+
+- *Change.*
+  - Find why the deployed run header shows the clock span (a run endpoint that does not carry
+    `active_seconds`, or a stale bundle) and fix it.
+  - Every run duration uses active time: run header, grid bars, pipeline charts, run lists,
+    catalog insights (average and longest run) and the monitor page. Elapsed stays beside it
+    in the run header when they differ.
+  - The run date shows date and time everywhere it appears.
+- *Tests.* A run with overlapping attempts and an idle gap shows its active time in each view
+  that lists runs, and the grid bar's height follows it; the run date renders with its time.
+- *Done when.*
+  - [ ] Every view of a run's duration shows active time, the grid bar included.
+  - [ ] The run date shows date and time.
+
+### S7.BW Code and DDL settings
+
+Owner, 2026-12-07, from the demo: a task's SQL shows in the pipeline window's task panel, but
+its catalog page says "its SQL and script are not shown in this environment; set
+Show_definition: true", although Support Insights sets `Show_definition: true` for every
+profile. Owner decision the same day: two settings, one for code and one for DDL.
+
+- *Problem.*
+  - `pinned_config` (`config/project.py`) drops `Docs_site` from a published bundle's config,
+    since the host owns it, but does not copy the host's `docs_site` back as it does for
+    `auth`, `logs` and the other host settings. The catalog, built from the bundle's config,
+    sees the default and hides code and live DDL.
+  - The run panel's source view does not consult the setting, so the two views disagree.
+  - One switch covers two different things: task code, and the live DDL and grants read from
+    the warehouse.
+- *Change.*
+  - `Docs_site.Show_definition` is replaced by two settings per profile:
+    - `Show_code`: task SQL and script code, in the pipeline views (the run panel's
+      "SQL / script") and the catalog together. One rule: code is shown in both or in neither.
+    - `Show_ddl`: a table's live DDL and grants in the catalog; with it off the warehouse is not
+      queried for them.
+  - Both are off by default, as `Show_definition` was. `validate` refuses `Show_definition`,
+    naming the two settings that replace it.
+  - The bundle's config takes `docs_site` from the host, like the other host settings.
+  - Attempt logs keep every statement in full whatever the settings say (owner, 2026-12-07:
+    logs are for debugging). Reading code there is governed by the log-read permission; the
+    guide says the settings are documentation settings, not a way to hide code.
+- *Tests.*
+  - A project deployed as a bundle with `Show_code: true` shows task source in the catalog and
+    the run panel; with `false`, neither shows it, each naming the setting; attempt logs show
+    statements either way.
+  - `Show_ddl` shows or hides live DDL and grants independently of `Show_code`, and with it off
+    no DDL query reaches the warehouse.
+  - `Show_definition` is refused with the message.
+- *Done when.*
+  - [ ] `Show_code` governs code in the pipeline views and the catalog alike, for bundled
+        projects too.
+  - [ ] `Show_ddl` governs live DDL and grants.
+  - [ ] Attempt logs keep full statements; docs, examples, Support Insights and CHANGELOG
+        updated.
+
+### S7.BX Connector deploys apart from code deploys
+
+Owner, 2026-12-07: `craft-connector.yml` stays team-owned and git-reviewed; a team that wants
+its settings private keeps the connectors in an admin-only repository. Code changes often and
+deploys from the project repository; connector changes are rare and an administrator deploys
+them by hand ("manual steps are kind of buffers for mistakes"), even when no code changed.
+
+- *Problem.* Every deploy publishes one bundle holding the project's code and its
+  `craft-connector.yml` together, and a bundle without the connector is refused. A project
+  repository without the connector cannot deploy, and an administrator cannot change a
+  setting without redeploying code.
+- *Change.*
+  - `deploy` allows three modes over the existing bundle path (owner, 2026-12-07: all three
+    are allowed):
+    - Code and connector: publishes both, as today, and stays the default, so a one-developer
+      project keeps one repository and one command.
+    - Connector only: publishes the project's `craft-connector.yml` and keeps the currently
+      deployed code.
+    - Code only: publishes the project's code and config files and keeps the last published
+      connector. A `craft-connector.yml` in the folder is not published; the plan and the
+      result say "connector left unchanged".
+  - Roles are the same in every mode: a deploy that changes the approved connection contract
+    requires an administrator, as today; anything else needs the deploy permission.
+  - Each publication records which part it changed (code, connector or both) and who
+    published it. A code-only deploy of a project that has never had a connector published
+    fails, naming the project and the remedy (an administrator deploys its connector first).
+  - `--plan` covers both modes. Project CI validates code against the published connector
+    through the API; the design checks how `validate` runs remotely today before choosing the
+    call.
+  - The flag names are settled in the design note before code starts.
+- *Docs.* A "Keeping the connector private" section in the configuration guide:
+  - Two kinds of repository: an admin-only repository holding each project's connector, and
+    one repository per project holding everything else.
+  - The connector repository's workflow is a remote CLI client (`remote-cli.md`) that never
+    runs on merge: an administrator starts it with the project and its API URL. Before
+    deploying it fails, naming the input, the values allowed and the remedy, unless the
+    repository holds a connector for that project whose `Orchestration.Project` matches, the
+    URL is one the repository lists for that project's environment, and the plan passes; a
+    protected environment's approval still applies. It then runs the connector-only deploy
+    with a service token from the CI's secret store (an admin token where the connector
+    changes the approved connection contract).
+  - The project repository deploys code-only on merge, gitignores `craft-connector.yml`, and
+    its CI fails if the repository tracks one. Its workflow never handles the connector, so
+    editing it cannot reveal the connector.
+  - Developers keep a personal connector for local `validate` and DuckDB runs, gitignored; the
+    guide shows a minimal one.
+  - What it hides: settings and topology. Secrets are never in the connector (it names
+    variables), so this is not secret protection. Whoever can change the connector
+    repository's workflow can read the connectors; the guide names CODEOWNERS, required
+    reviews and a protected environment for it.
+  - Sample workflows for GitHub Actions; other CI follows the same steps.
+- *Tests.*
+  - A connector-only deploy changes the connector and leaves the deployed code; a code-only
+    deploy changes the code and keeps the connector; a plain deploy changes both.
+  - A code-only deploy with a `craft-connector.yml` in the folder publishes only the code and
+    reports the connector left unchanged; one for a project with no published connector is
+    refused; a deploy in any mode that changes the approved connection contract is refused
+    without the admin role. Each message is checked.
+  - Each publication's record names the part it changed and its actor; runs started after a
+    connector-only deploy use the new connector.
+- *Done when.*
+  - [ ] All three modes work: code and connector, connector only, code only.
+  - [ ] The guide has the two-repository section with both sample workflows; CHANGELOG and
+        `remote-cli.md` describe the modes.
 
 ## Release candidate: the Support Insights example
 
