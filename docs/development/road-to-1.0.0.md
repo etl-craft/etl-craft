@@ -11658,6 +11658,16 @@ package does not change.
   - The project repository gitignores `craft-connector.yml`, and its own deploy workflow fails
     before deploying if the repository tracks one, naming the file and the remedy (remove it
     and keep it ignored), so no file in the project repository is silently replaced.
+  - The deploy runs in the right place: a dedicated runner per project and environment, whose
+    label the project's deploy workflow pins; the connector repository's CD places the
+    connector only on that runner's machine. Before deploying, the workflow fails when the
+    connector is missing, when its `Orchestration.Project` is not the project being deployed,
+    or when its profile is not the job's environment, each naming the value found, the value
+    expected and the remedy.
+  - Compliance: whoever can change what runs on the deploy machine can read the connector
+    there. The guide names the CI controls that close this: CODEOWNERS and required reviews
+    on the project's workflow files, a protected deployment environment with required
+    reviewers, and a runner group limited to the project's repository and deploy workflow.
   - Developers keep a personal connector for local `validate` and DuckDB runs, gitignored; the
     guide shows a minimal one.
   - What it hides: settings and topology (retention, privacy, connection details, timeouts).
