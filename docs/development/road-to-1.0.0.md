@@ -11618,12 +11618,16 @@ profile.
   - The bundle's config takes `docs_site` from the host, like the other host settings.
   - One rule for both views: `Show_definition` decides whether the catalog and the run panel
     show a task's SQL, script and live DDL.
+  - Attempt logs keep every statement in full whatever `Show_definition` says (owner,
+    2026-12-07: logs are for debugging). Reading code there is governed by the log-read
+    permission; the guide says `Show_definition` is a documentation setting, not a way to hide
+    code.
 - *Tests.* A project deployed as a bundle with `Show_definition: true` shows task source and
   live DDL in the catalog; with `false`, neither the catalog nor the run panel shows them, each
   naming the setting.
 - *Done when.*
   - [ ] The catalog honours the host's `Show_definition` for bundled projects.
-  - [ ] The run panel follows the same setting.
+  - [ ] The run panel follows the same setting; attempt logs still show every statement.
 
 ## Release candidate: the Support Insights example
 
