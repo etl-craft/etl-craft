@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from graphlib import CycleError, TopologicalSorter
+from hashlib import sha256
 
 from sqlalchemy.engine import Engine
 
@@ -99,9 +100,23 @@ class Coverage:
     aggregates: set[str]
 
 
+_COVERAGE: dict[str, Coverage] = {}
+
+
 def project_coverage(engine: Engine, config: ConnectorConfig) -> Coverage:
-    """Build the pinned project graph shared by every entry in an erasure pass."""
+    """Build the pinned project graph shared by every entry in an erasure pass.
+
+    Tracing takes seconds and every SQL write asks for it while a key is erased, so the result
+    is kept per process for the same pinned definition, task SQL and script lineage.
+    """
     graph, scripts = project_graph(engine, config)
+    key = sha256(
+        "\0".join(
+            (engine.url.render_as_string(), config.project, graph.text, repr(scripts))
+        ).encode()
+    ).hexdigest()
+    if key in _COVERAGE:
+        return _COVERAGE[key]
     with using(graph):
         lineages = [
             scripts.get(t.task, t) for t in collect(engine, config, reparse=True, record=False)
@@ -109,7 +124,10 @@ def project_coverage(engine: Engine, config: ConnectorConfig) -> Coverage:
         managed = _managed(engine, config)
         opaque_tasks, aggregates = boundaries(engine, config)
         lineages.extend(opaque_tasks)
-    return Coverage(lineages, managed, aggregates)
+    if len(_COVERAGE) >= 8:
+        _COVERAGE.clear()
+    _COVERAGE[key] = Coverage(lineages, managed, aggregates)
+    return _COVERAGE[key]
 
 
 def coverage(
@@ -248,7 +266,6 @@ def write_filters(
     """
     wanted = identity(config, target).lower()
     keys: dict[str, list[str]] = {}
-    # ponytail: coverage is recomputed per write; cache it per run if many entries make it slow.
     graph = project_coverage(engine, config)
     for entry in entries:
         reached, _ = coverage(config, entry, graph)
