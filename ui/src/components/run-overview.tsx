@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Table, Td, Th } from "@/components/ui/table";
 import { unavailableAction, useActionAvailability } from "@/hooks";
 import { getJson, getText, project } from "@/lib/api";
-import { formatDuration, formatSeconds, runDuration } from "@/lib/format";
+import { elapsedSeconds, formatDuration, formatSeconds, runDuration, runSeconds } from "@/lib/format";
 import { Tabs } from "@/components/tabs";
 import { handlerLabel, words } from "@/lib/labels";
 import { When, useNow } from "@/components/when";
@@ -425,6 +425,7 @@ export function RunFacts({ run: r }: { run: RunView }) {
       {r.start_date ? <Fact inline label="Started"><When iso={r.start_date} /></Fact> : null}
       {r.end_date ? <Fact inline label="Ended"><When iso={r.end_date} /></Fact> : null}
       {r.start_date ? <Fact inline label="Duration">{runDuration(r, now)}</Fact> : null}
+      {r.start_date && elapsedSeconds(r, now) - (runSeconds(r, now) ?? 0) >= 60 ? <Fact inline label="Elapsed">{formatSeconds(elapsedSeconds(r, now))}</Fact> : null}
       {r.waited_seconds ? <Fact inline label="Waited for events">{formatSeconds(r.waited_seconds)}</Fact> : null}
     </FactList>
     {/* Inputs given for this run change what it does, so they show with the run's facts, not behind a tab. */}

@@ -263,3 +263,37 @@ def test_backfill_explanation_assumes_success_but_never_failure(engine_db):
     assert why.state == "waiting on a gate"
     assert not why.dependencies[0].met
     assert why.pipeline_dependencies[0].met
+
+
+def test_a_run_lasts_while_its_attempts_run_not_from_start_to_end(engine_db):
+    from etl_craft.core.actor import Actor, ActorKind, acting_as
+
+    engine = engine_db.engine
+    ctx = OperationContext(engine, engine_db.config, current_actor(), role=ApiRole.ADMIN)
+    start = datetime(2026, 12, 7, 6, tzinfo=UTC)
+    # Two attempts overlap (0-10 s and 5-20 s); the third runs after an hour idle (3600-3630 s).
+    spans = {"a": (0, 10), "b": (5, 20), "c": (3600, 3630)}
+    with engine.begin() as conn:
+        pipeline = add_pipeline(conn, "P")
+        run = start_run(conn, pipeline)
+        attempts = {}
+        for code in spans:
+            summary = transitions.find_or_create_task_run(
+                conn, add_task(conn, pipeline, code), run
+            ).task_run_id
+            attempts[code] = transitions.queue_attempt(conn, summary, current_actor())
+    with acting_as(Actor("owner", ActorKind.USER)), engine.begin() as conn:
+        for code, (began, ended) in spans.items():
+            conn.execute(
+                text(
+                    "UPDATE AUD_TASK_ATTEMPTS SET STARTED_AT=:began, ENDED_AT=:ended "
+                    "WHERE ATTEMPT_ID=:attempt"
+                ),
+                {
+                    "began": start + timedelta(seconds=began),
+                    "ended": start + timedelta(seconds=ended),
+                    "attempt": attempts[code],
+                },
+            )
+    [entry] = act(ctx, ActionName.HISTORY, pipeline_code="P", all=True, limit=5).entries
+    assert entry.active_seconds == pytest.approx(50)

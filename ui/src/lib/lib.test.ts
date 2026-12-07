@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, postJson } from "@/lib/api";
 import { impact, isOpenGap, type CatalogDoc, type CatalogGap } from "@/lib/catalog";
-import { describeCron, formatSeconds, relative } from "@/lib/format";
+import { describeCron, elapsedSeconds, formatSeconds, relative, runSeconds } from "@/lib/format";
 
 describe("a schedule in words", () => {
   it("describes the common shapes and leaves the rest to the expression", () => {
@@ -79,3 +79,12 @@ describe("a refusal that asks for confirmation", () => {
   });
 });
 
+
+describe("run durations", () => {
+  it("count the time attempts ran, while elapsed keeps the clock span", () => {
+    const run = { start_date: "2026-12-07T06:00:00Z", end_date: "2026-12-07T11:41:00Z", active_seconds: 100 };
+    expect(runSeconds(run)).toBe(100);
+    expect(elapsedSeconds(run)).toBe(20_460);
+    expect(runSeconds({ start_date: run.start_date, end_date: run.end_date, waited_seconds: 60 })).toBe(20_400);
+  });
+});

@@ -16,13 +16,20 @@ export function formatDuration(start: string | null, end: string | null, now = D
 }
 
 /**
- * How long a pipeline run worked: from start to end (or now), less the time it waited for event deliveries, which
- * would otherwise make an event-driven run look hours long.
+ * How long a pipeline run worked: the time at least one of its attempts ran, as the server measures it, so parallel
+ * tasks count once and the hours between a failure and its recovery do not count. A view without that measure falls
+ * back to start to end (or now), less the time it waited for event deliveries.
  */
-export function runSeconds(run: { start_date?: string | null; end_date?: string | null; waited_seconds?: number }, now = Date.now()): number | null {
+export function runSeconds(run: { start_date?: string | null; end_date?: string | null; waited_seconds?: number; active_seconds?: number | null }, now = Date.now()): number | null {
   if (!run.start_date) return null;
-  const elapsed = ((run.end_date ? Date.parse(run.end_date) : now) - Date.parse(run.start_date)) / 1000;
-  return Math.max(0, elapsed - (run.waited_seconds ?? 0));
+  if (run.active_seconds !== undefined && run.active_seconds !== null) return run.active_seconds;
+  return elapsedSeconds(run, now) - (run.waited_seconds ?? 0);
+}
+
+/** The run's span on the clock, from start to end (or now). */
+export function elapsedSeconds(run: { start_date?: string | null; end_date?: string | null }, now = Date.now()): number {
+  if (!run.start_date) return 0;
+  return Math.max(0, ((run.end_date ? Date.parse(run.end_date) : now) - Date.parse(run.start_date)) / 1000);
 }
 
 export const runDuration = (run: Parameters<typeof runSeconds>[0], now = Date.now()): string => {

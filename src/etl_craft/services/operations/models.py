@@ -76,7 +76,9 @@ class RunView:
     item_progress: str | None = None
     rules: tuple[RuleObservation, ...] = ()
     waited_seconds: float = 0.0
-    """Time the run spent in event waits: waiting for a delivery is not part of its duration."""
+    """Time the run spent in event waits."""
+    active_seconds: float | None = None
+    """Time at least one attempt ran: the run's duration, without idle gaps or overlaps."""
 
     triggered_by_task_run_label: str = ""
     parent_run_label: str = ""
