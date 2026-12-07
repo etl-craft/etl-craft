@@ -11678,7 +11678,7 @@ package does not change.
   - Sample workflows for GitHub Actions, the connector repository's and the project's; other
     CI follows the same steps.
 - *Done when.*
-  - [ ] The guide has the section with both sample workflows and the project deploy's
+  - [ ] The guide has the section with both sample workflows and the project CI's
         tracked-file check.
 
 ## Release candidate: the Support Insights example
