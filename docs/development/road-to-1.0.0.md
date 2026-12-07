@@ -247,6 +247,7 @@ item's text, or work done early under another item.
 | S7.BU End alerts inside their run | Planned | | An end alert runs as the last task of the run it reports on, after the outcome commits; no separate alert runs |
 | S7.BV Run duration and run date everywhere | Planned | | Duration is active time in every view, the grid bar included; the run date shows date and time |
 | S7.BW Code and DDL settings | Planned | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings |
+| S7.BX Keeping the connector private (docs) | Planned | | A documented two-repository layout: an admin-only connector repository deploys each project repository |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11641,6 +11642,32 @@ profile. Owner decision the same day: two settings, one for code and one for DDL
   - [ ] `Show_ddl` governs live DDL and grants.
   - [ ] Attempt logs keep full statements; docs, examples, Support Insights and CHANGELOG
         updated.
+
+### S7.BX Keeping the connector private (docs)
+
+Owner, 2026-12-07: `craft-connector.yml` stays team-owned and git-reviewed; a team that wants
+its settings private can keep the connectors in a repository of their own. Docs only: the
+package does not change.
+
+- *Change.* A "Keeping the connector private" section in the configuration guide:
+  - Two kinds of repository: one admin-only repository holding each project's
+    `craft-connector.yml`, and one repository per project holding everything else.
+  - The deploy workflow lives in the connector repository, so the team never edits the
+    workflow that reads the private file. It checks out the project repository at the merged
+    commit, places that project's connector in the project folder (the connector's folder is
+    the project folder) and runs `etl-craft deploy`.
+  - Before copying anything, the workflow fails if the project repository tracks a
+    `craft-connector.yml`, naming the file and the remedy (remove it and gitignore it), so no
+    file in the project repository is silently replaced.
+  - Developers keep a personal connector for local `validate` and DuckDB runs, gitignored; the
+    guide shows a minimal one.
+  - What it hides: settings and topology (retention, privacy, connection details, timeouts).
+    Secrets are never in the connector (it names variables), so this is not secret
+    protection. The guide says where a developer still sees the effective settings, after
+    checking what the UI and `doctor` show today.
+  - A sample workflow layout for GitHub Actions; other CI follows the same steps.
+- *Done when.*
+  - [ ] The guide has the section with the sample workflow and its tracked-file check.
 
 ## Release candidate: the Support Insights example
 
