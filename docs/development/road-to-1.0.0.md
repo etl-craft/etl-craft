@@ -247,7 +247,7 @@ item's text, or work done early under another item.
 | S7.BU End alerts inside their run | Planned | | An end alert runs as the last task of the run it reports on, after the outcome commits; no separate alert runs |
 | S7.BV Run duration and run date everywhere | Planned | | Duration is active time in every view, the grid bar included; the run date shows date and time |
 | S7.BW Code and DDL settings | Planned | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings |
-| S7.BX Keeping the connector private (docs) | Planned | | A documented two-repository layout: an admin starts a manual, validated connector deploy per project and API URL; project deploys refuse a tracked connector |
+| S7.BX Keeping the connector private (docs) | Planned | | A documented two-repository layout: an admin's manual remote-CLI deploy adds the private connector; project repositories refuse a tracked one |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11652,33 +11652,29 @@ package does not change.
 - *Change.* A "Keeping the connector private" section in the configuration guide:
   - Two kinds of repository: one admin-only repository holding each project's
     `craft-connector.yml`, and one repository per project holding everything else.
-  - The connector repository's workflow never runs on merge (owner, 2026-12-07: manual steps
-    are buffers for mistakes). An administrator starts it by hand with two inputs, the
-    project and its API URL. Before placing or running anything it fails, naming the input,
-    the values allowed and the remedy, unless the repository holds a connector for that
-    project whose `Orchestration.Project` matches, the API URL is one the repository lists for
-    that project's environment, and `etl-craft validate` passes against the connector. Then it
-    places the connector on that project's deploy runner, in its project folder, and runs the
-    deploy there; a protected environment's approval still applies.
-  - The project repository gitignores `craft-connector.yml`, and its own deploy workflow fails
-    before deploying if the repository tracks one, naming the file and the remedy (remove it
-    and keep it ignored), so no file in the project repository is silently replaced.
-  - The deploy runs in the right place: a dedicated runner per project and environment, whose
-    label the project's deploy workflow pins; the connector repository's CD places the
-    connector only on that runner's machine. Before deploying, the workflow fails when the
-    connector is missing, when its `Orchestration.Project` is not the project being deployed,
-    or when its profile is not the job's environment, each naming the value found, the value
-    expected and the remedy.
-  - Compliance: whoever can change what runs on the deploy machine can read the connector
-    there. The guide names the CI controls that close this: CODEOWNERS and required reviews
-    on the project's workflow files, a protected deployment environment with required
-    reviewers, and a runner group limited to the project's repository and deploy workflow.
+  - The connector repository's workflow is a remote CLI client (`remote-cli.md`). It never
+    runs on merge (owner, 2026-12-07: manual steps are buffers for mistakes): an
+    administrator starts it by hand with the project, its API URL and the project commit
+    (default: the project repository's main). It checks out the project repository at that
+    commit, adds the project's connector and runs `etl-craft deploy --api <url> --project
+    <name> --project-dir <folder>` with an admin service token injected from the CI's secret
+    store. The server receives the bundle over the API, as from a laptop.
+  - Before deploying it fails, naming the input, the values allowed and the remedy, unless the
+    repository holds a connector for that project whose `Orchestration.Project` matches, the
+    API URL is one the repository lists for that project's environment, and
+    `etl-craft validate` passes; a protected environment's approval still applies.
+  - The project repository does not deploy. It gitignores `craft-connector.yml`, and its CI
+    fails if the repository tracks one, naming the file and the remedy (remove it and keep it
+    ignored), so no file there is silently replaced.
   - Developers keep a personal connector for local `validate` and DuckDB runs, gitignored; the
     guide shows a minimal one.
   - What it hides: settings and topology (retention, privacy, connection details, timeouts).
     Secrets are never in the connector (it names variables), so this is not secret
-    protection. The guide says where a developer still sees the effective settings, after
-    checking what the UI and `doctor` show today.
+    protection. Whoever can change the connector repository's workflow can read the
+    connectors; the guide names the CI controls for it (CODEOWNERS and required reviews on
+    the workflow, a protected environment with required reviewers). It also says where a
+    developer still sees the effective settings, after checking what the UI and `doctor` show
+    today.
   - Sample workflows for GitHub Actions, the connector repository's and the project's; other
     CI follows the same steps.
 - *Done when.*
