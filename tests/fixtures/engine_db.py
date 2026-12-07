@@ -8,6 +8,7 @@ tests never share state.
 from __future__ import annotations
 
 import shutil
+import tempfile
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -145,7 +146,9 @@ def postgres_engine_db(
         "PASSWORD",
         {"secret_var": SECRET_VAR},
     )
-    config = engine_config(profile)
+    # A project folder of its own: without one, project files resolve to the working folder.
+    folder = tempfile.TemporaryDirectory(prefix="etl-craft-project-")
+    config = engine_config(profile, Path(folder.name) / "craft-connector.yml")
     engine = build_engine(config)
     try:
         yield EngineDb(for_engine(engine), engine, config)
@@ -154,6 +157,7 @@ def postgres_engine_db(
         engine.dispose()
         with postgres_admin() as conn:
             conn.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        folder.cleanup()
 
 
 def postgres_admin():
