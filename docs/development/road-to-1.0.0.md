@@ -11747,6 +11747,17 @@ installs the package the way a user will.
     Engine DB. Upgrades are supported from `0.9.0` on.
   - Owner steps outside the repository: register `etl-craft/etl-craft` and the alpha and
     release workflows as PyPI trusted publishers, and make the GHCR packages public.
+  - The documentation site follows the alphas (owner, 2026-12-07). `scripts/build_docs_site.py`
+    also builds the `0.9` line from the newest `v0.9.0aN` tag, titles it with that version and
+    "alpha", and gives it the `latest` alias; `dev` stays.
+  - 0.1.0, 0.2.0 and 0.3.0 are removed (owner, 2026-12-07: they are a hindrance):
+    - their GitHub releases and their `v0.1.0`, `v0.2.0` and `v0.3.0` tags, so the site drops
+      those versions and `pip`/GHCR users never meet them;
+    - any GHCR images of those versions (owner step: it needs the packages permission);
+    - their CHANGELOG sections (the CHANGELOG starts at `0.9.0a1`) and
+      `release/evidence/0.1.0` to `0.3.0`;
+    - references to those versions in the docs and tests, replaced or deleted.
+    The `archive/*` tags stay.
 - *Docs.*
   - The PyPI description and the install page say "alpha" first: no upgrade path between
     alphas, and `pip install etl-craft` installs the latest alpha while no stable release
@@ -11756,6 +11767,7 @@ installs the package the way a user will.
   - The CHANGELOG gets a section per alpha.
   - AGENTS.md's release rule names the alpha exception.
 - *Tests.*
+  - `build_docs_site.py` builds `0.9` from the newest alpha tag and marks it `latest`.
   - The workflow refuses a tag that does not match the package version, and one whose commit
     has no passing CI on `main`.
   - Smoke test: the published wheel installs into a fresh virtual environment, and the
@@ -11766,6 +11778,8 @@ installs the package the way a user will.
   - [ ] Support Insights installs that version, and its demo repin uses a version instead of a
         commit.
   - [ ] The docs, CHANGELOG and AGENTS.md describe alphas and their lack of an upgrade path.
+  - [ ] docs.etl-craft.dev shows `dev` and the newest alpha as `latest`, and no 0.1 to 0.3; no
+        release, tag, image or CHANGELOG section of 0.1.0 to 0.3.0 remains.
 
 ## Release candidate: the Support Insights example
 
