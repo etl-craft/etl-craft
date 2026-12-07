@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+- **Run duration is the time the run worked.** A run's Duration (run header, grid bars, pipeline
+  charts, run lists) is now the time at least one of its attempts was running: parallel tasks
+  count once, and the hours between a failure and its recovery do not count. Run JSON gains
+  `active_seconds`. The run header also shows Elapsed, the span from start to end, when it
+  differs by a minute or more. The SLA still measures elapsed time.
 - **Alert tasks show what they sent.** Selecting an `ALERT` task in a run shows its outcome
   (sent, not delivered, sending, skipped or waiting), the reason, and each delivery's channel,
   trigger, time and alert run, in place of the log and source tabs. End alerts have a grid cell

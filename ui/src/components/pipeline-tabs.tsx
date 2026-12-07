@@ -25,9 +25,9 @@ const WINDOWS: Record<string, { label: string; hours: number }> = {
 };
 
 /** One run of a pipeline or of a task: what the overview statistics are computed from. */
-export interface Outcome { status: string; start: string | null; end: string | null; rows?: number | null; waited?: number }
+export interface Outcome { status: string; start: string | null; end: string | null; rows?: number | null; waited?: number; active?: number | null }
 
-const seconds = (item: Outcome) => (item.start && item.end ? Math.max(0, (Date.parse(item.end) - Date.parse(item.start)) / 1000 - (item.waited ?? 0)) : null);
+const seconds = (item: Outcome) => (item.start && item.end ? item.active ?? Math.max(0, (Date.parse(item.end) - Date.parse(item.start)) / 1000 - (item.waited ?? 0)) : null);
 const FAILED = new Set(["FAILED", "LOST"]);
 
 /**
@@ -67,7 +67,7 @@ export function OverviewTab({ code, pipeline, runs }: { code: string; pipeline: 
   const [now] = React.useState(() => Date.now());
   const since = now - WINDOWS[window]!.hours * 3_600_000;
   const inWindow = runs.filter((run) => run.start_date && new Date(run.start_date).getTime() >= since)
-    .map((run) => ({ status: run.status, start: run.start_date, end: run.end_date, waited: run.waited_seconds }));
+    .map((run) => ({ status: run.status, start: run.start_date, end: run.end_date, waited: run.waited_seconds, active: run.active_seconds }));
   return (
     <div className="grid gap-4">
       <SelectField compact label="Window" value={window} onChange={setWindow}>

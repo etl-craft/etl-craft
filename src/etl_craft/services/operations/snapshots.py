@@ -16,6 +16,7 @@ from etl_craft.core.enums import (
     RunStatus,
     SlaStatus,
     TriggerKind,
+    WaitKind,
     YesNo,
 )
 from etl_craft.core.error_anchors import ErrorEvent
@@ -104,24 +105,50 @@ def run_view(conn: Connection, pipeline_id: int, pipeline_run_id: int) -> RunVie
 
 
 def with_event_waits(conn: Connection, runs: Sequence[RunView]) -> tuple[RunView, ...]:
-    """Give each run the time it spent in event waits, read for all of them at once.
+    """Give each run its event waits and its active time, read for all of them at once.
 
-    A wait lasts from its first check to its task's end; one that never ended (the run was
-    stopped while it waited) lasts to the run's end, or to now while the run is active.
+    A run is active while at least one of its attempts runs, so parallel tasks count once and
+    the time between a failure and its recovery does not count. A wait lasts from its first
+    check to its task's end. A wait or attempt that never ended (the run was stopped) lasts to
+    the run's end, or to now while the run is active.
     """
     if not runs:
         return ()
-    query = statement(conn, "run_event_waits").bindparams(bindparam("run_ids", expanding=True))
+    query = statement(conn, "run_times").bindparams(bindparam("run_ids", expanding=True))
     ends = {run.pipeline_run_id: run.end_date for run in runs}
     now = datetime.now(UTC)
     waited: dict[int, float] = {}
+    spans: dict[int, list[tuple[datetime, datetime]]] = {}
     for row in conn.execute(query, {"run_ids": sorted(ends)}):
-        ended = timestamp(row.ended_at) or ends[row.pipeline_run_id] or now
-        began = timestamp(row.first_check_at)
-        if began is not None:
-            seconds = max(0.0, (ended - began).total_seconds())
+        began = timestamp(row.began_at)
+        if began is None:
+            continue
+        ended = max(began, timestamp(row.ended_at) or ends[row.pipeline_run_id] or now)
+        if row.kind == WaitKind.EVENT:
+            seconds = (ended - began).total_seconds()
             waited[row.pipeline_run_id] = waited.get(row.pipeline_run_id, 0.0) + seconds
-    return tuple(replace(run, waited_seconds=waited.get(run.pipeline_run_id, 0.0)) for run in runs)
+        else:
+            spans.setdefault(row.pipeline_run_id, []).append((began, ended))
+    return tuple(
+        replace(
+            run,
+            waited_seconds=waited.get(run.pipeline_run_id, 0.0),
+            active_seconds=_busy(spans.get(run.pipeline_run_id, [])),
+        )
+        for run in runs
+    )
+
+
+def _busy(spans: list[tuple[datetime, datetime]]) -> float:
+    """Return the seconds covered by at least one span: overlaps count once, gaps not at all."""
+    total, reach = 0.0, None
+    for began, ended in sorted(spans):
+        if reach is not None and began < reach:
+            began = reach
+        if ended > began:
+            total += (ended - began).total_seconds()
+            reach = ended if reach is None else max(reach, ended)
+    return total
 
 
 def run_document(row: RowMapping) -> RunView:
