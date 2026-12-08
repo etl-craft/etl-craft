@@ -115,17 +115,23 @@ def test_each_release_line_is_built_and_the_newest_is_latest(clone, tmp_path, re
         "-m",
         "docs: render package docstring",
     )
-    _git(clone, "tag", "v0.1.0")
-    _git(clone, "tag", "v0.1.1")
+    _git(clone, "tag", "v0.9.0a1")
+    _git(clone, "tag", "v0.9.0a2")
     _git(clone, "checkout", "--quiet", "--detach", head)
     site = tmp_path / "site"
     started = time.monotonic()
     assert build_docs_site.main([str(site), "--repo", str(clone)]) == 0
     record_property("docs_build_seconds", round(time.monotonic() - started, 3))
 
-    assert _versions(site) == {"0.1": ["latest"], "dev": []}
+    assert _versions(site) == {"0.9.0a1": [], "0.9.0a2": ["latest"], "dev": []}
+    titles = {
+        entry["version"]: entry["title"]
+        for entry in json.loads((site / "versions.json").read_text(encoding="utf-8"))
+    }
+    assert titles["0.9.0a1"] == "0.9.0a1 (alpha)"
+    assert titles["0.9.0a2"] == "0.9.0a2 (alpha)"
     assert 'url=latest/"' in (site / "index.html").read_text(encoding="utf-8")
-    for version in ("0.1", "latest", "dev"):
+    for version in ("0.9.0a1", "0.9.0a2", "latest", "dev"):
         assert (site / version / "index.html").is_file()
         assert check_docs_content.problems(site / version) == []
     assert _git(clone, "worktree", "list").count("\n") == 0

@@ -20,7 +20,7 @@ const attempt = (more: Partial<AgentAttempt>): AgentAttempt => ({
   sampled: true, rss_bytes: 220 * 1_048_576, cpu_cores: 0.5, ...more,
 });
 const agent: AgentRow = {
-  agent_id: 7, pool: "heavy", host: "worker-2", version: "0.3.0", status: "ACTIVE", heartbeat_at: "2026-11-29T00:00:10Z",
+  agent_id: 7, pool: "heavy", host: "worker-2", version: "0.9.0a1", status: "ACTIVE", heartbeat_at: "2026-11-29T00:00:10Z",
   attempts: [41, 43, 44], free_cpu: 1, free_memory_mb: 512, pending_commands: [], used: { python: 0, warehouse: 3 }, free: { python: 2, warehouse: 1 },
   running: [attempt({}), attempt({ attempt_id: 43, project_code: null, pipeline_code: null, pipeline_run_id: null, task_code: null, attempt_number: null }), attempt({ attempt_id: 44, task_code: "COMPACT", sampled: false, rss_bytes: null, cpu_cores: null })],
 };

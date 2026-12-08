@@ -4,8 +4,15 @@ FROM python AS builder
 WORKDIR /source
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src/ src/
+COPY README.md dist/*.whl /prebuilt/
 RUN pip install --no-cache-dir uv==0.12.17 \
-    && uv build --wheel --out-dir /wheel \
+    && mkdir -p /wheel \
+    && set -- /prebuilt/*.whl \
+    && if [ -f "$1" ]; then \
+         test "$#" -eq 1 && cp "$1" /wheel/; \
+       else \
+         uv build --wheel --out-dir /wheel; \
+       fi \
     && uv export --locked --no-default-groups --no-emit-project -o /tmp/core.txt \
     && uv export --locked --no-default-groups --no-emit-project --extra all -o /tmp/ui.txt
 

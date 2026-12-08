@@ -133,7 +133,9 @@ for i in $(seq 20); do
 done
 ```
 
-CI runs every supported Python on Linux and the newest on macOS; release gates keep the full product. Read a version- or macOS-only CI failure before
+CI runs every supported Python on Linux and the newest on macOS; release evidence covers only
+the two cloud suites CI cannot run (`cloud-databricks` and `cloud-snowflake`, required for `rc`
+and final versions; alphas need none). Read a version- or macOS-only CI failure before
 rerunning it.
 
 ## 2. Installed-wheel demos

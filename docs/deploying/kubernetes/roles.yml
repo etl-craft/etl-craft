@@ -28,7 +28,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: controller
-        image: etl-craft-project:1.0.0rc1
+        image: etl-craft-project:0.9.0a1
         args:
         - controller
         - --no-ui
@@ -110,7 +110,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: ui
-        image: etl-craft-project:1.0.0rc1
+        image: etl-craft-project:0.9.0a1
         args:
         - ui
         securityContext:

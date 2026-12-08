@@ -1,6 +1,6 @@
 .PHONY: help sync lint format typecheck imports history test test-changed coverage check static build verify-package clean regressions \
 	quality quality-baseline sql-layout \
-	certs services-up services-down services-reset test-harness suite release-gate \
+	certs services-up services-down services-reset test-harness suite release-gate catalog-scale \
 	docs docs-serve docs-site ui-install ui-build ui-check
 
 UV ?= uv
@@ -90,6 +90,9 @@ acceptance-cloud: ## Run the Databricks and Snowflake suites locally: make accep
 
 release-gate: ## Check the release evidence of every required suite
 	$(UV) run python scripts/release_gate.py
+
+catalog-scale: ## Run the 5,000-pipeline catalog budget manually (requires local PostgreSQL)
+	ETL_CRAFT_REQUIRE_SERVICES=1 $(UV) run pytest -q -x -p no:cacheprovider tests/acceptance/catalog_scale.py
 
 docs: ## Build the documentation site into site/ (strict: any warning fails)
 	$(UV) run mkdocs build --strict --site-dir site

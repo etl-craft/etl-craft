@@ -20,8 +20,7 @@ This skill proves it with real processes and real services, not mocks.
   check: every attempt is terminal or legitimately live, no task ran twice where it must not,
   target rows equal the expected rows (`test-etl-correctness`), and the audit tables name what
   happened.
-- **Both Engine DBs**, and the `chaos` marker (`release/required-suites.toml`). Linux-only cases
-  are listed under `[suites.chaos.platform_only]`.
+- **Both Engine DBs**, and the `chaos` marker (registered in `pyproject.toml`).
 - **Prove the test bites:** remove the recovery step it guards and see it fail.
 
 ## Checklist

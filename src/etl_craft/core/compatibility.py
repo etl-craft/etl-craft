@@ -11,8 +11,9 @@ from etl_craft.core.errors import ConfigurationError
 
 def require_peer_version(local: str, peer: str, component: str) -> None:
     """Accept same-major peers; document-schema checks enforce required fields separately."""
-    own = re.fullmatch(r"(0|[1-9]\d*)\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?", local)
-    other = re.fullmatch(r"(0|[1-9]\d*)\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?", peer)
+    pattern = r"(0|[1-9]\d*)\.\d+\.\d+(?:(?:a|b|rc)\d+)?(?:[-+][0-9A-Za-z.+-]+)?"
+    own = re.fullmatch(pattern, local)
+    other = re.fullmatch(pattern, peer)
     expected = f">={own[1]}.0.0,<{int(own[1]) + 1}.0.0" if own else "MAJOR.MINOR.PATCH"
     if own is None or other is None or own[1] != other[1]:
         raise ConfigurationError(

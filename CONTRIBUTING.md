@@ -98,9 +98,9 @@ in `.agents/skills/`.
 
 ## Tests
 
-- Every test carries the marker of the suite it belongs to, from
-  `release/required-suites.toml` (`unit`, `engine_postgres`, `warehouse_trino_iceberg`, ...), or
-  `harness` for tests of the local services themselves. Collection fails on an unmarked test.
+- Every test carries a registered suite marker from `pyproject.toml`
+  (`unit`, `engine_postgres`, `warehouse_trino_iceberg`, `harness`, ...). Collection fails on an
+  unmarked test.
 - `make services-up` starts the local services in `docker-compose.yml` (PostgreSQL with password
   and with client-certificate login, MinIO, an Iceberg REST catalog, Trino and Mailpit), and
   `make services-down` removes them. A test that needs a service skips when it is down;

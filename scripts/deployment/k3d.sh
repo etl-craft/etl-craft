@@ -143,14 +143,14 @@ apply_agent() {
         "volumes":[{"name":"ca","configMap":{"name":"smoke-ca"}}]
       }}}}' | apply_manifest
 }
-sed "s|etl-craft-project:1.0.0rc1|$image|g" "$root/docs/deploying/kubernetes/roles.yml" |
+sed "s|etl-craft-project:0.9.0a1|$image|g" "$root/docs/deploying/kubernetes/roles.yml" |
     apply_manifest
-sed "s|etl-craft-project:1.0.0rc1|$image|g" "$root/docs/deploying/kubernetes/agent.yml" |
+sed "s|etl-craft-project:0.9.0a1|$image|g" "$root/docs/deploying/kubernetes/agent.yml" |
     apply_agent
 # Kubernetes must refuse to start an agent whose Secret lacks the token key.
 kubectl create secret generic smoke-missing-token --from-literal=unrelated=unused \
     --dry-run=client -o yaml | apply_manifest
-sed -e "s|etl-craft-project:1.0.0rc1|$image|g" \
+sed -e "s|etl-craft-project:0.9.0a1|$image|g" \
     -e 's/^  name: agent$/  name: agent-missing-token/' \
     -e 's/app: agent$/app: agent-missing-token/' \
     -e 's/etl-craft-agent-token/smoke-missing-token/' \
@@ -190,7 +190,7 @@ ctx = OperationContext(engine, config, Actor("smoke-host", ActorKind.SERVICE), r
 invoke(ctx, ActionName.AGENT_CONTROL, AgentControl(agent_id=int(sys.argv[1]), command=AgentCommand.DRAIN))
 engine.dispose()
 PY
-sed -e "s|etl-craft-project:1.0.0rc1|$image|g" \
+sed -e "s|etl-craft-project:0.9.0a1|$image|g" \
     -e 's/^  name: agent$/  name: agent-two/' \
     -e 's/app: agent$/app: agent-two/' \
     -e 's/etl-craft-agent-token/etl-craft-agent-two-token/' \

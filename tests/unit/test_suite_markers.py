@@ -20,6 +20,15 @@ def test_every_suite_marker_is_registered_with_pytest():
     assert registered_markers() == set(suite_markers())
 
 
+def test_required_suites_keeps_only_the_two_cloud_suites():
+    with (REPO_ROOT / "release" / "required-suites.toml").open("rb") as handle:
+        suites = tomllib.load(handle)["suites"]
+    assert set(suites) == {"cloud-databricks", "cloud-snowflake"}
+    for spec in suites.values():
+        assert spec["marker"] in registered_markers()
+        assert "platform_only" not in spec
+
+
 def test_collection_stops_on_a_test_without_a_suite_marker(pytester):
     pytester.makepyfile(
         test_mix="""

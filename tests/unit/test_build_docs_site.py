@@ -11,31 +11,98 @@ pytestmark = pytest.mark.unit
 build_docs_site = load("build_docs_site")
 
 
-def test_each_release_line_uses_its_newest_patch_tag():
-    tags = ["v0.1.0", "v0.1.2", "v0.1.1", "v0.2.0"]
-    assert build_docs_site.release_lines(tags) == [("0.1", "v0.1.2"), ("0.2", "v0.2.0")]
+def test_each_published_tag_gets_its_own_version_in_pep440_order():
+    tags = ["v0.10.0", "v0.9.0", "v0.9.0a2", "v0.9.0a1", "v0.9.0rc1", "v0.9.1", "v1.0.0"]
+    assert build_docs_site.release_versions(tags) == [
+        ("0.9.0a1", "v0.9.0a1"),
+        ("0.9.0a2", "v0.9.0a2"),
+        ("0.9.0rc1", "v0.9.0rc1"),
+        ("0.9.0", "v0.9.0"),
+        ("0.9.1", "v0.9.1"),
+        ("0.10.0", "v0.10.0"),
+        ("1.0.0", "v1.0.0"),
+    ]
 
 
-def test_release_lines_are_ordered_by_number_not_text():
-    tags = ["v0.10.0", "v0.9.3", "v1.0.0"]
-    versions = [version for version, _ in build_docs_site.release_lines(tags)]
-    assert versions == ["0.9", "0.10", "1.0"]
+def test_only_published_release_tags_count():
+    tags = [
+        "archive/iteration-2",
+        "v0.9",
+        "0.9.0",
+        "v0.9.0-beta",
+        "release",
+        "v0.9.0a1",
+        "v0.9.0a2",
+    ]
+    assert build_docs_site.release_versions(tags, published={"0.9.0a1"}) == [
+        ("0.9.0a1", "v0.9.0a1")
+    ]
+    assert build_docs_site.release_versions(tags, published=set()) == []
 
 
-def test_only_release_tags_count():
-    tags = ["archive/iteration-2", "v0.1.0rc1", "v0.1", "0.1.0", "v0.1.0-beta", "release"]
-    assert build_docs_site.release_lines(tags) == []
-
-
-def test_deploy_arguments_add_the_latest_alias_only_when_asked():
+def test_deploy_arguments_label_prereleases_and_add_latest_only_when_asked():
     common = ["deploy", "--branch", "docs-site-build", "--alias-type", "copy"]
     assert build_docs_site.deploy_args("dev", latest=False) == [*common, "dev"]
-    assert build_docs_site.deploy_args("0.1", latest=True) == [
+    assert build_docs_site.deploy_args("0.9.0a1", latest=True) == [
         *common,
+        "--title",
+        "0.9.0a1 (alpha)",
         "--update-aliases",
-        "0.1",
+        "0.9.0a1",
         "latest",
     ]
+    assert build_docs_site.deploy_args("0.9.0rc1", latest=False) == [
+        *common,
+        "--title",
+        "0.9.0rc1 (rc)",
+        "0.9.0rc1",
+    ]
+    assert build_docs_site.deploy_args("0.9.0", latest=True) == [
+        *common,
+        "--update-aliases",
+        "0.9.0",
+        "latest",
+    ]
+
+
+def test_fetch_published_versions_handles_404_and_filters_empty_releases(monkeypatch):
+    import io
+    import json
+    from urllib.error import HTTPError
+
+    class _Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def read(self):
+            return json.dumps(self.payload).encode("utf-8")
+
+    payload = {
+        "releases": {
+            "0.9.0a1": [{"filename": "etl_craft-0.9.0a1-py3-none-any.whl"}],
+            "0.9.0a2": [],
+        }
+    }
+    monkeypatch.setattr(
+        build_docs_site,
+        "urlopen",
+        lambda req, timeout=30.0: _Response(payload),
+    )
+    assert build_docs_site.fetch_published_versions("https://pypi.org/pypi/etl-craft/json") == {
+        "0.9.0a1"
+    }
+
+    def raise_404(req, timeout=30.0):
+        raise HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(build_docs_site, "urlopen", raise_404)
+    assert build_docs_site.fetch_published_versions("https://pypi.org/pypi/etl-craft/json") == set()
 
 
 def _repo(path):
@@ -79,7 +146,7 @@ def test_missing_mike_is_a_usage_error(tmp_path, capsys, monkeypatch):
 
 
 def test_a_failed_build_step_is_reported_with_its_output(tmp_path, capsys, monkeypatch):
-    def fail(repo, out, mike):
+    def fail(repo, out, mike, **kwargs):
         raise subprocess.CalledProcessError(1, ["mike", "deploy"], stderr="Config value error")
 
     monkeypatch.setattr(build_docs_site, "build", fail)
@@ -144,9 +211,9 @@ def test_release_uses_shared_api_renderer_but_its_own_source(tmp_path, monkeypat
 
     monkeypatch.setattr(build_docs_site, "_run", run)
     monkeypatch.setattr(build_docs_site.subprocess, "run", lambda *args, **kwargs: None)
-    build_docs_site._build_release(repo, "0.1", "v0.1.0", latest=True, env={})
+    build_docs_site._build_release(repo, "0.9.0a1", "v0.9.0a1", latest=True, env={})
     assert len(calls) == 2
-    assert calls[0][-1] == "v0.1.0"
+    assert calls[0][-1] == "v0.9.0a1"
 
 
 def test_every_rendered_version_and_latest_alias_get_content_checks(tmp_path, monkeypatch):
@@ -155,15 +222,19 @@ def test_every_rendered_version_and_latest_alias_get_content_checks(tmp_path, mo
 
     def run(command, cwd, env=None):
         calls.append(command)
-        return "v0.1.0 v0.2.0" if command == ["git", "tag", "--list"] else ""
+        return "v0.9.0a1 v0.9.0a2" if command == ["git", "tag", "--list"] else ""
 
     monkeypatch.setattr(build_docs_site, "_run", run)
     monkeypatch.setattr(build_docs_site, "_build_release", lambda *args, **kwargs: None)
     monkeypatch.setattr(build_docs_site, "_export", lambda *args: None)
     monkeypatch.setattr(build_docs_site.subprocess, "run", lambda *args, **kwargs: None)
-    assert build_docs_site.build(tmp_path, tmp_path / "out", "mike") == ["0.2", "0.1", "dev"]
+    assert build_docs_site.build(tmp_path, tmp_path / "out", "mike") == [
+        "0.9.0a2",
+        "0.9.0a1",
+        "dev",
+    ]
     checked = [Path(command[-1]).name for command in calls if "check_docs_content.py" in command[1]]
-    assert checked == ["0.1", "0.2", "dev", "latest"]
+    assert checked == ["0.9.0a1", "0.9.0a2", "dev", "latest"]
 
 
 @pytest.mark.parametrize("fail", [False, True])

@@ -1,104 +1,15 @@
-# The test suites a release requires, and the pytest marker that selects each one.
+# The test suites that CI cannot run and that rc/final releases require.
 #
-#   python scripts/run_suite.py SUITE     runs a suite and records its evidence in
-#                                         release/evidence/<version>/SUITE.json
-#   python scripts/release_gate.py        checks the evidence of every suite below
+# Pull-request CI covers every other suite on every commit that reaches main.
+# Alphas need no cloud evidence; rc and final versions require passing evidence
+# for both suites below:
+#
+#   python scripts/run_suite.py SUITE --wheel PATH  records release/evidence/<version>/SUITE.json
+#   python scripts/release_gate.py                  checks the evidence of every suite below
 #
 # wheel = true    the suite tests the built wheel; run it with --wheel, and its evidence
 #                 records the wheel's sha256
-# platform_only is a table of sys.platform keys (linux, darwin, win32) to complete
-# test node ids. Listed nodes run only on those platforms; unlisted nodes always run.
-# For example: [suites.unit.platform_only] with linux = ["tests/unit/test_platform.py::test_linux"].
 # where = "local" the suite needs credentials and runs in a local session, not in CI
-
-[suites.unit]
-marker = "unit"
-description = "Pure Python tests that need no services."
-
-[suites.engine-sqlite]
-marker = "engine_sqlite"
-description = "The Engine DB on SQLite."
-
-[suites.engine-sqlite.platform_only]
-linux = [
-    "tests/integration/execution/test_cli_lifecycle.py::test_signal_stops_the_real_cli_child_and_grandchild[sqlite-15]",
-    "tests/integration/execution/test_cli_lifecycle.py::test_signal_stops_the_real_cli_child_and_grandchild[sqlite-1]",
-    "tests/integration/execution/test_leases.py::test_parent_sigkill_reconciles_and_retries_real_child[sqlite]",
-    "tests/integration/execution/test_leases.py::test_child_sigkill_is_failed_by_live_parent[sqlite]",
-    "tests/integration/controller/test_server.py::test_killed_server_reconciles_before_retrying_exact_task_run[sqlite]",
-]
-
-[suites.engine-postgres]
-marker = "engine_postgres"
-description = "The Engine DB on PostgreSQL."
-
-[suites.engine-postgres.platform_only]
-linux = [
-    "tests/integration/execution/test_cli_lifecycle.py::test_signal_stops_the_real_cli_child_and_grandchild[postgresql-15]",
-    "tests/integration/execution/test_cli_lifecycle.py::test_signal_stops_the_real_cli_child_and_grandchild[postgresql-1]",
-    "tests/integration/execution/test_leases.py::test_parent_sigkill_reconciles_and_retries_real_child[postgresql]",
-    "tests/integration/execution/test_leases.py::test_child_sigkill_is_failed_by_live_parent[postgresql]",
-    "tests/integration/controller/test_server.py::test_killed_server_reconciles_before_retrying_exact_task_run[postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_a_dead_worker_is_lost_before_another_worker_retries[local-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_a_dead_worker_is_lost_before_another_worker_retries[queue-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_a_late_success_from_a_lost_worker_is_fenced[local-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_a_late_success_from_a_lost_worker_is_fenced[queue-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_controller_restart_preserves_the_run_and_does_not_duplicate_live_work[local-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_controller_restart_preserves_the_run_and_does_not_duplicate_live_work[queue-postgresql]",
-]
-
-[suites.cluster]
-marker = "cluster"
-description = "Shared local/queue pool contracts on PostgreSQL."
-
-[suites.cluster.platform_only]
-linux = [
-    "tests/integration/execution/test_pool_contract.py::test_a_dead_worker_is_lost_before_another_worker_retries[local-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_a_dead_worker_is_lost_before_another_worker_retries[queue-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_a_late_success_from_a_lost_worker_is_fenced[local-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_a_late_success_from_a_lost_worker_is_fenced[queue-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_controller_restart_preserves_the_run_and_does_not_duplicate_live_work[local-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_controller_restart_preserves_the_run_and_does_not_duplicate_live_work[queue-postgresql]",
-]
-
-[suites.warehouse-postgres]
-marker = "warehouse_postgres"
-description = "Every SQL action on a PostgreSQL warehouse."
-
-[suites.warehouse-duckdb]
-marker = "warehouse_duckdb"
-description = "Every SQL action on a DuckDB warehouse."
-
-[suites.warehouse-duckdb-iceberg]
-marker = "warehouse_duckdb_iceberg"
-description = "Every SQL action on DuckDB over the local Iceberg REST catalog."
-
-[suites.warehouse-trino-iceberg]
-marker = "warehouse_trino_iceberg"
-description = "Every SQL action on Trino over the local Iceberg REST catalog."
-
-[suites.connections]
-marker = "connections"
-description = "Every resource with every locally verifiable authentication mode."
-
-[suites.e2e-pip]
-marker = "e2e_pip"
-description = "The demo project, run from the wheel installed with pip."
-wheel = true
-
-[suites.e2e-uv]
-marker = "e2e_uv"
-description = "The demo project, run from the wheel installed with uv pip."
-wheel = true
-
-[suites.package]
-marker = "package"
-description = "The wheel and sdist build and install with pip and uv."
-wheel = true
-
-[suites.docs]
-marker = "docs"
-description = "The documentation site builds with --strict."
 
 [suites.cloud-databricks]
 marker = "cloud_databricks"
@@ -111,27 +22,3 @@ marker = "cloud_snowflake"
 description = "Vendor SQL, connections and fencing on Snowflake, native and Iceberg."
 wheel = true
 where = "local"
-
-[suites.chaos]
-marker = "chaos"
-description = "Concurrent execution, process loss and recovery on SQLite and PostgreSQL."
-
-[suites.chaos.platform_only]
-linux = [
-    "tests/integration/execution/test_leases.py::test_parent_sigkill_reconciles_and_retries_real_child[sqlite]",
-    "tests/integration/execution/test_leases.py::test_parent_sigkill_reconciles_and_retries_real_child[postgresql]",
-    "tests/integration/execution/test_leases.py::test_child_sigkill_is_failed_by_live_parent[sqlite]",
-    "tests/integration/controller/test_server.py::test_killed_server_reconciles_before_retrying_exact_task_run[sqlite]",
-    "tests/integration/execution/test_leases.py::test_child_sigkill_is_failed_by_live_parent[postgresql]",
-    "tests/integration/controller/test_server.py::test_killed_server_reconciles_before_retrying_exact_task_run[postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_a_dead_worker_is_lost_before_another_worker_retries[local-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_a_dead_worker_is_lost_before_another_worker_retries[queue-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_a_late_success_from_a_lost_worker_is_fenced[local-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_a_late_success_from_a_lost_worker_is_fenced[queue-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_controller_restart_preserves_the_run_and_does_not_duplicate_live_work[local-postgresql]",
-    "tests/integration/execution/test_pool_contract.py::test_controller_restart_preserves_the_run_and_does_not_duplicate_live_work[queue-postgresql]",
-]
-
-[suites.browser]
-marker = "browser"
-description = "HTTPS browser sessions and accessible themes in Chromium and Firefox."
