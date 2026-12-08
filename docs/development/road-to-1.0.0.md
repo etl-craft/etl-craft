@@ -11731,19 +11731,38 @@ installs the package the way a user will.
   - Versions `0.9.0a1`, `0.9.0a2`, ... from `main`, about one per weekend after that weekend's
     fixes merge. `0.9.0` stays the first stable release.
   - `release.yml` publishes every version (owner, 2026-12-07: one workflow, one trusted
-    publisher). It reads the tag: an alpha tag (`v0.9.0aN`, matching `pyproject.toml`) runs:
-    1. The tagged commit must have passed CI on `main`.
-    2. It builds one wheel and one sdist, and builds both images (`<version>` and
-       `<version>-ui`) from that same wheel.
-    3. It runs the existing Compose and Kubernetes smoke test (`scripts/deployment/smoke.sh
-       --k3d`) against those images.
-    4. It publishes the wheel and sdist to PyPI by trusted publishing (no stored token), and
-       pushes the tested images to GHCR under the exact version tag only; no `latest` tag.
-    5. It creates a GitHub pre-release with the CHANGELOG section.
-  - An `rc` or final tag runs the release gate and the evidence jobs first, then the same build,
-    smoke test and publish steps, so all versions publish the same way.
-  - Alphas need a green CI, not release evidence. The rule that a published release is exactly
-    the code its gate tested applies from `0.9.0`.
+    publisher). A release starts by pushing a branch named `release/<version>` (owner,
+    2026-12-08), for example `release/0.9.0a1`, cut from a `main` commit, as `release/0.3.0`
+    was. The `v*` tag trigger goes. The run:
+    1. refuses a branch whose version differs from `pyproject.toml`;
+    2. refuses a commit that is not on `main`. CI already passed on the pull request that put
+       it there; the release run does not run CI again (owner, 2026-12-08);
+    3. for an `rc` or final version, runs `make release-gate`, which now checks only the cloud
+       suites' recorded evidence (see below);
+    4. builds one wheel and one sdist, and builds both images (`<version>` and
+       `<version>-ui`) from that same wheel;
+    5. runs the existing Compose and Kubernetes smoke test (`scripts/deployment/smoke.sh
+       --k3d`) against those images;
+    6. waits in the `pypi` GitHub environment for the owner's approval. The environment
+       (set up 2026-12-08) has the owner as required reviewer and admits only `release/*`
+       branches;
+    7. publishes the wheel and sdist to PyPI by trusted publishing (no stored token), and
+       pushes the tested images to GHCR under the exact version tag only; no `latest` tag;
+    8. tags the commit `v<version>`, creates a GitHub release (a pre-release for an alpha or
+       `rc`) with the CHANGELOG section, and deploys the docs site.
+  - Release testing is CI plus what CI cannot run (owner, 2026-12-08: the release workflow
+    used to run for hours, repeating what CI already tests):
+    - the `catalog-scale`, `chaos` (20 consecutive runs per Engine DB) and `python-platform`
+      jobs are deleted. CI already runs every chaos test once, and runs unit and SQLite tests
+      on every supported Python and on macOS; the S7.I endurance run covers long-running
+      behaviour. The 5,000-pipeline catalog budget becomes `make catalog-scale`, run by hand
+      before `0.9.0` and when catalog loading changes;
+    - `release/required-suites.toml` keeps only `cloud-databricks` and `cloud-snowflake`,
+      which CI never runs. Every other suite is covered by pull-request CI, and
+      its evidence files and `platform_only` lists go. `release/README.md` describes the
+      shorter gate;
+    - a release run finishes in about 30 minutes, the approval wait excluded.
+  - Alphas need no cloud evidence; `rc` and final versions do.
   - Alphas promise no upgrade path. Each alpha may change the Engine DB baseline: recreate the
     Engine DB. Upgrades are supported from `0.9.0` on.
   - Owner steps outside the repository: register `etl-craft/etl-craft`, workflow `release.yml`,
@@ -11769,17 +11788,23 @@ installs the package the way a user will.
   - The Compose and Kubernetes pages (`docs/deploying/compose/`, `docs/deploying/kubernetes/`)
     pin an alpha image by its exact version.
   - The CHANGELOG gets a section per alpha.
-  - AGENTS.md's release rule names the alpha exception.
+  - AGENTS.md and `.agents/skills/pre-pr-checks` describe the shorter gate: "The release gate
+    retains every Python × OS combination" goes, and release evidence means the cloud suites.
 - *Tests.*
   - `build_docs_site.py` builds one site version per published tag, alphas included, and marks
     the newest `latest`; a tag without a PyPI release is not built.
-  - The workflow refuses a tag that does not match the package version, and one whose commit
-    has no passing CI on `main`.
+  - The workflow refuses a `release/<version>` branch that does not match the package version,
+    and one whose commit is not on `main`; a push to any other branch starts no release.
+  - `make release-gate` passes with only the two cloud suites' evidence and refuses an `rc`
+    or final version without it.
+  - `release.yml` holds no catalog-scale, chaos or Python/OS matrix job.
   - Smoke test: the published wheel installs into a fresh virtual environment, and the
     published images pass `smoke.sh` pulled from GHCR, not from the local build.
   - `uvx --from actionlint-py actionlint` passes.
 - *Done when.*
-  - [ ] `0.9.0a1` is on PyPI and both of its images are on GHCR, built from the same wheel.
+  - [ ] `0.9.0a1` is on PyPI and both of its images are on GHCR, built from the same wheel,
+        published from the `release/0.9.0a1` branch after the owner's approval.
+  - [ ] A release run of `release.yml` finishes in under an hour, approval wait excluded.
   - [ ] Support Insights installs that version, and its demo repin uses a version instead of a
         commit.
   - [ ] The docs, CHANGELOG and AGENTS.md describe alphas and their lack of an upgrade path.
