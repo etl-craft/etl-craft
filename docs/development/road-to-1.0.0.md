@@ -11735,9 +11735,8 @@ installs the package the way a user will.
     2026-12-08), for example `release/0.9.0a1`, cut from a `main` commit, as `release/0.3.0`
     was. The `v*` tag trigger goes. The run:
     1. refuses a branch whose version differs from `pyproject.toml`;
-    2. runs the complete PR CI on that exact commit: `ci.yml` gains `workflow_call` and
-       `release.yml` calls it. CI runs only on pull requests today, so the squash-merged
-       commit on `main` has never had a CI run of its own;
+    2. refuses a commit that is not on `main`. CI already passed on the pull request that put
+       it there; the release run does not run CI again (owner, 2026-12-08);
     3. for an `rc` or final version, runs `make release-gate`, which now checks only the cloud
        suites' recorded evidence (see below);
     4. builds one wheel and one sdist, and builds both images (`<version>` and
@@ -11759,12 +11758,11 @@ installs the package the way a user will.
       behaviour. The 5,000-pipeline catalog budget becomes `make catalog-scale`, run by hand
       before `0.9.0` and when catalog loading changes;
     - `release/required-suites.toml` keeps only `cloud-databricks` and `cloud-snowflake`,
-      which CI never runs. Every other suite is covered by step 2 on the release commit, and
+      which CI never runs. Every other suite is covered by pull-request CI, and
       its evidence files and `platform_only` lists go. `release/README.md` describes the
       shorter gate;
     - a release run finishes in about 30 minutes, the approval wait excluded.
-  - Alphas need step 2, not cloud evidence. The rule that a published release is exactly the
-    code its gate tested applies to every version: the gate is CI on that commit.
+  - Alphas need no cloud evidence; `rc` and final versions do.
   - Alphas promise no upgrade path. Each alpha may change the Engine DB baseline: recreate the
     Engine DB. Upgrades are supported from `0.9.0` on.
   - Owner steps outside the repository: register `etl-craft/etl-craft`, workflow `release.yml`,
@@ -11796,8 +11794,7 @@ installs the package the way a user will.
   - `build_docs_site.py` builds one site version per published tag, alphas included, and marks
     the newest `latest`; a tag without a PyPI release is not built.
   - The workflow refuses a `release/<version>` branch that does not match the package version,
-    and stops before publishing when the called CI fails; a push to any other branch starts
-    no release.
+    and one whose commit is not on `main`; a push to any other branch starts no release.
   - `make release-gate` passes with only the two cloud suites' evidence and refuses an `rc`
     or final version without it.
   - `release.yml` holds no catalog-scale, chaos or Python/OS matrix job.
@@ -11807,8 +11804,7 @@ installs the package the way a user will.
 - *Done when.*
   - [ ] `0.9.0a1` is on PyPI and both of its images are on GHCR, built from the same wheel,
         published from the `release/0.9.0a1` branch after the owner's approval.
-  - [ ] A release run of `release.yml` finishes in under an hour, approval wait excluded,
-        and runs CI on the released commit.
+  - [ ] A release run of `release.yml` finishes in under an hour, approval wait excluded.
   - [ ] Support Insights installs that version, and its demo repin uses a version instead of a
         commit.
   - [ ] The docs, CHANGELOG and AGENTS.md describe alphas and their lack of an upgrade path.
