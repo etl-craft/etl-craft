@@ -11731,17 +11731,28 @@ installs the package the way a user will.
   - Versions `0.9.0a1`, `0.9.0a2`, ... from `main`, about one per weekend after that weekend's
     fixes merge. `0.9.0` stays the first stable release.
   - `release.yml` publishes every version (owner, 2026-12-07: one workflow, one trusted
-    publisher). It reads the tag: an alpha tag (`v0.9.0aN`, matching `pyproject.toml`) runs:
-    1. The tagged commit must have passed CI on `main`.
-    2. It builds one wheel and one sdist, and builds both images (`<version>` and
-       `<version>-ui`) from that same wheel.
-    3. It runs the existing Compose and Kubernetes smoke test (`scripts/deployment/smoke.sh
-       --k3d`) against those images.
-    4. It publishes the wheel and sdist to PyPI by trusted publishing (no stored token), and
-       pushes the tested images to GHCR under the exact version tag only; no `latest` tag.
-    5. It creates a GitHub pre-release with the CHANGELOG section.
-  - An `rc` or final tag runs the release gate and the evidence jobs first, then the same build,
-    smoke test and publish steps, so all versions publish the same way.
+    publisher). A release starts by pushing a branch named `release/<version>` (owner,
+    2026-12-08), for example `release/0.9.0a1`, cut from a `main` commit, as `release/0.3.0`
+    was. The `v*` tag trigger goes. The run:
+    1. refuses a branch whose version differs from `pyproject.toml`, or whose commit has not
+       passed CI on `main`; for an `rc` or final version it also runs `make release-gate`,
+       which checks the recorded evidence without re-running the suites;
+    2. builds one wheel and one sdist, and builds both images (`<version>` and
+       `<version>-ui`) from that same wheel;
+    3. runs the existing Compose and Kubernetes smoke test (`scripts/deployment/smoke.sh
+       --k3d`) against those images;
+    4. waits in the `pypi` GitHub environment for the owner's approval. The environment
+       (set up 2026-12-08) has the owner as required reviewer and admits only `release/*`
+       branches;
+    5. publishes the wheel and sdist to PyPI by trusted publishing (no stored token), and
+       pushes the tested images to GHCR under the exact version tag only; no `latest` tag;
+    6. tags the commit `v<version>` and creates a GitHub release, a pre-release for an alpha
+       or `rc`, with the CHANGELOG section.
+  - The release run takes minutes, not hours (owner, 2026-12-08: it used to run for hours).
+    The catalog-scale, chaos (20 consecutive runs per Engine DB) and full Python/OS jobs leave
+    `release.yml` for a manual `evidence.yml` (`workflow_dispatch`), run before an `rc`; its
+    results become release evidence through the existing `make suite` records. Nothing in
+    `release.yml` re-runs a suite that CI or the evidence already covers.
   - Alphas need a green CI, not release evidence. The rule that a published release is exactly
     the code its gate tested applies from `0.9.0`.
   - Alphas promise no upgrade path. Each alpha may change the Engine DB baseline: recreate the
@@ -11773,13 +11784,18 @@ installs the package the way a user will.
 - *Tests.*
   - `build_docs_site.py` builds one site version per published tag, alphas included, and marks
     the newest `latest`; a tag without a PyPI release is not built.
-  - The workflow refuses a tag that does not match the package version, and one whose commit
-    has no passing CI on `main`.
+  - The workflow refuses a `release/<version>` branch that does not match the package version,
+    and one whose commit has no passing CI on `main`; a push to any other branch starts no
+    release.
+  - `release.yml` holds no catalog-scale, chaos or Python/OS matrix job; `evidence.yml` holds
+    them.
   - Smoke test: the published wheel installs into a fresh virtual environment, and the
     published images pass `smoke.sh` pulled from GHCR, not from the local build.
   - `uvx --from actionlint-py actionlint` passes.
 - *Done when.*
-  - [ ] `0.9.0a1` is on PyPI and both of its images are on GHCR, built from the same wheel.
+  - [ ] `0.9.0a1` is on PyPI and both of its images are on GHCR, built from the same wheel,
+        published from the `release/0.9.0a1` branch after the owner's approval.
+  - [ ] A release run of `release.yml` finishes in under an hour, approval wait excluded.
   - [ ] Support Insights installs that version, and its demo repin uses a version instead of a
         commit.
   - [ ] The docs, CHANGELOG and AGENTS.md describe alphas and their lack of an upgrade path.
