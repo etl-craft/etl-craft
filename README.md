@@ -1,19 +1,26 @@
 # etl-craft
 
+> [!IMPORTANT]
+> **Alpha release.** etl-craft is published as `0.9.0aN` alphas while `0.9.0` is prepared.
+> Alphas have no upgrade path: each alpha may change the Engine DB baseline, so recreate the
+> Engine DB between alphas. Upgrades are supported from `0.9.0` onward. While no stable release
+> exists on PyPI, `pip install etl-craft` installs the latest alpha.
+
 etl-craft is a metadata-driven ETL/ELT engine for moving data. Pipelines, their tasks and the
 dependencies between them are rows in the Engine DB. etl-craft reads those rows and runs the work
 against one warehouse. The controller schedules and supervises its pipelines.
 
 ## Install
 
-Use Python 3.11 or newer. For a local DuckDB warehouse, install the release with:
+Use Python 3.11 or newer. For a local DuckDB warehouse, install the alpha with:
 
 ```bash
 pip install 'etl-craft[duckdb]'
 ```
 
 Use `pip install etl-craft` for PostgreSQL, or select the `trino`, `databricks` or `snowflake`
-extra for your warehouse.
+extra for your warehouse. While no stable release exists on PyPI, `pip install` selects the
+latest `0.9.0aN` alpha.
 
 ## Start here
 

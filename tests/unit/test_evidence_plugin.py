@@ -142,7 +142,7 @@ def test_the_commit_and_uncommitted_changes_are_recorded(pytester):
 
 def test_the_tested_wheel_is_identified_by_its_hash(pytester):
     pytester.makepyfile(test_one="def test_one():\n    pass\n")
-    wheel = pytester.path / "etl_craft-0.1.0-py3-none-any.whl"
+    wheel = pytester.path / "etl_craft-0.9.0a1-py3-none-any.whl"
     wheel.write_bytes(b"wheel bytes")
     _, path = run_with_evidence(pytester, f"--evidence-wheel={wheel}")
     evidence = json.loads(path.read_text(encoding="utf-8"))

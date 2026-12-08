@@ -208,7 +208,7 @@ diff -r /tmp/config-412 config/
 ```
 
 A moment before the history begins, a run id that does not exist, and a time that is not ISO 8601
-are refused. So is a row created before the Engine DB recorded changes, before 0.2.0, and changed
+are refused. So is a row created before the Engine DB recorded changes and changed
 since: its values before that change were never recorded.
 
 ## Deploying

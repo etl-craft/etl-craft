@@ -14,23 +14,23 @@ suites = load("suites")
 
 def test_an_unknown_suite_is_a_usage_error(capsys):
     assert run_suite.main(["nightly"]) == 2
-    assert "unknown suite 'nightly'; known: unit" in capsys.readouterr().err
+    assert "unknown suite 'nightly'; known: cloud-databricks" in capsys.readouterr().err
 
 
 def test_a_wheel_suite_needs_an_existing_wheel(capsys, tmp_path):
-    assert run_suite.main(["package"]) == 2
+    assert run_suite.main(["cloud-snowflake"]) == 2
     assert "pass --wheel PATH" in capsys.readouterr().err
-    assert run_suite.main(["package", "--wheel", str(tmp_path / "missing.whl")]) == 2
+    assert run_suite.main(["cloud-snowflake", "--wheel", str(tmp_path / "missing.whl")]) == 2
     assert "wheel not found" in capsys.readouterr().err
 
 
 def test_the_pytest_command_selects_the_suite_and_writes_evidence(tmp_path):
-    suite = suites.load_suites()["package"]
+    suite = suites.load_suites()["cloud-snowflake"]
     wheel = tmp_path / "etl_craft.whl"
     command = run_suite.pytest_command(suite, tmp_path / "e.json", wheel, ["-x"])
-    assert command[:5] == [sys.executable, "-m", "pytest", "-m", "package"]
+    assert command[:5] == [sys.executable, "-m", "pytest", "-m", "cloud_snowflake"]
     assert f"--evidence={tmp_path / 'e.json'}" in command
-    assert "--evidence-suite=package" in command
+    assert "--evidence-suite=cloud-snowflake" in command
     assert f"--evidence-wheel={wheel}" in command
     assert command[-1] == "-x"
 
@@ -40,7 +40,7 @@ def test_running_a_suite_records_its_complete_evidence(tmp_path, capsys, monkeyp
     (root / "release").mkdir(parents=True)
     (root / "release" / "required-suites.toml").write_text('[suites.unit]\nmarker="unit"\n')
     (root / "pyproject.toml").write_text(
-        '[project]\nversion="0.1.0"\n[tool.pytest.ini_options]\nmarkers=["unit"]\n'
+        '[project]\nversion="0.9.0a1"\n[tool.pytest.ini_options]\nmarkers=["unit"]\n'
         'addopts="-k no_test_should_match"\n'
     )
     tests_path = Path(__file__).resolve().parents[1]
@@ -80,19 +80,23 @@ def test_running_a_suite_records_its_complete_evidence(tmp_path, capsys, monkeyp
     ],
 )
 def test_evidence_runs_refuse_extra_selection(extra, tmp_path, capsys):
-    assert run_suite.main(["unit", "--evidence-dir", str(tmp_path), "--", *extra]) == 2
+    assert run_suite.main(["cloud-snowflake", "--evidence-dir", str(tmp_path), "--", *extra]) == 2
     assert "not allowed for release evidence" in capsys.readouterr().err
-    assert not (tmp_path / "unit.json").exists()
+    assert not (tmp_path / "cloud-snowflake.json").exists()
 
 
 def test_environment_selection_is_refused(monkeypatch, capsys):
     monkeypatch.setenv("PYTEST_ADDOPTS", "-k test_one")
-    assert run_suite.main(["unit"]) == 2
+    assert run_suite.main(["cloud-snowflake"]) == 2
     assert "unset PYTEST_ADDOPTS" in capsys.readouterr().err
 
 
 def test_only_cloud_suites_use_parallel_workers(tmp_path):
-    for name, suite in suites.load_suites().items():
+    all_suites = {
+        **suites.load_suites(),
+        "unit": suites.Suite(name="unit", marker="unit", description="unit"),
+    }
+    for name, suite in all_suites.items():
         command = run_suite.pytest_command(suite, tmp_path / "e.json", None, [])
         assert ("-n" in command) == (name in {"cloud-snowflake", "cloud-databricks"})
         if "-n" in command:

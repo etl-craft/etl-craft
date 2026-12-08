@@ -243,8 +243,9 @@ it. Never copy it, and never import another module's `_private` name.
   `tests/fixtures/races.py` for races, and poll with a bounded wait.
 - Assert on named columns, not row positions. Never assert an exact list of something that grows
   (migrations, commands, tables); assert the property you need.
-- Every test carries its suite's marker from `release/required-suites.toml` (or `harness`);
-  collection fails otherwise. Tests that need a service call `fixtures.services.require(...)`.
+- Every test carries a registered suite marker from `pyproject.toml` (`unit`,
+  `engine_postgres`, `harness`); collection fails otherwise. Tests needing a service call
+  `fixtures.services.require(...)`.
 - A stabilization defect's regression test is listed in `release/regressions.toml`.
 
 ## Scope and pull requests
@@ -297,13 +298,12 @@ make docs                 # strict documentation build
 make services-up          # local PostgreSQL, MinIO, Iceberg REST, Trino, Mailpit (Docker)
 ```
 
-- **Tests:** locally, run the tests for the code the change touches. CI runs the complete
-  suite once on Linux 3.11, plus unit tests and SQLite transitions on every other supported
-  Python/Linux combination and the newest Python on macOS (skipped when GitHub has no macOS
-  runner for it), and the installed-wheel demos
-  on every pull request, in under ten minutes, and is the authority for them. `make test` and `make check` run in parallel;
-  service suites default to four workers.
-  The release gate retains every Python × OS combination.
+- **Tests:** locally, run touched tests. CI runs the complete suite on Linux 3.11, units and
+  SQLite transitions on other supported Python/Linux and newest Python on macOS (skipped if no
+  runner), and the wheel demos on every PR in under ten minutes. `make test` and `make check`
+  run in parallel (four service workers). Release evidence (`release/required-suites.toml`,
+  `make release-gate`) covers only `cloud-databricks` and `cloud-snowflake` for `rc`/final;
+  alphas need none.
 - **Before a PR, run the touched suites** (owner, 2026-10-30): run `tests/unit` and touched
   modules. For API or template changes, run `tests/integration/api` and `tests/browser`.
   Run `test_query_plans.py` for Engine DB SQL, `test_upgrade.py` for migrations or schema

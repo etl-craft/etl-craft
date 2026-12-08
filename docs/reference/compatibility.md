@@ -5,8 +5,9 @@ remain possible before that baseline. Version 1.0.0 follows user feedback; it do
 the guarantees made at 0.9.0.
 
 This page states the release contract, not a claim that unreleased compatibility gates
-already pass. The package currently identifies itself as 0.3.0 in
+already pass. The package currently identifies itself as 0.9.0a1 in
 [`pyproject.toml`](https://github.com/etl-craft/etl-craft/blob/main/pyproject.toml).
+Alphas (`0.9.0aN`) carry no upgrade path: recreate the Engine DB between alphas.
 There are no 0.9.0 or 1.x released schema fixtures yet. The rolling checks below are unit-level until 0.9.0 is cut; the release gate then certifies
 actual mixed-version controller, UI, agent and CLI deployments and previous binaries against
 the upgraded database. No released 0.9.x binary exists to run that acceptance today.
@@ -188,8 +189,8 @@ acceptance. A declared dialect/driver alone does not certify every vendor server
 Before the 0.9.0 public surface freezes, remove aliases, compatibility branches and exports
 that have no retained contract or runtime purpose. Do not invent compatibility layers for
 unreleased APIs. Once a name becomes a 0.9.0 contract, keep it under the rules above.
-The [changelog](https://github.com/etl-craft/etl-craft/blob/main/CHANGELOG.md) separates
-Unreleased work from the tagged 0.1.0, 0.2.0 and 0.3.0 release history.
+The [changelog](https://github.com/etl-craft/etl-craft/blob/main/CHANGELOG.md) starts at
+`0.9.0a1` and records each alpha and subsequent release.
 
 This inventory removes **no public names and no dependencies**. There is no evidence-backed
 unused runtime dependency to delete. A repository search cannot establish whether downstream

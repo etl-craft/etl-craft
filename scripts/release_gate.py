@@ -38,6 +38,88 @@ from suites import REPO_ROOT, Suite, evidence_dir, load_suites, project_version
 SCHEMA = 2
 NOT_PASSING = ("failed", "error", "skipped", "xfailed", "xpassed")
 ALLOWED_AFTER_EVIDENCE = ("release/evidence/", "CHANGELOG.md", "docs/release-notes/")
+RELEASE_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:(?:a|rc)\d+)?$")
+ALPHA_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+a\d+$")
+PRERELEASE_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:a|rc)\d+$")
+RELEASE_BRANCH_PREFIX = "release/"
+REFS_HEADS_PREFIX = "refs/heads/"
+
+
+def is_release_version(version: str) -> bool:
+    """Report whether ``version`` is an allowed X.Y.Z, X.Y.ZaN or X.Y.ZrcN release version."""
+    return RELEASE_VERSION_RE.fullmatch(version) is not None
+
+
+def is_alpha(version: str) -> bool:
+    """Report whether ``version`` is an alpha pre-release (``X.Y.ZaN``)."""
+    return ALPHA_VERSION_RE.fullmatch(version) is not None
+
+
+def is_prerelease(version: str) -> bool:
+    """Report whether ``version`` is a pre-release (``X.Y.ZaN`` or ``X.Y.ZrcN``)."""
+    return PRERELEASE_VERSION_RE.fullmatch(version) is not None
+
+
+def check_release_branch(
+    ref: str, repo: Path, main_ref: str = "origin/main"
+) -> tuple[str | None, list[str]]:
+    """Verify ``ref`` is ``release/<version>`` matching pyproject.toml on a commit from main."""
+    branch = ref.removeprefix(REFS_HEADS_PREFIX)
+    if not branch.startswith(RELEASE_BRANCH_PREFIX):
+        return None, [f"branch {branch!r} must start with {RELEASE_BRANCH_PREFIX!r}"]
+    branch_version = branch.removeprefix(RELEASE_BRANCH_PREFIX)
+    problems: list[str] = []
+    if not is_release_version(branch_version):
+        problems.append(
+            f"release version {branch_version!r} is invalid; expected X.Y.Z, X.Y.ZaN or X.Y.ZrcN"
+        )
+    package_version = project_version(repo)
+    if not is_release_version(package_version):
+        problems.append(
+            f"pyproject.toml version {package_version!r} is invalid; "
+            "expected X.Y.Z, X.Y.ZaN or X.Y.ZrcN"
+        )
+    if branch_version != package_version:
+        problems.append(
+            f"release branch {branch!r} expects version {branch_version!r}, "
+            f"but pyproject.toml declares {package_version!r}"
+        )
+    head = git(repo, "rev-parse", "HEAD")
+    if head.returncode != 0 or not head.stdout.strip():
+        problems.append("cannot resolve HEAD commit")
+    else:
+        sha = head.stdout.strip()
+        ancestor = git(repo, "merge-base", "--is-ancestor", sha, main_ref)
+        if ancestor.returncode != 0:
+            problems.append(
+                f"commit {sha[:12]} is not an ancestor of {main_ref}; "
+                "cut the release branch from a commit already merged to main"
+            )
+    if problems:
+        return None, problems
+    return package_version, []
+
+
+def extract_changelog_section(changelog: Path, version: str) -> str:
+    """Return the markdown body for ``## [<version>]`` from ``changelog``."""
+    lines = changelog.read_text(encoding="utf-8").splitlines()
+    header = f"## [{version}]"
+    start: int | None = None
+    for index, line in enumerate(lines):
+        if line == header or line.startswith(f"{header} "):
+            start = index + 1
+            break
+    if start is None:
+        raise ValueError(f"{changelog}: missing section {header!r}")
+    body: list[str] = []
+    for line in lines[start:]:
+        if line.startswith("## [") or re.fullmatch(r"\[[^\]]+\]:\s+\S+", line):
+            break
+        body.append(line)
+    text = "\n".join(body).strip()
+    if not text:
+        raise ValueError(f"{changelog}: section {header!r} is empty")
+    return text + "\n"
 
 
 @dataclass
@@ -422,12 +504,20 @@ def check_example_inventory(
 
 
 def check(
-    version: str, repo: Path, suites: dict[str, Suite], wheel: Path | None = None
+    version: str,
+    repo: Path,
+    suites: dict[str, Suite],
+    wheel: Path | None = None,
+    *,
+    include_example: bool = False,
 ) -> list[SuiteResult]:
     """Check every suite's evidence for ``version`` and return one result per suite."""
+    if is_alpha(version):
+        return []
     directory = evidence_dir(version, repo)
     results = [check_suite(suite, version, directory, repo) for suite in suites.values()]
-    results.append(check_example(version, repo, wheel))
+    if include_example:
+        results.append(check_example(version, repo, wheel))
     status = git(
         repo,
         "status",
@@ -449,6 +539,8 @@ def check(
 def report(results: list[SuiteResult], version: str) -> str:
     """Render the per-suite verdicts and the overall decision."""
     lines = [f"release gate for {version}"]
+    if is_alpha(version) and not results:
+        lines.append("  alpha release: no cloud evidence required")
     for result in results:
         if result.ok:
             lines.append(f"  OK    {result.suite}")
@@ -465,12 +557,65 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--version", help="the version to release (default: pyproject.toml)")
     parser.add_argument("--wheel", type=Path, help="the wheel being released")
     parser.add_argument("--repo", type=Path, default=REPO_ROOT, help="repository root")
+    parser.add_argument(
+        "--example",
+        action="store_true",
+        help="also require the Support Insights example manifest",
+    )
+    parser.add_argument(
+        "--check-branch",
+        help="verify release/<version> ref, pyproject.toml version, and main ancestry",
+    )
+    parser.add_argument(
+        "--main-ref",
+        default="origin/main",
+        help="git ref that HEAD must be an ancestor of (default: origin/main)",
+    )
+    parser.add_argument(
+        "--github-output",
+        type=Path,
+        help="append version, is_alpha and is_prerelease outputs to this file",
+    )
+    parser.add_argument(
+        "--changelog-section",
+        help="extract the CHANGELOG.md section for VERSION and print or write it",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        help="file to write --changelog-section output to (default: stdout)",
+    )
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 
     repo = args.repo.resolve()
+    if args.check_branch is not None:
+        version, problems = check_release_branch(args.check_branch, repo, args.main_ref)
+        if problems or version is None:
+            for problem in problems:
+                print(f"FAIL: {problem}", file=sys.stderr)
+            return 1
+        if args.github_output is not None:
+            with args.github_output.open("a", encoding="utf-8") as handle:
+                handle.write(f"version={version}\n")
+                handle.write(f"is_alpha={'true' if is_alpha(version) else 'false'}\n")
+                handle.write(f"is_prerelease={'true' if is_prerelease(version) else 'false'}\n")
+        print(f"release branch ok: {version}")
+        return 0
+    if args.changelog_section is not None:
+        try:
+            section = extract_changelog_section(repo / "CHANGELOG.md", args.changelog_section)
+        except (OSError, ValueError) as error:
+            print(error, file=sys.stderr)
+            return 1
+        if args.output is not None:
+            args.output.write_text(section, encoding="utf-8")
+        else:
+            print(section, end="")
+        return 0
+
     version = args.version or project_version(repo)
     suites = load_suites(repo / "release" / "required-suites.toml")
-    results = check(version, repo, suites, args.wheel)
+    results = check(version, repo, suites, args.wheel, include_example=args.example)
     print(report(results, version))
     return 0 if all(result.ok for result in results) else 1
 

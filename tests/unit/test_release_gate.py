@@ -123,8 +123,16 @@ def test_passing_evidence_for_every_suite_is_releasable(repo, capsys):
     write_evidence(repo, "unit")
     write_evidence(repo, "package")
     commit_all(repo, "record evidence")
-    assert problems(repo) == {"unit": [], "package": [], "example-support-insights": []}
-    assert gate.main(["--repo", str(repo), "--wheel", str(repo / "candidate.whl")]) == 0
+    assert problems(repo) == {"unit": [], "package": []}
+    assert {
+        r.suite: r.problems
+        for r in gate.check(
+            VERSION, repo, suites(repo), repo / "candidate.whl", include_example=True
+        )
+    } == {"unit": [], "package": [], "example-support-insights": []}
+    assert (
+        gate.main(["--repo", str(repo), "--example", "--wheel", str(repo / "candidate.whl")]) == 0
+    )
     assert capsys.readouterr().out.splitlines() == [
         "release gate for 1.0.0",
         "  OK    unit",
@@ -448,5 +456,159 @@ def test_bad_example_manifest_blocks_the_whole_gate(repo, capsys):
     manifest["scenarios"][0]["outcome"] = "skipped"
     path.write_text(json.dumps(manifest))
     commit_all(repo, "record incomplete demo")
-    assert gate.main(["--repo", str(repo), "--wheel", str(repo / "candidate.whl")]) == 1
+    assert (
+        gate.main(["--repo", str(repo), "--example", "--wheel", str(repo / "candidate.whl")]) == 1
+    )
     assert "scenarios['fixture-scenario'].outcome" in capsys.readouterr().out
+
+
+def test_alpha_release_passes_gate_without_cloud_evidence(repo, capsys):
+    assert gate.main(["--repo", str(repo), "--version", "0.9.0a1"]) == 0
+    out = capsys.readouterr().out
+    assert "alpha release: no cloud evidence required" in out
+    assert "releasable" in out
+
+
+@pytest.mark.parametrize("version", ["0.9.0rc1", "0.9.0"])
+def test_rc_and_final_require_only_cloud_evidence(repo, capsys, version):
+    (repo / "release/example.toml").unlink()
+    commit_all(repo, "remove example pin")
+    assert gate.main(["--repo", str(repo), "--version", version]) == 1
+    assert "not releasable" in capsys.readouterr().out
+
+    for name in ("unit", "package"):
+        evidence = {
+            "schema": 2,
+            "suite": name,
+            "marker": name,
+            "package_version": version,
+            "commit": git(repo, "rev-parse", "HEAD"),
+            "dirty": False,
+            "wheel_sha256": WHEEL_SHA if name == "package" else None,
+            "exit_status": 0,
+            "counts": {
+                "passed": 3,
+                "failed": 0,
+                "error": 0,
+                "skipped": 0,
+                "xfailed": 0,
+                "xpassed": 0,
+            },
+            "platform_key": "linux",
+            "collected": [f"test_suites.py::test_{name}[{i}]" for i in range(3)],
+            "tests": [
+                {"nodeid": f"test_suites.py::test_{name}[{i}]", "outcome": "passed"}
+                for i in range(3)
+            ],
+        }
+        path = repo / "release/evidence" / version / f"{name}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(evidence), encoding="utf-8")
+    assert gate.main(["--repo", str(repo), "--version", version]) == 0
+    assert "releasable" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("version", "expected_alpha", "expected_pre"),
+    [
+        ("0.9.0a1", "true", "true"),
+        ("0.9.0rc2", "false", "true"),
+        ("0.9.0", "false", "false"),
+    ],
+)
+def test_release_branch_validation_accepts_matching_main_commit(
+    repo, tmp_path, version, expected_alpha, expected_pre
+):
+    (repo / "pyproject.toml").write_text(
+        f'[project]\nname = "demo"\nversion = "{version}"\n', encoding="utf-8"
+    )
+    commit_all(repo, f"bump to {version}")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    out_file = tmp_path / "github_output"
+    status = gate.main(
+        [
+            "--repo",
+            str(repo),
+            "--check-branch",
+            f"refs/heads/release/{version}",
+            "--github-output",
+            str(out_file),
+        ]
+    )
+    assert status == 0
+    assert out_file.read_text(encoding="utf-8").splitlines() == [
+        f"version={version}",
+        f"is_alpha={expected_alpha}",
+        f"is_prerelease={expected_pre}",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("ref", "pkg_version", "on_main", "expected_error"),
+    [
+        ("refs/heads/main", "0.9.0a1", True, "must start with 'release/'"),
+        ("refs/heads/release/0.9.0a2", "0.9.0a1", True, "but pyproject.toml declares '0.9.0a1'"),
+        (
+            "refs/heads/release/0.9.0-beta",
+            "0.9.0-beta",
+            True,
+            "expected X.Y.Z, X.Y.ZaN or X.Y.ZrcN",
+        ),
+        ("refs/heads/release/0.9.0a1", "0.9.0a1", False, "is not an ancestor of origin/main"),
+    ],
+)
+def test_release_branch_validation_refuses_bad_branch_version_or_commit(
+    repo, capsys, ref, pkg_version, on_main, expected_error
+):
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    (repo / "pyproject.toml").write_text(
+        f'[project]\nname = "demo"\nversion = "{pkg_version}"\n', encoding="utf-8"
+    )
+    commit_all(repo, "release commit")
+    if on_main:
+        git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert gate.main(["--repo", str(repo), "--check-branch", ref]) == 1
+    assert expected_error in capsys.readouterr().err
+
+
+def test_extract_changelog_section_reads_exact_version_and_refuses_missing(tmp_path):
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text(
+        "# Changelog\n\n"
+        "## [Unreleased]\n\n"
+        "## [0.9.0a2] - 2026-12-15\n\n- Second alpha.\n\n"
+        "## [0.9.0a1] - 2026-12-08\n\n- First alpha.\n\n"
+        "[0.9.0a1]: https://example.com/v0.9.0a1\n",
+        encoding="utf-8",
+    )
+    assert gate.extract_changelog_section(changelog, "0.9.0a1") == "- First alpha.\n"
+    assert gate.extract_changelog_section(changelog, "0.9.0a2") == "- Second alpha.\n"
+    with pytest.raises(ValueError, match="missing section"):
+        gate.extract_changelog_section(changelog, "0.9.0")
+
+
+def test_release_workflow_has_no_legacy_jobs_and_publishes_via_pypi_environment():
+    import re
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    workflow = yaml.safe_load((root / ".github/workflows/release.yml").read_text(encoding="utf-8"))
+    triggers = workflow[True]
+    assert triggers["push"]["branches"] == ["release/*"]
+    assert "tags" not in triggers["push"]
+
+    jobs = workflow["jobs"]
+    for removed in ("catalog-scale", "chaos", "python-platform"):
+        assert removed not in jobs
+    assert jobs["publish-pypi"]["environment"] == "pypi"
+    assert jobs["publish-pypi"]["permissions"] == {"id-token": "write"}
+    pypi_steps = [s.get("uses", "") for s in jobs["publish-pypi"]["steps"]]
+    assert any(
+        re.fullmatch(r"pypa/gh-action-pypi-publish@[0-9a-f]{40}", uses) for uses in pypi_steps
+    )
+    assert "publish-pypi" in jobs["publish-ghcr"]["needs"]
+    assert jobs["publish-ghcr"]["permissions"]["packages"] == "write"
+    assert jobs["github-release"]["permissions"]["contents"] == "write"
+    assert jobs["deploy-docs"]["environment"]["name"] == "github-pages"
+    assert "github-release" in jobs["deploy-docs"]["needs"]

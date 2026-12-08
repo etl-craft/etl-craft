@@ -15,7 +15,7 @@ AGENT = {
     "agent_id": 7,
     "pool": "etl",
     "host": "agent-host",
-    "version": "0.3.0",
+    "version": "0.9.0a1",
     "status": "ACTIVE",
     "heartbeat_at": "2026-11-29T00:00:00Z",
     "attempts": [41, 42],

@@ -1,7 +1,7 @@
 [project]
 name = "etl-craft"
-version = "0.3.0"
-description = "Metadata-driven ETL orchestration engine"
+version = "0.9.0a1"
+description = "Alpha: metadata-driven ETL/ELT orchestration engine (no upgrade path between alphas)"
 readme = "README.md"
 authors = [{ name = "venkatcg00", email = "venkatcg0@gmail.com" }]
 requires-python = ">=3.11"
@@ -9,7 +9,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 keywords = ["etl", "orchestration", "metadata-driven", "data-engineering"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",

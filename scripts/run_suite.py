@@ -103,7 +103,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if os.environ.get("PYTEST_ADDOPTS", "").strip():
         print("unset PYTEST_ADDOPTS before recording complete release evidence", file=sys.stderr)
         return 2
-    suites = load_suites()
+    suites = load_suites(REPO_ROOT / "release" / "required-suites.toml")
     suite = suites.get(args.suite)
     if suite is None:
         print(f"unknown suite {args.suite!r}; known: {', '.join(suites)}", file=sys.stderr)

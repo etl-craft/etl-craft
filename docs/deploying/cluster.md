@@ -5,24 +5,27 @@ your workload needs. Use the same package version for every role.
 
 | Image | Roles |
 | --- | --- |
-| `ghcr.io/etl-craft/etl-craft:<version>` | `controller --no-ui`, `agent`, `run` |
-| `ghcr.io/etl-craft/etl-craft:<version>-ui` | `ui`, all-in-one `controller`, or any base role |
+| `ghcr.io/etl-craft/etl-craft:0.9.0a1` | `controller --no-ui`, `agent`, `run` |
+| `ghcr.io/etl-craft/etl-craft:0.9.0a1-ui` | `ui`, all-in-one `controller`, or any base role |
+
+Pin an exact image tag (such as `0.9.0a1` during the alpha series; no `latest` tag is published).
+Alphas carry no Engine DB upgrade path: recreate the Engine DB when moving between alphas.
 
 The base image contains the application and PostgreSQL client. The UI image adds the HTTP
 and browser dependencies. Both run as UID/GID 10001 with `etl-craft` as the entrypoint.
-The release workflow publishes exact version tags after the release gate and smoke tests pass.
+The release workflow publishes exact version tags after the smoke tests and approval pass.
 
 Build one project image from the matching UI image for a split deployment. Put the project
 files under `project/` in the build context and create an empty `wheels/` directory.
 Keep credentials out of the context. Use the [project Dockerfile](Dockerfile):
 
 ```sh
-docker build -f Dockerfile --build-arg BASE_IMAGE=ghcr.io/etl-craft/etl-craft:<version>-ui \
-  -t etl-craft-project:<version> .
+docker build -f Dockerfile --build-arg BASE_IMAGE=ghcr.io/etl-craft/etl-craft:0.9.0a1-ui \
+  -t etl-craft-project:0.9.0a1 .
 ```
 
 PostgreSQL uses the client already in the base. For DuckDB, pass
-`--build-arg 'ETL_CRAFT_REQUIREMENT=etl-craft[duckdb]==<version>'` to the same build.
+`--build-arg 'ETL_CRAFT_REQUIREMENT=etl-craft[duckdb]==0.9.0a1'` to the same build.
 Use the appropriate extra for another warehouse. For a locally built version, put its
 wheel in `wheels/`. Mount configuration and writable storage at runtime. Keep root
 filesystems read-only. The example agent stores its bootstrap and renewal marker in a
@@ -35,7 +38,8 @@ Use the [Compose template](compose/compose.yml), [host configuration](compose/en
 directory. The template runs PostgreSQL, a headless controller, two UI copies, one outbound
 agent and an HTTPS proxy. It is separate from the repository's development services.
 
-1. Set `ETL_CRAFT_PROJECT_IMAGE` to the project image tag and `ENGINE_PASSWORD` to a secret. Provide
+1. Set `ETL_CRAFT_PROJECT_IMAGE` to the pinned project image tag (for example
+   `etl-craft-project:0.9.0a1`) and `ENGINE_PASSWORD` to a secret. Provide
    `tls/server.pem`, `tls/server.key` and `tls/ca.pem` for `etl-craft.test`, or update the
    proxy name and the agent API URL together. The template binds the TLS port to loopback.
 2. Start PostgreSQL. Initialize the database using a one-shot UI image container and the

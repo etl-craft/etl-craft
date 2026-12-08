@@ -32,7 +32,8 @@ def test_unknown_setting_names_binary_input_and_upgrade():
 def test_peer_range_accepts_same_major_and_refuses_other_major(component):
     from etl_craft.core.compatibility import require_peer_version
 
-    for peer in ("0.9.0", "0.10.0", "0.10.99"):
+    for peer in ("0.9.0a1", "0.9.0rc1", "0.9.0", "0.10.0", "0.10.99"):
+        require_peer_version("0.9.0a1", peer, component)
         require_peer_version("0.10.1", peer, component)
     with pytest.raises(ConfigurationError) as caught:
         require_peer_version("0.10.1", "1.0.0", component)

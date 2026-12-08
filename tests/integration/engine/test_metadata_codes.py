@@ -1,12 +1,8 @@
 """Metadata code checks on fresh schemas and generated commands."""
 
-from pathlib import Path
-
 import pytest
 from sqlalchemy.exc import DataError, IntegrityError
 
-from etl_craft.dialects.engine import for_engine
-from etl_craft.engine.queries import run_script
 from fixtures.metadata import add_pipeline, add_task
 
 
@@ -23,16 +19,6 @@ def test_database_refuses_invalid_metadata_codes(engine_db, code, object):
             add_pipeline(conn, code)
         else:
             add_task(conn, pipeline, code)
-
-
-@pytest.fixture
-def legacy(empty_engine_db):
-    engine = empty_engine_db.engine
-    kind = "sqlite" if engine.dialect.name == "sqlite" else "postgres"
-    schema = Path(__file__).parents[2] / "fixtures" / "schemas" / "0.1.0" / f"{kind}.sql"
-    with engine.begin() as conn:
-        run_script(conn, for_engine(engine).split_statements(schema.read_text("utf-8")))
-    return empty_engine_db
 
 
 def test_database_refuses_embedded_nul_codes(engine_db):

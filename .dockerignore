@@ -5,3 +5,4 @@
 !LICENSE
 !src/
 !src/**
+!dist/*.whl

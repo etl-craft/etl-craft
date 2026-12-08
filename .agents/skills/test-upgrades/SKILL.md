@@ -34,7 +34,7 @@ Existing: `test_upgrade.py`, `test_schema_and_migrations.py`, the `test_*_upgrad
 2. Indexes, constraints, triggers and guards: compare them too (`inspector.get_indexes`,
    `get_unique_constraints`, `get_check_constraints`, `get_foreign_keys`, and the trigger
    catalog on PostgreSQL). A migration that forgets an index passes a column-only check.
-3. Data: seed every released schema, not only `0.1.0`, and assert each seeded row after the
+3. Data: seed every released schema, not only `0.9.0`, and assert each seeded row after the
    upgrade by named column. Include rows the migration converts (renamed values, moved
    columns, backfilled defaults).
 4. Guards still hold after the upgrade: a direct write without an actor is refused, and audit

@@ -31,7 +31,11 @@ openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=etl-craft.test 
 cp "$scratch/tls/server.pem" "$scratch/tls/ca.pem"
 mkdir -p "$scratch/build/wheels"
 cp -R "$root/scripts/deployment/project" "$scratch/build/project"
-uv build --wheel --out-dir "$scratch/build/wheels" "$root"
+if [ -n "${ETL_CRAFT_WHEEL:-}" ]; then
+    cp "$ETL_CRAFT_WHEEL" "$scratch/build/wheels/"
+else
+    uv build --wheel --out-dir "$scratch/build/wheels" "$root"
+fi
 docker build -f "$root/docs/deploying/Dockerfile" \
     --build-arg "BASE_IMAGE=ghcr.io/etl-craft/etl-craft:$ETL_CRAFT_VERSION-ui" \
     --build-arg "ETL_CRAFT_REQUIREMENT=etl-craft[duckdb]==$ETL_CRAFT_VERSION" \

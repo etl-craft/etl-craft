@@ -106,7 +106,7 @@ it("keeps an account menu open when the table refreshes", async () => {
 
 it("keeps an agent's command menu open when the agent list refreshes", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  const agent = { agent_id: 7, pool: "default", host: "agent-host", version: "0.3.0", status: "ACTIVE", heartbeat_at: "2026-11-24T00:00:00Z", attempts: [], free_cpu: 4, free_memory_mb: 2048, pending_commands: [] };
+  const agent = { agent_id: 7, pool: "default", host: "agent-host", version: "0.9.0a1", status: "ACTIVE", heartbeat_at: "2026-11-24T00:00:00Z", attempts: [], free_cpu: 4, free_memory_mb: 2048, pending_commands: [] };
   client.setQueryData(["agents"], { agents: [agent] });
   client.setQueryData(["action-availability", undefined, undefined, undefined], { actions: [] });
   client.setQueryData(["action-availability", undefined, undefined, { agent_id: 7 }], { actions: ["DRAIN", "RESUME", "STOP"].map(() => ({ endpoint: "/api/v1/agents/commands", method: "POST", available: false, reason: "operator role is required" })) });
