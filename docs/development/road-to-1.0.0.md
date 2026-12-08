@@ -11835,8 +11835,8 @@ demo code, deployment, acceptance checks and the etl-craft project in
 `project/`: `craft-connector.yml`, `config/`, `sql_scripts/`, `python_scripts/`,
 `validation_scripts/`, `migrations/` and `seeds/`.
 
-The demo installs the candidate wheel attached to this package's GitHub release, pinned by
-SHA-256. etl-craft goes to PyPI only when 1.0.0 is released and everything is done. The package
+The demo installs a version published on PyPI (the `0.9.0aN` alphas, then release
+candidates and finals, S7.BY), pinned by version and SHA-256. The package
 pins one demo commit in `release/example.toml`, validates its results manifest (S8.G), and
 never runs the demo itself.
 
@@ -12387,8 +12387,8 @@ DEV, SIT, UAT and PROD, not the minimum the tests need.
 
 - `craft-connector.yml` has `dev`, `sit`, `uat` and `prod` profiles, selected by
   `ETL_CRAFT_PROFILE`. A process without a valid profile refuses to start. Retention, timeouts,
-  retries, alert recipients and the AUD mirror differ per environment; `Show_definition` is on
-  in every profile.
+  retries, alert recipients and the AUD mirror differ per environment; `Show_code` and
+  `Show_ddl` (S7.BW) are on in every profile.
 - Environments share data platforms the way a company does (one PostgreSQL, Trino, MinIO and
   Iceberg catalog) and are isolated by credentials: a database and login, a Trino catalog and
   user with access rules, an object-store prefix and key, and default-deny network policies per
@@ -12481,8 +12481,9 @@ Moved after 0.9.0, because no checklist line needs them and users never see them
 - [ ] Many projects share one Engine DB, with per-project configuration, limits and pauses.
 - [ ] The API can do everything the CLI can, and the UI every operational action, under roles,
       each through its one action-table row. The UI edits no metadata. Airflow is not supported.
-- [ ] Metadata, API and JSON are versioned under the compatibility policy, and upgrades from
-      every 0.x release pass the full schema diff.
+- [ ] Metadata, API and JSON are versioned under the compatibility policy. Engine DBs from
+      before 0.9.0 (released versions and alphas) are recreated, not upgraded; upgrades are
+      tested from 0.9.0 on.
 - [ ] Retention keeps the Engine DB bounded, and the load benchmark meets its budgets.
 - [ ] No secret etl-craft resolves reaches the catalog, the logs, the API or the clones.
 - [ ] `status` and `explain` answer every state, and exit codes tell a script what happened.
@@ -12497,8 +12498,8 @@ Moved after 0.9.0, because no checklist line needs them and users never see them
       contracts.
 - [ ] Every row of S7.P's obvious-failure catalog names a passing regression test.
 - [ ] The one-week endurance run passed.
-- [ ] Every required suite, cloud included, has evidence matched to the release commit and wheel,
-      and the release gate rejects incomplete evidence.
+- [ ] The release commit passed pull-request CI, the two cloud suites have evidence matched to
+      it and its wheel, and the release gate rejects incomplete evidence (S7.BY).
 
 - [ ] S7.I endurance, the S6.G load benchmark and cloud evidence pass on the 0.9.0 candidate.
 - [ ] The owner and agents use the `product-audit` skill to audit the candidate end to end as new
@@ -12802,7 +12803,7 @@ change it only by updating this table and the documentation together.
 | Engine DBs | One PostgreSQL Engine DB for every project; separate databases only for hard isolation | S5.G |
 | Views | `CREATE_VIEW` replaces only views, never a table; a secure view is created only where the warehouse has one (Snowflake, PostgreSQL), and refused elsewhere rather than created as an ordinary view | SQL views |
 | Authoring pipelines | SQL files plus explicit `CFG_` rows, kept as one CSV file per `CFG_` table in `config/` and merged by key with `etl-craft config apply`; `ACTIVE_FLAG` switches rows off and on, and rows keep their ids. Project migrations write the same rows with SQL. No dbt models or Jinja, and no template language beyond `$$` | Non-goals; Configuration files guide |
-| DuckDB's SQLAlchemy dialect | A core dependency, the one exception to optional warehouse extras: DuckDB is the default local warehouse of the quick start, the demo and the tests, so `pip install etl-craft` runs a whole local deployment. Engine code never imports it; SQLAlchemy loads it from the `duckdb:` URL | S4.I.6 |
+| DuckDB's SQLAlchemy dialect | An optional extra like every warehouse: the quick start installs `etl-craft[duckdb]`. Engine code never imports it; SQLAlchemy loads it from the `duckdb:` URL | S4.I.6 |
 | Pipeline samples | Added as S7.AE (owner, 2026-10-26): optional CI tests through whole pipelines; they check wiring and regressions, not correctness on real data | Business rules on real data remain the correctness check |
 | Approval gates | Not added: operator overrides already audit actor and reason; config changes are reviewed in pull requests | Operator controls; config apply |
 | Built-in row-count drop checks | Not added: volumes vary; business rules express the checks a team needs | Business rules |
