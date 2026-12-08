@@ -15,10 +15,19 @@ collected test in `regressions.toml`.
 
 ## Starting a release
 
-Cut a branch named `release/<version>` (for example `release/0.9.0a1`) from a commit already on
-`main` whose `pyproject.toml` declares `<version>` and whose `CHANGELOG.md` has a
-`## [<version>]` section, then push the branch. Pushing to any other branch does not start a
-release.
+0. **Prepare the release commit on `main`.** Run:
+
+   ```bash
+   make release-prepare VERSION=0.9.0a1
+   ```
+
+   This moves the entries under `## [Unreleased]` in `CHANGELOG.md` into
+   `## [0.9.0a1] - <today>`, updates `[project].version` in `pyproject.toml`, and refreshes
+   `uv.lock`. Commit and merge that change to `main` (through a pull request so CI runs on it)
+   before cutting the release branch.
+
+1. Cut a branch named `release/<version>` (for example `release/0.9.0a1`) from that commit on
+   `main` and push it. Pushing to any other branch does not start a release.
 
 The Release workflow (`.github/workflows/release.yml`):
 
@@ -71,11 +80,12 @@ ten. Inspect query history for queueing before increasing workers.
 python scripts/release_gate.py                     # or: make release-gate
 ```
 
-For an alpha version (`X.Y.ZaN`), the gate succeeds without cloud evidence. For an `rc` or final
-version, every suite in `required-suites.toml` must have a schema-2 evidence file under
-`release/evidence/<version>/` recorded from a clean ancestor commit (with only evidence,
-changelog, or release-note changes since), matching the current suite collection with all tests
-passing, and matching the same wheel SHA-256 across both cloud suites.
+For an alpha version (`X.Y.ZaN`), the gate succeeds without cloud evidence or the Support
+Insights example manifest. For an `rc` or final version, every suite in `required-suites.toml`
+must have a schema-2 evidence file under `release/evidence/<version>/` recorded from a clean
+ancestor commit (with only evidence, changelog, or release-note changes since), matching the
+current suite collection with all tests passing, and matching the same wheel SHA-256 across both
+cloud suites, alongside the Support Insights example manifest (below).
 
 ## Manual catalog scale benchmark
 
@@ -90,6 +100,7 @@ make catalog-scale
 ## Support Insights evidence
 
 `release/example.toml` pins the Support Insights demo repository, commit, and expected S8.F/S8.H
-inventories. Pass `--example --wheel /path/to/etl_craft-<version>-py3-none-any.whl` to
-`scripts/release_gate.py` to validate `release/evidence/<version>/example-support-insights.json`
-against that pin and wheel build time.
+inventories. `scripts/release_gate.py` requires
+`release/evidence/<version>/example-support-insights.json` by default for `rc` and final
+versions (alphas skip it). Pass `--wheel /path/to/etl_craft-<version>-py3-none-any.whl` to
+validate the manifest against that pin and the wheel's SHA-256 and build time.

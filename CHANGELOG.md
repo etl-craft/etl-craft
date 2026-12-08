@@ -6,8 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.9.0a1] - 2026-12-08
-
+- **Release preparation and default S8.G gate.** Added `make release-prepare VERSION=0.9.0aN`
+  (`scripts/release_prepare.py`) to move `[Unreleased]` CHANGELOG entries into
+  `## [VERSION] - <today>`, set `pyproject.toml`'s version, and refresh `uv.lock`.
+  `scripts/release_gate.py` now requires the Support Insights example manifest by default for
+  `rc` and final versions (alphas skip both cloud suites and the example manifest).
 - **Alpha releases on PyPI and GHCR (S7.BY).** Releases start from a `release/<version>`
   branch cut from `main` (accepting `X.Y.Z`, `X.Y.ZaN`, and `X.Y.ZrcN`), build one wheel and
   sdist plus both deployment images from that wheel, smoke-test them with Compose and k3d,
@@ -2452,5 +2455,4 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 - Added a remote CLI guide for laptop and CI deployment and run control, with a local-server
   Quick Start example.
 
-[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a1...HEAD
-[0.9.0a1]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a1
+[Unreleased]: https://github.com/etl-craft/etl-craft/commits/main

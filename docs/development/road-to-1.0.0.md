@@ -248,7 +248,7 @@ item's text, or work done early under another item.
 | S7.BV Run duration and run date everywhere | Planned | | Duration is active time in every view, the grid bar included; the run date shows date and time |
 | S7.BW Code and DDL settings | Planned | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings |
 | S7.BX Connector deploys apart from code deploys | Planned | | Three deploy modes (code and connector, connector only, code only); a documented admin-only connector repository |
-| S7.BY Alpha releases on PyPI and GHCR | In progress | #578 | Release workflow from `release/<version>` with PyPI trusted publishing, GHCR exact tags, shorter cloud-only gate, `0.9.0a1` version/docs/CHANGELOG, and 0.1–0.3 removal; real `0.9.0a1` publish and Support Insights repin remain |
+| S7.BY Alpha releases on PyPI and GHCR | In progress | #578, #579 | Release workflow from `release/<version>` with PyPI trusted publishing, GHCR exact tags, shorter cloud-only gate + default S8.G manifest for rc/final, `make release-prepare`, `0.9.0a1` version/docs, and 0.1–0.3 removal; real `0.9.0a1` publish and Support Insights repin remain |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -256,9 +256,7 @@ item's text, or work done early under another item.
 
 ### Handover notes
 
-- **S7.BY Choices that differ from the item text.** `scripts/release_gate.py` makes the Support
-  Insights example manifest check opt-in (`--example`) so `make release-gate` passes with only
-  the two cloud suites' evidence until S8.G activates the demo gate. `tests/plugins/suites.py`
+- **S7.BY Choices that differ from the item text.** `tests/plugins/suites.py`
   now reads registered suite markers from `pyproject.toml` instead of
   `release/required-suites.toml`, because `required-suites.toml` now holds only the two cloud
   suites. `scripts/build_docs_site.py` accepts `--pypi-url` (used by `docs.yml` and

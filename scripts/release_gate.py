@@ -508,16 +508,13 @@ def check(
     repo: Path,
     suites: dict[str, Suite],
     wheel: Path | None = None,
-    *,
-    include_example: bool = False,
 ) -> list[SuiteResult]:
     """Check every suite's evidence for ``version`` and return one result per suite."""
     if is_alpha(version):
         return []
     directory = evidence_dir(version, repo)
     results = [check_suite(suite, version, directory, repo) for suite in suites.values()]
-    if include_example:
-        results.append(check_example(version, repo, wheel))
+    results.append(check_example(version, repo, wheel))
     status = git(
         repo,
         "status",
@@ -557,11 +554,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--version", help="the version to release (default: pyproject.toml)")
     parser.add_argument("--wheel", type=Path, help="the wheel being released")
     parser.add_argument("--repo", type=Path, default=REPO_ROOT, help="repository root")
-    parser.add_argument(
-        "--example",
-        action="store_true",
-        help="also require the Support Insights example manifest",
-    )
     parser.add_argument(
         "--check-branch",
         help="verify release/<version> ref, pyproject.toml version, and main ancestry",
@@ -615,7 +607,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     version = args.version or project_version(repo)
     suites = load_suites(repo / "release" / "required-suites.toml")
-    results = check(version, repo, suites, args.wheel, include_example=args.example)
+    results = check(version, repo, suites, args.wheel)
     print(report(results, version))
     return 0 if all(result.ok for result in results) else 1
 

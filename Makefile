@@ -1,6 +1,6 @@
 .PHONY: help sync lint format typecheck imports history test test-changed coverage check static build verify-package clean regressions \
 	quality quality-baseline sql-layout \
-	certs services-up services-down services-reset test-harness suite release-gate catalog-scale \
+	certs services-up services-down services-reset test-harness suite release-gate release-prepare catalog-scale \
 	docs docs-serve docs-site ui-install ui-build ui-check
 
 UV ?= uv
@@ -90,6 +90,11 @@ acceptance-cloud: ## Run the Databricks and Snowflake suites locally: make accep
 
 release-gate: ## Check the release evidence of every required suite
 	$(UV) run python scripts/release_gate.py
+
+release-prepare: ## Move [Unreleased] CHANGELOG entries to VERSION and set pyproject.toml version
+	@test -n "$(VERSION)" || { echo "usage: make release-prepare VERSION=0.9.0aN" >&2; exit 2; }
+	$(UV) run python scripts/release_prepare.py "$(VERSION)"
+	$(UV) lock
 
 catalog-scale: ## Run the 5,000-pipeline catalog budget manually (requires local PostgreSQL)
 	ETL_CRAFT_REQUIRE_SERVICES=1 $(UV) run pytest -q -x -p no:cacheprovider tests/acceptance/catalog_scale.py
