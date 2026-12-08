@@ -549,7 +549,24 @@ item's text, or work done early under another item.
 #### Before the 0.9.0 release PR
 
 - Keep the completed roadmap sections and their IDs available until they are trimmed in the release PR.
-- Write `docs/reference/design.md` before the release.
+- No design essay (owner, 2026-12-08). Appendix B moves to a published page,
+  `docs/reference/decisions.md`, one row per decision with its reason, when the roadmap is
+  trimmed.
+- Architecture diagrams (owner, 2026-12-08), in Mermaid like the two already in
+  `docs/index.md`, each on the page that explains it, current behaviour only:
+  - deployment: controller, agents and pools, UI and API, Engine DB, warehouse, upload and log
+    storage, and which talks to which;
+  - package layers: all of `cli` → `api` → `controller` → `services` → `execution` →
+    `handlers` → `scripting` → `engine` | `warehouse` → `dialects` → `config` → `core`. The
+    diagram in `docs/index.md` lacks `api`, `controller` and `scripting`;
+  - run and attempt states with their transitions, from `core.enums` and `engine/transitions`;
+  - one task's data path: source, landing, the SQL action, target, rejects and the AUD_ rows
+    written;
+  - deploy: repository, `etl-craft deploy`, bundle, CFG_ rows, reparse and catalog; and the
+    steward upload path;
+  - access: accounts, groups, roles, bindings and grants.
+  A docs test fails when a state or package named in the enums or the import contract is
+  missing from its diagram.
 
 #### Item notes
 
@@ -12444,7 +12461,8 @@ defect.
    endurance run with its fix-and-rerun cycle, S7.H cloud evidence (Snowflake within its
    remaining budget), and S8.G's release gate over the candidate wheel and the pinned demo.
 5. **Audit as a product.** The `product-audit` skill and context-free agents on the candidate,
-   then the docs cleanup, `docs/reference/design.md`, the home page and its video.
+   then the docs cleanup, `docs/reference/decisions.md` and the architecture diagrams, the home
+   page and its video.
 6. **Release.** Tag only the commit the evidence ran on.
 
 Moved after 0.9.0, because no checklist line needs them and users never see them:
