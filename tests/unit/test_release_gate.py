@@ -123,16 +123,8 @@ def test_passing_evidence_for_every_suite_is_releasable(repo, capsys):
     write_evidence(repo, "unit")
     write_evidence(repo, "package")
     commit_all(repo, "record evidence")
-    assert problems(repo) == {"unit": [], "package": []}
-    assert {
-        r.suite: r.problems
-        for r in gate.check(
-            VERSION, repo, suites(repo), repo / "candidate.whl", include_example=True
-        )
-    } == {"unit": [], "package": [], "example-support-insights": []}
-    assert (
-        gate.main(["--repo", str(repo), "--example", "--wheel", str(repo / "candidate.whl")]) == 0
-    )
+    assert problems(repo) == {"unit": [], "package": [], "example-support-insights": []}
+    assert gate.main(["--repo", str(repo), "--wheel", str(repo / "candidate.whl")]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "release gate for 1.0.0",
         "  OK    unit",
@@ -456,26 +448,27 @@ def test_bad_example_manifest_blocks_the_whole_gate(repo, capsys):
     manifest["scenarios"][0]["outcome"] = "skipped"
     path.write_text(json.dumps(manifest))
     commit_all(repo, "record incomplete demo")
-    assert (
-        gate.main(["--repo", str(repo), "--example", "--wheel", str(repo / "candidate.whl")]) == 1
-    )
+    assert gate.main(["--repo", str(repo), "--wheel", str(repo / "candidate.whl")]) == 1
     assert "scenarios['fixture-scenario'].outcome" in capsys.readouterr().out
 
 
-def test_alpha_release_passes_gate_without_cloud_evidence(repo, capsys):
+def test_alpha_release_passes_gate_without_cloud_evidence_or_example(repo, capsys):
+    (repo / "release/example.toml").unlink()
+    commit_all(repo, "remove example pin")
     assert gate.main(["--repo", str(repo), "--version", "0.9.0a1"]) == 0
     out = capsys.readouterr().out
     assert "alpha release: no cloud evidence required" in out
     assert "releasable" in out
 
 
-@pytest.mark.parametrize("version", ["0.9.0rc1", "0.9.0"])
-def test_rc_and_final_require_only_cloud_evidence(repo, capsys, version):
-    (repo / "release/example.toml").unlink()
-    commit_all(repo, "remove example pin")
-    assert gate.main(["--repo", str(repo), "--version", version]) == 1
-    assert "not releasable" in capsys.readouterr().out
+def test_example_cli_flag_is_removed():
+    with pytest.raises(SystemExit) as caught:
+        gate.main(["--example"])
+    assert caught.value.code == 2
 
+
+@pytest.mark.parametrize("version", ["0.9.0rc1", "0.9.0"])
+def test_rc_and_final_require_example_manifest_by_default(repo, capsys, version):
     for name in ("unit", "package"):
         evidence = {
             "schema": 2,
@@ -504,8 +497,20 @@ def test_rc_and_final_require_only_cloud_evidence(repo, capsys, version):
         path = repo / "release/evidence" / version / f"{name}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(evidence), encoding="utf-8")
-    assert gate.main(["--repo", str(repo), "--version", version]) == 0
-    assert "releasable" in capsys.readouterr().out
+
+    wheel = repo / "candidate.whl"
+    assert gate.main(["--repo", str(repo), "--version", version, "--wheel", str(wheel)]) == 1
+    out = capsys.readouterr().out
+    assert "FAIL  example-support-insights:" in out
+    assert "not releasable" in out
+
+    manifest_src = repo / "release/evidence" / VERSION / "example-support-insights.json"
+    manifest_dst = repo / "release/evidence" / version / "example-support-insights.json"
+    manifest_dst.write_text(manifest_src.read_text(encoding="utf-8"), encoding="utf-8")
+    assert gate.main(["--repo", str(repo), "--version", version, "--wheel", str(wheel)]) == 0
+    out = capsys.readouterr().out
+    assert "OK    example-support-insights" in out
+    assert "releasable" in out
 
 
 @pytest.mark.parametrize(
