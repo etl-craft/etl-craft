@@ -13,7 +13,9 @@ should start the next run, for example `SUCCESS|SKIPPED`, and give the wait `EVE
 (or a long budget with `EVENT_ON_TIMEOUT=SKIP`). The run waits for the file, processes it to the end,
 and the controller starts the next run at once: no five-minute gap, and no run per tick while idle.
 A run that ends in a status that is not listed, such as `FAILED`, stops the chain until an operator
-recovers or marks it; a recovered run that ends in a listed status restarts it. A cancelled run never
+recovers or marks it; a recovered run that ends in a listed status restarts it. Recover the failed
+run rather than starting a new one: its events are consumed, and a new run does not read its files
+again ([After a failure](run-control.md#after-a-failure-recover-the-run-dont-start-a-new-one)). A cancelled run never
 restarts. A restart is made at least 15 seconds after the previous run ended.
 
 `Orchestration.Allowed_auto_restarts` decides what may start on its own in an environment. In dev

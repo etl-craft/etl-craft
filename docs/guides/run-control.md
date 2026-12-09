@@ -412,6 +412,31 @@ of the immutable attempt outcome:
 | `PREVIOUS_MESSAGE` | the row's `ERROR_MESSAGE` before the change |
 | `REASON`, `REQUESTED_BY`, `REQUESTED_AT` | why (for a bypass, the dependencies let through), who (`user@host`) and when |
 
+## After a failure: recover the run, don't start a new one
+
+A failed run still owns the work it started. Recover it, so its failed and skipped tasks run
+again under the same run, and its pipeline carries on. A new run, from **Run now**, a schedule
+or `run`, starts its own work and leaves the failed run's work where it stopped:
+
+- tasks that read only their own run's rows (`PIPELINE_RUN_ID_FILTER=true`, the
+  [`$$pipeline_run_id_filter`](sql-tasks.md#the-pipeline-id-tokens) token) never see the rows
+  the failed run already landed;
+- an [event wait](event-waits.md) has already consumed the failed run's events, so a new run
+  does not wait for or read those files again;
+- offsets and watermarks a failed run committed have moved on, so a new run starts after them.
+
+Those rows and files are processed only by recovering the failed run. Recover failed runs in the
+order they ran: a later run may already have merged newer versions of the same keys, so check
+history targets (`SCD2_MERGE`) before recovering an older run. Mark the run instead only when
+you have decided its work will not be done.
+
+In the browser, open the failed run and use **Recover → Recover failed tasks**; from the CLI:
+
+```bash
+etl-craft run --pipeline-code SALES_DAILY --run-id 42 --recover \
+    --request-key recover-42 --reason "agent API was unreachable" --format json
+```
+
 ## Recover or restart an exact execution
 
 Use `--dry-run` with `--recover`, `--restart` or a task's `--rerun` to inspect the task
