@@ -249,6 +249,7 @@ item's text, or work done early under another item.
 | S7.BW Code and DDL settings | Planned | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings |
 | S7.BX Connector deploys apart from code deploys | Planned | | Three deploy modes (code and connector, connector only, code only); a documented admin-only connector repository |
 | S7.BY Alpha releases on PyPI and GHCR | In progress | #578, #579 | Release workflow from `release/<version>` with PyPI trusted publishing, GHCR exact tags, shorter cloud-only gate + default S8.G manifest for rc/final, `make release-prepare`, `0.9.0a1` version/docs, and 0.1–0.3 removal; real `0.9.0a1` publish and Support Insights repin remain |
+| S7.BZ Commit source positions with the run's success | Planned | | `COMMIT_POSITIONS=RUN` holds offsets, consumed events and watermarks until the run succeeds; a failed run leaves them for the next run |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -11840,6 +11841,73 @@ installs the package the way a user will.
         and each new release adds its version; no 0.1 to 0.3 remains anywhere (releases, tags,
         images, CHANGELOG sections, site versions).
 
+### S7.BZ Commit source positions with the run's success
+
+Owner, 2026-12-09, from the demo: three `SI_CLIENT_GAMMA` runs (979, 988, 998) failed on agent
+API timeouts after landing their objects, and the runs after them never processed those objects
+(998: 45 objects, 5,211 rows). A scheduled run always starts a new run, so recovering the failed
+run is not enough on its own.
+
+- *Problem.* A source position is committed when the task that read the source succeeds:
+  - a Python `INGESTION` script's returned `Offset`;
+  - an `EVENT_WAIT`'s consumed event keys (`AUD_EVENT_KEYS`) and file matches. This is Gamma's
+    commit pointer: its script returns no offset and reads the objects of the events it was
+    handed;
+  - a SQL task's `WATERMARK_COLUMN` value.
+
+  When a later task in the same run fails (the PRS merge, the ODS merge), the position has
+  already moved. The next run, whether scheduled, auto-restarted or manual, starts after it. The
+  failed run's rows are processed only if someone recovers that run, and a scheduled pipeline
+  does not wait for that.
+- *Change.*
+  - A pipeline column, `COMMIT_POSITIONS` (owner, 2026-12-09):
+    - `TASK` (default): each position commits when its task succeeds, as today;
+    - `RUN`: each position is recorded when its task succeeds and held against the run. The
+      held positions commit in the transaction that ends the run `SUCCESS` (or `SKIPPED`),
+      together with its status and SLA.
+  - Held positions are never committed and later rolled back: a run that ends `FAILED` or
+    `CANCELLED` commits none of them. The next run's `task.offset`, unconsumed events and
+    watermark come from the last committed position, so it reads the failed run's range again.
+  - Sources are read at least once: the SCD1 and SCD2 merges absorb a row landed twice.
+  - Recovering a failed run before a later run commits finishes its own batch, and its
+    successful ending commits its held positions. Once a later run has committed past a failed
+    run's held positions, recovery of that run is refused. The message names the run that
+    re-read its range, so the same rows are never loaded twice or out of order.
+  - The design rules in AGENTS.md (attempt endings commit the returned offset; pipeline endings
+    commit status, SLA and consumption) state the `RUN` case.
+  - `validate` refuses `COMMIT_POSITIONS=RUN` with an `OVERLAP_POLICY` that lets two runs of the
+    pipeline overlap, since both would read from the same committed position. It warns, naming
+    the task, about an `APPEND_TABLE` task in a `RUN` pipeline: a re-read appends again.
+  - The run view shows held positions as "held until the run succeeds". A failed run's panel
+    says that its positions were not committed and that the next run reads the range again.
+  - Support Insights sets `COMMIT_POSITIONS=RUN` on its ingestion pipelines (Alpha, Beta,
+    Gamma).
+- *Docs.*
+  - A section on commit positions in the ingestion, event-wait and SQL watermark guides, and the
+    column in the pipeline reference.
+  - `docs/guides/run-control.md`'s "After a failure: recover the run" says what a
+    `COMMIT_POSITIONS=RUN` pipeline does by itself.
+  - A CHANGELOG entry.
+- *Tests.*
+  - With `RUN`, a run fails after landing and before the PRS merge. The next scheduled run gets
+    the same offset, the same unconsumed events (Gamma's case) and the same watermark, and the
+    failed run's source rows reach PRS through it.
+  - A run fails, is recovered before the next run, and ends `SUCCESS`, committing its held
+    positions. The next run starts after them, with nothing read twice.
+  - Recovering a run whose positions a later run already committed past is refused, naming the
+    later run.
+  - With `TASK`, positions commit at task success, as today.
+  - The `validate` refusal and the append warning, with their messages.
+  - Commit atomicity: a process killed inside the run's ending leaves its held positions held or
+    all committed with the status, on both Engine DBs.
+- *Done when.*
+  - [ ] A `COMMIT_POSITIONS=RUN` pipeline whose run fails loses no source rows or events: the
+        next run, scheduled or not, processes them.
+  - [ ] Recovery of a run another run already re-read is refused, naming that run.
+  - [ ] Support Insights' ingestion pipelines use `RUN`, and a drill that fails Gamma at PRS
+        shows the next run picking up the objects.
+  - [ ] Docs, CHANGELOG and AGENTS.md describe commit positions.
+
 ## Release candidate: the Support Insights example
 
 **Goal.** Prove 1.0.0 on a real project before it is released. The
@@ -12466,8 +12534,8 @@ defect.
 2. **Run the demo until it stops finding defects.** Repin Support Insights to main, leave every
    loop running, and fix what it finds as S8 defects (one package PR per batch). The stage ends
    after three consecutive days with no new confirmed defect.
-3. **Close the open package items that the checklist names.** S7.BO (no shortcuts), S7.P's
-   remaining catalog rows, S7.R.2's coverage audit, S8.K's environments and S7.BR's condition alerts.
+3. **Close the open package items that the checklist names.** S7.BZ (commit positions, owner
+   2026-12-09), S7.BO (no shortcuts), S7.P's remaining catalog rows, S7.R.2's coverage audit, S8.K's environments and S7.BR's condition alerts.
 4. **Produce the evidence.** S7.G's rolling-compatibility certification, the S7.I one-week
    endurance run with its fix-and-rerun cycle, S7.H cloud evidence (Snowflake within its
    remaining budget), and S8.G's release gate over the candidate wheel and the pinned demo.
