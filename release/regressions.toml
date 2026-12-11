@@ -164,7 +164,6 @@ B65 = [
 # that prove its 1.0.0 behaviour, or "open: <item>" for the unfinished item that owns it.
 [obvious_failures]
 warehouse-catalog-unreadable = [
-    "tests/integration/harness/test_warehouse_outage.py::test_catalog_outage_reports_unreadable_targets",
     "tests/unit/test_warehouse_metadata.py::test_trino_confirms_an_empty_catalog_result",
 ]
 warehouse-event-probe-failure = [

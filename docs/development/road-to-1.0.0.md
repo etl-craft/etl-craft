@@ -263,10 +263,10 @@ item's text, or work done early under another item.
   within an active run keep the frozen range. Three consecutive SQL probe failures fail a wait;
   a successful look resets the count. A malformed signal result fails immediately.
 - **S7.CA Acceptance availability.** The local Trino and Iceberg REST outage harness ran in
-  isolation, and SQLite and PostgreSQL covered window release and recovery. Databricks refused
-  resource creation before test SQL. The single Snowflake Native run reached SQL and showed a
-  stale assertion for changed SCD2 keys. The assertion now distinguishes new keys, changed keys,
-  and rows written.
+  isolation via `tests/acceptance/warehouse_outage.py`, and SQLite and PostgreSQL covered window
+  release and recovery. Databricks refused resource creation before test SQL. The single
+  Snowflake Native run reached SQL and showed a stale assertion for changed SCD2 keys. The
+  assertion now distinguishes new keys, changed keys, and rows written.
 
 
 - **S7.BY Choices that differ from the item text.** `tests/plugins/suites.py`
