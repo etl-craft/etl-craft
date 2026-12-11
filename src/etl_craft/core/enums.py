@@ -1,7 +1,4 @@
-"""Closed values for storage, configuration and public operation documents.
-
-String enum members compare equal to their serialized values.
-"""
+"""String enums for storage, configuration and public operation documents."""
 
 from __future__ import annotations
 
@@ -747,7 +744,7 @@ class IcebergMaintenance(StrEnum):
 
 
 class InterventionAction(StrEnum):
-    """What an operator did to a run, as ``AUD_RUN_INTERVENTIONS.ACTION`` records it."""
+    """What changed a run, as ``AUD_RUN_INTERVENTIONS.ACTION`` records it."""
 
     MARK = "MARK"
     NEW_RUN = "NEW_RUN"
@@ -759,6 +756,7 @@ class InterventionAction(StrEnum):
     PAUSE_ADMISSION = "PAUSE_ADMISSION"
     PAUSE_APPLIED = "PAUSE_APPLIED"
     RERUN = "RERUN"
+    WINDOW_RELEASED = "WINDOW_RELEASED"
 
 
 class AgentReport(StrEnum):

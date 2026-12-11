@@ -15,11 +15,15 @@ from uuid import uuid4
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.actor import Actor, acting_as, current_actor
-from etl_craft.core.errors import HandlerError, LockTimeoutError
+from etl_craft.core.enums import FailureClass
+from etl_craft.core.errors import HandlerError, LockTimeoutError, TransientError
+from etl_craft.core.redaction import mask_text
 from etl_craft.dialects.engine import build_engine
 from etl_craft.engine.resource_locks import Holder, current_holder, holder_scope, holder_tag
 from etl_craft.handlers.event_wait import Event, probe
 from etl_craft.warehouse.fencing import cancellation_scope, confirm_stopped, stop_current_queries
+
+PROBE_LIMIT_SECONDS = 30
 
 
 def probe_sql(
@@ -28,7 +32,7 @@ def probe_sql(
     """Check at most thirty seconds, or the remaining event budget; stop on cancellation."""
     context = multiprocessing.get_context("spawn")
     receive, send = context.Pipe(duplex=False)
-    limit = min(30, remaining_seconds)
+    limit = min(PROBE_LIMIT_SECONDS, remaining_seconds)
     # A spawned interpreter starts with no actor; the probe acts as whoever asked for it.
     holder = current_holder(uuid4().hex)
     args = (send, config, event, limit, current_actor(), holder)
@@ -43,17 +47,22 @@ def probe_sql(
                 try:
                     status, result = receive.recv()
                 except EOFError as error:
-                    raise HandlerError(
+                    raise TransientError(
                         "EVENT_SQL probe exited without a result; check the warehouse connection"
                     ) from error
                 if status == "waiting":
                     raise LockTimeoutError(result)
-                if status == "error":
-                    raise HandlerError(f"EVENT_SQL probe failed: {result}")
+                if status in {FailureClass.PERMANENT, FailureClass.TRANSIENT}:
+                    completed = status == FailureClass.PERMANENT
+                    failure_type = HandlerError if completed else TransientError
+                    raise failure_type(f"EVENT_SQL probe failed: {result}")
                 completed = True
                 return cast("dict[str, Any] | None", result)
-        raise LockTimeoutError(
-            "EVENT_SQL probe is still waiting; check again within the event budget"
+        if cancel and cancel.is_set():
+            raise LockTimeoutError("EVENT_SQL probe interrupted by run control")
+        raise TransientError(
+            f"EVENT_SQL warehouse probe exceeded its {limit:g}s query limit; "
+            "check the warehouse and catalog, then recover the run"
         )
     finally:
         send.close()
@@ -68,7 +77,12 @@ def probe_sql(
                 process.join()
             process.close()
             if not completed:
-                confirm_stopped(config, holder_tag(holder.holder_id))
+                try:
+                    confirm_stopped(config, holder_tag(holder.holder_id))
+                except LockTimeoutError as error:
+                    raise TransientError(
+                        f"EVENT_SQL could not confirm probe cancellation: {error}"
+                    ) from error
 
 
 def _query(
@@ -93,8 +107,10 @@ def _query(
         send.send(("ready", evidence))
     except LockTimeoutError as error:
         send.send(("waiting", str(error)))
+    except HandlerError as error:
+        send.send((FailureClass.PERMANENT, mask_text(str(error))))
     except Exception as error:
-        send.send(("error", f"{type(error).__name__}: {error}"))
+        send.send((FailureClass.TRANSIENT, f"{type(error).__name__}: {mask_text(str(error))}"))
     finally:
         if engine is not None:
             engine.dispose()

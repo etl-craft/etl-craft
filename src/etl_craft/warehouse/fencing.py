@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -30,6 +30,7 @@ class Cancellation:
     config: ConnectorConfig
     tag: str
     requested: bool = False
+    found_queries: bool = False
 
 
 _cancellation: ContextVar[Cancellation | None] = ContextVar("query_cancellation", default=None)
@@ -52,7 +53,9 @@ def cluster_problem(config: ConnectorConfig) -> str | None:
     )
 
 
-def confirm_stopped(config: ConnectorConfig, tag: str) -> None:
+def confirm_stopped(
+    config: ConnectorConfig, tag: str, *, observed: Callable[[], None] | None = None
+) -> None:
     """Stop every statement labelled ``tag`` and return once none remains running.
 
     A warehouse without session fencing runs only local execution (``cluster_problem``
@@ -68,7 +71,9 @@ def confirm_stopped(config: ConnectorConfig, tag: str) -> None:
         while True:
             # One transaction per check: PostgreSQL keeps one activity snapshot per transaction.
             with engine.begin() as conn:
-                dialect.stop_tagged(conn, tag)
+                stopped = dialect.stop_tagged(conn, tag)
+                if stopped and observed is not None:
+                    observed()
             with engine.begin() as conn:
                 running = dialect.running_tagged(conn, tag)
             if running == 0:
@@ -116,13 +121,13 @@ def require_absent(config: ConnectorConfig, tag: str) -> None:
 
 
 @contextmanager
-def cancellation_scope(config: ConnectorConfig, tag: str) -> Iterator[None]:
+def cancellation_scope(config: ConnectorConfig, tag: str) -> Iterator[Cancellation]:
     """Bind the session identity a task or probe's SIGTERM handler must cancel."""
     state = Cancellation(config, tag)
     token = _cancellation.set(state)
     try:
         try:
-            yield
+            yield state
         except Exception as error:
             if state.requested:
                 raise KeyboardInterrupt("warehouse task cancelled") from error
@@ -147,7 +152,7 @@ def stop_current_queries() -> None:
         logger.warning("%s: only the process is stopping; warehouse queries are unconfirmed", tag)
         return
     try:
-        confirm_stopped(config, tag)
+        confirm_stopped(config, tag, observed=lambda: setattr(scope, "found_queries", True))
         logger.info("%s: warehouse queries confirmed stopped", tag)
     except EtlCraftError as error:
         logger.error("%s: warehouse cancellation remains unconfirmed: %s", tag, error)

@@ -32,15 +32,17 @@ class PostgresWarehouse(WarehouseDialect):
             raise SqlGuardError(f"session tag {tag!r} exceeds PostgreSQL's 63-byte limit")
         return {"application_name": tag}
 
-    def stop_tagged(self, conn: Connection, tag: str) -> None:
+    def stop_tagged(self, conn: Connection, tag: str) -> int:
         """Terminate every other backend labelled ``tag``, ending its open statement."""
-        conn.execute(
+        rows = conn.execute(
             text(
-                "SELECT pg_terminate_backend(pid) AS stopped FROM pg_stat_activity "
+                "SELECT state = 'active' AS was_running, "
+                "pg_terminate_backend(pid) AS stopped FROM pg_stat_activity "
                 "WHERE application_name = :tag AND pid <> pg_backend_pid()"
             ),
             {"tag": tag},
         ).all()
+        return sum(bool(row.was_running) for row in rows)
 
     def running_tagged(self, conn: Connection, tag: str) -> int:
         """Count the backends still labelled ``tag``, idle or not."""

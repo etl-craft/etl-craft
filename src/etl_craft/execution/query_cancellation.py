@@ -1,6 +1,7 @@
 """Physical process exit and independently confirmed warehouse query endings."""
 
 import logging
+from collections.abc import Callable
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.errors import EtlCraftError
@@ -10,7 +11,9 @@ from etl_craft.warehouse.fencing import confirm_stopped
 logger = logging.getLogger(__name__)
 
 
-def confirm(config: ConnectorConfig, tag: str) -> str | None:
+def confirm(
+    config: ConnectorConfig, tag: str, *, observed: Callable[[], None] | None = None
+) -> str | None:
     """Return an actionable pending reason, never an acknowledgement guessed from process exit."""
     if config.warehouse is None or warehouse_dialect(config).process_local_queries:
         logger.info("%s: embedded warehouse query ended with its process", tag)
@@ -24,7 +27,7 @@ def confirm(config: ConnectorConfig, tag: str) -> str | None:
         logger.error("%s", reason)
         return reason
     try:
-        confirm_stopped(config, tag)
+        confirm_stopped(config, tag, observed=observed)
     except EtlCraftError as error:
         reason = f"{tag}: warehouse cancellation remains pending: {error}"
         logger.error("%s", reason)

@@ -74,10 +74,12 @@ class SnowflakeWarehouse(WarehouseDialect):
         "('SUCCESS', 'FAILED_WITH_ERROR', 'FAILED_WITH_INCIDENT', 'ABORTED')"
     )
 
-    def stop_tagged(self, conn: Connection, tag: str) -> None:
+    def stop_tagged(self, conn: Connection, tag: str) -> int:
         """Cancel each unfinished query labelled ``tag``."""
-        for row in conn.execute(text(self._UNFINISHED), {"tag": tag}).all():
+        rows = conn.execute(text(self._UNFINISHED), {"tag": tag}).all()
+        for row in rows:
             conn.execute(text("SELECT SYSTEM$CANCEL_QUERY(:id) AS cancelled"), {"id": row.query_id})
+        return len(rows)
 
     def running_tagged(self, conn: Connection, tag: str) -> int:
         """Count unfinished queries; a status this code does not know counts as running."""

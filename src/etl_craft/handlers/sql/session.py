@@ -138,18 +138,21 @@ class Session:
         names = (self.target,)
         if not self.dialect.catalog_columns:
             found = self.relation_types(names)
-            if 0 not in found:
-                self._metadata[self.target.lower()] = ()
-            elif self.action not in {SqlAction.CREATE_VIEW, SqlAction.DROP_TABLE}:
+            if 0 not in found or self.action not in {SqlAction.CREATE_VIEW, SqlAction.DROP_TABLE}:
                 self._shape(self.target)
             return
         query, parameters = self.dialect.task_metadata_query(self.conn, self.target, names)
-        rows = self.run(query, parameters, step=f"read the columns of {self.target}").all()
-        self._metadata[self.target.lower()] = [
+        rows = self.run(
+            query, parameters, step=f"read the columns of {self.target}", catalog_read=True
+        ).all()
+        columns = [
             (str(row[0]), str(row[1]), row[2], row[3], str(row[4]))
             for row in rows
             if row[0] is not None
         ]
+        if not columns:
+            self.dialect.confirm_empty_metadata(self.conn, self.target)
+        self._metadata[self.target.lower()] = columns
         for index, name in enumerate(names):
             self._relations[name.lower()] = rows[0][5 + index] if rows else None
 
@@ -193,7 +196,7 @@ class Session:
             try:
                 found = self.dialect.read_metadata(self.conn, name)
             except SQLAlchemyError as error:
-                self._fail(f"read the columns of {name}", error)
+                self._fail(f"read the columns of {name}", error, catalog_read=True)
             logger.info("read the columns of %s (%.2fs)", name, time.monotonic() - started)
             self.cache_metadata(name, found)
         return self._metadata[key]
@@ -208,7 +211,12 @@ class Session:
     # Statements
 
     def run(
-        self, sql: str, params: Mapping[str, Any] | None = None, *, step: str
+        self,
+        sql: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        step: str,
+        catalog_read: bool = False,
     ) -> CursorResult[Any]:
         """Run one statement, logging it; ``HandlerError`` naming ``step`` when it fails."""
         logger.info("%s:\n%s", step, shown_statement(sql))
@@ -222,7 +230,7 @@ class Session:
                 sql,
                 extra=error_fields(logger, error, self.dialect.classify_failure(error), step=step),
             )
-            self._fail(step, error)
+            self._fail(step, error, catalog_read=catalog_read)
         elapsed = time.monotonic() - started
         rows = result.rowcount if result.returns_rows is False and result.rowcount >= 0 else None
         if rows is None:
@@ -277,16 +285,21 @@ class Session:
             self._fail(step, error)
         logger.info("%s", step)
 
-    def _fail(self, step: str, error: SQLAlchemyError) -> NoReturn:
+    def _fail(self, step: str, error: SQLAlchemyError, *, catalog_read: bool = False) -> NoReturn:
         """Say which step on which target failed, with the database's own first line."""
         if isinstance(error, StatementError):
             error.hide_parameters = True
         cause = getattr(error, "orig", None) or error
         detail = str(cause).strip().splitlines()[0] if str(cause).strip() else repr(cause)
+        remedy = (
+            "the catalog or warehouse could not be read; check it, then recover the run"
+            if catalog_read
+            else "the attempt log shows the statement: correct the task's SQL or the objects "
+            "it reads, or rerun if the warehouse was down"
+        )
         failure = HandlerError(
             f"{self.action} {self.target}: {step} failed: "
-            f"{type(cause).__name__}: {mask_text(detail)}; the attempt log shows the statement: "
-            "correct the task's SQL or the objects it reads, or rerun if the warehouse was down"
+            f"{type(cause).__name__}: {mask_text(detail)}; {remedy}"
         )
         sensitive = mask_text(str(error)) != str(error)
         if sensitive:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -94,7 +95,7 @@ class DependencyView:
 
 @dataclass(frozen=True)
 class GateWaitView:
-    """A persisted wait, including a pipeline gate when task_id is absent."""
+    """A persisted dependency or event wait."""
 
     task_id: int | None
     first_check_at: datetime
@@ -102,6 +103,7 @@ class GateWaitView:
     looks: int
     wait_until: datetime | None
     wait_kind: WaitKind = WaitKind.DEPENDENCY
+    probe_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +205,7 @@ def explain(snapshot: TaskSnapshot) -> Explanation:
         )
     elif any(w.wait_kind == WaitKind.EVENT and w.next_check_at for w in snapshot.gate_waits):
         state, action = "waiting on an event", "Wait for the configured file or warehouse row."
+        action = next((w.probe_error for w in snapshot.gate_waits if w.probe_error), action)
     elif (
         snapshot.condition_met is not True
         or any(w.next_check_at for w in snapshot.gate_waits)
@@ -218,9 +221,8 @@ def explain(snapshot: TaskSnapshot) -> Explanation:
         state, action = "run ended", "Explicitly reopen or rerun the selected ended run."
     else:
         state, action = "not run", "An available supervisor can start this ready task."
-    action = item_action(task, action)
     aged_at = _aged_at(last, snapshot.now)
-    action = _with_aging(action, aged_at)
+    action = _with_aging(item_action(task, action), aged_at)
     return Explanation(
         snapshot.pipeline,
         snapshot.run,
@@ -347,6 +349,7 @@ def _gate_waits(conn: Connection, run_id: int) -> tuple[GateWaitView, ...]:
             r.looks,
             timestamp(r.wait_until),
             WaitKind(r.wait_kind),
+            json.loads(r.observations or "{}").get("probe_error"),
         )
         for r in conn.execute(statement(conn, "inspection_gate_waits"), {"pipeline_run_id": run_id})
     )

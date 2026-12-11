@@ -109,6 +109,7 @@ class RunningTask:
     trigger: bool = False
     decoded: bool = False
     started_reported: bool = False
+    timeout_label: str = ""
     child: SampledChild | None = None
 
     def lease(self, deadline: float) -> None:
@@ -300,6 +301,16 @@ class AgentLoop:
         kind = slot_kind(str(work.task["handler"]))
         task = RunningTask(
             attempt_id, kind, folder, temporary, started + work.lease_seconds - FENCE_MARGIN
+        )
+        params = work.task["task_params"]
+        source = (
+            "task parameter TASK_TIMEOUT_SECONDS"
+            if isinstance(params, dict) and "TASK_TIMEOUT_SECONDS" in params
+            else "default Orchestration.Task_timeout_seconds"
+        )
+        task.timeout_label = (
+            f"{work.task['pipeline_code']}.{work.task['task_code']}: "
+            f"task exceeded its {work.timeout_seconds}s limit ({source})"
         )
         task.trigger = work.task["handler"] == Handler.RUN_PIPELINE
         task.lease(task.deadline)
@@ -567,9 +578,7 @@ class AgentLoop:
         ):
             ending = self._killed_task(task, ending)
         if outcome.timed_out:
-            ending = replace(
-                ending, status=AttemptStatus.TIMED_OUT, error_message="agent task timeout"
-            )
+            ending = replace(ending, status=AttemptStatus.TIMED_OUT)
         if task.forced_status is not None:
             ending = replace(ending, status=task.forced_status, error_message=task.forced_message)
         if task.start_failure is not None:
@@ -580,7 +589,7 @@ class AgentLoop:
             tag = holder_tag(
                 attempt_holder(task.attempt_id, sha256_hex(self.client.token.encode()))
             )
-            reason = confirm(self.config, tag)
+            ending, reason = _query_ending(self.config, task, ending, tag, outcome)
             queries_ended = reason is None
             if reason and ending.status == AttemptStatus.CANCELLED:
                 self.client.call(
@@ -649,3 +658,36 @@ class AgentLoop:
         with self.lock:
             self.tasks.pop(task.attempt_id, None)
             task.temporary.cleanup()
+
+
+def _timeout(
+    config: ConnectorConfig, task: RunningTask, ending: AgentTask, tag: str
+) -> tuple[AgentTask, str | None]:
+    evidence = task.folder / "warehouse-queries"
+    reason = confirm(config, tag, observed=evidence.touch)
+    if reason:
+        queries = reason
+    elif config.warehouse is None:
+        queries = "no warehouse queries to cancel"
+    elif process_local_queries(config):
+        queries = "any embedded warehouse query ended with the task process"
+    elif evidence.exists():
+        queries = f"in-flight warehouse queries cancelled for session {tag}"
+    else:
+        queries = f"no in-flight warehouse queries found for session {tag}"
+    message = (
+        f"{task.timeout_label}; {queries}; "
+        "check the warehouse, or raise the limit if the work is legitimately long"
+    )
+    if task.forced_status is None:
+        details = "\n".join(part for part in (ending.task_log, message) if part)
+        ending = replace(ending, error_message=message, task_log=details)
+    return ending, reason
+
+
+def _query_ending(
+    config: ConnectorConfig, task: RunningTask, ending: AgentTask, tag: str, outcome: ChildResult
+) -> tuple[AgentTask, str | None]:
+    if outcome.timed_out:
+        return _timeout(config, task, ending, tag)
+    return ending, confirm(config, tag)

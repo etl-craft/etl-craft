@@ -6,9 +6,12 @@ from datetime import UTC, datetime
 from sqlalchemy import bindparam
 from sqlalchemy.engine import Connection
 
+from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
+from etl_craft.core.enums import InterventionAction
 from etl_craft.core.errors import MetadataError, RunRefusedError
 from etl_craft.core.time import as_utc
 from etl_craft.engine.queries import statement
+from etl_craft.engine.repository.intervention_rows import record_intervention
 from etl_craft.engine.repository.offsets import StoredOffset, fetch_task_offset, save_task_offset
 from etl_craft.engine.repository.pipelines import resolve_pipeline_id
 from etl_craft.engine.transition_guards import stale as _stale
@@ -100,7 +103,12 @@ def admit_window(
             f"task_id={task_id}: Engine DB window high {high.isoformat()} is below committed "
             f"low {low.isoformat()}; reconcile source owners and restore the Engine DB clock"
         )
-    if previous.watermark_to is not None:
+    if (
+        previous.watermark_to is not None
+        and not conn.execute(
+            statement(conn, "window_was_released"), {"task_run_id": task_run_id}
+        ).scalar_one()
+    ):
         frozen_low, frozen_high = as_utc(previous.watermark_from), as_utc(previous.watermark_to)
         if low not in {frozen_low, frozen_high}:
             raise RunRefusedError(
@@ -123,6 +131,41 @@ def admit_window(
         },
     )
     return TimestampWindow(low, high)
+
+
+@acting_as(SYSTEM_ACTOR)
+def release_run_windows(conn: Connection, run_id: int, status: str) -> None:
+    """Release pending ownership without advancing the cursor or changing its recorded range."""
+    conn.execute(statement(conn, "window_lock"))
+    for row in conn.execute(statement(conn, "window_release_rows"), {"run_id": run_id}):
+        record_intervention(
+            conn,
+            pipeline_id=row.pipeline_id,
+            pipeline_run_id=run_id,
+            task_id=row.task_id,
+            action=InterventionAction.WINDOW_RELEASED,
+            to_status=status,
+            requested_by=SYSTEM_ACTOR.name,
+            reason=(
+                f"timestamp window {row.watermark_from}..{row.watermark_to} released when "
+                f"run {run_id} ended {status}; the next run rereads it"
+            ),
+        )
+    conn.execute(statement(conn, "window_release_scope"), {"run_id": run_id})
+
+
+def check_window_recovery(conn: Connection, run_id: int) -> None:
+    """Refuse recovery if a later execution has already committed the failed reader's range."""
+    conn.execute(statement(conn, "window_lock"))
+    conflict = conn.execute(
+        statement(conn, "window_recovery_conflicts"), {"run_id": run_id}
+    ).one_or_none()
+    if conflict is not None:
+        raise RunRefusedError(
+            f"run {run_id}, task_id={conflict.task_id}: run {conflict.later_run_id} already "
+            f"committed timestamp window high {conflict.high}; recovery requires an unread "
+            "range; continue from the committed offset in a new run"
+        )
 
 
 def record_watermark_range(

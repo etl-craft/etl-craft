@@ -40,6 +40,7 @@ from etl_craft.engine.rule_runs import finish_rule_run as finish_rule_run
 from etl_craft.engine.rule_runs import restart_rule_run as restart_rule_run
 from etl_craft.engine.run_creation import RunCreation
 from etl_craft.engine.run_creation import create as create_new_run
+from etl_craft.engine.timestamp_windows import check_window_recovery, release_run_windows
 from etl_craft.engine.timestamp_windows import record_watermark_range as record_watermark_range
 from etl_craft.engine.transition_guards import actor_parameters as actor_parameters
 from etl_craft.engine.transition_guards import reopen_status
@@ -360,6 +361,8 @@ def reopen_run(
 ) -> None:
     """Reopen a terminal run and record REOPEN in the same transaction."""
     row = reopen_status(conn, pipeline_run_id, owner)
+    if row.status in {RunStatus.FAILED, RunStatus.CANCELLED}:
+        check_window_recovery(conn, pipeline_run_id)
     try:
         with conn.begin_nested():
             _guard(
@@ -788,5 +791,8 @@ def _guard(
     if result.rowcount != 1:
         raise _stale(conn, kind, row_id, expected, owner)
     if query in {"finish_run", "cancel_run", "mark_run"}:
-        end_uploads(conn, row_id, str(params["status"]))
-        lifecycle(conn, "run", row_id, str(params["status"]))
+        status = str(params["status"])
+        if status in {RunStatus.FAILED, RunStatus.CANCELLED}:
+            release_run_windows(conn, row_id, status)
+        end_uploads(conn, row_id, status)
+        lifecycle(conn, "run", row_id, status)

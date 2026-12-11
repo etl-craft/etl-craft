@@ -217,3 +217,101 @@ def test_sql_probe_exits_when_its_supervisor_is_killed(sql_world):
         parent.close()
         if orphan is not None and process_start(orphan.pid) is not None:
             orphan.kill()
+
+
+@warehouses("postgres")
+def test_sql_probe_deadlines_are_recorded_and_fail_after_three_looks(sql_world, monkeypatch):
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    from etl_craft.core.actor import current_actor
+    from etl_craft.core.enums import ActionName, ApiRole, RunStatus
+    from etl_craft.engine.queries import statement
+    from etl_craft.execution import event_probe
+    from etl_craft.execution.events import check_event
+    from etl_craft.services.operations import OperationContext
+    from fixtures.actions import act
+    from fixtures.metadata import add_task
+
+    world = sql_world
+    engine = world.engine_db
+    monkeypatch.setattr(event_probe, "PROBE_LIMIT_SECONDS", 2, raising=False)
+    with engine.begin() as conn:
+        task = add_task(
+            conn,
+            world.pipeline_id,
+            "slow",
+            "EVENT_WAIT",
+            EVENT_SQL="SELECT pg_sleep(10) AS ready",
+            EVENT_TIMEOUT_MINUTES="NONE",
+            EVENT_POLL_SECONDS="1",
+        )
+    run = world.new_run()
+    now = datetime.now(UTC)
+    for failures in range(1, 4):
+        result = check_event(engine, world.config, run, task, now, force_check=True)
+        with engine.connect() as conn:
+            row = conn.execute(
+                statement(conn, "event_wait"),
+                {
+                    "pipeline_run_id": run,
+                    "task_id": task,
+                },
+            ).one()
+            observations = json.loads(row.observations)
+        assert observations["probe_failures"] == failures
+        assert "exceeded its 2s query limit" in observations["probe_error"]
+        assert "check the warehouse and catalog" in observations["probe_error"]
+        if failures < 3:
+            assert result.status is None
+            ctx = OperationContext(engine, world.config, current_actor(), role=ApiRole.ADMIN)
+            view = act(ctx, ActionName.EXPLAIN, pipeline_code="P", task_code="slow", run_id=run)
+            assert view.state == "waiting on an event"
+            assert view.next_action == observations["probe_error"]
+        now += timedelta(seconds=5)
+    assert result.status == RunStatus.FAILED
+    assert f"task_id={task}" in result.message
+    with engine.connect() as conn:
+        log = conn.execute(
+            statement(conn, "task_run_log"), {"task_run_id": result.task_run_id}
+        ).scalar_one()
+        assert result.message in log
+
+
+@warehouses("duckdb")
+def test_sql_probe_lock_wait_does_not_count_a_look_but_normal_answer_does(sql_world, monkeypatch):
+    from datetime import UTC, datetime
+
+    from etl_craft.core.errors import LockTimeoutError
+    from etl_craft.engine.queries import statement
+    from etl_craft.execution import events
+    from fixtures.metadata import add_task
+
+    world = sql_world
+    engine = world.engine_db
+    with engine.begin() as conn:
+        task = add_task(
+            conn,
+            world.pipeline_id,
+            "watch",
+            "EVENT_WAIT",
+            EVENT_SQL="SELECT 1 WHERE FALSE",
+        )
+
+    def busy(*args):
+        raise LockTimeoutError("busy")
+
+    run = world.new_run()
+    original = events.probe_sql
+    monkeypatch.setattr(events, "probe_sql", busy)
+    now = datetime.now(UTC)
+    assert events.check_event(engine, world.config, run, task, now).status is None
+    with engine.connect() as conn:
+        params = {"pipeline_run_id": run}
+        wait = conn.execute(statement(conn, "inspection_gate_waits"), params).one()
+        assert wait.looks == 0
+    monkeypatch.setattr(events, "probe_sql", original)
+    assert events.check_event(engine, world.config, run, task, now, force_check=True).status is None
+    with engine.connect() as conn:
+        wait = conn.execute(statement(conn, "inspection_gate_waits"), params).one()
+        assert wait.looks == 1

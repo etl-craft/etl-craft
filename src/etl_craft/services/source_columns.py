@@ -60,6 +60,7 @@ def warehouse_columns(conn: Connection, config: ConnectorConfig, table: str) -> 
     )
     rows = conn.execute(text(query), params).all()
     if not rows:
+        dialect.confirm_empty_metadata(conn, qualified)
         return []
     types = dialect.full_column_types(conn, qualified)
     kind = warehouse_kind(conn, config, table)

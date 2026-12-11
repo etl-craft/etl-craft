@@ -250,12 +250,24 @@ item's text, or work done early under another item.
 | S7.BX Connector deploys apart from code deploys | Planned | | Three deploy modes (code and connector, connector only, code only); a documented admin-only connector repository |
 | S7.BY Alpha releases on PyPI and GHCR | In progress | #578, #579 | Release workflow from `release/<version>` with PyPI trusted publishing, GHCR exact tags, shorter cloud-only gate + default S8.G manifest for rc/final, `make release-prepare`, `0.9.0a1` version/docs, and 0.1–0.3 removal; real `0.9.0a1` publish and Support Insights repin remain |
 | S7.BZ Commit source positions with the run's success | Planned | | `COMMIT_POSITIONS=RUN` holds offsets, consumed events and watermarks until the run succeeds; a failed run leaves them for the next run |
+| S7.CA Warehouse outages fail loudly | Done | #582 | Warehouse read failures, event probe failures, agent timeout diagnostics and bounded window release |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
 | S8.K Production-shaped environments | In progress | | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
 
 ### Handover notes
+
+- **S7.CA Choices that differ from the item text.** The owner approved superseding S7.X's explicit
+  release rule for failed and cancelled runs' bounded timestamp windows only. Attempt retries
+  within an active run keep the frozen range. Three consecutive SQL probe failures fail a wait;
+  a successful look resets the count. A malformed signal result fails immediately.
+- **S7.CA Acceptance availability.** The local Trino and Iceberg REST outage harness ran in
+  isolation, and SQLite and PostgreSQL covered window release and recovery. Databricks refused
+  resource creation before test SQL. The single Snowflake Native run reached SQL and showed a
+  stale assertion for changed SCD2 keys. The assertion now distinguishes new keys, changed keys,
+  and rows written.
+
 
 - **S7.BY Choices that differ from the item text.** `tests/plugins/suites.py`
   now reads registered suite markers from `pyproject.toml` instead of
@@ -11908,6 +11920,37 @@ run is not enough on its own.
         shows the next run picking up the objects.
   - [ ] Docs, CHANGELOG and AGENTS.md describe commit positions.
 
+### S7.CA Warehouse outages fail loudly
+
+- *Problem.* When Iceberg REST lost its storage connection in the Support Insights demo,
+  managed SQL could report an existing target as missing, event waits could hide a hanging
+  query, and agent timeouts omitted the limit and warehouse query status. A failed DM run
+  could hold its pending timestamp window and block every later schedule.
+- *Change.*
+  - Confirm absence with dialect metadata that distinguishes a missing target from an
+    unreadable catalog. Keep the warehouse error and name the affected table and remedy.
+  - Persist SQL event probe errors and deadlines on the wait, surface them in the run view,
+    and fail repeated errors. Keep lock contention as a wait and count completed looks.
+  - Name the timed-out task, limit, configuration source and warehouse query cancellation
+    evidence in the agent's ending. Keep the timeout status and retry policy.
+  - Release pending bounded timestamp windows in the same transaction that ends their owner
+    FAILED or CANCELLED. Retain the attempted range and report its release in run history.
+    A later run rereads from the committed offset, with at-least-once delivery. Recovery
+    before a later commit admits a fresh window. Recovery after a later run commits a window
+    covering the failed range is refused with the committing run and high mark. This
+    supersedes S7.X's explicit-release rule for bounded timestamp windows only. An active
+    run's retries still share the frozen window.
+- *Done when.*
+  - [ ] With Iceberg REST stopped, SCD2_MERGE, OVERWRITE_TABLE and APPEND_TABLE report the
+        catalog error and its remedy, and dialect tests distinguish missing from unreadable.
+  - [ ] SQL probe deadlines are recorded and repeated failures end the wait. Contended locks
+        keep waiting, and normal probes count.
+  - [ ] Agent timeout endings identify the limit and its source, query cancellation evidence
+        and the remedy.
+  - [ ] Failed and cancelled runs release their windows. Recovery checks later commits,
+        retries keep their active window and the release/admission race preserves ownership.
+  - [ ] The regression map, changelog and guides cover the four defects.
+
 ## Release candidate: the Support Insights example
 
 **Goal.** Prove 1.0.0 on a real project before it is released. The
@@ -12534,7 +12577,7 @@ defect.
 2. **Run the demo until it stops finding defects.** Repin Support Insights to main, leave every
    loop running, and fix what it finds as S8 defects (one package PR per batch). The stage ends
    after three consecutive days with no new confirmed defect.
-3. **Close the open package items that the checklist names.** S7.BZ (commit positions, owner
+3. **Close the open package items that the checklist names.** S7.CA (warehouse outages), S7.BZ (commit positions, owner
    2026-12-09), S7.BO (no shortcuts), S7.P's remaining catalog rows, S7.R.2's coverage audit, S8.K's environments and S7.BR's condition alerts.
 4. **Produce the evidence.** S7.G's rolling-compatibility certification, the S7.I one-week
    endurance run with its fix-and-rerun cycle, S7.H cloud evidence (Snowflake within its

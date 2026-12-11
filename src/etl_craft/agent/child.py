@@ -165,6 +165,7 @@ def _run() -> int:
         status=AttemptStatus.FAILED,
         exit_code=ExitCode.UNEXPECTED,
     )
+    cancellation = None
     try:
         if context.bundle_id is None:
             raise ConfigurationError(
@@ -176,7 +177,7 @@ def _run() -> int:
         context = replace(context, config=config)
         sys.dont_write_bytecode = True
         os.chdir(config.project_dir)
-        with cancellation_scope(config, store.session_tag):
+        with cancellation_scope(config, store.session_tag) as cancellation:
             counts = _handler(context, store)
         result = replace(
             result,
@@ -201,6 +202,8 @@ def _run() -> int:
         )
         raise
     finally:
+        if cancellation is not None and cancellation.found_queries:
+            (folder / "warehouse-queries").touch()
         _write_result(folder, result)
     return int(result.exit_code or 0)
 

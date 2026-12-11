@@ -95,3 +95,46 @@ except TransientError as error:
     assert result["failure"]["kind"] == FailureClass.TRANSIENT
     assert "START was not acknowledged within 0.2s" in result["error_message"]
     assert not (tmp_path / "task-ran").exists()
+
+
+@pytest.mark.parametrize("in_flight", [False, True])
+def test_agent_timeout_names_limit_and_warehouse_cancellation(tmp_path, monkeypatch, in_flight):
+    from etl_craft.execution.processes import ChildResult
+
+    temporary = tempfile.TemporaryDirectory(dir=tmp_path)
+    source = (
+        "task parameter TASK_TIMEOUT_SECONDS"
+        if in_flight
+        else "default Orchestration.Task_timeout_seconds"
+    )
+    task = RunningTask(42, SlotKind.PYTHON, tmp_path, temporary, 1000)
+    task.timeout_label = f"load.orders: task exceeded its 5s limit ({source})"
+    agent = object.__new__(AgentLoop)
+    agent.config = Mock()
+    agent.client = Mock(token="test-agent")
+
+    def confirm(config, tag, *, observed=None):
+        if in_flight and observed is not None:
+            observed()
+        return None
+
+    monkeypatch.setattr(loop, "process_local_queries", lambda config: False)
+    monkeypatch.setattr(loop, "confirm", confirm)
+    outcome = ChildResult(ChildSpec(("unused",)), -15, True, 5, "")
+    assert agent._finish(task, outcome)
+    ending = agent.client.call.call_args.args[1]
+    assert ending.status == AttemptStatus.TIMED_OUT
+    assert ending.error_message in ending.task_log
+    for part in (
+        "load.orders",
+        "5s limit",
+        source,
+        "session",
+        "check the warehouse",
+        "raise the limit",
+        "in-flight warehouse queries cancelled"
+        if in_flight
+        else "no in-flight warehouse queries found",
+    ):
+        assert part in ending.error_message
+    temporary.cleanup()

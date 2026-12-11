@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import threading
 import time
-from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,8 +20,10 @@ from etl_craft.core.enums import ConnectionUse, Handler, RunStatus
 from etl_craft.core.errors import (
     DrainRefusedError,
     EtlCraftError,
+    HandlerError,
     LockTimeoutError,
     RunRefusedError,
+    TransientError,
 )
 from etl_craft.core.faults import fault_point
 from etl_craft.core.full_refresh import FullRefresh
@@ -38,6 +39,8 @@ from etl_craft.execution.limits import task_timeout_seconds
 from etl_craft.execution.retries import task_retry_policy
 from etl_craft.handlers.event_wait import Event, probe, read_event
 from etl_craft.handlers.resources import LocalLocker
+
+PROBE_FAILURE_LIMIT = 3
 
 REFRESHED = "full refresh: rebuilt from the data already delivered, so no new delivery was awaited"
 """Why an event wait in a full refresh ends at once, with no event consumed."""
@@ -129,6 +132,8 @@ def _check_event(wait: _EventWait, now: datetime) -> EventCheck:
     first = as_utc(row.first_check_at) if row else now
     observations = json.loads(row.observations or "{}") if row else {}
     evidence = None
+    looked = False
+    check_started_at = now
     message = ""
     status: str | None
     try:
@@ -157,25 +162,33 @@ def _check_event(wait: _EventWait, now: datetime) -> EventCheck:
             status, message = RunStatus.SUCCESS, REFRESHED
         else:
             if deadline is None or now < deadline or row is None:
-                evidence, observations, now = _probe(
+                evidence, observations, now, looked = _probe(
                     wait, event, (now, deadline), observations, consumed
                 )
             status, message = _outcome(event, evidence, deadline, now, task_id)
+            if event.sql and (failure := observations.get("probe_error")):
+                message = f"EVENT_WAIT task_id={task_id}: {failure}"
+                if observations.get("probe_failures", 0) >= PROBE_FAILURE_LIMIT:
+                    status = RunStatus.FAILED
     except (EtlCraftError, OSError, SQLAlchemyError) as error:
         status, message = RunStatus.FAILED, f"EVENT_WAIT task_id={task_id}: {error}"
         deadline = as_utc(row.wait_until) if row and row.wait_until is not None else now
     next_check = None if status is not None else _next_check(event, observations, now, deadline)
     try:
         with engine.begin() as conn:
-            _save_wait(conn, params, (first, deadline, next_check), observations)
+            _save_wait(conn, params, (first, deadline, next_check), observations, looked=looked)
             if status is None:
-                return EventCheck(next_check)
+                return EventCheck(next_check, message=message)
             binding = transitions.find_or_create_task_run(conn, task_id, wait.pipeline_run_id)
             if binding.status in _ENDED:
                 return EventCheck(status=binding.status, task_run_id=binding.task_run_id)
             _complete(conn, wait, binding.task_run_id, (status, message), evidence)
     except _KeysTakenError:
-        # Another run consumed a key between this probe and this outcome; nothing committed.
+        # Another run won the key. Keep the completed look and try again immediately.
+        with engine.begin() as conn:
+            _save_wait(
+                conn, params, (first, deadline, check_started_at), observations, looked=looked
+            )
         return EventCheck(now)
     return EventCheck(status=status, task_run_id=binding.task_run_id, message=message)
 
@@ -189,6 +202,8 @@ def _save_wait(
     params: dict[str, int],
     times: tuple[datetime, datetime | None, datetime | None],
     observations: dict[str, Any],
+    *,
+    looked: bool = False,
 ) -> None:
     """Record the wait's first check, deadline, next check and file observations."""
     first, deadline, next_check = times
@@ -202,6 +217,7 @@ def _save_wait(
             "wait_until": deadline,
             "next_check_at": next_check,
             "observations": json.dumps(observations),
+            "looks": int(looked),
         },
     )
 
@@ -212,28 +228,51 @@ def _probe(
     clock: tuple[datetime, datetime | None],
     observations: dict[str, Any],
     consumed: set[str],
-) -> tuple[dict[str, Any] | None, dict[str, Any], datetime]:
-    """Look for the event once; return its evidence, the observations and the time after."""
-    now, deadline = clock
-    evidence = None
+) -> tuple[dict[str, Any] | None, dict[str, Any], datetime, bool]:
+    """Distinguish completed looks, unavailable locks and failed warehouse probes."""
+    now, _ = clock
     started = time.monotonic()
-    with suppress(LockTimeoutError):
-        if event.sql:
-            with connection_slot(wait.engine, ConnectionUse.PROBE) as available:
-                if available:
-                    evidence = probe_sql(
-                        wait.config,
-                        event,
-                        30 if deadline is None else max(0.001, (deadline - now).total_seconds()),
-                        wait.cancel,
-                    )
-        else:
+    if not event.sql:
+        try:
             evidence, observations = probe(
                 event, wait.config, wait.engine, now, observations, consumed
             )
-    if event.sql:
-        now += timedelta(seconds=time.monotonic() - started)
-    return evidence, observations, now
+        except LockTimeoutError:
+            return None, observations, now, False
+        return evidence, observations, now, True
+    evidence, looked = _sql_look(wait, event, clock, observations)
+    now += timedelta(seconds=time.monotonic() - started)
+    return evidence, observations, now, looked
+
+
+def _sql_look(
+    wait: _EventWait,
+    event: Event,
+    clock: tuple[datetime, datetime | None],
+    observations: dict[str, Any],
+) -> tuple[dict[str, Any] | None, bool]:
+    now, deadline = clock
+    with connection_slot(wait.engine, ConnectionUse.PROBE) as available:
+        if not available:
+            return None, False
+        try:
+            evidence = probe_sql(
+                wait.config,
+                event,
+                30 if deadline is None else max(0.001, (deadline - now).total_seconds()),
+                wait.cancel,
+            )
+        except LockTimeoutError:
+            return None, False
+        except HandlerError as error:
+            observations["probe_error"] = str(error)
+            raise
+        except TransientError as error:
+            observations["probe_error"] = str(error)
+            observations["probe_failures"] = observations.get("probe_failures", 0) + 1
+            return None, False
+    observations.clear()
+    return evidence, True
 
 
 def _outcome(
@@ -331,7 +370,9 @@ def _complete(
                 if evidence
                 else None
             ),
-            task_log=f"EVENT_EVIDENCE = {json.dumps(evidence, default=str)}" if evidence else None,
+            task_log=f"EVENT_EVIDENCE = {json.dumps(evidence, default=str)}"
+            if evidence
+            else message or None,
             error_message=message or None,
             retryable=False,
         )
