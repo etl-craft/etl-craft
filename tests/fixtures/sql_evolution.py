@@ -116,10 +116,10 @@ def check_interrupted_evolution(w, target):
     with pytest.MonkeyPatch.context() as patch:
         original = Session.run
 
-        def fail_second(session, sql, params=None, *, step):
+        def fail_second(session, sql, params=None, *, step, **kwargs):
             if step.lower().startswith("add column second_added"):
                 raise HandlerError("column addition unavailable")
-            return original(session, sql, params, step=step)
+            return original(session, sql, params, step=step, **kwargs)
 
         patch.setattr(Session, "run", fail_second)
         with pytest.raises(HandlerError, match="column addition unavailable"):

@@ -71,9 +71,9 @@ def test_a_view_is_replaced_only_when_its_statement_changes(orders, monkeypatch)
     steps = []
     original = Session.run
 
-    def recording(session, sql, params=None, *, step):
+    def recording(session, sql, params=None, *, step, **kwargs):
         steps.append(step)
-        return original(session, sql, params, step=step)
+        return original(session, sql, params, step=step, **kwargs)
 
     monkeypatch.setattr(Session, "run", recording)
     view = {"SQL_ACTION": "CREATE_VIEW", "TARGET_OBJECT": "named_orders"}

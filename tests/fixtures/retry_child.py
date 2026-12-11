@@ -12,7 +12,7 @@ run_statement = Session.run
 flag = Path(child.parse_args().config).with_suffix(".interrupted")
 
 
-def interrupted(session, sql, params=None, *, step):
+def interrupted(session, sql, params=None, *, step, **kwargs):
     if not flag.exists():
         flag.touch()
         driver = session.conn.connection.driver_connection
@@ -33,7 +33,7 @@ def interrupted(session, sql, params=None, *, step):
                 TrinoQuery(request, "SELECT 1").execute()
         else:
             driver.close()
-    return run_statement(session, sql, params, step=step)
+    return run_statement(session, sql, params, step=step, **kwargs)
 
 
 Session.run = interrupted

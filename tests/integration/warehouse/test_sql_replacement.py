@@ -26,10 +26,10 @@ def test_failed_restore_leaves_a_durable_backup(sql_world, action, monkeypatch):
     original_run = Session.run
     original_rename = Session.rename
 
-    def refuse_restore(session, sql, params=None, *, step):
+    def refuse_restore(session, sql, params=None, *, step, **kwargs):
         if step == "restore original rows":
             raise HandlerError("restore write unavailable")
-        return original_run(session, sql, params, step=step)
+        return original_run(session, sql, params, step=step, **kwargs)
 
     def refuse_rename(session, source, target):
         if "__etl_keep_" in source:

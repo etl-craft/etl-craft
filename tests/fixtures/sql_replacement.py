@@ -31,10 +31,10 @@ def check_replacement_failure(w, target, action):
     with pytest.MonkeyPatch.context() as patch:
         original = Session.run
 
-        def invalid_publish(session, sql, params=None, *, step):
+        def invalid_publish(session, sql, params=None, *, step, **kwargs):
             if step in {"atomically replace the target", "atomically overwrite the target"}:
                 sql += " !!! invalid replacement"
-            return original(session, sql, params, step=step)
+            return original(session, sql, params, step=step, **kwargs)
 
         if dialect.replace_strategy == "create_or_replace":
             patch.setattr(Session, "run", invalid_publish)
