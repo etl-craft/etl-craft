@@ -255,14 +255,14 @@
       "engine_statements": 5,
       "engine_transactions": 5,
       "warehouse_connections": 1,
-      "warehouse_statements": 5
+      "warehouse_statements": 6
     },
     "CREATE_VIEW": {
       "engine_connections": 0,
       "engine_statements": 4,
       "engine_transactions": 4,
       "warehouse_connections": 1,
-      "warehouse_statements": 2
+      "warehouse_statements": 3
     },
     "DELETE_ROWS": {
       "engine_connections": 0,
@@ -304,7 +304,7 @@
       "engine_statements": 6,
       "engine_transactions": 5,
       "warehouse_connections": 1,
-      "warehouse_statements": 2
+      "warehouse_statements": 3
     }
   }
 }

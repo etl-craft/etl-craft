@@ -231,3 +231,49 @@ def test_bounded_timestamp_source_race_on_each_engine_and_warehouse(sql_world, e
     from fixtures.sql_watermarks import check_bounded_race
 
     check_bounded_race(sql_world, engine_db)
+
+
+@warehouses("trino_iceberg")
+def test_trino_later_run_rereads_rows_in_a_released_window(sql_world):
+    from etl_craft.core.actor import current_actor
+    from etl_craft.core.enums import RunStatus
+    from etl_craft.engine import transitions
+    from etl_craft.engine.queries import statement
+    from etl_craft.handlers import sql
+
+    world = sql_world
+    source = "SELECT CAST(TIMESTAMP '2000-01-01 00:00:01' AS TIMESTAMP(6)) AS changed"
+    world.setup("released_range", source, "APPEND_TABLE")
+    params = {
+        "SQL_ACTION": "APPEND_TABLE",
+        "TARGET_OBJECT": "released_range",
+        "SELECT_QUERY": (
+            f"SELECT changed FROM ({source}) s "
+            "WHERE changed >= $$watermark AND changed < $$watermark_max"
+        ),
+        "WATERMARK_COLUMN": "changed",
+        "WATERMARK_TYPE": "TIMESTAMP",
+        "WATERMARK_START": "2000-01-01T00:00:00+00:00",
+    }
+    first = world.task("bounded_reader", **params)
+    assert sql.run(first, world.engine_db).source_count == 1
+    with world.engine_db.begin() as conn:
+        transitions.finish_task_run(conn, first.task_run_id, status=RunStatus.FAILED)
+        transitions.finish_run(conn, first.pipeline_run_id, RunStatus.FAILED, current_actor())
+        second_run = transitions.create_run(conn, world.pipeline_id, current_actor())
+        first_range = conn.execute(
+            statement(conn, "window_range"), {"task_run_id": first.task_run_id}
+        ).one()
+    second = world.task("bounded_reader", run_id=second_run, **params)
+    result = sql.run(second, world.engine_db)
+    assert result.source_count == 1
+    with world.engine_db.connect() as conn:
+        second_range = conn.execute(
+            statement(conn, "window_range"), {"task_run_id": second.task_run_id}
+        ).one()
+    assert second_range.watermark_from == first_range.watermark_from
+    assert second_range.watermark_to >= first_range.watermark_to
+    assert world.rows(
+        f"SELECT COUNT(*) FROM {world.name('released_range')} "
+        f"WHERE task_run_id={second.task_run_id}"
+    ) == [(1,)]

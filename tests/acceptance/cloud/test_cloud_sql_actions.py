@@ -222,10 +222,8 @@ def walk_every_action(w):
                 **merge,
             }
             updated = w.run(table, **changed)
-            assert (updated.insert_count, updated.update_count) == (
-                0 if table == "customers" else 1,
-                1,
-            )
+            assert (updated.insert_count, updated.update_count) == (0, 1)
+            assert updated.rows_written == (1 if table == "customers" else 2)
             rows = w.rows(
                 f"SELECT name, active_flag, delete_flag FROM {w.name(names[table])} ORDER BY name"
             )

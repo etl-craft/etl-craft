@@ -136,12 +136,17 @@ def test_sigterm_cancels_only_the_bound_holder(monkeypatch, embedded):
     config = SimpleNamespace(warehouse=object())
     dialect = SimpleNamespace(session_fencing=True, process_local_queries=embedded)
     monkeypatch.setattr(fencing, "warehouse_dialect", lambda _: dialect)
-    stop = Mock()
+    stop = Mock(side_effect=lambda config, tag, *, observed: observed())
     monkeypatch.setattr(fencing, "confirm_stopped", stop)
-    with pytest.raises(KeyboardInterrupt), fencing.cancellation_scope(config, TAG):
+    with pytest.raises(KeyboardInterrupt), fencing.cancellation_scope(config, TAG) as state:
         fencing.stop_current_queries()
     fencing.stop_current_queries()
-    assert stop.call_args_list == ([] if embedded else [((config, TAG),)])
+    assert state.found_queries is not embedded
+    if embedded:
+        stop.assert_not_called()
+    else:
+        assert stop.call_args.args == (config, TAG)
+        assert stop.call_count == 1
 
 
 def test_event_holder_tag_fits_postgresql_without_truncation():

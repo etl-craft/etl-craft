@@ -65,12 +65,14 @@ class DatabricksWarehouse(WarehouseDialect):
         """Apply one holder identity to every statement in the session."""
         return {"query_tags": {"etl_craft_holder": tag}}
 
-    def stop_tagged(self, conn: Connection, tag: str) -> None:
+    def stop_tagged(self, conn: Connection, tag: str) -> int:
         """Request cancellation of every unfinished query belonging to this holder."""
         from etl_craft.dialects.warehouse.databricks_queries import active, request
 
-        for identity in active(conn, tag):
+        identities = active(conn, tag)
+        for identity in identities:
             request(conn, f"statements/{identity}/cancel", method="POST")
+        return len(identities)
 
     def running_tagged(self, conn: Connection, tag: str) -> int:
         """Count unfinished tagged statements; a cancel response alone is no acknowledgement."""

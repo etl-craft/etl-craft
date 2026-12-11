@@ -365,3 +365,26 @@ def test_postgres_array_oid_is_not_described_as_its_scalar_element():
         )
     )
     assert for_key("postgres").result_type(conn, SimpleNamespace(type_code=1007)) is None
+
+
+@pytest.mark.parametrize("code", ["TABLE_NOT_FOUND", "ICEBERG_CATALOG_ERROR", None])
+def test_trino_confirms_an_empty_catalog_result(code):
+    conn = Mock()
+    empty = Mock()
+    empty.all.return_value = []
+    if code is None:
+        conn.execute.side_effect = [empty, Mock()]
+    else:
+        failure = SQLAlchemyError(code)
+        failure.error_name = code
+        conn.execute.side_effect = [empty, failure]
+    dialect = for_key("trino_iceberg")
+    if code == "TABLE_NOT_FOUND":
+        assert dialect.read_metadata(conn, "iceberg.s.target").columns == ()
+    else:
+        with pytest.raises(HandlerError) as caught:
+            dialect.read_metadata(conn, "iceberg.s.target")
+        assert "iceberg.s.target" in str(caught.value)
+        assert "recover the run" in str(caught.value)
+        assert (code or "column metadata is empty") in str(caught.value)
+    assert str(conn.execute.call_args.args[0]) == "SELECT * FROM iceberg.s.target LIMIT 0"

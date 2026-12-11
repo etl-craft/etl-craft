@@ -1220,6 +1220,17 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 
 ### Fixed
 
+- Managed Trino SQL distinguishes an unreadable Iceberg catalog from a missing target and
+  reports the catalog error with the affected table.
+- SQL event waits record failed warehouse probes and expose the error in the run view.
+  Three consecutive failures end the wait. Completed probes count as looks.
+- Agent task timeouts name the task, the limit and its source, and report warehouse query
+  cancellation evidence and the tagged session when applicable.
+- Failed and cancelled runs release pending timestamp windows while retaining range evidence.
+  A later run starts from the committed offset. Recovery refuses ranges already covered by a
+  later commit and names its run and high mark.
+
+
 - Lineage no longer prints `'' contains unsupported syntax` once for every unmanaged-script
   statement it cannot parse; such a statement is already reported as incomplete lineage.
 

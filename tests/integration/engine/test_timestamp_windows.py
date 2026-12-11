@@ -12,6 +12,7 @@ from etl_craft.core.errors import RunRefusedError, StaleTransitionError
 from etl_craft.engine import timestamp_windows as windows
 from etl_craft.engine import transitions as tr
 from etl_craft.engine.queries import statement
+from etl_craft.engine.repository.intervention_rows import fetch_interventions
 from etl_craft.engine.repository.offsets import StoredOffset, fetch_task_offset
 from etl_craft.engine.runlog import RunSelector
 from etl_craft.engine.task_store import LocalTaskStore, TaskIdentity
@@ -366,3 +367,137 @@ def test_uncertain_source_endings_keep_the_fence_until_writers_are_confirmed_sto
         ),
     )
     assert next_store.window(definition).high == clock[0]
+
+
+def _end_window_owner(engine, attempt, run, status):
+    with engine.begin() as conn:
+        tr.finish_attempt(conn, attempt, AttemptStatus.FAILED, current_actor(), owner="owner")
+        tr.finish_run(conn, run, status, current_actor())
+
+
+def _successor(conn, task, *, queued=False):
+    pipeline = conn.execute(
+        text("SELECT PIPELINE_ID AS pipeline_id FROM CFG_TASKS WHERE TASK_ID=:id"), {"id": task}
+    ).scalar_one()
+    status = RunStatus.QUEUED if queued else RunStatus.IN_PROGRESS
+    run = tr.create_run(conn, pipeline, current_actor(), status=status)
+    return run, tr.find_or_create_task_run(conn, task, run).task_run_id
+
+
+@pytest.mark.parametrize("status", [RunStatus.FAILED, RunStatus.CANCELLED])
+def test_run_ending_releases_and_records_the_window(bounded, status):
+    engine, clock, _, summary, task, run, definition, start, store = bounded
+    definition = replace(definition, source_codes=())
+    attempt = start(summary)
+    first = store(attempt).window(definition)
+    with engine.begin() as conn:
+        tr.finish_attempt(conn, attempt, AttemptStatus.FAILED, current_actor(), owner="owner")
+    clock[0] += timedelta(seconds=1)
+    retry = start(summary)
+    assert store(retry).window(definition) == first
+    _end_window_owner(engine, retry, run, status)
+    clock[0] += timedelta(seconds=1)
+    with engine.begin() as conn:
+        release = next(
+            row for row in fetch_interventions(conn, {run}) if row.action == "WINDOW_RELEASED"
+        )
+        log = release.reason
+        assert f"{first.low.isoformat()}..{first.high.isoformat()}" in log
+        assert f"released when run {run} ended {status}; the next run rereads it" in log
+        evidence = conn.execute(statement(conn, "window_range"), {"task_run_id": summary}).one()
+        assert evidence.watermark_to == first.high.isoformat()
+        _, successor = _successor(conn, task)
+        window = windows.admit_window(conn, task, successor, clock[0], definition)
+        assert window.low == first.low
+        assert window.high > first.high
+
+
+@pytest.mark.parametrize("later_commit", [False, True])
+def test_recover_released_window_checks_later_commits(bounded, later_commit):
+    engine, clock, _, summary, task, run, definition, start, store = bounded
+    definition = replace(definition, source_codes=())
+    attempt = start(summary)
+    first = store(attempt).window(definition)
+    _end_window_owner(engine, attempt, run, RunStatus.FAILED)
+    clock[0] += timedelta(seconds=1)
+    if not later_commit:
+        with engine.begin() as conn:
+            tr.reopen_run(conn, run, current_actor())
+        recovered = start(summary)
+        second = store(recovered).window(definition)
+        assert second.low == first.low
+        assert second.high > first.high
+        with engine.begin() as conn:
+            tr.finish_attempt(
+                conn,
+                recovered,
+                AttemptStatus.SUCCESS,
+                current_actor(),
+                owner="owner",
+                offset=StoredOffset(OffsetType.TIMESTAMP, second.high.isoformat()),
+            )
+            tr.finish_run(conn, run, RunStatus.SUCCESS, current_actor())
+            assert fetch_task_offset(conn, task).offset_value == second.high.isoformat()
+        return
+    with engine.begin() as conn:
+        successor, task_run = _successor(conn, task)
+    next_attempt = start(task_run)
+    with engine.begin() as conn:
+        window = windows.admit_window(conn, task, task_run, clock[0], definition)
+        tr.record_watermark_range(
+            conn,
+            task_run,
+            window.low.isoformat(),
+            window.high.isoformat(),
+            attempt_id=next_attempt,
+            owner="owner",
+        )
+        tr.finish_attempt(
+            conn,
+            next_attempt,
+            AttemptStatus.SUCCESS,
+            current_actor(),
+            owner="owner",
+            offset=StoredOffset(OffsetType.TIMESTAMP, window.high.isoformat()),
+        )
+        tr.finish_run(conn, successor, RunStatus.SUCCESS, current_actor())
+    with (
+        pytest.raises(RunRefusedError) as caught,
+        engine.begin() as conn,
+    ):
+        tr.reopen_run(conn, run, current_actor())
+    assert f"run {successor} already committed" in str(caught.value)
+    assert window.high.isoformat() in str(caught.value)
+
+
+def test_window_release_serializes_with_admission(bounded):
+    engine, clock, _, summary, task, run, definition, start, store = bounded
+    definition = replace(definition, source_codes=())
+    attempt = start(summary)
+    first = store(attempt).window(definition)
+    with engine.begin() as conn:
+        tr.finish_attempt(conn, attempt, AttemptStatus.FAILED, current_actor(), owner="owner")
+        _, successor = _successor(conn, task, queued=True)
+    clock[0] += timedelta(seconds=1)
+
+    def finish():
+        with engine.begin() as conn:
+            tr.finish_run(conn, run, RunStatus.FAILED, current_actor())
+
+    def admit():
+        try:
+            with engine.begin() as conn:
+                return windows.admit_window(conn, task, successor, clock[0], definition)
+        except RunRefusedError as error:
+            assert f"belongs to task_run_id={summary}" in str(error)
+            return None
+
+    # Synchronize before either transaction can acquire its first write lock.
+    _, admitted = two_at_once(finish, admit, at=(engine, "begin"))
+    with engine.begin() as conn:
+        cursor = fetch_task_offset(conn, task)
+        if admitted is None:
+            assert cursor.pending_task_run_id is None
+            admitted = windows.admit_window(conn, task, successor, clock[0], definition)
+        assert admitted.low == first.low
+        assert fetch_task_offset(conn, task).pending_task_run_id == successor

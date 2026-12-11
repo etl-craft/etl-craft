@@ -163,6 +163,22 @@ B65 = [
 # S7.P's obvious-failure catalog (docs/development/road-to-1.0.0.md). Each row names the tests
 # that prove its 1.0.0 behaviour, or "open: <item>" for the unfinished item that owns it.
 [obvious_failures]
+warehouse-catalog-unreadable = [
+    "tests/unit/test_warehouse_metadata.py::test_trino_confirms_an_empty_catalog_result",
+]
+warehouse-event-probe-failure = [
+    "tests/integration/warehouse/test_event_queries.py::test_sql_probe_deadlines_are_recorded_and_fail_after_three_looks",
+    "tests/integration/warehouse/test_event_queries.py::test_sql_probe_lock_wait_does_not_count_a_look_but_normal_answer_does",
+]
+agent-task-timeout-message = [
+    "tests/unit/test_agent_start_report.py::test_agent_timeout_names_limit_and_warehouse_cancellation",
+]
+terminal-run-pending-window = [
+    "tests/integration/warehouse/test_sql_watermarks.py::test_trino_later_run_rereads_rows_in_a_released_window",
+    "tests/integration/engine/test_timestamp_windows.py::test_run_ending_releases_and_records_the_window",
+    "tests/integration/engine/test_timestamp_windows.py::test_recover_released_window_checks_later_commits",
+    "tests/integration/engine/test_timestamp_windows.py::test_window_release_serializes_with_admission",
+]
 rename-replays-offsets-or-events = [
     "tests/integration/engine/test_renames.py::test_rename_preserves_offsets_and_events",
     "tests/integration/engine/test_renames.py::test_pipeline_dependency_consumption_survives_rename",

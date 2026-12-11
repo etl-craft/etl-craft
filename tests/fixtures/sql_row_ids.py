@@ -54,12 +54,12 @@ def run_paused_append(context, pause, attempted, allocated, release, results):
     original_run = Session.run
     original_hold = resource_locks.hold
 
-    def run(session, statement, params=None, *, step):
+    def run(session, statement, params=None, *, step, **kwargs):
         if step == "append the SELECT's rows":
             allocated.set()
             if pause and not release.wait(30):
                 raise RuntimeError("the test did not release the paused ROW_ID allocation")
-        return original_run(session, statement, params, step=step)
+        return original_run(session, statement, params, step=step, **kwargs)
 
     def hold(owner, key, *args, **kwargs):
         attempted.set()

@@ -12,9 +12,10 @@ VALUES (:pipeline_run_id,
     :first_check_at,
     :next_check_at,
     :wait_until,
-    0,
+    :looks,
     :observations)
 ON CONFLICT (PIPELINE_RUN_ID,
     (COALESCE(TASK_ID, 0)),
     WAIT_KIND) DO UPDATE SET NEXT_CHECK_AT=excluded.NEXT_CHECK_AT,
+    LOOKS=AUD_GATE_WAITS.LOOKS + excluded.LOOKS,
     EVENT_OBSERVATIONS=excluded.EVENT_OBSERVATIONS

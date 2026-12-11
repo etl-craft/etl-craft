@@ -549,7 +549,8 @@ CREATE TABLE AUD_RUN_INTERVENTIONS (
             'IGNORE_DEPENDENCIES',
             'RERUN',
             'PAUSE_ADMISSION',
-            'PAUSE_APPLIED'))
+            'PAUSE_APPLIED',
+            'WINDOW_RELEASED'))
 );
 
 CREATE INDEX ix_run_interventions_run ON AUD_RUN_INTERVENTIONS (PIPELINE_RUN_ID);

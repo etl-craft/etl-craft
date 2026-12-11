@@ -166,3 +166,13 @@ the local pipeline runner or controller continue. `explain` reports its durable 
 
 
 See the [complete file-delivery example](../examples/event-wait.md).
+
+
+## Warehouse probe failures
+
+A completed SQL probe counts as a look, even when it returns no matching rows. A warehouse
+query error or probe deadline records the error on the wait and shows it in the run view.
+Three consecutive warehouse failures end the wait as failed. A normal probe resets the
+failure count. Invalid event results, such as a missing key column, fail immediately.
+If the event budget expires first, the configured timeout outcome applies and keeps the probe
+error. Lock contention leaves the task waiting for another check.

@@ -406,7 +406,7 @@ of the immutable attempt outcome:
 | Column | Holds |
 |---|---|
 | `PIPELINE_RUN_ID`, `TASK_ID` | the run, and the task (`NULL` for a change to the run itself) |
-| `ACTION` | `MARK`, `NEW_RUN`, `CANCEL`, `REOPEN` (a run a mark or a rerun reopened), `RESET` (a skipped task reset to run again), `RERUN`, `IGNORE_DEPENDENCIES`, or `GATE_BYPASS` |
+| `ACTION` | `MARK`, `NEW_RUN`, `CANCEL`, `REOPEN` (a run a mark or a rerun reopened), `RESET` (a skipped task reset to run again), `RERUN`, `IGNORE_DEPENDENCIES`, `GATE_BYPASS`, or `WINDOW_RELEASED` (a pending timestamp window released at run end) |
 | `FROM_STATUS`, `TO_STATUS` | the status before and after; `TO_STATUS` is `NULL` for a reset |
 | `ROWS_WRITTEN` | the row count stated with `--rows` |
 | `PREVIOUS_MESSAGE` | the row's `ERROR_MESSAGE` before the change |
@@ -414,7 +414,7 @@ of the immutable attempt outcome:
 
 ## After a failure: recover the run, don't start a new one
 
-A failed run still owns the work it started. Recover it, so its failed and skipped tasks run
+Recover a failed run to continue its unfinished work. Its failed and skipped tasks run
 again under the same run, and its pipeline carries on. A new run, from **Run now**, a schedule
 or `run`, starts its own work and leaves the failed run's work where it stopped:
 
@@ -425,7 +425,15 @@ or `run`, starts its own work and leaves the failed run's work where it stopped:
   does not wait for or read those files again;
 - offsets and watermarks a failed run committed have moved on, so a new run starts after them.
 
-Those rows and files are processed only by recovering the failed run. Recover failed runs in the
+A bounded timestamp window pending when a run ends **FAILED** or **CANCELLED** is released.
+The run history records the release and retains the attempted bounds. The next run starts at
+the committed offset and rereads the range. Delivery is at least once, so a row may be read
+again. Attempts and retries within an active run retain the same frozen window. If you recover
+the ended run before another run commits a window for the task, it admits a fresh window from
+the committed offset. If a later commit already covers the failed run's range, recovery is
+refused with the later run and its committed high mark.
+
+For run-scoped rows and already consumed files, recover failed runs in the
 order they ran: a later run may already have merged newer versions of the same keys, so check
 history targets (`SCD2_MERGE`) before recovering an older run. Mark the run instead only when
 you have decided its work will not be done.

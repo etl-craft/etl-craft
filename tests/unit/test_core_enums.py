@@ -197,6 +197,7 @@ EXPECTED = {
         "RERUN",
         "PAUSE_ADMISSION",
         "PAUSE_APPLIED",
+        "WINDOW_RELEASED",
     },
     enums.GatePolicy: {"ENFORCE", "WARN", "OFF"},
     enums.AgentStatus: {"ACTIVE", "DRAINING", "GONE"},

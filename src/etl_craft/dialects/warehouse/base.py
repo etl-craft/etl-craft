@@ -250,8 +250,8 @@ class WarehouseDialect(LiveReads):
         """Driver connect arguments that label every statement of a session with ``tag``."""
         return {}
 
-    def stop_tagged(self, conn: Connection, tag: str) -> None:
-        """Ask the server to stop every statement labelled ``tag``."""
+    def stop_tagged(self, conn: Connection, tag: str) -> int:
+        """Ask the server to stop every statement labelled ``tag`` and count those found."""
         raise ConfigurationError(
             f"a {self.spec.display_name} warehouse cannot stop another session's statements; "
             "use local execution (Deployment.Topology LAPTOP or CONTROLLER)"
@@ -482,11 +482,16 @@ class WarehouseDialect(LiveReads):
         """Adapt a resolved native identity to this dialect's metadata reader."""
         return table
 
+    def confirm_empty_metadata(self, conn: Connection, table: str) -> None:
+        """Confirm absence when the dialect's catalog can omit unreadable relations."""
+
     def read_metadata(self, conn: Connection, table: str) -> TableMetadata:
         """Read ordered types and nullability from the dialect's metadata source."""
         metadata = f"{self.hash_metadata_columns}, is_nullable"
         query, parameters = self.column_metadata_query(conn, table, metadata)
         rows = conn.execute(text(query), parameters).all()
+        if not rows:
+            self.confirm_empty_metadata(conn, table)
         return TableMetadata(
             tuple((str(row[0]), str(row[1]), row[2], row[3], str(row[4])) for row in rows)
         )

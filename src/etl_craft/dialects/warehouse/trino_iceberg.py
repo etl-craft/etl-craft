@@ -13,8 +13,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from etl_craft.config.auth import warehouse_by_key
 from etl_craft.core.enums import AuthMode, FailureClass, IcebergMaintenance
-from etl_craft.core.errors import SqlGuardError
+from etl_craft.core.errors import HandlerError, SqlGuardError
 from etl_craft.core.failures import Failure
+from etl_craft.core.redaction import mask_text
 from etl_craft.dialects.failure_evidence import driver_error
 from etl_craft.dialects.warehouse.base import (
     Presented,
@@ -37,6 +38,25 @@ class TrinoIcebergWarehouse(WarehouseDialect):
     # The Trino client sends values inside EXECUTE IMMEDIATE text, and Iceberg commits each
     # statement as a snapshot: few, large statements, bounded by copying.STATEMENT_BYTES.
     bound_values = 20_000
+
+    def confirm_empty_metadata(self, conn: Connection, table: str) -> None:
+        """Trino may omit unreadable Iceberg tables from information_schema."""
+        try:
+            conn.execute(text(f"SELECT * FROM {table} LIMIT 0")).close()
+        except SQLAlchemyError as error:
+            cause = driver_error(error)
+            if getattr(cause, "error_name", None) == "TABLE_NOT_FOUND":
+                return
+            failure = HandlerError(
+                f"{table}: the catalog or warehouse could not be read: {mask_text(str(cause))}; "
+                "check it, then recover the run"
+            )
+            failure.failure_evidence = self.classify_failure(error)
+            raise failure from (error if mask_text(str(error)) == str(error) else None)
+        raise HandlerError(
+            f"{table}: the table responds but its column metadata is empty; "
+            "check the catalog, then recover the run"
+        )
 
     def audit_column_type(self, column: str) -> str:
         """Declare microsecond audit instants explicitly for Iceberg."""
@@ -67,7 +87,7 @@ class TrinoIcebergWarehouse(WarehouseDialect):
         """Label every query of the session through the client's source."""
         return {"source": tag}
 
-    def stop_tagged(self, conn: Connection, tag: str) -> None:
+    def stop_tagged(self, conn: Connection, tag: str) -> int:
         """Kill each unfinished query whose source is ``tag``."""
         rows = conn.execute(
             text(
@@ -95,6 +115,7 @@ class TrinoIcebergWarehouse(WarehouseDialect):
                 ):
                     raise
                 # The common fence still proves that no tagged statement remains running.
+        return len(rows)
 
     def running_tagged(self, conn: Connection, tag: str) -> int:
         """Count unfinished queries; a state this code does not know counts as running."""
