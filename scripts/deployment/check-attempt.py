@@ -16,7 +16,7 @@ while True:
         rows = (
             conn.execute(
                 text(
-                    "SELECT a.status AS status, a.target_count AS target_count, "
+                    "SELECT a.status AS status, a.rows_written AS rows_written, "
                     "a.owner_id AS owner_id FROM AUD_TASK_ATTEMPTS a "
                     "JOIN AUD_TASK_RUN_LOG t ON t.task_run_id=a.task_run_id "
                     "JOIN AUD_PIPELINES_RUN_LOG r ON r.pipeline_run_id=t.pipeline_run_id "
@@ -28,7 +28,7 @@ while True:
             .all()
         )
     if len(rows) == 1 and rows[0]["status"] == "SUCCESS":
-        assert rows[0]["target_count"] == 7
+        assert rows[0]["rows_written"] == 7
         assert str(rows[0]["owner_id"]) == owner
         break
     assert time.monotonic() < deadline and all(row["status"] != "FAILED" for row in rows), rows
