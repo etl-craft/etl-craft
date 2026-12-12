@@ -531,3 +531,7 @@ event-wait-looks = [
     "tests/integration/api/test_remote_cli.py::test_pending_event_wait_appears_in_status_api_and_cli",
     "tests/browser/test_react_pipelines.py::test_first_waiting_task_has_a_clock_in_the_run_grid",
 ]
+
+remote-rename-deadline = [
+    "tests/unit/test_api_client_deadlines.py::test_long_action_waits_for_the_server[rename]",
+]

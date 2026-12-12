@@ -305,7 +305,8 @@ etl-craft rename --project sales --pipeline SALES_ORDERS --task load --to load_o
 The project requires CAN_MANAGE. A reason is required in STRICT projects and optional in
 RELAXED projects. The same action is available through the generated API rename route, using the selected
 project's approved published files. Publish its connection definitions as an admin first; see
-[actions](../reference/actions.md) and the [CLI reference](../reference/cli.md#rename).
+[actions](../reference/actions.md) and the [CLI reference](../reference/cli.md#rename). Remote
+rename waits for the re-parse and the server response after it connects.
 
 Pipeline and task IDs, offsets (including timestamp and partition cursors), consumed files and
 keys, standing pauses, dependencies and recorded consumption remain intact. Direct pipeline

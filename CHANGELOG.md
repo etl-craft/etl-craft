@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Remote rename waits for the server to finish re-parsing affected definitions instead of
+  returning the ordinary 60-second response timeout during a rename that can still commit.
+
 ## [0.9.0a3] - 2026-12-12
 
 ### Fixed
