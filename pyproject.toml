@@ -1,6 +1,6 @@
 [project]
 name = "etl-craft"
-version = "0.9.0a2"
+version = "0.9.0a3"
 description = "Alpha: metadata-driven ETL/ELT orchestration engine (no upgrade path between alphas)"
 readme = "README.md"
 authors = [{ name = "venkatcg00", email = "venkatcg0@gmail.com" }]
