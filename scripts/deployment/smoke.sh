@@ -65,7 +65,7 @@ compose exec -T controller python - <<'PY'
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
-for path in ("/health", "/metrics"):
+for path in ("/health/live", "/health/ready", "/metrics"):
     with urlopen("http://127.0.0.1:8730" + path, timeout=5) as response:
         assert response.status == 200
 try:

@@ -1,22 +1,24 @@
 """Admission checks for the long-running controller and stateless API roles."""
 
+import logging
 import threading
 from collections.abc import Iterator
+from concurrent.futures import Future
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from importlib.util import find_spec
 
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import SQLAlchemyError
 
-from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
-from etl_craft.core.enums import ActionName, ApiRole, ConnectionUse, ProcessRole
-from etl_craft.core.errors import ConfigurationError
+from etl_craft.core.actor import acting_as
+from etl_craft.core.enums import ProcessRole
+from etl_craft.core.errors import ConfigurationError, EtlCraftError, MigrationError
 from etl_craft.dialects.engine import for_engine
 from etl_craft.dialects.engine.guards import require_guards
 from etl_craft.engine.notifications import check_notifications
 from etl_craft.engine.process_reservations import (
     Allocation,
-    connection_slot,
     reserve_process,
     task_capacity,
 )
@@ -24,6 +26,8 @@ from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.models import Health
 from etl_craft.services.operations.requests import NoInput
 from etl_craft.services.operations.schema_status import require_current_schema
+
+logger = logging.getLogger(__name__)
 
 
 def controller(ctx: OperationContext, request: NoInput) -> None:
@@ -62,27 +66,85 @@ def check_package_schema(
             require_guards(conn)
 
 
-def probe(ctx: OperationContext) -> Health:
-    """Read the same health action under the explicit system actor for an unsigned probe."""
-    from etl_craft.services.operations.actions import invoke
-
-    result = invoke(
-        replace(ctx, actor=SYSTEM_ACTOR, role=ApiRole.VIEWER), ActionName.HEALTH, NoInput()
-    )
-    assert isinstance(result, Health)
-    return result
+def probe() -> Health:
+    """Return process liveness without accessing the Engine DB."""
+    return Health()
 
 
-def readiness(ctx: OperationContext) -> Health:
-    """Probe promptly on one dedicated session without creating another Engine."""
-    with connection_slot(ctx.engine, ConnectionUse.HEALTH) as available:
-        if not available:
-            raise ConfigurationError(
-                "readiness connection is busy; expected a free probe session; retry another UI copy"
+@dataclass(frozen=True)
+class NotReady:
+    """An operator-safe reason the Engine DB cannot serve requests."""
+
+    message: str
+
+
+class ReadinessProbe:
+    """Share one readiness check across overlapping requests to a listener."""
+
+    def __init__(self, ctx: OperationContext, *, dedicated: bool = False) -> None:
+        """Use the UI session reservation or the controller request pool."""
+        self.ctx = ctx
+        self.dedicated = dedicated
+        self._lock = threading.Lock()
+        self._pending: Future[Health | NotReady] | None = None
+
+    def __call__(self) -> Health | NotReady:
+        """Run a new check or return the result of the check in progress."""
+        with self._lock:
+            pending = self._pending
+            if pending is None:
+                pending = self._pending = Future()
+                leader = True
+            else:
+                leader = False
+        if not leader:
+            return pending.result()
+        try:
+            result = self._check()
+            pending.set_result(result)
+            return result
+        except BaseException as error:
+            pending.set_exception(error)
+            raise
+        finally:
+            with self._lock:
+                self._pending = None
+
+    def _check(self) -> Health | NotReady:
+        engine, config = self.ctx.engine, self.ctx.config
+        try:
+            connection = (
+                for_engine(engine).session_connection(engine, config)
+                if self.dedicated
+                else engine.connect()
             )
-        with for_engine(ctx.engine).session_connection(ctx.engine, ctx.config) as conn:
-            check_package_schema(ctx, connection=conn, package_only=True)
-        return probe(ctx)
+        except (EtlCraftError, SQLAlchemyError) as error:
+            return self._refused(
+                error,
+                "could not open an Engine DB connection; check connectivity and database logs",
+            )
+        try:
+            with connection:
+                check_package_schema(self.ctx, connection=connection, package_only=True)
+        except MigrationError as error:
+            return self._refused(
+                error,
+                "package version does not match applied migrations; "
+                "install the matching package and run `etl-craft migrate`",
+            )
+        except (EtlCraftError, SQLAlchemyError) as error:
+            return self._refused(
+                error,
+                "could not check the Engine DB schema; check database logs and configuration",
+            )
+        return probe()
+
+    @staticmethod
+    def _refused(error: Exception, cause: str) -> NotReady:
+        # Driver diagnostics can contain credentials, SQL, and private host names.
+        message = f"Engine DB is not ready: {cause}"
+        logger.error("Readiness check failed (%s): %s", type(error).__name__, message)
+        return NotReady(message)
 
 
 @contextmanager

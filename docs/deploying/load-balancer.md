@@ -8,12 +8,13 @@ Run PostgreSQL, one active `etl-craft controller --no-ui`, and two or more
 
 Scrape [`GET /metrics`](metrics.md) on each process directly for operational telemetry.
 
-Probe **`GET /health` on each UI copy**, accepting only 200. It returns 503 with the cause
+Probe **`GET /health/ready` on each UI copy**, accepting only 200. It returns 503 with the cause
 when the Engine DB cannot be reached, its applied migrations differ from the package, or
 shutdown has begun. Public responses name a safe failure category; SQL, parameters and
-internal exception details are never included. Server logs record the exception class.
+internal exception details are never included. Server logs identify the failing check and
+its operator-safe cause.
 A recovered Engine DB becomes ready without restarting the copy.
-The controller's probe remains a process-liveness check; do not use it for API readiness.
+Configure `/health/live` for liveness on both roles. Use `/health/ready` for routing readiness.
 After a transient Engine DB or network failure interrupts a run, the controller retries that
 run on a later pass after checking that it is still eligible and unowned.
 
@@ -53,13 +54,15 @@ network access to API listeners. Certificates belong to the proxy's secret manag
 
 ## Kubernetes Service and Ingress
 
-A pod's readiness probe removes an unavailable copy from Service endpoints. Use a TCP
-liveness probe if restarting a pod for a database outage would be wrong. Example fragments:
+A pod's readiness probe removes an unavailable copy from Service endpoints. Keep liveness
+on the process-only endpoint so a database outage does not trigger a restart.
 
 ```yaml
 # In the ui container:
+livenessProbe:
+  httpGet: {path: /health/live, port: 8730}
 readinessProbe:
-  httpGet: {path: /health, port: 8730}
+  httpGet: {path: /health/ready, port: 8730}
   periodSeconds: 5
   timeoutSeconds: 3
 ---
@@ -106,7 +109,7 @@ services:
     expose: ["8730"]
     stop_grace_period: 65s
     healthcheck:
-      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8730/health', timeout=3)"]
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8730/health/ready', timeout=3)"]
   proxy:
     image: caddy:2
     ports: ["443:443"]
@@ -139,7 +142,7 @@ and [Compose scaling](https://docs.docker.com/reference/cli/docker/compose/up/).
 
 ## Cloud load balancer
 
-Register each UI copy as an HTTP backend, probe `/health` for 200, disable target stickiness,
+Register each UI copy as an HTTP backend, probe `/health/ready` for 200, disable target stickiness,
 and configure the idle timeout as above. Terminate TLS on the listener, or re-encrypt to each
 copy-local TLS proxy. Trust the load balancer's actual source subnets; keep the backend private.
 Use its target draining/deregistration facility together with the application's shutdown grace.
@@ -166,7 +169,7 @@ server {
 }
 ```
 
-The community nginx upstream uses passive failure handling; arrange active `/health` checks
+The community nginx upstream uses passive failure handling; arrange active `/health/ready` checks
 externally, or use HAProxy's native check. See the
 [nginx proxy directives](https://nginx.org/en/docs/http/ngx_http_proxy_module.html).
 For an HAProxy backend behind your TLS frontend:
@@ -176,7 +179,7 @@ backend etl_ui
     mode http
     timeout connect 5s
     timeout server 300s
-    option httpchk GET /health
+    option httpchk GET /health/ready
     http-check expect status 200
     http-request set-header X-Forwarded-For %[src]
     http-request set-header X-Forwarded-Proto https

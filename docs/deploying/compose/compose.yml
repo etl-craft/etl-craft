@@ -13,7 +13,7 @@ x-backend: &backend
     postgres: {condition: service_healthy}
   expose: ["8730"]
   healthcheck:
-    test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8730/health', timeout=3).close()"]
+    test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8730/health/ready', timeout=3).close()"]
     interval: 5s
     timeout: 4s
     retries: 12

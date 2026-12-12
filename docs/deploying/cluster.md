@@ -94,7 +94,7 @@ Using an environment Secret reference avoids mounting token files where task chi
 read them. Each copy uses `etl-craft agent health` to check a local renewal timestamp less
 than 30 seconds old. This command opens no listener and needs no credentials.
 
-The controller and UI probe `/health` on port 8730. The Prometheus scrape annotations are
+The controller and UI probe `/health/live` for liveness and `/health/ready` for readiness on port 8730. The Prometheus scrape annotations are
 examples for a collector that honors them. Restrict `/metrics` to the internal network, including
 at ingress. S7.I reads `controller_tick_duration_seconds` from the headless controller's
 `/metrics` endpoint.
@@ -121,7 +121,7 @@ Kubernetes Job or a Compose one-off container with the project configuration and
 migration credentials. Wait for that command to succeed before rolling out the
 new images.
 
-Standalone UI startup and `/health` verify the packaged Engine DB migrations
+Standalone UI startup and `/health/ready` verify the packaged Engine DB migrations
 against the installed package. These checks need no project migration files.
 PostgreSQL commits each project migration and its ledger entry together. Until
 that commit, UI copies see the previous consistent state. A failed migration

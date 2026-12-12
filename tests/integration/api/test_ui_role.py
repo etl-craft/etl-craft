@@ -127,10 +127,13 @@ def test_controller_no_ui_serves_only_health_and_private_value_free_metrics(
     requests = {
         (method, re.sub(r"\{[^}]+\}", "default", route.path))
         for route in routes
-        if route.path not in {"/health", "/metrics"}
+        if route.path not in {"/health", "/health/live", "/health/ready", "/metrics"}
         for method in (getattr(route, "methods", None) or {"GET"})
     }
     with httpx.Client() as client:
+        for path in ("/health/live", "/health/ready"):
+            response = client.get(url + path)
+            assert response.status_code == 200, response.text
         for method, path in sorted(requests | {("GET", "/not-a-probe")}):
             assert client.request(method, url + path).status_code == 404, (method, path)
     assert httpx.post(url + "/health").status_code != 200
@@ -290,7 +293,8 @@ def test_ui_readiness_recovers_after_engine_db_disconnect_and_schema_repair(cli_
     p = cli_project
     process, url = start_listener(p, "ui")
     with engine_db_cut_off(p.engine):
-        response = httpx.get(url + "/health", timeout=5)
+        assert httpx.get(url + "/health/live", timeout=5).status_code == 200
+        response = httpx.get(url + "/health/ready", timeout=5)
         assert response.status_code == 503, response.text
         assert "Engine DB" in response.text and "not ready" in response.text
     assert httpx.get(url + "/health", timeout=5).status_code == 200

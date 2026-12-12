@@ -226,7 +226,7 @@ _ROWS = (
            personal.PasswordChanged, VIEWER, POST, f"{API}/account/password", REQUEST),
     Action(ActionName.ACCOUNT_UNLOCK, accounts.unlock, accounts.AccountName,
            accounts.Accounts, ADMIN, POST, f"{API}/accounts/unlock", REQUEST),
-    Action(ActionName.HEALTH, lambda ctx, request: models.Health(), NoInput, models.Health, VIEWER,
+    Action(ActionName.HEALTH, lambda ctx, req: processes.probe(), NoInput, models.Health, VIEWER,
            GET, f"{API}/health"),
     Action(ActionName.RENAME, renames.rename, renames.RenameInput, renames.RenameResult,
            DEVELOPER, POST, f"{API}/renames", REQUEST, scope=ActionScope.PROJECT),

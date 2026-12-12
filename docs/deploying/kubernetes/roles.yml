@@ -62,14 +62,20 @@ spec:
         ports:
         - name: http
           containerPort: 8730
-        readinessProbe: &id002
+        readinessProbe:
           httpGet:
-            path: /health
+            path: /health/ready
             port: 8730
           periodSeconds: 5
           timeoutSeconds: 3
           failureThreshold: 6
-        livenessProbe: *id002
+        livenessProbe:
+          httpGet:
+            path: /health/live
+            port: 8730
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 6
       volumes:
       - name: project
         persistentVolumeClaim:
@@ -143,14 +149,20 @@ spec:
         ports:
         - name: http
           containerPort: 8730
-        readinessProbe: &id002
+        readinessProbe:
           httpGet:
-            path: /health
+            path: /health/ready
             port: 8730
           periodSeconds: 5
           timeoutSeconds: 3
           failureThreshold: 6
-        livenessProbe: *id002
+        livenessProbe:
+          httpGet:
+            path: /health/live
+            port: 8730
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 6
       volumes:
       - name: project
         persistentVolumeClaim:

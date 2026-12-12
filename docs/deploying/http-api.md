@@ -16,11 +16,16 @@ actor-scoped operations. The API copies admit whole-pipeline runs; the controlle
 Task-scoped actions keep their existing synchronous operation behaviour.
 SQLite supports all-in-one only; `ui` refuses it with the PostgreSQL remedy.
 
-`controller --no-ui`, and a plain install without the `ui` extra, serve only the unsigned
-`GET /health` and [Prometheus `/metrics`](metrics.md) using the standard library. They expose no API or documentation routes.
-All-in-one and `ui` also expose `/health`; `/api/v1/health` still requires a bearer token.
-On `ui`, `/health` is readiness: it returns 503 with the cause during database/schema failure
-or shutdown, and recovers without restarting. On the controller it remains liveness.
+The controller, all-in-one server, and standalone UI expose unsigned probes on the internal port:
+
+- `GET /health/live` reports that the process can answer HTTP. It does not open an Engine DB session.
+- `GET /health/ready` checks the Engine DB and the installed package's schema. Overlapping
+  probes share the result. It returns 503 during a database or schema failure and recovers when
+  the database is ready again.
+
+Legacy `GET /health` remains readiness on standalone `ui` and liveness on the controller.
+`/api/v1/health` still requires a bearer token. With `--no-ui` or without the `ui` extra, the
+controller serves the probes and [Prometheus `/metrics`](metrics.md) from the standard library.
 See [Behind a load balancer](load-balancer.md) for trust, draining and deployment fragments.
 Every role refuses to start unless the applied Engine DB migration names and checksums match
 its installed package. Apply pending migrations with `etl-craft migrate`; an older package
@@ -80,7 +85,7 @@ The value must be a token etl-craft issued (43 or more URL-safe characters); a c
 is refused, as is a value already registered. It is never printed back, logged or recorded in
 the audit trail.
 
-Except for sign-in, `/health` and `/metrics`, every resource endpoint requires `Authorization: Bearer <token>`.
+Except for sign-in, the unsigned probes and `/metrics`, every resource endpoint requires `Authorization: Bearer <token>`.
 `viewer` can read, `operator` can also trigger, cancel, pause, resume, mark, rerun and backfill,
 `developer` includes operator access, and `admin` can also create, list and revoke tokens
 through `/api/v1/tokens`.
