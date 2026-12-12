@@ -1374,7 +1374,7 @@ CREATE TABLE AUD_GATE_WAITS (
     CONSTRAINT ck_gate_wait_deadline
         CHECK (WAIT_KIND IN ('EVENT', 'PIPELINE_RUN') OR WAIT_UNTIL IS NOT NULL),
     CONSTRAINT ck_gate_wait_task CHECK (TASK_ID IS NULL OR TASK_ID > 0),
-    CONSTRAINT ck_gate_wait_looks CHECK (LOOKS >= 0 AND LOOKS <= 30)
+    CONSTRAINT ck_gate_wait_looks CHECK (LOOKS >= 0 AND (WAIT_KIND <> 'DEPENDENCY' OR LOOKS <= 30))
 );
 
 CREATE UNIQUE INDEX ux_gate_wait

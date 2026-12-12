@@ -43,7 +43,7 @@ export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, sele
   onFit?: (runs: number) => void;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
-  const legend = useLegend(statusEntries([...runs.map(run => run.status), ...cells.map(cell => cell.status)]));
+  const legend = useLegend(statusEntries([...runs.flatMap(run => run.pending_waits?.some(wait => wait.task_code) ? [run.status, "WAITING"] : [run.status]), ...cells.map(cell => cell.status)]));
   useLayoutEffect(() => {
     const area = scroll.current;
     if (!area) return;
@@ -162,15 +162,18 @@ export function RunGrid({ code, pipeline, kinds, tasks, runs, cells, extra, sele
               </button>
               </span>
             </th>
-            {shown.map(({ pipeline_run_id: id }) => {
+            {shown.map(({ pipeline_run_id: id, pending_waits }) => {
               const cell = byRun.get(JSON.stringify([id, name]));
               const active = id === selected && name === task;
+              const mark = pending_waits?.some(wait => wait.task_code === name) ? "WAITING" : cell?.status;
+              const label = mark ? statusMeta(mark).label : "Not started";
+              const detail = cell?.items_total ? `, ${itemText(cell)}` : "";
               return <td key={id} className={cn("h-5 w-[18px] p-0 text-center", id === selected && picked)}>
-                <button type="button" aria-pressed={active} title={cell ? statusMeta(cell.status).label + (cell.items_total ? `, ${itemText(cell)}` : "") : "Not started"}
-                  aria-label={`${name} in run ${id}: ${cell ? statusMeta(cell.status).label.toLowerCase() + (cell.items_total ? `, ${itemText(cell)}` : "") : "not started"}`}
+                <button type="button" aria-pressed={active} title={label + detail}
+                  aria-label={`${name} in run ${id}: ${label.toLowerCase()}${detail}`}
                   className={cn("mx-auto flex size-[18px] cursor-pointer items-center justify-center rounded-sm focus-visible:outline-2 focus-visible:outline-accent", active && "outline-2 -outline-offset-2 outline-accent")}
                   onClick={() => onSelect(id, name)}>
-                  {cell ? <StatusMark solid status={cell.status} label={`${name} in run ${id}: ${statusMeta(cell.status).label.toLowerCase()}`} className="size-[14px] rounded-sm [&_svg]:size-[10px]" /> : <span aria-hidden className="text-muted">·</span>}
+                  {mark ? <StatusMark solid status={mark} label={`${name} in run ${id}: ${label.toLowerCase()}`} className="size-[14px] rounded-sm [&_svg]:size-[10px]" /> : <span aria-hidden className="text-muted">·</span>}
                 </button>
               </td>;
             })}

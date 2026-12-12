@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import bindparam, create_engine, event, text
 from sqlalchemy.engine import URL, Connection, Engine
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from etl_craft.config.auth import engine_for_jdbc_url
 from etl_craft.core.enums import AuthMode
@@ -49,6 +50,12 @@ class SqliteEngineDialect(EngineDialect):
 
     spec = engine_for_jdbc_url(JDBC_PREFIX)
     directory = Path(__file__).parent
+
+    def deterministic_statement_error(self, error: SQLAlchemyError) -> bool:
+        """SQLite reports invalid SQL and missing schema objects as SQLITE_ERROR."""
+        if isinstance(error, OperationalError):
+            return getattr(error.orig, "sqlite_errorcode", None) == sqlite3.SQLITE_ERROR
+        return super().deterministic_statement_error(error)
 
     def artifact_location(self, config: ConnectorConfig) -> str:
         """Keep implicit SQLite bundles beside the host project's configuration."""

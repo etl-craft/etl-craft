@@ -24,6 +24,7 @@ from etl_craft.core.enums import (
 from etl_craft.core.errors import DrainRefusedError, EtlCraftError
 from etl_craft.core.graph import DependencyGraph, TaskRunState
 from etl_craft.core.outage import OutageBudget
+from etl_craft.dialects.engine import for_engine
 from etl_craft.engine import controls, runlog, standing_pauses
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository import trackers
@@ -109,6 +110,7 @@ class Scheduler:
         self.next_check_at: datetime | None = None
         self.outage = OutageBudget(config.limits.engine_db_outage_seconds)
         self.engine_due: datetime | None = None
+        self.failed_event_task: int | None = None
 
     def step_riding_outages(self) -> bool:
         """Step, treating a dropped Engine DB connection as not settled until it answers.
@@ -117,10 +119,13 @@ class Scheduler:
         repeating it after a dropped connection is safe. A longer outage raises
         ``EngineDbError``.
         """
+        self.failed_event_task = None
         what = f"{self.pipeline_code}: pipeline_run_id={self.pipeline_run_id}"
         try:
             settled = self.step()
         except TRANSIENT_ERRORS as error:
+            if for_engine(self.engine).deterministic_statement_error(error):
+                raise
             self.outage.failed(what, error)
             return False
         self.outage.recovered(what)
@@ -370,6 +375,13 @@ class Scheduler:
     def _event_check(
         self, task_id: int, decisions: tuple[trackers.GateDecision, ...]
     ) -> EventCheck:
+        try:
+            return self._poll_event(task_id, decisions)
+        except SQLAlchemyError:
+            self.failed_event_task = task_id
+            raise
+
+    def _poll_event(self, task_id: int, decisions: tuple[trackers.GateDecision, ...]) -> EventCheck:
         first = task_id not in self.sql_events
         if first:
             with self.engine.connect() as conn:

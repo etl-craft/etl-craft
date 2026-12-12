@@ -41,6 +41,7 @@ type RunStatusView = {
   tasks: {
     task_code: string;
     status: string | null;
+    waiting?: boolean;
     explanation: {
       task: TaskRunView | null;
       condition_met: boolean | null;
@@ -110,7 +111,7 @@ export function RunPage() {
   const waves = graph?.waves.flat() ?? [];
   const alerts = waves.filter((name) => byStep.get(name)?.handler === "ALERT" && !graph?.depends_on[name]?.length);
   const order = [...waves.filter((name) => !alerts.includes(name)), ...alerts.sort()];
-  const statuses = Object.fromEntries(status.data?.tasks.map((item) => [item.task_code, taskStatus(item.status, data)]) ?? []);
+  const statuses = Object.fromEntries(status.data?.tasks.map((item) => [item.task_code, item.waiting ? "WAITING" : taskStatus(item.status, data)]) ?? []);
   const failureTasks = view === "statistics" ? stats.data?.tasks ?? [] : [...byTask.values()];
   const failures = failureTasks.flatMap(item => item != null && isFailure(item.status) ? [item] : []);
   const handoff = [...byTask.values()].flatMap(item => item != null && isFailure(item.status) ? [item] : []);
@@ -243,7 +244,7 @@ function TaskList({ rows, select, selected }: { rows: TaskRow[]; select: (task: 
     <DataTable label="Run tasks" data={rows.filter((row) => row.name.toLowerCase().includes(search.trim().toLowerCase()) && (!filter.length || filter.includes(row.status)))}
       highlight={(row) => row.name === selected} columns={columnsOf<TaskRow>([
         { id: "task", header: "Task", value: (row) => row.name, cell: (row) => <><button type="button" className="text-left text-accent hover:underline" onClick={() => select(row.name)}>{row.name}</button>{row.optional ? <> <OptionalTask /></> : null}</> },
-        { id: "status", header: "Status", value: (row) => row.status, cell: (row) => <StatusBadge quiet status={row.status} /> },
+        { id: "status", header: "Status", value: (row) => row.status, cell: (row) => <StatusBadge quiet={row.status !== "WAITING"} status={row.status} /> },
         { id: "handler", header: "Handler", value: (row) => row.handler ? handlerLabel(row.handler) : null },
         { id: "try", header: "Try", value: (row) => row.task?.attempt_count ?? null },
         { id: "start", header: "Started", value: (row) => row.task?.start_date ?? null, cell: (row) => <When iso={row.task?.start_date} /> },

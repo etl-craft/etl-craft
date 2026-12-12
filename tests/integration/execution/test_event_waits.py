@@ -6,10 +6,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from etl_craft.core.errors import InjectedFaultError
 from etl_craft.engine.repository.events import consumed_files, run_event_files
+from etl_craft.execution import scheduler
 from etl_craft.execution.events import check_event
 from etl_craft.execution.gates import Clock
 from etl_craft.execution.pipeline import run_pipeline
@@ -560,3 +561,80 @@ def test_the_time_a_run_spends_waiting_for_a_delivery_is_reported_apart(world):
     # Insights durations leave the wait out: the run took an hour, but worked for seconds.
     insight = act(admin, ActionName.INSIGHTS).total
     assert insight.longest_seconds is not None and insight.longest_seconds < 600
+
+
+def test_event_wait_can_poll_past_the_dependency_budget(world):
+    engine, config, _, task, run = setup(world, EVENT_FILE="*.csv", EVENT_SETTLE_SECONDS="0")
+    now = datetime.now(UTC)
+    for look in range(32):
+        observed = check_event(engine, config, run, task, now + timedelta(seconds=look))
+        assert observed.next_check_at == now + timedelta(seconds=look + 1)
+
+    with engine.connect() as conn:
+        wait = conn.execute(
+            text(
+                "SELECT LOOKS AS looks FROM AUD_GATE_WAITS WHERE PIPELINE_RUN_ID=:run "
+                "AND TASK_ID=:task AND WAIT_KIND='EVENT'"
+            ),
+            {"run": run, "task": task},
+        ).one()
+        assert wait.looks == 32
+
+    path = config.project_dir / "arrival.csv"
+    path.write_text("trigger")
+    outcome = check_event(engine, config, run, task, now + timedelta(seconds=32))
+    assert outcome.status == "SUCCESS"
+    with engine.connect() as conn:
+        assert run_event_files(conn, run) == (str(path.resolve()),)
+
+
+def test_dependency_gate_cannot_exceed_its_look_budget(world):
+    from etl_craft.engine.queries import statement
+
+    engine, _, _, _, run = setup(world)
+    now = datetime.now(UTC)
+    wait = {
+        "pipeline_run_id": run,
+        "task_id": None,
+        "first_check_at": now,
+        "next_check_at": now,
+        "looks": 30,
+        "wait_until": now + timedelta(minutes=1),
+    }
+    with engine.begin() as conn:
+        conn.execute(statement(conn, "save_gate_wait"), wait)
+    with pytest.raises(DBAPIError, match="ck_gate_wait_looks"), engine.begin() as conn:
+        conn.execute(statement(conn, "save_gate_wait"), {**wait, "looks": 31})
+
+
+def test_rejected_event_wait_statement_ends_the_run_once(world, monkeypatch):
+    engine, config, _, task, run = setup(world, EVENT_FILE="absent")
+    checks = []
+
+    def fail(*args, **kwargs):
+        checks.append(task)
+        raise IntegrityError(None, None, Exception("violates check constraint ck_wait_test"))
+
+    monkeypatch.setattr(scheduler, "check_event", fail)
+    outcome = run_pipeline(engine, config, "P")
+    assert outcome.status == "FAILED"
+    assert checks == [task]
+    assert f"pipeline_run_id={run} task=wait" in outcome.message
+    assert "checking an event wait" in outcome.message
+    assert "ck_wait_test" in outcome.message
+    assert "recover the run after upgrading" in outcome.message
+    with engine.connect() as conn:
+        status = conn.execute(
+            text("SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:run"),
+            {"run": run},
+        ).one()
+        assert status.status == "FAILED"
+        result = conn.execute(
+            text(
+                "SELECT STATUS AS status, ERROR_MESSAGE AS error_message FROM AUD_TASK_RUN_LOG "
+                "WHERE PIPELINE_RUN_ID=:run AND TASK_ID=:task"
+            ),
+            {"run": run, "task": task},
+        ).one()
+        assert result.status == "FAILED"
+        assert result.error_message == outcome.message

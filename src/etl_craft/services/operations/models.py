@@ -16,6 +16,7 @@ from etl_craft.core.enums import (
     RunStatus,
     SlaStatus,
     TriggerKind,
+    WaitKind,
 )
 from etl_craft.core.enums_timeline import TimelineKind, WaitOutcome
 from etl_craft.core.error_anchors import ErrorEvent
@@ -38,6 +39,20 @@ class TimelineSegment:
     outcome: AttemptStatus | WaitOutcome
     attempt_number: int | None = None
     deadline: datetime | None = None
+
+
+@dataclass(frozen=True)
+class GateWaitView:
+    """A persisted dependency or event wait."""
+
+    task_id: int | None
+    first_check_at: datetime
+    next_check_at: datetime | None
+    looks: int
+    wait_until: datetime | None
+    wait_kind: WaitKind = WaitKind.DEPENDENCY
+    probe_error: str | None = None
+    task_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +92,7 @@ class RunView:
     rules: tuple[RuleObservation, ...] = ()
     waited_seconds: float = 0.0
     """Time the run spent in event waits."""
+    pending_waits: tuple[GateWaitView, ...] = ()
     active_seconds: float | None = None
     """Time at least one attempt ran: the run's duration, without idle gaps or overlaps."""
 
