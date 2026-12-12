@@ -138,3 +138,24 @@ def test_agent_timeout_names_limit_and_warehouse_cancellation(tmp_path, monkeypa
     ):
         assert part in ending.error_message
     temporary.cleanup()
+
+
+def test_agent_reports_reaped_trigger_after_child_admission(tmp_path):
+    from etl_craft.core.enums import ActionName, AgentReport
+    from etl_craft.execution.processes import ChildResult
+
+    (tmp_path / "result").write_text('{"trigger": true}')
+    agent = object.__new__(AgentLoop)
+    agent.client = Mock()
+    temporary = tempfile.TemporaryDirectory(dir=tmp_path)
+    task = RunningTask(42, SlotKind.PYTHON, tmp_path, temporary, 1000, trigger=True)
+    outcome = ChildResult(
+        ChildSpec(("unused",)), 0, False, 0, "", pid=123, process_start="trigger-birth"
+    )
+    assert agent._finish(task, outcome)
+    temporary.cleanup()
+    action, ending = agent.client.call.call_args.args
+    assert action is ActionName.AGENT_REPORT
+    assert ending.operation is AgentReport.END and ending.attempt_id == 42
+    assert ending.pid == 123 and ending.process_start == "trigger-birth"
+    assert ending.queries_ended

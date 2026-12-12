@@ -10,6 +10,8 @@ All notable changes are recorded here. The format follows
 
 - Remote rename waits for the server to finish re-parsing affected definitions instead of
   returning the ordinary 60-second response timeout during a rename that can still commit.
+- Agents record process and query exit evidence after a pipeline trigger admits its child.
+  Recovery can preserve the completed trigger and resume a failed downstream task.
 
 ## [0.9.0a3] - 2026-12-12
 

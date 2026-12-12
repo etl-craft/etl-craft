@@ -3417,3 +3417,88 @@ def test_agents_name_running_attempts_only_for_readers_who_see_their_pipeline(ag
     negative = encode(replace(resources(), samples=(replace(sampled, rss_bytes=-1),)))
     refused = post(agent_scene, "renew", attempts=[attempt], status="ACTIVE", resources=negative)
     assert refused.status_code == 400 and "nonnegative child memory" in refused.text
+
+
+@pytest.mark.parametrize("mode,ending", [("WAIT", "HANDED_OFF"), ("DETACH", "SUCCESS")])
+def test_trigger_owner_can_report_physical_exit_after_admitting_child(agent_scene, mode, ending):
+    from etl_craft.core.actor import Actor, ActorKind
+    from etl_craft.core.enums import ControlAction, RunStatus
+    from etl_craft.engine import runlog
+    from etl_craft.execution.trigger_waits import check_trigger_waits
+    from etl_craft.services.operations.recovery import check_recovery
+    from fixtures.auth import service_token
+
+    db, _, _, _, _, _ = agent_scene
+    service_token(db.engine, "trigger-owner")
+    actor = Actor("trigger-owner", ActorKind.SERVICE)
+    with db.engine.begin() as conn:
+        parent = add_pipeline(conn, "PARENT")
+        add_pipeline(conn, "CHILD")
+        task = add_task(
+            conn,
+            parent,
+            "trigger",
+            "RUN_PIPELINE",
+            TRIGGER_PIPELINE_CODE="CHILD",
+            TRIGGER_MODE=mode,
+        )
+        run = transitions.create_run(conn, parent, actor)
+        summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
+        attempt_id = transitions.queue_attempt(conn, summary, actor)
+    assert claim_available(agent_scene).data["task"]["attempt_id"] == attempt_id
+    started = post(
+        agent_scene,
+        "report",
+        attempt_id=attempt_id,
+        operation="START",
+        pid=123,
+        process_start="test-trigger-birth",
+    )
+    assert started.status_code == 200 and started.json()["data"]["trigger"]
+    evidence = {
+        "attempt_id": attempt_id,
+        "operation": "END",
+        "status": "SUCCESS",
+        "pid": 123,
+        "process_start": "test-trigger-birth",
+        "queries_ended": True,
+    }
+    mismatched = post(agent_scene, "report", **(evidence | {"pid": 124}))
+    assert mismatched.status_code >= 400
+    for _ in range(2):
+        response = post(agent_scene, "report", **evidence)
+        assert response.status_code == 200, response.text
+    with db.engine.connect() as conn:
+        status = conn.execute(
+            text("SELECT STATUS AS status FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:attempt_id"),
+            {"attempt_id": attempt_id},
+        ).scalar_one()
+        acknowledgements = (
+            conn.execute(
+                text(
+                    "SELECT KIND AS kind FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS "
+                    "WHERE ATTEMPT_ID=:attempt_id"
+                ),
+                {"attempt_id": attempt_id},
+            )
+            .scalars()
+            .all()
+        )
+    assert status == ending
+    assert set(acknowledgements) == {"PROCESS", "QUERIES"}
+
+    with db.engine.begin() as conn:
+        child = conn.execute(
+            text(
+                "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG "
+                "WHERE TRIGGERED_BY_TASK_RUN_ID=:summary"
+            ),
+            {"summary": summary},
+        ).scalar_one()
+        transitions.admit_run(conn, child, actor)
+        assert transitions.finalize_pipeline_run(conn, child, RunStatus.SUCCESS).ended
+    check_trigger_waits(db.engine, run, datetime.now(UTC))
+    with db.engine.begin() as conn:
+        assert transitions.finalize_pipeline_run(conn, run, RunStatus.FAILED).ended
+        selected = runlog.select_run(conn, parent, runlog.RunSelector(run_id=run))
+        check_recovery(conn, selected, ControlAction.RECOVER, None)
