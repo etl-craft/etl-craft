@@ -174,7 +174,7 @@ class DuckDBIcebergWarehouse(DuckDBWarehouse):
             )
         return ".".join(str(part) for part in found[0]) if found else table
 
-    def not_null_columns(
+    def erasure_required_columns(
         self, conn: Connection, table: str, columns: Sequence[ColumnMetadata]
     ) -> set[str]:
         """Read required Iceberg fields, which DuckDB exposes as nullable in the SQL catalog."""

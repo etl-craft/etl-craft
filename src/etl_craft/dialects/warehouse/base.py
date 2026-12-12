@@ -496,7 +496,7 @@ class WarehouseDialect(LiveReads):
             tuple((str(row[0]), str(row[1]), row[2], row[3], str(row[4])) for row in rows)
         )
 
-    def not_null_columns(
+    def erasure_required_columns(
         self, conn: Connection, table: str, columns: Sequence[ColumnMetadata]
     ) -> set[str]:
         """Return required fields from the loaded column metadata."""

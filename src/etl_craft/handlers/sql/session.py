@@ -477,11 +477,19 @@ class Session:
 
     def not_null_columns(self, name: str) -> set[str]:
         """Return the lower-case names of table ``name``'s columns declared ``NOT NULL``."""
-        columns = self._shape(name)
+        return {
+            name.lower()
+            for name, _, _, _, nullable in self._shape(name)
+            if nullable.upper() in {"NO", "FALSE"}
+        }
+
+    def erasure_required_columns(self) -> set[str]:
+        """Resolve physical constraints before anonymizing a registered field."""
+        columns = self._shape(self.target)
         try:
-            return self.dialect.not_null_columns(self.conn, name, columns)
+            return self.dialect.erasure_required_columns(self.conn, self.target, columns)
         except SQLAlchemyError as error:
-            self._fail(f"read nullability of {name}", error, catalog_read=True)
+            self._fail("read target nullability for erasure", error, catalog_read=True)
 
     def target_columns(self) -> list[tuple[str, str]]:
         """Return the target's columns; empty when it does not exist."""

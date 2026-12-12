@@ -184,7 +184,7 @@ def _require_nullable(session: Session, task: SqlTask, filters: tuple[ErasureFil
     anonymized = {item.column.lower() for item in filters if item.action == ErasureAction.ANONYMIZE}
     if not anonymized:
         return
-    required = session.not_null_columns(session.target) | {key.lower() for key in task.merge_key}
+    required = session.erasure_required_columns() | {key.lower() for key in task.merge_key}
     if blocked := anonymized & required:
         columns = ", ".join(sorted(blocked))
         raise SqlGuardError(
