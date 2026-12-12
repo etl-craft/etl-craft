@@ -477,11 +477,11 @@ class Session:
 
     def not_null_columns(self, name: str) -> set[str]:
         """Return the lower-case names of table ``name``'s columns declared ``NOT NULL``."""
-        return {
-            str(row[0]).lower()
-            for row in self._shape(name)
-            if str(row[4]).upper() in {"NO", "FALSE"}
-        }
+        columns = self._shape(name)
+        try:
+            return self.dialect.not_null_columns(self.conn, name, columns)
+        except SQLAlchemyError as error:
+            self._fail(f"read nullability of {name}", error, catalog_read=True)
 
     def target_columns(self) -> list[tuple[str, str]]:
         """Return the target's columns; empty when it does not exist."""

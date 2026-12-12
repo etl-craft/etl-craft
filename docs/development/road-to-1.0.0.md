@@ -259,8 +259,9 @@ item's text, or work done early under another item.
 
 ### Handover notes
 
-- **S7.BS Acceptance availability.** The week of demo waves remains pending until Support
-  Insights runs on 0.9.0a2. The demo cluster was stopped during package validation.
+- **S7.BS Acceptance availability.** Local DuckDB, PostgreSQL and both Iceberg paths passed
+  the erasure tests. Snowflake native SQL passed. Databricks refused the warehouse session
+  before SQL ran. The week of demo waves remains pending until Support Insights runs on 0.9.0a2.
 - **S7.BS Decisions.** Agents receive registrations with the fenced target lock so the
   active entries are read before the write and under the same lock as erasure.
 

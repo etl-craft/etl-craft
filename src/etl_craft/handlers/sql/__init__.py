@@ -130,6 +130,7 @@ def _erasure_filtered(
     filters = _locked_filters(store, config, task.target_object)
     if not filters:
         return task, ()
+    _require_nullable(session, task, filters)
     keys = tuple(key for erased in filters for key in erased.keys)
     with registering(*keys):
         columns = _output_types(session, task.select_sql)
@@ -150,7 +151,6 @@ def _erasure_filtered(
         if erased.action == ErasureAction.DROP:
             conditions.append(f"({column} IS NULL OR {column} NOT IN ({values}))")
         else:
-            _require_nullable(session, task, name)
             projections[name] = (
                 f"CASE WHEN {column} IN ({values}) THEN CAST(NULL AS {kind}) "
                 f"ELSE {column} END AS {column}"
@@ -180,12 +180,15 @@ def _locked_filters(
     raise SqlGuardError(f"{target}: this task store cannot read erasure inputs; run the task")
 
 
-def _require_nullable(session: Session, task: SqlTask, column: str) -> None:
-    if column in session.not_null_columns(session.target) or column in {
-        key.lower() for key in task.merge_key
-    }:
+def _require_nullable(session: Session, task: SqlTask, filters: tuple[ErasureFilter, ...]) -> None:
+    anonymized = {item.column.lower() for item in filters if item.action == ErasureAction.ANONYMIZE}
+    if not anonymized:
+        return
+    required = session.not_null_columns(session.target) | {key.lower() for key in task.merge_key}
+    if blocked := anonymized & required:
+        columns = ", ".join(sorted(blocked))
         raise SqlGuardError(
-            f"{session.target}.{column}: registered ANONYMIZE requires NULL, but the column "
+            f"{session.target}.{columns}: registered ANONYMIZE requires NULL, but the column "
             "cannot hold NULL; make the column nullable or register DROP"
         )
 
