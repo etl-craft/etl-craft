@@ -207,3 +207,15 @@ def test_the_json_console_route_runs_a_line_with_the_same_csrf_proof_as_the_page
     )
     assert ran.status_code == 200 and ran.json()["exit_code"] == 0
     assert "ORDERS" in ran.json()["output"]
+
+
+def test_console_refuses_oversized_json_before_running_the_command(site):
+    _, _, client = site
+    csrf, _ = login(client, "owner")
+    response = client.post(
+        API,
+        json={"line": "pipelines", "padding": " " * 65536},
+        headers={"X-CSRF-Token": csrf, "Origin": "https://testserver"},
+    )
+    assert response.is_client_error, response.text
+    assert "at most 65536" in response.text

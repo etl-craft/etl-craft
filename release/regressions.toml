@@ -506,3 +506,7 @@ script-process-credential-boundary = [
 vault-secret-redirect = [
     "tests/unit/test_secret_managers.py::test_vault_redirect_names_both_urls_without_using_the_default_opener",
 ]
+
+console-request-body-limit = [
+    "tests/integration/api/test_ui_console.py::test_console_refuses_oversized_json_before_running_the_command",
+]

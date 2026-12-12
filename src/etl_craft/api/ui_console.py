@@ -12,10 +12,12 @@ from starlette.concurrency import run_in_threadpool
 
 from etl_craft.api import browser_sessions as browser
 from etl_craft.api.console import Console
+from etl_craft.api.routes import read_body
 from etl_craft.core.errors import UsageError
 from etl_craft.services.operations.context import OperationContext
 
 MAX_LINE = 4096
+MAX_CONSOLE_BODY_BYTES = 65536
 
 
 def add_console_routes(app: FastAPI, ctx: OperationContext, console: Console | None) -> None:
@@ -37,7 +39,9 @@ def add_console_routes(app: FastAPI, ctx: OperationContext, console: Console | N
     async def run(request: Request, project: str) -> Response:
         caller = browser.cookie_context(ctx, request)
         caller = replace(caller, project=project, project_id=None)
-        body = await request.json()
+        if request.headers.get("content-type", "").startswith("application/x-www-form-urlencoded"):
+            raise UsageError("console body is form-encoded; send a JSON object instead")
+        body = await read_body(request, MAX_CONSOLE_BODY_BYTES)
         line = body.get("line") if isinstance(body, dict) else None
         if console is None:
             raise UsageError("the console runs only in `etl-craft ui` and `etl-craft controller`")
@@ -45,7 +49,13 @@ def add_console_routes(app: FastAPI, ctx: OperationContext, console: Console | N
             raise UsageError(f"line: expected text of at most {MAX_LINE} characters")
         actions = console.actions(line)
         if actions:
-            browser.csrf_check(caller, actions[0], request, request.headers.get("X-CSRF-Token", ""))
+            await run_in_threadpool(
+                browser.csrf_check,
+                caller,
+                actions[0],
+                request,
+                request.headers.get("X-CSRF-Token", ""),
+            )
         result = await run_in_threadpool(console.run, caller, line)
         return JSONResponse(
             {"exit_code": result.exit_code, "output": result.output, "error": result.error}

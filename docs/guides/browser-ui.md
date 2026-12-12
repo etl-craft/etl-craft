@@ -381,6 +381,8 @@ has run, the states come from the declared metadata only and most read Unchecked
 
 ## Command console
 
+The console accepts command lines up to 4,096 characters and request bodies up to 64 KiB.
+
 **Console** in the sidebar is the etl-craft CLI in the browser. Type a command line as you
 would in a terminal (`pipelines`, `status --pipeline-code ORDERS`, `pause --pipeline-code
 ORDERS --reason maintenance`, `--format json` for JSON): it runs in the selected project as
