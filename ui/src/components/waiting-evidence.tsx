@@ -25,7 +25,7 @@ export function WaitingEvidence({ explanation }: { explanation: Explanation }) {
   if (queued) blockers.push({ label: "Placement", since: queued.queued_at, detail: queued.error_message || "Placement reason unavailable." });
   if (queued && explanation.aged_at) blockers.push({ label: "Aged", since: explanation.aged_at, detail: "Waited 30 minutes or more: claims take it ahead of newer, higher-priority work." });
   for (const gate of gates.filter((item) => item.next_check_at)) {
-    blockers.push({ label: GATE[gate.wait_kind], since: gate.first_check_at, next: gate.next_check_at, deadline: gate.wait_until, detail: `Checked ${gate.looks} ${gate.looks === 1 ? "time" : "times"}` });
+    blockers.push({ label: GATE[gate.wait_kind], since: gate.first_check_at, next: gate.next_check_at, deadline: gate.wait_until, detail: <>Checked {gate.looks} {gate.looks === 1 ? "time" : "times"}{gate.probe_error ? <span className="block text-warn">{gate.probe_error}</span> : null}</> });
   }
   return <section aria-label="Waiting" className="grid gap-2 rounded-md border border-border bg-surface p-2 text-[13px]">
     <strong className="text-sm"><span aria-hidden>◷ </span>{state[0]?.toUpperCase()}{state.slice(1)}</strong>
@@ -44,6 +44,6 @@ export function WaitingEvidence({ explanation }: { explanation: Explanation }) {
         </dd>
       </div>)}
     </dl> : null}
-    {next && !(queued?.error_message && next.startsWith(queued.error_message)) ? <p className="m-0 text-muted">{next}</p> : null}
+    {next && !(queued?.error_message && next.startsWith(queued.error_message)) && !gates.some(gate => gate.probe_error === next) ? <p className="m-0 text-muted">{next}</p> : null}
   </section>;
 }

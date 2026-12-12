@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import TextClause, bindparam, inspect, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.exc import IntegrityError, ProgrammingError, SQLAlchemyError
 from sqlalchemy.types import TypeEngine
 
 from etl_craft.config.auth import EngineSpec
@@ -56,6 +57,10 @@ class EngineDialect(ABC):
 
     spec: EngineSpec
     directory: Path
+
+    def deterministic_statement_error(self, error: SQLAlchemyError) -> bool:
+        """Whether replaying a rejected statement would reproduce its failure."""
+        return isinstance(error, (IntegrityError, ProgrammingError))
 
     def artifact_location(self, config: ConnectorConfig) -> str:
         """Server Engine DBs require an explicitly configured durable bundle store."""

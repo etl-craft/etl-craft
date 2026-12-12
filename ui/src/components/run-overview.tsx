@@ -140,7 +140,8 @@ export function TaskDetails({ code, pipeline, run, task, handler, action, cell, 
     if (selectedTab !== "logs") onTab("logs");
   }
   const logJump = jump && jump.attempt === attempt?.attempt_id ? jump : undefined;
-  const status = attempt?.status ?? taskStatus(summary?.status ?? cell?.status ?? null, run);
+  const waiting = run.pending_waits?.some(wait => wait.task_code === task);
+  const status = waiting ? "WAITING" : attempt?.status ?? taskStatus(summary?.status ?? cell?.status ?? null, run);
   // On a wide screen the task's heading, metrics, tabs and log toolbar stay in place; only the tab body and the
   // failure summary scroll. Stacked on a phone, the page flows as one column.
   const column = <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto [&>*:not([role=tabpanel])]:shrink-0">
@@ -370,10 +371,11 @@ export function RunOverview({ code, pipeline, runId, task, taskOrder, cells, tab
         <tbody>{taskOrder.map(name => {
           const step = byTask.get(name);
           const cell = byCell.get(name);
-          const status = taskStatus(step?.status ?? cell?.status ?? null, r);
+          const waiting = r.pending_waits?.some(wait => wait.task_code === name);
+          const status = waiting ? "WAITING" : taskStatus(step?.status ?? cell?.status ?? null, r);
           return <tr key={name}>
             <Td><button type="button" className="break-all text-left font-medium text-accent hover:underline" onClick={() => onTask(name)}>{name}</button>{step?.parameters?.FAIL_PIPELINE_IF_FAILED?.toUpperCase() === "N" ? <> <OptionalTask /></> : null}</Td>
-            <Td data-label="Status"><StatusBadge quiet status={status} />{step?.status === "SKIPPED" ? <SkipReason code={code} pipeline={pipeline} runId={runId} task={name} /> : null}</Td>
+            <Td data-label="Status"><StatusBadge quiet={!waiting} status={status} />{step?.status === "SKIPPED" ? <SkipReason code={code} pipeline={pipeline} runId={runId} task={name} /> : null}</Td>
             <Td data-label="Try">{cell?.attempt_count || ""}</Td><Td data-label="Started">{cell?.start_date ? <When iso={cell.start_date} /> : null}</Td>
             <Td data-label="Duration">{cell?.start_date ? <><span className="num">{formatDuration(cell.start_date, cell.end_date, now)}</span><span aria-hidden className={`block h-1 rounded ${solidClass(status)}`} style={{ width: `${Math.max(4, duration(cell) / max * 100)}%` }} /></> : null}</Td>
             <Td data-label="Runs when">{step?.run_condition || (step?.handler === "ALERT" ? alertCondition(step.parameters?.ALERT_ON) : step ? "Pipeline is admitted" : null)}</Td>

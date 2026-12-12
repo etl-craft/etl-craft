@@ -170,7 +170,12 @@ See the [complete file-delivery example](../examples/event-wait.md).
 
 ## Warehouse probe failures
 
-A completed SQL probe counts as a look, even when it returns no matching rows. A warehouse
+A completed SQL probe counts as a look, even when it returns no matching rows. Event waits
+keep counting until the event arrives or the configured deadline expires. The run grid marks
+pending tasks with a clock. Run status and the task view show the first check, look count,
+next check, deadline (when configured), and last probe error.
+
+A warehouse
 query error or probe deadline records the error on the wait and shows it in the run view.
 Three consecutive warehouse failures end the wait as failed. A normal probe resets the
 failure count. Invalid event results, such as a missing key column, fail immediately.

@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Event waits continue polling past 30 checks. Dependency gates retain their 30-check budget.
+  A rejected Engine DB statement during a run records a failed outcome, with backoff if the
+  controller cannot persist it. The run grid, run and task views, and status output show
+  pending waits with their timing and probe evidence.
+
 ## [0.9.0a2] - 2026-12-12
 
 ### Changed

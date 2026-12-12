@@ -85,6 +85,7 @@ def _text_status(out: Output, done: StatusView) -> None:
             out.line(task.explanation.standing_pause.describe())
         if task.explanation.state == "waiting on child":
             out.line(f"{task.task_code}: {task.explanation.next_action}")
+    _text_waits(out, done)
     if done.pipeline.paused is not None:
         out.line(done.pipeline.paused.describe())
     headers = (
@@ -102,7 +103,7 @@ def _text_status(out: Output, done: StatusView) -> None:
             *(
                 (
                     t.task_code,
-                    t.status or "NOT RUN",
+                    "WAITING" if t.waiting else t.status or "NOT RUN",
                     t.attempts,
                     t.rows_written,
                     t.reject_count,
@@ -116,6 +117,18 @@ def _text_status(out: Output, done: StatusView) -> None:
     )
     if done.blocked_by_failures or not out.stdout.isatty():
         out.line("blocked by failures: " + (", ".join(done.blocked_by_failures) or "(none)"))
+
+
+def _text_waits(out: Output, done: StatusView) -> None:
+    for wait in done.run.pending_waits:
+        target = wait.task_code or done.run.pipeline_code
+        deadline = f"; deadline={wait.wait_until}" if wait.wait_until is not None else ""
+        out.line(
+            f"{target}: waiting; first check={wait.first_check_at}; looks={wait.looks}; "
+            f"next check={wait.next_check_at}{deadline}"
+        )
+        if wait.probe_error:
+            out.line(f"{target}: last probe error: {wait.probe_error}")
 
 
 COMMAND = Command(

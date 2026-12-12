@@ -89,7 +89,6 @@ class WorkingSet:
 
 
 RunJob = tuple[Generator[float, None, run_types.PipelineOutcome], contextvars.Context]
-RUN_OUTAGES = (*TRANSIENT_ERRORS, ConnectionError, TimeoutError)
 
 
 @dataclass
@@ -105,6 +104,7 @@ class _Supervisor:
     retention: RetentionSchedule = field(default_factory=RetentionSchedule)
     jobs: dict[int, RunJob | None] = field(default_factory=dict)
     next_heartbeat: float = 0.0
+    retry_after: dict[int, tuple[float, float]] = field(default_factory=dict)
 
     def advance(self, run_id: int) -> None:
         """Advance a run or keep its ID pending after an outage closes its generator."""
@@ -115,17 +115,32 @@ class _Supervisor:
             context.run(next, steps)
         except StopIteration as done:
             del self.jobs[run_id]
+            self.retry_after.pop(run_id, None)
             logger.info("%s", done.value.message)
-        except RUN_OUTAGES as error:
-            if self.stop.is_set():
-                del self.jobs[run_id]
-            else:
-                self.jobs[run_id] = None
-            logger.warning("pipeline_run_id=%s: controller advance interrupted: %s", run_id, error)
-        except (EtlCraftError, InterruptedError, SQLAlchemyError, OSError):
+        except (EngineDbError, SQLAlchemyError, ConnectionError, TimeoutError) as error:
+            self._defer(run_id, error)
+        except (EtlCraftError, InterruptedError, OSError):
             del self.jobs[run_id]
+            self.retry_after.pop(run_id, None)
             logger.exception("pipeline_run_id=%s: controller could not finish run", run_id)
             context.run(steps.close)
+
+    def _defer(self, run_id: int, error: BaseException) -> None:
+        """Release the closed generator and throttle attempts to adopt its run again."""
+        if self.stop.is_set():
+            del self.jobs[run_id]
+            self.retry_after.pop(run_id, None)
+            return
+        self.jobs[run_id] = None
+        previous = self.retry_after.get(run_id)
+        delay = 2.0 if previous is None else min(60.0, previous[1] * 2)
+        self.retry_after[run_id] = (time.monotonic() + delay, delay)
+        if previous is None:
+            logger.warning(
+                "pipeline_run_id=%s: controller advance interrupted: %s; retrying with backoff",
+                run_id,
+                error,
+            )
 
     def supervise_once(self, controller_id: int) -> None:
         """Heartbeat, reconcile, admit due schedules and restarts, advance and adopt runs."""
@@ -152,11 +167,17 @@ class _Supervisor:
         active = self.working.refresh(self.ctx)
         for run_id in deferred - {run.pipeline_run_id for run in active}:
             del self.jobs[run_id]
+            self.retry_after.pop(run_id, None)
         for run in active:
             if self.stop.is_set():
                 break
             run_id = run.pipeline_run_id
-            if (run_id not in self.jobs or run_id in deferred) and self._unowned(run_id):
+            due, _ = self.retry_after.get(run_id, (0.0, 0.0))
+            if (
+                (run_id not in self.jobs or run_id in deferred)
+                and due <= time.monotonic()
+                and self._unowned(run_id)
+            ):
                 self._adopt(run)
 
     def _unowned(self, run_id: int) -> bool:

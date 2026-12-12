@@ -3,6 +3,7 @@
 import contextvars
 import logging
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -10,7 +11,7 @@ from sqlalchemy.exc import OperationalError
 
 from etl_craft.controller.supervisor import _Supervisor, serve
 from etl_craft.core.actor import Actor, ActorKind
-from etl_craft.core.errors import ConfigurationError, RunStateError
+from etl_craft.core.errors import ConfigurationError, EngineDbError, RunStateError
 from etl_craft.services.operations import OperationContext
 from fixtures.races import paused_after
 
@@ -78,4 +79,23 @@ def test_transient_advance_retries_the_run_on_the_next_pass(error, monkeypatch):
 
     assert adopted == []
     supervisor._advance_runs()
+    assert adopted == []
+    due, _ = supervisor.retry_after[7]
+    monkeypatch.setattr(time, "monotonic", lambda: due)
+    supervisor._advance_runs()
     assert adopted == [run]
+
+
+def test_a_failed_terminal_write_logs_once_with_exponential_backoff(monkeypatch, caplog):
+    supervisor = _Supervisor(None, threading.Event(), None)
+    now = 10.0
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    error = EngineDbError("could not record FAILED")
+    for delay in (2, 4, 8, 16, 32, 60, 60):
+        supervisor.jobs[7] = (steps([], error), contextvars.copy_context())
+        supervisor.advance(7)
+        due, actual = supervisor.retry_after[7]
+        assert actual == delay and due == now + delay
+        assert supervisor.jobs[7] is None
+        now = due
+    assert caplog.text.count("could not record FAILED") == 1

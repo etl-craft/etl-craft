@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -62,14 +61,20 @@ from etl_craft.execution.gates import bind_pipeline, fresh
 from etl_craft.services.operations.agents import AgentsView, list_agents
 from etl_craft.services.operations.alert_outcome import AlertState, AlertTask, alert_state
 from etl_craft.services.operations.context import OperationContext
-from etl_craft.services.operations.models import AttemptView, PipelineView, RunView, TaskRunView
+from etl_craft.services.operations.models import (
+    AttemptView,
+    GateWaitView,
+    PipelineView,
+    RunView,
+    TaskRunView,
+)
 from etl_craft.services.operations.permissions import visible_codes, visible_dependents
 from etl_craft.services.operations.requests import NoInput, RunFilter, RunSelection, TaskSelection
 from etl_craft.services.operations.snapshots import (
+    gate_wait_document,
     pipeline_view,
     run_view,
     task_run_view,
-    timestamp,
 )
 
 
@@ -91,19 +96,6 @@ class DependencyView:
 
     selected_run_label: str = ""
     selected_task_run_label: str = ""
-
-
-@dataclass(frozen=True)
-class GateWaitView:
-    """A persisted dependency or event wait."""
-
-    task_id: int | None
-    first_check_at: datetime
-    next_check_at: datetime | None
-    looks: int
-    wait_until: datetime | None
-    wait_kind: WaitKind = WaitKind.DEPENDENCY
-    probe_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -297,6 +289,7 @@ class TaskStatusView:
     duration_seconds: float | None
     error: str | None
     explanation: Explanation
+    waiting: bool = False
 
 
 @dataclass(frozen=True)
@@ -342,15 +335,7 @@ def _gate_decisions(conn: Connection, run_id: int) -> Sequence[RowMapping]:
 
 def _gate_waits(conn: Connection, run_id: int) -> tuple[GateWaitView, ...]:
     return tuple(
-        GateWaitView(
-            r.task_id,
-            as_utc(r.first_check_at),
-            timestamp(r.next_check_at),
-            r.looks,
-            timestamp(r.wait_until),
-            WaitKind(r.wait_kind),
-            json.loads(r.observations or "{}").get("probe_error"),
-        )
+        gate_wait_document(r._mapping)
         for r in conn.execute(statement(conn, "inspection_gate_waits"), {"pipeline_run_id": run_id})
     )
 
@@ -740,6 +725,7 @@ def _pipeline_status(ctx: OperationContext, request: RunSelection) -> StatusView
                 else None,
                 message.splitlines()[0] if message else None,
                 why,
+                waiting=any(wait.task_id == snapshot.task_id for wait in run.pending_waits),
             )
         )
     return StatusView(

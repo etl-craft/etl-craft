@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -37,6 +39,7 @@ from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.models import (
     AttemptError,
     AttemptView,
+    GateWaitView,
     PipelineView,
     RunView,
     TaskRunView,
@@ -104,6 +107,36 @@ def run_view(conn: Connection, pipeline_id: int, pipeline_run_id: int) -> RunVie
     )
 
 
+def gate_wait_document(row: RowMapping) -> GateWaitView:
+    """Read a wait's observed timing and most recent probe failure."""
+    return GateWaitView(
+        row["task_id"],
+        as_utc(row["first_check_at"]),
+        timestamp(row["next_check_at"]),
+        row["looks"],
+        timestamp(row["wait_until"]),
+        WaitKind(row["wait_kind"]),
+        json.loads(row["observations"] or "{}").get("probe_error"),
+        row.get("task_code"),
+    )
+
+
+def _pending_waits(conn: Connection, runs: Sequence[RunView]) -> dict[int, list[GateWaitView]]:
+    ids = [
+        run.pipeline_run_id
+        for run in runs
+        if run.status in (RunStatus.QUEUED, RunStatus.IN_PROGRESS)
+    ]
+    waits: dict[int, list[GateWaitView]] = defaultdict(list)
+    if ids:
+        query = statement(conn, "pending_gate_waits").bindparams(
+            bindparam("run_ids", expanding=True)
+        )
+        for row in conn.execute(query, {"run_ids": ids}):
+            waits[row.pipeline_run_id].append(gate_wait_document(row._mapping))
+    return waits
+
+
 def with_event_waits(conn: Connection, runs: Sequence[RunView]) -> tuple[RunView, ...]:
     """Give each run its event waits and its active time, read for all of them at once.
 
@@ -116,6 +149,7 @@ def with_event_waits(conn: Connection, runs: Sequence[RunView]) -> tuple[RunView
         return ()
     query = statement(conn, "run_times").bindparams(bindparam("run_ids", expanding=True))
     ends = {run.pipeline_run_id: run.end_date for run in runs}
+    pending = _pending_waits(conn, runs)
     now = datetime.now(UTC)
     waited: dict[int, float] = {}
     spans: dict[int, list[tuple[datetime, datetime]]] = {}
@@ -133,6 +167,7 @@ def with_event_waits(conn: Connection, runs: Sequence[RunView]) -> tuple[RunView
         replace(
             run,
             waited_seconds=waited.get(run.pipeline_run_id, 0.0),
+            pending_waits=tuple(pending.get(run.pipeline_run_id, ())),
             active_seconds=_busy(spans.get(run.pipeline_run_id, [])),
         )
         for run in runs

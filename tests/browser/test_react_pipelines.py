@@ -1270,3 +1270,40 @@ def test_run_page_follows_an_active_run_to_its_end(scene):
         expect(page.get_by_role("button", name="Cancel", exact=True)).to_have_count(0)
         assert problems == []
         browser.close()
+
+
+@pytest.mark.parametrize(
+    "appearance,width", [("light", 1280), ("dark", 1280), ("light", 390), ("dark", 390)]
+)
+def test_first_waiting_task_has_a_clock_in_the_run_grid(site, appearance, width):
+    from etl_craft.core.actor import SYSTEM_ACTOR
+    from etl_craft.execution.events import check_event
+
+    ctx, url = site
+    with acting_as(SYSTEM_ACTOR):
+        with ctx.engine.begin() as conn:
+            pipeline = add_pipeline(conn, "WAIT_EXAMPLE")
+            task = add_task(conn, pipeline, "WAIT_FOR_FILE", "EVENT_WAIT", EVENT_FILE="absent")
+            run = start_run(conn, pipeline)
+        check_event(ctx.engine, ctx.config, run, task, datetime.now(UTC))
+    with sync_playwright() as pw:
+        browser, page, _ = open_page(
+            pw, color_scheme=appearance, viewport={"width": width, "height": 950}
+        )
+        sign_in(page, url, f"/ui/projects/default/pipelines/WAIT_EXAMPLE?run={run}")
+        grid = page.get_by_role("table", name="Run grid")
+        waiting = f"WAIT_FOR_FILE in run {run}: waiting"
+        mark = grid.get_by_role("img", name=waiting)
+        expect(mark).to_be_visible()
+        expect(
+            page.get_by_role("table", name="Task instances").get_by_text("Waiting", exact=True)
+        ).to_be_visible()
+        mark.scroll_into_view_if_needed()
+        shoot(page, f"event-wait-grid-{appearance}-{width}")
+        grid.get_by_role("button", name=waiting).click()
+        evidence = page.get_by_role("region", name="Waiting", exact=True)
+        expect(evidence.get_by_text("Checked 1 time")).to_be_visible()
+        expect(evidence.get_by_text("Next check", exact=False)).to_be_visible()
+        evidence.scroll_into_view_if_needed()
+        shoot(page, f"event-wait-task-{appearance}-{width}")
+        browser.close()

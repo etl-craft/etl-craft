@@ -11,7 +11,6 @@ from typing import Any
 from uuid import uuid4
 
 from sqlalchemy.engine import Connection, Engine
-from sqlalchemy.exc import SQLAlchemyError
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as, current_actor
@@ -170,7 +169,7 @@ def _check_event(wait: _EventWait, now: datetime) -> EventCheck:
                 message = f"EVENT_WAIT task_id={task_id}: {failure}"
                 if observations.get("probe_failures", 0) >= PROBE_FAILURE_LIMIT:
                     status = RunStatus.FAILED
-    except (EtlCraftError, OSError, SQLAlchemyError) as error:
+    except (EtlCraftError, OSError) as error:
         status, message = RunStatus.FAILED, f"EVENT_WAIT task_id={task_id}: {error}"
         deadline = as_utc(row.wait_until) if row and row.wait_until is not None else now
     next_check = None if status is not None else _next_check(event, observations, now, deadline)

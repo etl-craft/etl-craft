@@ -33,6 +33,7 @@ from datetime import date
 from typing import TypedDict, TypeVar, Unpack
 
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.actor import current_actor
@@ -41,6 +42,7 @@ from etl_craft.core.enums import (
 )
 from etl_craft.core.errors import RunStateError, UsageError
 from etl_craft.core.log import log_context
+from etl_craft.dialects.engine import for_engine
 from etl_craft.engine import controls, runlog
 from etl_craft.engine.project_scope import configured_project
 from etl_craft.engine.repository.dependencies import PipelineGraphData
@@ -61,7 +63,7 @@ from etl_craft.execution.interventions import (
     open_pause,
 )
 from etl_craft.execution.pools import Pool
-from etl_craft.execution.run_finish import finalize, settle_unsatisfiable, sla_watch
+from etl_craft.execution.run_finish import fail_statement, finalize, settle_unsatisfiable, sla_watch
 from etl_craft.execution.run_start import (
     StartOptions,
     cancelled_run,
@@ -232,13 +234,20 @@ def _run_schedule(
                 running=running,
             ),
         )
-        yield from _drive_scheduler(engine, run, scheduler, options)
-        stopped = _stopped_run(engine, run, scheduler, options)
-        if stopped is not None:
-            return stopped
-        outcome = finalize(
-            engine, run, options.hooks, scheduler.never_ready, scheduler.after_failure
-        )
+        try:
+            yield from _drive_scheduler(engine, run, scheduler, options)
+            stopped = _stopped_run(engine, run, scheduler, options)
+            if stopped is not None:
+                return stopped
+            outcome = finalize(
+                engine, run, options.hooks, scheduler.never_ready, scheduler.after_failure
+            )
+        except SQLAlchemyError as error:
+            if not for_engine(engine).deterministic_statement_error(error):
+                raise
+            outcome = fail_statement(
+                engine, run, options.hooks, error, task_id=scheduler.failed_event_task
+            )
         from etl_craft.engine.upload_recovery import finish_run_files
 
         finish_run_files(engine, config, run.pipeline_run_id)

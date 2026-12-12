@@ -523,3 +523,11 @@ controller-advance-outage = [
     "tests/integration/controller/test_server.py::test_advance_keeps_the_run_after_the_engine_db_ends_its_session",
     "tests/unit/test_controller_supervisor.py::test_transient_advance_retries_the_run_on_the_next_pass",
 ]
+event-wait-looks = [
+    "tests/integration/execution/test_event_waits.py::test_event_wait_can_poll_past_the_dependency_budget",
+    "tests/integration/execution/test_event_waits.py::test_dependency_gate_cannot_exceed_its_look_budget",
+    "tests/integration/execution/test_event_waits.py::test_rejected_event_wait_statement_ends_the_run_once",
+    "tests/unit/test_controller_supervisor.py::test_a_failed_terminal_write_logs_once_with_exponential_backoff",
+    "tests/integration/api/test_remote_cli.py::test_pending_event_wait_appears_in_status_api_and_cli",
+    "tests/browser/test_react_pipelines.py::test_first_waiting_task_has_a_clock_in_the_run_grid",
+]

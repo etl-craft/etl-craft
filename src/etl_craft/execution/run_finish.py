@@ -7,6 +7,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
 from etl_craft.core.conditions import Reading, describe
@@ -19,7 +20,9 @@ from etl_craft.core.enums import (
     RunStatus,
     SlaStatus,
 )
+from etl_craft.core.errors import EngineDbError
 from etl_craft.core.graph import DependencyGraph, TaskRunState
+from etl_craft.core.redaction import mask_text
 from etl_craft.engine import controls, runlog, transitions
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository import trackers
@@ -172,6 +175,51 @@ def finalize(
     if sla is not None and sla.status == SlaStatus.BREACHED and breached_before != sla.status:
         lapse = SlaLapse(run.pipeline_code, run.pipeline_run_id, sla.sla_hours, sla.elapsed_hours)
         call_hook("on_sla_lapse", hooks.on_sla_lapse, lapse)
+    call_hook("on_finalized", hooks.on_finalized, outcome)
+    return outcome
+
+
+@acting_as(SYSTEM_ACTOR)
+def fail_statement(
+    engine: Engine,
+    run: PipelineRun,
+    hooks: RunHooks,
+    error: SQLAlchemyError,
+    *,
+    task_id: int | None,
+) -> PipelineOutcome:
+    """Record a rejected Engine DB statement under the current run lease."""
+    task = f" task={run.task_codes[task_id]}" if task_id is not None else ""
+    purpose = "checking an event wait" if task_id is not None else "advancing or finalizing the run"
+    detail = error.orig if isinstance(error, DBAPIError) else error
+    message = (
+        f"{run.pipeline_code}: pipeline_run_id={run.pipeline_run_id}{task}: "
+        f"Engine DB rejected a statement while {purpose}: {mask_text(str(detail))}; "
+        "report this as an etl-craft defect; recover the run after upgrading"
+    )
+    try:
+        with engine.begin() as conn:
+            controls.lock_run(conn, run.pipeline_run_id)
+            if task_id is not None:
+                binding = transitions.find_or_create_task_run(conn, task_id, run.pipeline_run_id)
+                if binding.status not in TERMINAL_STATUSES:
+                    transitions.finish_task_run(
+                        conn, binding.task_run_id, status=RunStatus.FAILED, error_message=message
+                    )
+            ending = transitions.finalize_pipeline_run(
+                conn,
+                run.pipeline_run_id,
+                RunStatus.FAILED,
+                sla_in_hours=run.sla_hours,
+                owner=leases.run_owner(run.pipeline_run_id),
+            )
+            if not ending.ended:
+                raise EngineDbError(f"{message}; the failed outcome was fenced")
+    except SQLAlchemyError as persistence_error:
+        raise EngineDbError(
+            f"{message}; could not record FAILED: {mask_text(str(persistence_error))}"
+        ) from persistence_error
+    outcome = PipelineOutcome(RunStatus.FAILED, message, run.pipeline_run_id)
     call_hook("on_finalized", hooks.on_finalized, outcome)
     return outcome
 

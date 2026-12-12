@@ -37,6 +37,7 @@ export interface ProjectHealth {
 export interface RunView {
   /** Time spent waiting for event deliveries. */
   waited_seconds?: number;
+  pending_waits?: GateWait[];
   /** Time at least one attempt ran: the run's duration. */
   active_seconds?: number | null;
   selected_task_ids?: number[];
@@ -256,6 +257,8 @@ export interface Dependency {
 
 export interface GateWait {
   task_id: number | null;
+  task_code?: string | null;
+  probe_error?: string | null;
   first_check_at: string;
   next_check_at: string | null;
   looks: number;

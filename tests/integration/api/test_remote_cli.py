@@ -726,3 +726,52 @@ def test_task_pause_cli_refuses_missing_outcome_or_pipeline_mode_before_writes(
             conn.execute(text("SELECT COUNT(*) AS count FROM AUD_PIPELINE_PAUSES")).scalar_one()
             == 0
         )
+
+
+def test_pending_event_wait_appears_in_status_api_and_cli(server, monkeypatch, capsys):
+    from urllib.request import Request, urlopen
+
+    from etl_craft.execution.events import check_event
+
+    ctx = server["ctx"]
+    with acting_as(SYSTEM_ACTOR), ctx.engine.begin() as conn:
+        pipeline_id = add_pipeline(conn, "WAITING")
+        task_id = add_task(conn, pipeline_id, "SIGNAL", "EVENT_WAIT", EVENT_FILE="never-present")
+        run_id = start_run(conn, pipeline_id)
+    now = datetime.now(UTC)
+    with acting_as(SYSTEM_ACTOR):
+        check_event(ctx.engine, ctx.config, run_id, task_id, now)
+    token = server["service"]["operator"]
+    status_url = (
+        f"{server['url']}/api/v1/projects/default/status?pipeline_code=WAITING&run_id={run_id}"
+    )
+    request = Request(status_url, headers={"Authorization": f"Bearer {token}"})
+    with urlopen(request, timeout=10) as response:
+        api = json.load(response)
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", token)
+    code, out, err = run(
+        capsys,
+        "status",
+        "--pipeline-code",
+        "WAITING",
+        "--run-id",
+        str(run_id),
+        "--format",
+        "json",
+        "--api",
+        server["url"],
+    )
+    assert code == 0, err
+    local = json.loads(out)
+    assert local["run"]["pending_waits"] == api["run"]["pending_waits"]
+    assert local["tasks"][0]["waiting"]
+    assert (
+        local["tasks"][0]["explanation"]["gate_waits"]
+        == api["tasks"][0]["explanation"]["gate_waits"]
+    )
+    wait = api["run"]["pending_waits"][0]
+    assert wait["task_code"] == "SIGNAL"
+    assert wait["looks"] == 1 and wait["first_check_at"] and wait["next_check_at"]
+    task = api["tasks"][0]
+    assert task["waiting"] and task["attempts"] == 0
+    assert task["explanation"]["state"] == "waiting on an event"
