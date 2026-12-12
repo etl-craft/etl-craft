@@ -514,3 +514,7 @@ console-request-body-limit = [
 api-default-body-limit = [
     "tests/unit/test_upload_body.py::test_default_body_limit_refuses_the_stream_before_reading_past_it",
 ]
+
+run-admission-refusal-audit = [
+    "tests/integration/engine/test_actor_audit.py::test_refused_manual_run_admission_records_actor_pipeline_and_reason",
+]

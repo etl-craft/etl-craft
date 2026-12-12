@@ -9,7 +9,7 @@ from typing import Any
 
 from etl_craft.core.actor import acting_as
 from etl_craft.core.enums import ActionName, ActionOutcome
-from etl_craft.core.errors import EtlCraftError
+from etl_craft.core.errors import EtlCraftError, RunRefusedError
 from etl_craft.core.text import mask_arguments
 from etl_craft.engine.audit import ActionRequest, command_request, register_engine
 from etl_craft.services.operations.context import OperationContext
@@ -34,13 +34,20 @@ def recorded(
             request.engine = ctx.engine
         else:
             register_engine(ctx.engine)
-        yield request
+        try:
+            yield request
+        except RunRefusedError as error:
+            if name == ActionName.RUN:
+                record_refusal(ctx, name, arguments, error)
+            raise
 
 
 def record_refusal(
     ctx: OperationContext, name: ActionName, arguments: Mapping[str, Any], error: EtlCraftError
 ) -> None:
-    """Record one ``REFUSED`` row for a request the role policy turned away."""
+    """Record one ``REFUSED`` row for a request that was turned away."""
+    if name == ActionName.RUN:
+        arguments = {**arguments, "refusal_reason": str(error)}
     with acting_as(ctx.actor):
         request = ActionRequest(
             name,

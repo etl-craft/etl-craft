@@ -394,7 +394,8 @@ The console lists the commands your account role or pipeline grants can run; eac
 still checked when it runs. It never runs host commands (`controller`, `migrate`, `ui`), never
 edits config files (`config`, `rename`), never signs in, never reads or writes a file on the
 server (options such as `--zip` or `--output`), and never prompts for a password: use the CLI
-for those. **Your recent requests** lists your audited requests (`audit --mine`); reads are not
+for those. Run admission refusals record the actor, pipeline and refusal reason in the action audit.
+**Your recent requests** lists your audited requests (`audit --mine`); reads are not
 recorded. The console is available in servers started with `etl-craft ui` or
 `etl-craft controller`.
 

@@ -12,6 +12,10 @@ All notable changes are recorded here. The format follows
 - The web console limits command request bodies to 64 KiB before parsing.
 - API JSON and browser form bodies default to a 64 KiB limit. Oversized bodies return HTTP 413.
 
+### Fixed
+
+- Run admission refusals record the requesting actor, pipeline and reason in the action audit.
+
 ## [0.9.0a1] - 2026-12-12
 
 - **Release preparation and default S8.G gate.** Added `make release-prepare VERSION=0.9.0aN`
