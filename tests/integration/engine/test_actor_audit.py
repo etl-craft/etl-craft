@@ -16,6 +16,8 @@ from etl_craft.core.actor import Actor, ActorKind, acting_as
 from etl_craft.core.counts import Counts
 from etl_craft.core.enums import (
     AccountKind,
+    ActionName,
+    ActionOutcome,
     AgentCommand,
     AgentStatus,
     ApiRole,
@@ -28,10 +30,13 @@ from etl_craft.core.enums import (
 )
 from etl_craft.core.enums_access import Permission
 from etl_craft.core.enums_ui import AnnouncementLevel
+from etl_craft.core.errors import RunRefusedError
 from etl_craft.engine import migrations, transitions
 from etl_craft.engine.audit import command_request, register_engine
 from etl_craft.engine.repository.pipelines import selected_project
+from fixtures.actions import act
 from fixtures.metadata import add_pipeline, add_pipeline_dependency, add_task
+from fixtures.scoped_controls import ctx as ctx
 from fixtures.services import POSTGRES_PASSWORD, POSTGRES_USER, require
 
 ALICE = Actor("alice", ActorKind.USER)
@@ -94,6 +99,53 @@ def test_attribution_and_immutable_command_requests(engine_db):
             conn.execute(text(sql))
     with engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_ACTIONS")).scalar_one() == 2
+
+
+def test_refused_manual_run_admission_records_actor_pipeline_and_reason(ctx):
+    from etl_craft.execution.interventions import pause_pipeline
+
+    with acting_as(ctx.actor), ctx.engine.begin() as conn:
+        pipeline_id = add_pipeline(conn, "PAUSED_PIPELINE")
+        add_task(conn, pipeline_id, "LOAD")
+    with acting_as(ctx.actor):
+        pause_pipeline(ctx.engine, ctx.config, "PAUSED_PIPELINE", "maintenance")
+
+    with pytest.raises(RunRefusedError, match="maintenance") as refused:
+        act(
+            ctx,
+            ActionName.RUN,
+            pipeline_code="PAUSED_PIPELINE",
+            task_code="LOAD",
+            standalone=True,
+            reason="operator request",
+        )
+
+    with ctx.engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT ACTOR AS actor, PIPELINE_ID AS pipeline_id, OUTCOME AS outcome, "
+                "ARGUMENTS AS arguments FROM AUD_ACTIONS WHERE COMMAND=:command "
+                "ORDER BY ACTION_ID"
+            ),
+            {"command": ActionName.RUN},
+        ).all()
+        assert len(rows) == 2
+        submitted, completed = rows
+        assert submitted.outcome == ActionOutcome.REQUESTED
+        assert completed.outcome == ActionOutcome.REFUSED
+        assert completed.actor == ctx.actor.name
+        assert completed.pipeline_id == pipeline_id
+        arguments = completed.arguments
+        if isinstance(arguments, str):
+            arguments = json.loads(arguments)
+        assert arguments["refusal_reason"] == str(refused.value)
+        assert (
+            conn.execute(
+                text("SELECT COUNT(*) AS n FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:pipeline"),
+                {"pipeline": pipeline_id},
+            ).scalar_one()
+            == 0
+        )
 
 
 def test_project_changes_record_before_after_actor_and_migration(engine_db, tmp_path):
