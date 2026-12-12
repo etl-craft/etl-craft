@@ -592,6 +592,30 @@ def test_extract_changelog_section_reads_exact_version_and_refuses_missing(tmp_p
         gate.extract_changelog_section(changelog, "0.9.0")
 
 
+@pytest.mark.parametrize("length", [119_999, 120_000])
+def test_release_notes_keep_normal_sections_and_link_oversized_sections(tmp_path, length):
+    changelog = tmp_path / "CHANGELOG.md"
+    section = "é" * length + "\n"
+    changelog.write_text(f"# Changelog\n\n## [0.9.0a2] - 2026-12-12\n\n{section}", encoding="utf-8")
+    output = tmp_path / "notes.md"
+    assert (
+        gate.main(
+            ["--repo", str(tmp_path), "--changelog-section", "0.9.0a2", "--output", str(output)]
+        )
+        == 0
+    )
+    notes = output.read_text(encoding="utf-8")
+    if length == 119_999:
+        assert notes == section
+    else:
+        assert notes.startswith("# etl-craft 0.9.0a2 alpha\n")
+        assert (
+            "https://github.com/etl-craft/etl-craft/blob/v0.9.0a2/CHANGELOG.md?plain=1#L3" in notes
+        )
+        assert "https://pypi.org/project/etl-craft/0.9.0a2/" in notes
+        assert len(notes) < 1_000
+
+
 def test_release_workflow_has_no_legacy_jobs_and_publishes_via_pypi_environment():
     import re
 

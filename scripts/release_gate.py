@@ -36,6 +36,7 @@ from typing import Any
 from suites import REPO_ROOT, Suite, evidence_dir, load_suites, project_version
 
 SCHEMA = 2
+MAX_GITHUB_RELEASE_NOTES = 120_000
 NOT_PASSING = ("failed", "error", "skipped", "xfailed", "xpassed")
 ALLOWED_AFTER_EVIDENCE = ("release/evidence/", "CHANGELOG.md", "docs/release-notes/")
 RELEASE_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:(?:a|rc)\d+)?$")
@@ -101,7 +102,7 @@ def check_release_branch(
 
 
 def extract_changelog_section(changelog: Path, version: str) -> str:
-    """Return the markdown body for ``## [<version>]`` from ``changelog``."""
+    """Return GitHub release notes for the version, linking to oversized sections."""
     lines = changelog.read_text(encoding="utf-8").splitlines()
     header = f"## [{version}]"
     start: int | None = None
@@ -119,7 +120,17 @@ def extract_changelog_section(changelog: Path, version: str) -> str:
     text = "\n".join(body).strip()
     if not text:
         raise ValueError(f"{changelog}: section {header!r} is empty")
-    return text + "\n"
+    if len(text) + 1 <= MAX_GITHUB_RELEASE_NOTES:
+        return text + "\n"
+    stage = " alpha" if is_alpha(version) else ""
+    changelog_url = (
+        f"https://github.com/etl-craft/etl-craft/blob/v{version}/CHANGELOG.md?plain=1#L{start}"
+    )
+    return (
+        f"# etl-craft {version}{stage}\n\n"
+        f"- [Full changelog]({changelog_url})\n"
+        f"- [PyPI](https://pypi.org/project/etl-craft/{version}/)\n"
+    )
 
 
 @dataclass

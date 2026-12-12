@@ -46,6 +46,10 @@ The Release workflow (`.github/workflows/release.yml`):
 6. tags `v<version>`, creates the GitHub release (marked pre-release for `aN` and `rcN`) with
    the `CHANGELOG.md` section, and deploys the versioned documentation site.
 
+GitHub release notes over 120,000 characters link to the tagged CHANGELOG section and PyPI.
+Rerunning the GitHub release job accepts an existing tag on the release commit and leaves an
+existing release intact. A tag on another commit fails with both commit IDs.
+
 The first successful push to GHCR creates the package as private. Set its visibility to Public
 in the organization package settings and verify anonymous pulls of both exact-version tags.
 

@@ -20,6 +20,8 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- GitHub release notes link to the full changelog when the body exceeds 120,000 characters.
+  Rerunning the release job accepts a matching tag and preserves an existing release.
 - UI and controller listeners expose `/health/live` for process liveness and `/health/ready`
   for Engine DB and schema readiness. Overlapping readiness requests share one check.
   Standalone UI keeps `/health` as its readiness alias, and the controller keeps it as liveness.

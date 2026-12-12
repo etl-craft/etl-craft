@@ -179,15 +179,34 @@ jobs:
             --changelog-section "$ETL_CRAFT_VERSION" \
             --output "$RUNNER_TEMP/release-notes.md"
       - name: Push tag v<version> and create GitHub release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ETL_CRAFT_VERSION: ${{ needs.gate.outputs.version }}
           IS_PRERELEASE: ${{ needs.gate.outputs.is_prerelease }}
         run: |
           tag="v$ETL_CRAFT_VERSION"
-          git tag "$tag" "$GITHUB_SHA"
-          git push origin "refs/tags/$tag"
-          args=(release create "$tag" --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md")
+          ref="refs/tags/$tag"
+          remote_tag=$(git ls-remote --refs origin "$ref")
+          if [ -n "$remote_tag" ]; then
+            git fetch --no-tags origin "$ref"
+            tagged_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+            if [ "$tagged_commit" != "$GITHUB_SHA" ]; then
+              echo "::error::Tag $tag points at $tagged_commit, expected $GITHUB_SHA"
+              exit 1
+            fi
+          else
+            git push origin "$GITHUB_SHA:$ref"
+          fi
+
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          existing_release=$(jq -rs --arg tag "$tag" 'any(.[][]; .tag_name == $tag)' <<< "$releases")
+          if [ "$existing_release" = true ]; then
+            echo "GitHub release $tag already exists"
+            exit 0
+          fi
+          args=(release create "$tag" --verify-tag --title "$tag"
+            --notes-file "$RUNNER_TEMP/release-notes.md")
           if [ "$IS_PRERELEASE" = "true" ]; then
             args+=(--prerelease)
           fi
