@@ -4,11 +4,12 @@ Pull-request CI runs every local suite (unit, Engine DB, warehouse, browser, cha
 docs, installed-wheel demos, and Python/OS compatibility) on every commit that reaches `main`.
 The release workflow does not repeat pull-request CI; it checks only what CI cannot run.
 
-- **Alphas (`0.9.0aN`):** need no cloud evidence. Alphas carry no Engine DB upgrade path;
-  recreate the Engine DB between alphas.
+- **Alphas (`0.9.0aN`):** need neither cloud evidence nor the Support Insights example manifest.
+  Alphas carry no Engine DB upgrade path. Recreate the Engine DB between alphas.
 - **Release candidates (`X.Y.ZrcN`) and final releases (`X.Y.Z`):** require passing evidence for
   both cloud suites in [required-suites.toml](required-suites.toml) (`cloud-databricks` and
-  `cloud-snowflake`), checked by `make release-gate`.
+  `cloud-snowflake`) and the Support Insights example manifest configured in
+  [example.toml](example.toml) (S8.G), checked by `make release-gate`.
 
 Run `make regressions` before cutting a release: every stabilization defect must have a named,
 collected test in `regressions.toml`.
@@ -34,7 +35,8 @@ The Release workflow (`.github/workflows/release.yml`):
 1. verifies the `release/<version>` branch name matches `pyproject.toml` (`X.Y.Z`, `X.Y.ZaN`,
    or `X.Y.ZrcN`), that `HEAD` is an ancestor of `origin/main`, and that `CHANGELOG.md` has a
    non-empty section for `<version>`;
-2. for `rc` and final versions, runs `make release-gate` over the two cloud suites' evidence;
+2. for `rc` and final versions, runs `make release-gate` over the two cloud suites' evidence and the
+   Support Insights example manifest;
 3. builds one wheel and one sdist, builds both images (`ghcr.io/etl-craft/etl-craft:<version>`
    and `<version>-ui`) from that wheel, enforces the image size caps (280 MB base, 295 MB UI),
    and runs `scripts/deployment/smoke.sh --k3d` against those images;
