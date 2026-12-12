@@ -26,6 +26,7 @@ def test_admin_preview_apply_list_and_validation_never_echo_key(erasure_client):
         "column": "person",
         "value": "private-person-key",
         "reason": "request",
+        "action": "ANONYMIZE",
     }
     preview = client.post(url, json=body | {"dry_run": True})
     assert preview.status_code == 200, preview.text
@@ -35,6 +36,7 @@ def test_admin_preview_apply_list_and_validation_never_echo_key(erasure_client):
     listed = client.get(url)
     assert listed.status_code == 200, listed.text
     assert listed.json()["entries"][0]["subject_key"] == "[REDACTED]"
+    assert listed.json()["entries"][0]["action"] == "ANONYMIZE"
     refused = client.post(url, json=body | {"column": "missing"})
     assert refused.status_code != 200
     for response in (preview, applied, listed, refused):

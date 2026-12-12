@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
@@ -16,6 +17,7 @@ from etl_craft.core.errors import ConfigurationError, HandlerError, SqlGuardErro
 from etl_craft.core.text import quote_identifier
 from etl_craft.dialects.warehouse.base import Presented, ReplaceStrategy
 from etl_craft.dialects.warehouse.duckdb import DuckDBWarehouse
+from etl_craft.dialects.warehouse.metadata import ColumnMetadata
 
 if TYPE_CHECKING:
     from etl_craft.config import ConnectionProfile
@@ -118,20 +120,15 @@ class DuckDBIcebergWarehouse(DuckDBWarehouse):
         self, conn: Connection, target: str, candidate: str
     ) -> None:
         """Carry Iceberg properties and refuse layouts this CTAS cannot reproduce."""
-        metadata = conn.execute(
-            text("SELECT metadata FROM iceberg_load_table_response(:target)"), {"target": target}
-        ).scalar_one()
+        metadata, fields = _iceberg_definition(conn, target)
         spec = next(
             s for s in metadata["partition-specs"] if s["spec-id"] == metadata["default-spec-id"]
-        )
-        schema = next(
-            s for s in metadata["schemas"] if s["schema-id"] == metadata["current-schema-id"]
         )
         if (
             spec["fields"]
             or metadata["default-sort-order-id"]
             or metadata["format-version"] != 2
-            or any(f.get("doc") or f["required"] for f in schema["fields"])
+            or any(f.get("doc") or f["required"] for f in fields)
         ):
             raise SqlGuardError(
                 f"{target}: CTAS cannot preserve partitioning, sort order or column metadata; "
@@ -177,6 +174,15 @@ class DuckDBIcebergWarehouse(DuckDBWarehouse):
             )
         return ".".join(str(part) for part in found[0]) if found else table
 
+    def erasure_required_columns(
+        self, conn: Connection, table: str, columns: Sequence[ColumnMetadata]
+    ) -> set[str]:
+        """Read required Iceberg fields, which DuckDB exposes as nullable in the SQL catalog."""
+        if not columns:
+            return set()
+        _, fields = _iceberg_definition(conn, table)
+        return {str(field["name"]).lower() for field in fields if field["required"]}
+
     def load_table_metadata(self, conn: Connection, schema: str, table: str) -> None:
         """Load an Iceberg table's schema so information_schema.columns reports it.
 
@@ -197,6 +203,20 @@ class DuckDBIcebergWarehouse(DuckDBWarehouse):
                 quote_identifier(part) for part in (catalog, actual_schema, actual_table)
             )
             conn.execute(text(f"SELECT * FROM {name} LIMIT 0")).all()
+
+
+def _iceberg_definition(
+    conn: Connection, table: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    metadata: dict[str, Any] = conn.execute(
+        text("SELECT metadata FROM iceberg_load_table_response(:target)"), {"target": table}
+    ).scalar_one()
+    schema = next(
+        value
+        for value in metadata["schemas"]
+        if value["schema-id"] == metadata["current-schema-id"]
+    )
+    return metadata, schema["fields"]
 
 
 def _storage_secret(values: dict[str, str]) -> list[str]:

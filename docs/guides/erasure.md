@@ -39,16 +39,28 @@ rows. A lift changes the entry from active to inactive once; a second lift fails
 never deleted. Registering again after a lift adds a new row. A pass snapshots active entries
 when it starts; a concurrent lift affects later passes and does not undo committed deletions.
 
-After registration, every write keeps erased identifiers out; there is no erasure task to
-schedule. Each managed SQL action whose target the entry covers reads its SELECT through a
-filter on each covered column: `(column IS NULL OR column NOT IN (erased keys))`, with each key
-cast to the column's type and bound as a parameter. Rows without an identifier are kept. A
-resent identifier is therefore never written, so no new table version (Iceberg snapshot, Delta
-history, Snowflake Time Travel) holds it. A Python script task deletes erased identifiers from
-its `TARGET_OBJECT` in the same attempt, after the script returns or fails, under the target
-lock. Lifting an entry stops filtering on the next write. API-only agents receive the keys for
-their attempt's own target only, over the attempt credential; they are masked in logs and never
-stored. Immediate erase is an in-process action, without an invented pipeline run.
+After registration, a managed SQL write applies active entries for its target table and the
+registered column. `--action DROP` is the default and drops the entire matching row.
+`--action ANONYMIZE` keeps the row and sets only the registered column to NULL. Choose it
+only when the row carries no other personal fields. If the target column cannot accept NULL,
+make it nullable or register `DROP`. A row that already has a NULL identifier is kept.
+
+Register each independent landing table where the same key enters. For example, register
+`raw.people.customer_id` with the default action and register the transactions feed separately
+to preserve its non-personal amounts:
+
+```bash
+etl-craft erase --project support --table raw.transactions --column customer_id --value KEY --reason 'request received' --action ANONYMIZE
+```
+
+The API's `action` field and Administration → Erasure use the same values. Both the API list
+and `erase --list` show the registered action. Lift and register again to change it. Initial
+erasure deletes matching rows through lineage for either action.
+
+Subsequent writes use only the target's registrations, without tracing lineage. Agents receive
+the keys with their existing fenced target-lock response. A Python script task still deletes
+matching rows from its registered `TARGET_OBJECT` after the script returns or fails, under
+the target lock. Lifting an entry stops filtering on the next write.
 
 Erasure shares the guarded hash-only `AUD_PROTECTION_EVENTS` intent log with protected writes
 and hard deletes. On capable warehouses it deletes exact matching row identities with one

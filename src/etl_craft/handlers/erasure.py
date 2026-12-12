@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import json
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from graphlib import CycleError, TopologicalSorter
-from hashlib import sha256
 
 from sqlalchemy.engine import Engine
 
@@ -17,7 +15,6 @@ from etl_craft.core.enums import Handler, IcebergMaintenance, ScriptKind, SqlAct
 from etl_craft.core.erasure import (
     ErasedTable,
     ErasureEntry,
-    ErasureFilter,
     ErasureReport,
     ErasureSelection,
     HostErasure,
@@ -101,48 +98,18 @@ class Coverage:
     aggregates: set[str]
 
 
-_COVERAGE: dict[str, Coverage] = {}
-
-
-def _canonical(text: str) -> str:
-    """Order each table's rows: a run pins its own pipeline's rows last, which changes nothing."""
-    data = json.loads(text)
-    return json.dumps(
-        {
-            name: sorted(json.dumps(row, sort_keys=True) for row in table["rows"])
-            if isinstance(table, dict)
-            else table
-            for name, table in data.items()
-        },
-        sort_keys=True,
-    )
-
-
-def project_coverage(engine: Engine, config: ConnectorConfig) -> Coverage:
-    """Build the pinned project graph shared by every entry in an erasure pass.
-
-    Tracing takes seconds and every SQL write asks for it while a key is erased, so the result
-    is kept per process for the same pinned definition, task SQL and script lineage.
-    """
+def erasure_graph(engine: Engine, config: ConnectorConfig) -> Coverage:
+    """Pin the project lineage for the initial deletion or preview."""
     graph, scripts = project_graph(engine, config)
-    key = sha256(
-        "\0".join(
-            (engine.url.render_as_string(), config.project, _canonical(graph.text), repr(scripts))
-        ).encode()
-    ).hexdigest()
-    if key in _COVERAGE:
-        return _COVERAGE[key]
     with using(graph):
         lineages = [
-            scripts.get(t.task, t) for t in collect(engine, config, reparse=True, record=False)
+            scripts.get(task.task, task)
+            for task in collect(engine, config, reparse=True, record=False)
         ]
         managed = _managed(engine, config)
         opaque_tasks, aggregates = boundaries(engine, config)
         lineages.extend(opaque_tasks)
-    if len(_COVERAGE) >= 8:
-        _COVERAGE.clear()
-    _COVERAGE[key] = Coverage(lineages, managed, aggregates)
-    return _COVERAGE[key]
+    return Coverage(lineages, managed, aggregates)
 
 
 def coverage(
@@ -241,55 +208,25 @@ def _ordered(
 def _selections(
     entry: ErasureEntry,
     reached: list[tuple[str, str]],
-    graph: Coverage,
+    graph: Coverage | None,
     unfollowed: list[Unfollowed],
 ) -> list[ErasureSelection]:
     grouped: dict[str, list[str]] = {}
     for table, column in reached:
         grouped.setdefault(table, []).append(column)
-    excluded = graph.managed | {boundary.table for boundary in unfollowed}
+    excluded = graph.managed | {boundary.table for boundary in unfollowed} if graph else set()
     selections = []
     for table, selected in grouped.items():
         parent = table.removesuffix("__rejects") if table.endswith("__rejects") else None
         selections.append(ErasureSelection(replace(entry, table=table), tuple(selected), parent))
         rejected = table + "__rejects"
-        if rejected not in excluded:
+        if graph is not None and rejected not in excluded:
             selections.append(
                 ErasureSelection(
                     replace(entry, table=rejected), tuple(selected), table, optional=True
                 )
             )
     return selections
-
-
-def active_entries(engine: Engine) -> tuple[ErasureEntry, ...]:
-    """Read the project's active register entries, with their private keys."""
-    with engine.connect() as conn:
-        return tuple(
-            ErasureEntry(r.table_name, r.column_name, r.subject_key, r.key_hmac)
-            for r in conn.execute(statement(conn, "erasure_entries"), {"all_entries": False})
-        )
-
-
-def write_filters(
-    engine: Engine, config: ConnectorConfig, target: str, entries: tuple[ErasureEntry, ...]
-) -> tuple[ErasureFilter, ...]:
-    """Name each column of ``target`` that carries one of ``entries``, with its keys.
-
-    Coverage follows the same direct-copy lineage as erasure itself, so a writer filters
-    exactly the columns an erasure would delete from.
-    """
-    wanted = identity(config, target).lower()
-    keys: dict[str, list[str]] = {}
-    graph = project_coverage(engine, config)
-    for entry in entries:
-        reached, _ = coverage(config, entry, graph)
-        for table, column in reached:
-            if identity(config, table).lower() == wanted:
-                keys.setdefault(column, []).append(entry.value)
-    return tuple(
-        ErasureFilter(column, tuple(dict.fromkeys(values))) for column, values in keys.items()
-    )
 
 
 @configured_project
@@ -311,11 +248,15 @@ def apply_entries(
     with engine.connect() as conn:
         check(conn, config)
     hmac_secret = secret(config)
+    if only is not None:
+        entries = tuple(entry for entry in entries if entry.table == only)
     tables, boundaries = [], {}
     with registering(hmac_secret, *(e.value for e in entries)):
-        graph = project_coverage(engine, config) if entries else None
+        graph = erasure_graph(engine, config) if entries and only is None else None
         plans = (
-            [] if graph is None else [(entry, *coverage(config, entry, graph)) for entry in entries]
+            [(entry, [(entry.table, entry.column)], []) for entry in entries]
+            if graph is None
+            else [(entry, *coverage(config, entry, graph)) for entry in entries]
         )
         with (
             warehouse_task(),
@@ -327,15 +268,11 @@ def apply_entries(
                     (target, check_column(warehouse, config, target, column, lineage=True))
                     for target, column in reached
                 ]
-                assert graph is not None
                 for selection in _selections(entry, reached, graph, unfollowed):
                     selection_columns(warehouse, warehouse_dialect(config), selection)
         for entry, reached, unfollowed in plans:
-            assert graph is not None
             for selection in _selections(entry, reached, graph, unfollowed):
                 name = selection.entry.table
-                if only is not None and identity(config, name).lower() != only.lower():
-                    continue
                 locker = store or LocalLocker(engine, config)
                 with (
                     locks.target(selection.parent, active_catalog(config)).hold(locker)
@@ -432,24 +369,6 @@ def check_column(
     return resolved_column(warehouse, warehouse_dialect(config), table, column, lineage=lineage)
 
 
-def store_filters(store: TaskStore, target: str) -> tuple[ErasureFilter, ...]:
-    """Return the attempt's target filters: computed here locally, by the host for agents."""
-    from etl_craft.engine.task_store import LocalTaskStore
-
-    if not isinstance(store, LocalTaskStore):
-        if not isinstance(store, HostErasure):
-            raise HandlerError(f"{target}: this task store cannot reach erasure; run the task")
-        return store.erasure_filters(target)
-    with using(store.definition):
-        entries = active_entries(store.engine)
-    if not entries:
-        return ()
-    # Admitted only when there are keys to give: an empty answer reveals nothing.
-    store.admit_target(target)
-    with using(store.definition):
-        return write_filters(store.engine, store.config, target, entries)
-
-
 def store_erase_written(store: TaskStore, target: str) -> ErasureReport:
     """Delete erased keys a script wrote: here locally, by the host for agents."""
     from etl_craft.engine.task_store import LocalTaskStore
@@ -458,12 +377,13 @@ def store_erase_written(store: TaskStore, target: str) -> ErasureReport:
         if not isinstance(store, HostErasure):
             raise HandlerError(f"{target}: this task store cannot reach erasure; run the task")
         return store.erase_written(target)
-    with using(store.definition):
-        entries = active_entries(store.engine)
+    from etl_craft.engine.erasure_inputs import target_entries
+
+    table = identity(store.config, target)
+    with store.engine.connect() as conn:
+        entries = target_entries(conn, table)
     if not entries:
         return ErasureReport()
     store.admit_target(target)
     with using(store.definition):
-        return apply_entries(
-            store.engine, store.config, entries, store=store, only=identity(store.config, target)
-        )
+        return apply_entries(store.engine, store.config, entries, store=store, only=table)

@@ -8,11 +8,13 @@ from typing import ClassVar
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from etl_craft.core.actor import acting_as
+from etl_craft.core.enums_privacy import ErasureAction
 from etl_craft.core.erasure import ErasureEntry, ErasureReport
 from etl_craft.core.errors import HandlerError, UsageError
 from etl_craft.core.redaction import mask, mask_text, registering
 from etl_craft.dialects.warehouse.erasure import column_identity
 from etl_craft.engine.bundles import Bundle
+from etl_craft.engine.privacy import guarded
 from etl_craft.engine.queries import statement
 from etl_craft.handlers.erasure import apply_entries, check_column, identity, secret
 from etl_craft.handlers.resources import LocalLocker
@@ -31,6 +33,7 @@ class EraseInput(Request):
     reason: str
     dry_run: bool = False
     lift: bool = False
+    action: ErasureAction = ErasureAction.DROP
 
 
 @dataclass(frozen=True)
@@ -64,7 +67,11 @@ def entries(ctx: OperationContext, request: NoInput) -> ErasureList:
     with registering(*(str(row["subject_key"]) for row in rows)):
         for row in rows:
             safe.append(
-                {k: v if k == "key_hmac" else mask(v) for k, v in row.items() if k != "subject_key"}
+                {
+                    k: v if k in {"key_hmac", "action"} else mask(v)
+                    for k, v in row.items()
+                    if k != "subject_key"
+                }
                 | {"subject_key": "[REDACTED]"}
             )
     return ErasureList(tuple(safe))
@@ -100,7 +107,7 @@ def _erase(ctx: OperationContext, request: EraseInput) -> ErasureReport:
     assert isinstance(request.value, str)
     from etl_craft.core.privacy import PrivacyDomain
     from etl_craft.core.privacy import digest as private_digest
-    from etl_craft.engine.privacy import check, guarded
+    from etl_craft.engine.privacy import check
 
     with ctx.engine.connect() as conn:
         verified_key = check(conn, ctx.config)
@@ -111,10 +118,10 @@ def _erase(ctx: OperationContext, request: EraseInput) -> ErasureReport:
         PrivacyDomain.ERASURE,
         json.dumps([table, column, request.value], separators=(",", ":"), ensure_ascii=False),
     )
-    entry = ErasureEntry(table, column, request.value, digest)
+    entry = ErasureEntry(table, column, request.value, digest, request.action)
     if request.dry_run:
         return apply_entries(ctx.engine, ctx.config, (entry,), dry_run=True)
-    parameters = {
+    parameters: dict[str, object] = {
         "project_id": ctx.project_id,
         "table_name": table,
         "column_name": column,
@@ -124,6 +131,7 @@ def _erase(ctx: OperationContext, request: EraseInput) -> ErasureReport:
         "reason": mask_text(request.reason),
         "actor": ctx.actor.name,
         "now": datetime.now(UTC),
+        "action": request.action,
     }
     if request.lift:
         parameters.pop("subject_key")
@@ -135,6 +143,12 @@ def _erase(ctx: OperationContext, request: EraseInput) -> ErasureReport:
                 "expected one active entry; use erase --list and re-register if needed"
             )
         return ErasureReport()
+    _register(ctx, entry, parameters)
+    return apply_entries(ctx.engine, ctx.config, (entry,))
+
+
+def _register(ctx: OperationContext, entry: ErasureEntry, parameters: dict[str, object]) -> None:
+    identity = f"{entry.table}.{entry.column}, entry {entry.key_hmac}"
     try:
         with guarded(ctx.config), ctx.engine.begin() as conn:
             conn.execute(statement(conn, "erasure_insert"), parameters)
@@ -149,12 +163,16 @@ def _erase(ctx: OperationContext, request: EraseInput) -> ErasureReport:
             ).one_or_none()
         if active is None:
             raise HandlerError(
-                f"{table}.{column}, entry {digest}: registration was refused; expected a "
+                f"{identity}: registration was refused; expected a "
                 "valid guarded register row; restore the Engine DB constraints and retry"
+            ) from None
+        if active.action != entry.action:
+            raise HandlerError(
+                f"{identity}: registered action {active.action}; "
+                f"cannot register {entry.action}; lift the entry and register again"
             ) from None
     except SQLAlchemyError:
         raise HandlerError(
-            f"{table}.{column}, entry {digest}: register write failed; expected a writable "
+            f"{identity}: register write failed; expected a writable "
             "Engine DB; restore its connection and retry erasure"
         ) from None
-    return apply_entries(ctx.engine, ctx.config, (entry,))

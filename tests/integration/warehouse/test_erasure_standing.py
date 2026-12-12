@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import text
 
 from etl_craft.core.enums import ActionName
-from etl_craft.core.errors import ConfigurationError, HandlerError
+from etl_craft.core.errors import ConfigurationError, HandlerError, SqlGuardError
 from fixtures.actions import act
 from fixtures.erasure import erasure_world as erasure_world
 from fixtures.erasure import killed_erasure
@@ -14,29 +14,110 @@ from fixtures.erasure import killed_erasure
 KEY = "private-world-key"
 
 
-def test_preview_resends_lift_double_lift_and_registration(erasure_world):
+@pytest.mark.parametrize("write_action", ["DROP", "ANONYMIZE"])
+def test_preview_resends_lift_double_lift_and_registration(erasure_world, write_action):
+    from etl_craft.core.enums_privacy import ErasureAction
+
+    action = ErasureAction(write_action)
     ctx, w = erasure_world
-    args = {"table": w.name("landing"), "column": "person", "value": KEY, "reason": "request"}
+    args = {
+        "table": w.name("landing"),
+        "column": "person",
+        "value": KEY,
+        "reason": "request",
+        "action": action,
+    }
     preview = act(ctx, ActionName.ERASE, **args, dry_run=True)
     assert sum(t.rows for t in preview.tables) == 2
     with ctx.engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_ERASURE_SUBJECTS")).scalar_one() == 0
     assert sum(t.rows for t in act(ctx, ActionName.ERASE, **args).tables) == 2
-    # A resend reaches landing outside etl-craft; the managed copy never writes it again.
-    w.execute(f"INSERT INTO {w.name('landing')} (person,n,row_id) VALUES (:key,3,3)", key=KEY)
-    w.run(
-        "copy",
-        SQL_ACTION="CREATE_TABLE",
-        TARGET_OBJECT="copied",
-        SELECT_QUERY=f"SELECT person AS renamed,n FROM {w.name('landing')}",
-    )
-    assert w.rows(f"SELECT COUNT(*) FROM {w.name('copied')} WHERE renamed=:key", key=KEY) == [(0,)]
-    act(ctx, ActionName.ERASE, **args, lift=True)
+
+    def resend():
+        w.run(
+            "land",
+            SQL_ACTION="CREATE_TABLE",
+            TARGET_OBJECT="landing",
+            SELECT_QUERY=f"SELECT '{KEY}' AS person, 3 AS n UNION ALL SELECT NULL, 4",
+        )
+        w.run(
+            "copy",
+            SQL_ACTION="CREATE_TABLE",
+            TARGET_OBJECT="copied",
+            SELECT_QUERY=f"SELECT person AS renamed,n FROM {w.name('landing')}",
+        )
+
+    resend()
+    expected = [(None, 3), (None, 4)] if action == ErasureAction.ANONYMIZE else [(None, 4)]
+    assert w.rows(f"SELECT person,n FROM {w.name('landing')} ORDER BY n") == expected
+    assert w.rows(f"SELECT renamed,n FROM {w.name('copied')} ORDER BY n") == expected
+    lift_args = {key: value for key, value in args.items() if key != "action"}
+    act(ctx, ActionName.ERASE, **lift_args, lift=True)
     with pytest.raises(HandlerError, match="already lifted"):
-        act(ctx, ActionName.ERASE, **args, lift=True)
-    assert sum(t.rows for t in act(ctx, ActionName.ERASE, **args).tables) == 1
+        act(ctx, ActionName.ERASE, **lift_args, lift=True)
+    resend()
+    assert w.rows(f"SELECT person FROM {w.name('landing')} WHERE n=3") == [(KEY,)]
     listed = act(ctx, ActionName.ERASURE_LIST)
-    assert len(listed.entries) == 2 and KEY not in str(listed)
+    assert listed.entries[0]["action"] == action and KEY not in str(listed)
+
+
+def test_an_unregistered_target_does_not_trace_erasure_lineage(erasure_world, monkeypatch):
+    from sqlalchemy import event
+
+    from etl_craft.handlers import erasure
+
+    ctx, w = erasure_world
+    act(
+        ctx, ActionName.ERASE, table=w.name("landing"), column="person", value=KEY, reason="request"
+    )
+    statements = []
+
+    def capture(conn, cursor, sql, parameters, context, executemany):
+        statements.append(sql)
+
+    def no_trace(*args, **kwargs):
+        pytest.fail("A managed write tried to trace project lineage")
+
+    monkeypatch.setattr(erasure, "project_graph", no_trace)
+    event.listen(ctx.engine, "before_cursor_execute", capture)
+    try:
+        w.run(
+            "independent",
+            SQL_ACTION="CREATE_TABLE",
+            TARGET_OBJECT="independent",
+            SELECT_QUERY=f"SELECT '{KEY}' AS person",
+        )
+    finally:
+        event.remove(ctx.engine, "before_cursor_execute", capture)
+    assert w.rows(f"SELECT person FROM {w.name('independent')}") == [(KEY,)]
+    register_reads = [sql for sql in statements if "SUBJECT_KEY AS subject_key" in sql]
+    assert len(register_reads) == 1 and "TABLE_NAME=" in register_reads[0]
+
+
+def test_anonymize_not_null_refuses_before_writing(erasure_world):
+    from etl_craft.core.enums_privacy import ErasureAction
+
+    ctx, w = erasure_world
+    w.execute(f"CREATE TABLE {w.name('required_person')} (person VARCHAR NOT NULL, n INTEGER)")
+    act(
+        ctx,
+        ActionName.ERASE,
+        table=w.name("required_person"),
+        column="person",
+        value=KEY,
+        reason="request",
+        action=ErasureAction.ANONYMIZE,
+    )
+    with pytest.raises(
+        SqlGuardError, match=r"required_person.person:.*make the column nullable or register DROP"
+    ):
+        w.run(
+            "required",
+            SQL_ACTION="APPEND_TABLE",
+            TARGET_OBJECT="required_person",
+            SELECT_QUERY=f"SELECT '{KEY}' AS person, 1 AS n",
+        )
+    assert w.rows(f"SELECT count(*) FROM {w.name('required_person')}") == [(0,)]
 
 
 def test_missing_secret_and_unknown_objects_change_nothing(erasure_world, monkeypatch):

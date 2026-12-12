@@ -18,6 +18,8 @@ from etl_craft.config import ConnectorConfig
 from etl_craft.config.targets import active_catalog
 from etl_craft.core.actor import Actor
 from etl_craft.core.enums import ActorKind, SqlAction
+from etl_craft.core.enums_privacy import ErasureAction
+from etl_craft.core.erasure import ErasureFilter, HostErasure
 from etl_craft.core.errors import ConfigurationError, SqlGuardError
 from etl_craft.core.faults import fault_point
 from etl_craft.core.redaction import registering
@@ -25,8 +27,9 @@ from etl_craft.core.text import qualify as qualify
 from etl_craft.dialects.warehouse import WarehouseDialect
 from etl_craft.dialects.warehouse.uploads import writer_parameters
 from etl_craft.engine import locks
+from etl_craft.engine.erasure_inputs import locked_inputs
 from etl_craft.engine.repository.offsets import StoredOffset
-from etl_craft.engine.task_store import TargetPublication, TaskState, TaskStore
+from etl_craft.engine.task_store import LocalTaskStore, TargetPublication, TaskState, TaskStore
 from etl_craft.engine.timestamp_windows import WindowDefinition
 from etl_craft.handlers.registry import HandlerResult, TaskContext, task_project, task_store
 from etl_craft.handlers.sql.actions import ACTIONS
@@ -87,9 +90,9 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
                 params=context.task_params,
             )
             session.protection_store = store
-            _recover_protection(session, store)
             session.uploads, session.bindings = context.uploads, writer_parameters(context.uploads)
             task, erased = _erasure_filtered(task, session, store, config)
+            _recover_protection(session, store)
             action = ActionContext(
                 task=task,
                 context=context,
@@ -118,46 +121,91 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
 def _erasure_filtered(
     task: SqlTask, session: Session, store: TaskStore, config: ConnectorConfig
 ) -> tuple[SqlTask, tuple[str, ...]]:
-    """Keep erased identifiers out of the rows this action writes.
-
-    Each covered column must be NULL or none of the erased keys, each cast to the column's
-    type. NULL identifiers are kept: ``NOT IN`` alone would drop them. A project without
-    ``Privacy.Hmac_secret`` cannot erase, so it skips the lookup.
-    """
-    from etl_craft.core.redaction import remember
+    """Apply active registrations at this locked target only."""
     from etl_craft.dialects.business_rules import quote_output_key
     from etl_craft.handlers.sql.spec import WRITERS
 
     if config.privacy_hmac_secret is None or task.select_sql is None or task.action not in WRITERS:
         return task, ()
-    from etl_craft.handlers.erasure import store_filters
-
-    filters = store_filters(store, task.target_object)
+    filters = _locked_filters(store, config, task.target_object)
     if not filters:
         return task, ()
-    types = _output_types(session, task.select_sql)
-    conditions, keys = [], []
-    for i, erased in enumerate(filters):
-        kind = types.get(erased.column.lower())
+    _require_nullable(session, task, filters)
+    keys = tuple(key for erased in filters for key in erased.keys)
+    with registering(*keys):
+        columns = _output_types(session, task.select_sql)
+    types = {name.lower(): kind for name, kind in columns}
+    names = {name.lower(): name for name, _ in columns}
+    conditions: list[str] = []
+    projections: dict[str, str] = {}
+    for index, erased in enumerate(filters):
+        name = erased.column.lower()
+        kind = types.get(name)
         if kind is None:
             raise SqlGuardError(
-                f"{session.target}: erasure covers column {erased.column}, but the SELECT does "
-                "not return it; expected the covered identifier column; correct the SELECT or "
-                "the erasure entry"
+                f"{session.target}: erasure registers column {erased.column}, but the SELECT "
+                "does not return it; correct the SELECT or lift the erasure entry"
             )
-        column = quote_output_key(erased.column, session.dialect.sqlglot_dialect)
-        values = []
-        for j, key in enumerate(erased.keys):
-            session.bindings[f"erased_{i}_{j}"] = remember(key)
-            values.append(f"CAST(:erased_{i}_{j} AS {kind})")
-            keys.append(key)
-        conditions.append(f"({column} IS NULL OR {column} NOT IN ({', '.join(values)}))")
-    filtered = f"SELECT * FROM ({task.select_sql}) etl_erased WHERE {' AND '.join(conditions)}"
-    return replace(task, select_sql=filtered), tuple(keys)
+        column = quote_output_key(names[name], session.dialect.sqlglot_dialect)
+        values = _erasure_bindings(session, erased, index, kind)
+        if erased.action == ErasureAction.DROP:
+            conditions.append(f"({column} IS NULL OR {column} NOT IN ({values}))")
+        else:
+            projections[name] = (
+                f"CASE WHEN {column} IN ({values}) THEN CAST(NULL AS {kind}) "
+                f"ELSE {column} END AS {column}"
+            )
+    dialect = session.dialect.sqlglot_dialect
+    projection = ", ".join(
+        projections.get(name.lower(), quote_output_key(name, dialect)) for name, _ in columns
+    )
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    filtered = f"SELECT {projection} FROM ({task.select_sql}) etl_erased{where}"
+    return replace(task, select_sql=filtered), keys
 
 
-def _output_types(session: Session, select_sql: str) -> dict[str, str]:
-    """Return the SELECT's column types, lowercase, without reading any row."""
+def _locked_filters(
+    store: TaskStore, config: ConnectorConfig, target: str
+) -> tuple[ErasureFilter, ...]:
+    from etl_craft.engine.protection_events import target_identity
+
+    if isinstance(store, LocalTaskStore):
+        with store.engine.connect() as conn:
+            filters = locked_inputs(conn, target_identity(config, target)[1])
+        if filters:
+            store.admit_target(target)
+        return filters
+    if isinstance(store, HostErasure):
+        return store.locked_erasure_inputs(locks.target(target, active_catalog(config)).key)
+    raise SqlGuardError(f"{target}: this task store cannot read erasure inputs; run the task")
+
+
+def _require_nullable(session: Session, task: SqlTask, filters: tuple[ErasureFilter, ...]) -> None:
+    anonymized = {item.column.lower() for item in filters if item.action == ErasureAction.ANONYMIZE}
+    if not anonymized:
+        return
+    required = session.erasure_required_columns() | {key.lower() for key in task.merge_key}
+    if blocked := anonymized & required:
+        columns = ", ".join(sorted(blocked))
+        raise SqlGuardError(
+            f"{session.target}.{columns}: registered ANONYMIZE requires NULL, but the column "
+            "cannot hold NULL; make the column nullable or register DROP"
+        )
+
+
+def _erasure_bindings(session: Session, erased: ErasureFilter, index: int, kind: str) -> str:
+    from etl_craft.core.redaction import remember
+
+    values = []
+    for offset, key in enumerate(erased.keys):
+        bind = f"erased_{index}_{offset}"
+        session.bindings[bind] = remember(key)
+        values.append(f"CAST(:{bind} AS {kind})")
+    return ", ".join(values)
+
+
+def _output_types(session: Session, select_sql: str) -> list[tuple[str, str]]:
+    """Return the SELECT's column names and types, without reading any row."""
     described = session.describe_select(select_sql)
     if described is None:
         stage = session.create_scratch(
@@ -167,7 +215,7 @@ def _output_types(session: Session, select_sql: str) -> dict[str, str]:
         )
         described = session.columns(stage)
         session.drop(stage)
-    return {name.lower(): kind for name, kind in described}
+    return list(described)
 
 
 def _read_state(task: SqlTask, context: TaskContext, store: TaskStore) -> TaskState | None:

@@ -217,7 +217,6 @@ EXPECTED = {
     },
     enums.AgentReport: {
         "ERASURE",
-        "ERASURE_FILTERS",
         "UPLOADS",
         "UPLOAD_VALIDATION",
         "EVENT_FILES",

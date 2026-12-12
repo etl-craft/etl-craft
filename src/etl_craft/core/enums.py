@@ -766,7 +766,6 @@ class AgentReport(StrEnum):
     END = "END"
     CANCEL = InterventionAction.CANCEL
     ERASURE = "ERASURE"
-    ERASURE_FILTERS = "ERASURE_FILTERS"
     STATE = "STATE"
     TARGET = "TARGET"
     PUBLISH = "PUBLISH"

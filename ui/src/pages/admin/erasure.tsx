@@ -1,6 +1,6 @@
 import { createColumnHelper } from "@tanstack/react-table";
 import * as React from "react";
-import { Field, inputClass, Notice } from "@/components/common";
+import { Field, inputClass, Notice, SelectField } from "@/components/common";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DataTable } from "@/components/data-table";
 import { useToast } from "@/components/toast";
@@ -15,6 +15,7 @@ interface Entry {
   column_name: string;
   key_hmac: string;
   active_flag: string;
+  action: string;
 }
 
 const columns = createColumnHelper<Entry>();
@@ -28,6 +29,7 @@ export function ErasureTab({ code }: { code: string }) {
   const [table, setTable] = React.useState("");
   const [column, setColumn] = React.useState("");
   const [value, setValue] = React.useState("");
+  const [action, setAction] = React.useState("DROP");
   const [preview, setPreview] = React.useState<unknown>(null);
   const [mode, setMode] = React.useState<Mode | null>(null);
   const body = (reason: string, extra: Record<string, unknown>) => ({ table, column, value, reason, ...extra });
@@ -57,6 +59,7 @@ export function ErasureTab({ code }: { code: string }) {
           columns={[
             columns.accessor("table_name", { header: "Table" }),
             columns.accessor("column_name", { header: "Column" }),
+            columns.accessor("action", { header: "Action" }),
             columns.accessor("key_hmac", { header: "Key HMAC", cell: (c) => <code className="break-all font-mono text-xs">{c.getValue()}</code> }),
             columns.display({ id: "state", header: "State", cell: (c) => (c.row.original.active_flag === "Y" ? "Active" : "Lifted") }),
           ]}
@@ -74,9 +77,13 @@ export function ErasureTab({ code }: { code: string }) {
           <Field label="Identifier value (private)">
             <input className={inputClass} type="password" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" spellCheck={false} />
           </Field>
+          <SelectField label="Action on future SQL writes" value={action} onChange={(value) => { setAction(value); setPreview(null); }}>
+            <option value="DROP">Drop matching rows</option>
+            <option value="ANONYMIZE">Set matching identifiers to NULL</option>
+          </SelectField>
           {previewIt.isError ? <Notice>{failureText(previewIt.error)}</Notice> : null}
           <div className="flex flex-wrap gap-2">
-            <Button disabled={previewIt.isPending} unavailableReason={reason} onClick={() => previewIt.mutate(body("Preview before erasing", { dry_run: true }))}>
+            <Button disabled={previewIt.isPending} unavailableReason={reason} onClick={() => previewIt.mutate(body("Preview before erasing", { dry_run: true, action }))}>
               Preview erasure
             </Button>
             <Button variant="danger" unavailableReason={reason ?? (preview === null ? "Preview the erasure before registering it." : undefined)} onClick={() => { apply.reset(); setMode("register"); }}>
@@ -99,7 +106,7 @@ export function ErasureTab({ code }: { code: string }) {
           env={{ type: info.environment_type, name: info.environment_name }}
           error={failureText(apply.error)}
           busy={apply.isPending}
-          onConfirm={(reason) => apply.mutate(body(reason, mode === "lift" ? { lift: true } : {}))}
+          onConfirm={(reason) => apply.mutate(body(reason, mode === "lift" ? { lift: true } : { action }))}
           onClose={() => setMode(null)}
         />
       ) : null}

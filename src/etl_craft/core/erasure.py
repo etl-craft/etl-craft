@@ -3,6 +3,8 @@
 from dataclasses import dataclass, field
 from typing import ClassVar, Protocol, runtime_checkable
 
+from etl_craft.core.enums_privacy import ErasureAction
+
 
 @dataclass(frozen=True)
 class ErasureEntry:
@@ -12,6 +14,7 @@ class ErasureEntry:
     column: str
     value: str = field(repr=False)
     key_hmac: str
+    action: ErasureAction = ErasureAction.DROP
 
 
 @dataclass(frozen=True)
@@ -68,13 +71,14 @@ class ErasureFilter:
 
     column: str
     keys: tuple[str, ...] = field(repr=False)
+    action: ErasureAction = ErasureAction.DROP
 
 
 @runtime_checkable
 class HostErasure(Protocol):
     """An agent task store, whose host computes filters and deletes for the attempt's target."""
 
-    def erasure_filters(self, target: str) -> tuple[ErasureFilter, ...]:
+    def locked_erasure_inputs(self, key: int) -> tuple[ErasureFilter, ...]:
         """Return the erased keys this attempt's admitted target must not be written with."""
         ...
 

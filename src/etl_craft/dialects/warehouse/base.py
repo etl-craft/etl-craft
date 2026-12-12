@@ -12,7 +12,7 @@ What a dialect accepts (its name, table format and auth modes) is its ``spec`` f
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
@@ -28,7 +28,7 @@ from etl_craft.core.text import as_subquery
 from etl_craft.dialects import credentials
 from etl_craft.dialects.failure_evidence import classify
 from etl_craft.dialects.warehouse.live import LiveReads
-from etl_craft.dialects.warehouse.metadata import TableMetadata
+from etl_craft.dialects.warehouse.metadata import ColumnMetadata, TableMetadata
 
 if TYPE_CHECKING:
     from etl_craft.config import CloningConfig, ConnectionProfile
@@ -495,6 +495,16 @@ class WarehouseDialect(LiveReads):
         return TableMetadata(
             tuple((str(row[0]), str(row[1]), row[2], row[3], str(row[4])) for row in rows)
         )
+
+    def erasure_required_columns(
+        self, conn: Connection, table: str, columns: Sequence[ColumnMetadata]
+    ) -> set[str]:
+        """Return required fields from the loaded column metadata."""
+        return {
+            name.lower()
+            for name, _, _, _, nullable in columns
+            if nullable.upper() in {"NO", "FALSE"}
+        }
 
     def task_metadata_query(
         self, conn: Connection, target: str, related: tuple[str, ...]
