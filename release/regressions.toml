@@ -502,3 +502,7 @@ script-process-credential-boundary = [
     "tests/unit/test_child_environment.py::test_agent_task_inherits_source_environment_without_reserved_variables",
     "tests/unit/test_child_environment.py::test_local_tasks_inherit_host_environment_without_supervisor_credentials",
 ]
+
+vault-secret-redirect = [
+    "tests/unit/test_secret_managers.py::test_vault_redirect_names_both_urls_without_using_the_default_opener",
+]

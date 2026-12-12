@@ -4,8 +4,11 @@ import json
 import sys
 import threading
 import types
+import urllib.request
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 
 import pytest
 
@@ -111,6 +114,33 @@ def test_vault_refusals_name_the_source_and_never_a_value(tmp_path, vault, monke
     monkeypatch.delenv("VAULT_TOKEN")
     with pytest.raises(ConfigurationError, match="no Vault token found"):
         load_config(write(tmp_path, secrets))
+
+
+def test_vault_redirect_names_both_urls_without_using_the_default_opener(tmp_path, monkeypatch):
+    vault_url = "https://vault.example.test/v1/secret/data/app"
+    target = "https://vault-replica.example.test/v1/secret/data/app"
+    headers = Message()
+    headers["Location"] = target
+
+    def refuse_redirect(request, timeout):
+        assert request.full_url == vault_url
+        raise HTTPError(vault_url, 302, "Found", headers, None)
+
+    def unexpected_opener(*args, **kwargs):
+        pytest.fail("Vault must use the shared redirect-refusing opener")
+
+    monkeypatch.setenv("VAULT_TOKEN", "vault-token")
+    monkeypatch.setattr(urllib.request, "urlopen", unexpected_opener)
+    monkeypatch.setattr(secret_managers, "open_request", refuse_redirect, raising=False)
+    path = write(
+        tmp_path,
+        "  Source_type: VAULT\n  Path: secret/app\n  Address: https://vault.example.test\n",
+    )
+    with pytest.raises(ConfigurationError, match="redirect") as caught:
+        load_config(path)
+    message = str(caught.value)
+    assert vault_url in message and target in message
+    assert "vault-token" not in message
 
 
 def test_vault_values_must_be_text(tmp_path, monkeypatch):

@@ -79,7 +79,9 @@ Credentials never come from `craft-connector.yml`. AWS uses the standard credent
 IAM role, pod or instance identity, or `AWS_*` variables) and needs
 `secretsmanager:GetSecretValue` on that secret; install the `aws` extra. Vault reads a token
 from `VAULT_TOKEN` or `~/.vault-token` and needs read access to the entry. The Vault address must
-use `https://`; plain `http://` is accepted only for `localhost`. Each process keeps the values
+use `https://`. Plain `http://` is accepted only for `localhost`. Configure an address that serves
+the KV endpoint directly. Vault redirects fail with the requested URL and redirect destination.
+Each process keeps the values
 for at most `Cache_seconds` (default 300, at most 86400), so a rotated secret is used within
 that period without a restart. Failures name the source, the secret and the remedy, never a value.
 
