@@ -535,3 +535,8 @@ event-wait-looks = [
 remote-rename-deadline = [
     "tests/unit/test_api_client_deadlines.py::test_long_action_waits_for_the_server[rename]",
 ]
+
+agent-trigger-exit-evidence = [
+    "tests/unit/test_agent_start_report.py::test_agent_reports_reaped_trigger_after_child_admission",
+    "tests/integration/api/test_agent_api.py::test_trigger_owner_can_report_physical_exit_after_admitting_child",
+]

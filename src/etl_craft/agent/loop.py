@@ -556,6 +556,7 @@ class AgentLoop:
         path = task.folder / "result"
         result = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
         if isinstance(result, dict) and result.get("trigger"):
+            self._observe_trigger_exit(task, outcome)
             return True
         if not task.trigger and not task.started_reported and outcome.pid is not None:
             self._report_started(task, outcome.pid, outcome.process_start)
@@ -624,6 +625,23 @@ class AgentLoop:
         )
         self.client.call(ActionName.AGENT_REPORT, ending)
         return True
+
+    def _observe_trigger_exit(self, task: RunningTask, outcome: ChildResult) -> None:
+        """Report the reaped trigger process after its child run has already been admitted."""
+        self.client.call(
+            ActionName.AGENT_REPORT,
+            AgentTask(
+                version=__version__,
+                attempt_id=task.attempt_id,
+                operation=AgentReport.END,
+                status=AttemptStatus.SUCCESS,
+                pid=outcome.pid,
+                process_start=outcome.process_start,
+                queries_ended=True,
+                peak_rss_bytes=outcome.peak_rss_bytes,
+                cpu_seconds=outcome.cpu_seconds,
+            ),
+        )
 
     def _killed_task(self, task: RunningTask, ending: AgentTask) -> AgentTask:
         """SIGKILL includes container OOM; retain the limit and explicit slot setting."""

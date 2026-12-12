@@ -11,7 +11,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TypeVar
 
-from sqlalchemy.engine import Row
+from sqlalchemy.engine import Connection, Row
 
 from etl_craft.config.targets import active_catalog
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
@@ -413,6 +413,8 @@ def _commit_end(ctx: OperationContext, request: AgentTask) -> AgentReply:
                 f"attempt {request.attempt_id}: ending differs from its committed report; "
                 "keep the original ending"
             )
+        if _observe_trigger_exit(conn, ctx, request, row):
+            return AgentReply()
         fence(conn, request.attempt_id, owner)
         observed = _ending_identity(row, request) and ctx.credential_attempt_id is None
         if request.failure is not None:
@@ -461,6 +463,31 @@ def _commit_end(ctx: OperationContext, request: AgentTask) -> AgentReply:
             exit_code=request.exit_code,
         ).write(conn)
     return AgentReply()
+
+
+def _observe_trigger_exit(
+    conn: Connection, ctx: OperationContext, request: AgentTask, row: Row[tuple[object, ...]] | None
+) -> bool:
+    """Record a trigger's reaped process after its dispatch has already completed."""
+    if (
+        row is None
+        or row.owner_id != str(ctx.credential_token_id)
+        or ctx.credential_attempt_id is not None
+        or row.status not in {AttemptStatus.HANDED_OFF, AttemptStatus.SUCCESS}
+        or request.status != AttemptStatus.SUCCESS
+    ):
+        return False
+    from etl_craft.services.operations.triggers import trigger_context_handler
+
+    trigger = conn.execute(
+        statement(conn, "trigger_context"), {"task_run_id": row.task_run_id}
+    ).one_or_none()
+    if trigger_context_handler(trigger) != Handler.RUN_PIPELINE or not _ending_identity(
+        row, request
+    ):
+        return False
+    controls.observe_exit(conn, request.attempt_id, queries_ended=request.queries_ended)
+    return True
 
 
 def _ending_identity(row: Row[tuple[object, ...]] | None, request: AgentTask) -> bool:

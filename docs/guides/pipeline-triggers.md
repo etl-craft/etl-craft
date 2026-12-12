@@ -31,7 +31,9 @@ previous run ended in a status the pipeline's `AUTO_RESTART_CONDITION` names has
 `trigger:<task_run_id>:<generation>`: an automatic retry retains that generation, and an
 explicit `run --task-code ... --rerun --reason ...` increments it while retaining the task
 summary's identity. A crash before the atomic admission commits leaves no partial child;
-a committed handoff is resumed instead of launching a second child.
+a committed handoff is resumed instead of launching a second child. On an agent, the supervisor
+records process exit separately from child admission. Recovery uses this observation to preserve
+the completed trigger when downstream work needs another attempt.
 
 Stopping or aborting the parent also stops or aborts its waiting `WAIT` children, with a
 separate intervention naming the parent run. Detached children continue. Marking a waiting

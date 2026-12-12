@@ -135,19 +135,22 @@ def _trigger_row(conn: Connection, task_run_id: int) -> Row[tuple[object, ...]]:
     row = conn.execute(
         statement(conn, "trigger_context"), {"task_run_id": task_run_id}
     ).one_or_none()
-    found = (
-        None
-        if row is None
-        else Definition.read(row.metadata_snapshot).row("CFG_TASKS", "task_id", row.task_id)[
-            "handler"
-        ]
-    )
+    found = trigger_context_handler(row)
     if row is None or found != Handler.RUN_PIPELINE:
         raise UsageError(
             f"trigger task_run_id={task_run_id}: found {found!r}; "
             "expected an existing RUN_PIPELINE ETL task run; dispatch that task's owned attempt"
         )
     return row
+
+
+def trigger_context_handler(row: Row[tuple[object, ...]] | None) -> object:
+    """Read the task's admitted handler from its immutable run definition."""
+    if row is None:
+        return None
+    return Definition.read(row.metadata_snapshot).row("CFG_TASKS", "task_id", row.task_id)[
+        "handler"
+    ]
 
 
 def _end_trigger(conn: Connection, request: TriggerRequest, trigger: Trigger, run_id: int) -> None:
