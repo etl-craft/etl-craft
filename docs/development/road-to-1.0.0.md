@@ -251,6 +251,7 @@ item's text, or work done early under another item.
 | S7.BY Alpha releases on PyPI and GHCR | In progress | #578, #579, #583, #589, #590 | Release workflow from `release/<version>` with PyPI trusted publishing, GHCR exact tags, shorter cloud-only gate + default S8.G manifest for rc/final, `make release-prepare`, `0.9.0a1` version/docs, and 0.1–0.3 removal; real `0.9.0a1` publish and Support Insights repin remain |
 | S7.BZ Commit source positions with the run's success | Planned | | `COMMIT_POSITIONS=RUN` holds offsets, consumed events and watermarks until the run succeeds; a failed run leaves them for the next run |
 | S7.CA Warehouse outages fail loudly | Done | #582 | Warehouse read failures, event probe failures, agent timeout diagnostics and bounded window release |
+| S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -261,6 +262,12 @@ item's text, or work done early under another item.
 - **S7.R service-shard fixtures.** Actions uses Docker's published PostgreSQL endpoint for each
   shard. Worker databases remain separately named. The lost-agent DuckDB test waits for the
   pinned writer process to exit before forcing expiry and testing takeover.
+- **S7.CB Acceptance availability.** Local probe overlap, Engine DB disconnection, headless
+  listener and browser checks passed. Support Insights will apply the updated probe manifest
+  when the demo restarts on 0.9.0a2.
+- **S7.CB Decisions.** Keep legacy `/health` as standalone UI readiness and controller
+  liveness. Share in-flight results without caching completed responses. Readiness logs
+  distinguish connection and schema checks while withholding raw driver diagnostic data.
 
 - **S7.CA Choices that differ from the item text.** The owner approved superseding S7.X's explicit
   release rule for failed and cancelled runs' bounded timestamp windows only. Attempt retries
@@ -11982,6 +11989,22 @@ The demo installs a version published on PyPI (the `0.9.0aN` alphas, then releas
 candidates and finals, S7.BY), pinned by version and SHA-256. The package
 pins one demo commit in `release/example.toml`, validates its results manifest (S8.G), and
 never runs the demo itself.
+
+### S7.CB Health probes do not take the API down
+
+The saved Support Insights logs correlate most agent API timeouts with readiness failures.
+The standalone UI uses the schema probe for readiness, and the demo also used it for liveness.
+An overlapping request returned 503 while a locked Engine DB migration ledger held the probe.
+
+- Keep `/health` as a compatibility alias. Add `/health/live` for process liveness and
+  `/health/ready` for Engine DB connectivity and package-schema readiness.
+- Share a running check per listener. Log an operator-safe connection or schema failure reason
+  and use readiness to decide whether to route traffic.
+- Update Compose and Kubernetes examples to use the separate probes. Update Support Insights
+  separately for the next demo deployment.
+
+*Done when:* overlapping readiness checks agree, liveness survives an Engine DB outage,
+readiness reports the reason for a real failure, and the deployment examples use the split.
 
 ### What the example has today
 

@@ -14,6 +14,10 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- UI and controller listeners expose `/health/live` for process liveness and `/health/ready`
+  for Engine DB and schema readiness. Overlapping readiness requests share one check.
+  Standalone UI keeps `/health` as its readiness alias, and the controller keeps it as liveness.
+
 - Run admission refusals record the requesting actor, pipeline and reason in the action audit.
 - The controller retries interrupted run advancement on a later pass after a transient outage.
 

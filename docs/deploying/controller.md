@@ -6,7 +6,7 @@ and finalization hooks as foreground `etl-craft run`.
 
 With the optional `etl-craft[ui]` extra, it also serves the [authenticated HTTP API](http-api.md)
 at `Orchestration.Api_address` (default `127.0.0.1:8730`). Use `controller --no-ui` to expose
-`GET /health` and [Prometheus `/metrics`](metrics.md), even when the extra is installed. Without the extra this probe-only mode
+`GET /health/live`, `GET /health/ready` and [Prometheus `/metrics`](metrics.md), even when the extra is installed. Without the extra this probe-only mode
 is automatic. On PostgreSQL, run separate `etl-craft ui` copies for HTTP; they never acquire
 controller leadership or supervise tasks. SQLite keeps the all-in-one layout. Both roles
 check the package's applied Engine DB migrations before listening; upgrade every process
@@ -173,10 +173,10 @@ same pipeline and task run, preserving successful or skipped tasks and earlier a
 
 ### Watching the controller from outside
 
-Monitor the controller listener's `GET /health` (port 8730 by default) from your uptime
+Monitor the controller listener's `GET /health/live` (port 8730 by default) from your uptime
 monitoring. A refused connection, a timeout or any status other than 200 means the controller
 did not answer healthy. A 200 says only that the listener answers. In a split deployment, a
-separate `etl-craft ui` has its own `GET /health`, which checks the API's Engine DB and schema
+separate `etl-craft ui` has its own `GET /health/ready`, which checks the API's Engine DB and schema
 and can return 503; an available UI does not mean a controller is leading.
 
 `etl-craft doctor` reports leadership from the Engine DB: `Controller leadership` warns

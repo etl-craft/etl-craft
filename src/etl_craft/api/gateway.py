@@ -75,7 +75,7 @@ class GatewayMiddleware:
             await self.app(scope, receive, send)
             return
         state = self.gateway
-        if state is not None and state.stop.is_set():
+        if state is not None and state.stop.is_set() and scope["path"] != "/health/live":
             await JSONResponse({"message": "ui is shutting down; retry another copy"}, 503)(
                 scope, receive, send
             )

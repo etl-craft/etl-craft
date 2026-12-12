@@ -21,7 +21,6 @@ from etl_craft.core.errors import (
     ConfirmationRequiredError,
     EtlCraftError,
     MetadataError,
-    MigrationError,
     PermissionDeniedError,
     ResourceNotFoundError,
     UsageError,
@@ -29,7 +28,7 @@ from etl_craft.core.errors import (
 from etl_craft.services.operations import OperationContext, to_json
 from etl_craft.services.operations.actions import ACTIONS
 from etl_craft.services.operations.metrics import scrape
-from etl_craft.services.operations.processes import probe, readiness
+from etl_craft.services.operations.processes import NotReady, ReadinessProbe, probe
 
 logger = logging.getLogger(__name__)
 
@@ -55,22 +54,20 @@ def create_app(
     app.state.gateway = gateway
     app.add_middleware(GatewayMiddleware, ctx=ctx, gateway=gateway)
 
-    @app.get("/health")
-    async def health() -> object:
-        if gateway is None:
-            return to_json(probe(ctx))
-        try:
-            return to_json(await asyncio.to_thread(readiness, ctx))
-        except (EtlCraftError, SQLAlchemyError) as error:
-            logger.error("UI readiness check failed: %s", type(error).__name__)
-            cause = (
-                "package version does not match applied migrations; "
-                "install the matching package and run `etl-craft migrate`"
-                if isinstance(error, MigrationError)
-                else "database or configuration check failed; "
-                "check Engine DB connectivity, database logs and server configuration"
-            )
-            return JSONResponse({"message": f"Engine DB is not ready: {cause}"}, 503)
+    readiness = ReadinessProbe(ctx, dedicated=gateway is not None)
+
+    @app.get("/health/live")
+    async def live() -> object:
+        return to_json(probe())
+
+    @app.get("/health/ready")
+    async def ready() -> object:
+        result = await asyncio.to_thread(readiness)
+        if isinstance(result, NotReady):
+            return JSONResponse({"message": result.message}, 503)
+        return to_json(result)
+
+    app.add_api_route("/health", ready if gateway is not None else live, methods=["GET"])
 
     _add_error_handlers(app)
     app.add_middleware(BrowserHeaders)
