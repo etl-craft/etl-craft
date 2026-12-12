@@ -259,7 +259,7 @@ def bindings(sql, name=""):
             "statuses": ["FAILED", "IN-PROGRESS"],
         },
         "history_cells": {"run_ids": [10, 20]},
-        "pending_gate_waits": {"run_ids": [10, 20]},
+        "run_times": {"run_ids": [10, 20]},
         "run_interventions": {"run_ids": [10, 20]},
         "task_run_history": {"before": 1000000000},
         "lineage_cache_edges": {"confirmed_keys": [(1, "plan")]},

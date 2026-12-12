@@ -121,22 +121,6 @@ def gate_wait_document(row: RowMapping) -> GateWaitView:
     )
 
 
-def _pending_waits(conn: Connection, runs: Sequence[RunView]) -> dict[int, list[GateWaitView]]:
-    ids = [
-        run.pipeline_run_id
-        for run in runs
-        if run.status in (RunStatus.QUEUED, RunStatus.IN_PROGRESS)
-    ]
-    waits: dict[int, list[GateWaitView]] = defaultdict(list)
-    if ids:
-        query = statement(conn, "pending_gate_waits").bindparams(
-            bindparam("run_ids", expanding=True)
-        )
-        for row in conn.execute(query, {"run_ids": ids}):
-            waits[row.pipeline_run_id].append(gate_wait_document(row._mapping))
-    return waits
-
-
 def with_event_waits(conn: Connection, runs: Sequence[RunView]) -> tuple[RunView, ...]:
     """Give each run its event waits and its active time, read for all of them at once.
 
@@ -149,11 +133,18 @@ def with_event_waits(conn: Connection, runs: Sequence[RunView]) -> tuple[RunView
         return ()
     query = statement(conn, "run_times").bindparams(bindparam("run_ids", expanding=True))
     ends = {run.pipeline_run_id: run.end_date for run in runs}
-    pending = _pending_waits(conn, runs)
+    active = {
+        run.pipeline_run_id
+        for run in runs
+        if run.status in (RunStatus.QUEUED, RunStatus.IN_PROGRESS)
+    }
+    pending: dict[int, list[GateWaitView]] = defaultdict(list)
     now = datetime.now(UTC)
     waited: dict[int, float] = {}
     spans: dict[int, list[tuple[datetime, datetime]]] = {}
     for row in conn.execute(query, {"run_ids": sorted(ends)}):
+        if row.next_check_at is not None and row.pipeline_run_id in active:
+            pending[row.pipeline_run_id].append(gate_wait_document(row._mapping))
         began = timestamp(row.began_at)
         if began is None:
             continue
@@ -161,7 +152,7 @@ def with_event_waits(conn: Connection, runs: Sequence[RunView]) -> tuple[RunView
         if row.kind == WaitKind.EVENT:
             seconds = (ended - began).total_seconds()
             waited[row.pipeline_run_id] = waited.get(row.pipeline_run_id, 0.0) + seconds
-        else:
+        elif row.wait_kind is None:
             spans.setdefault(row.pipeline_run_id, []).append((began, ended))
     return tuple(
         replace(
