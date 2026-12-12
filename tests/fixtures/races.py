@@ -1,13 +1,18 @@
 """Run two callers together at a named function boundary."""
 
 import importlib
+import os
+import selectors
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
 from functools import wraps
 
+import psutil
 import pytest
+
+from etl_craft.execution.leases import process_start
 
 
 def two_at_once(fn_a, fn_b, *, at, timeout=10):
@@ -61,3 +66,31 @@ def paused_after(fn, *, owner, name, when):
         finally:
             resume.set()
             future.result(timeout=20)
+
+
+@contextmanager
+def watch_process_exit(pid, birth):
+    """Pin an identified process before shutdown and wait for all its threads to exit."""
+    assert birth is not None, f"pid={pid}: missing process birth identity"
+    if not hasattr(os, "pidfd_open"):
+        process = psutil.Process(pid)
+        assert process_start(pid) == birth, f"pid={pid}: process birth identity changed"
+
+        def exited(timeout):
+            try:
+                process.wait(timeout)
+            except psutil.TimeoutExpired:
+                return False
+            return True
+
+        yield exited
+        return
+
+    descriptor = os.pidfd_open(pid)
+    try:
+        assert process_start(pid) == birth, f"pid={pid}: process birth identity changed"
+        with selectors.DefaultSelector() as selector:
+            selector.register(descriptor, selectors.EVENT_READ)
+            yield lambda timeout: bool(selector.select(timeout))
+    finally:
+        os.close(descriptor)
