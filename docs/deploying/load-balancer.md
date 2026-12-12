@@ -14,6 +14,8 @@ shutdown has begun. Public responses name a safe failure category; SQL, paramete
 internal exception details are never included. Server logs record the exception class.
 A recovered Engine DB becomes ready without restarting the copy.
 The controller's probe remains a process-liveness check; do not use it for API readiness.
+After a transient Engine DB or network failure interrupts a run, the controller retries that
+run on a later pass after checking that it is still eligible and unowned.
 
 Use no sticky sessions. Sign-in, refresh, revocation and run state live in the Engine DB.
 Set proxy idle/read timeouts **above 30 seconds** for agent claim polls and above the longest

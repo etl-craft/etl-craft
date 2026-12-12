@@ -3,13 +3,16 @@
 import contextvars
 import logging
 import threading
+from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from etl_craft.controller.supervisor import _Supervisor, serve
 from etl_craft.core.actor import Actor, ActorKind
 from etl_craft.core.errors import ConfigurationError, RunStateError
 from etl_craft.services.operations import OperationContext
+from fixtures.races import paused_after
 
 pytestmark = pytest.mark.unit
 
@@ -49,3 +52,30 @@ def test_a_run_that_takes_a_step_stays_in_the_working_set():
     supervisor.advance(7)
     assert list(supervisor.jobs) == [7]
     assert closed == []
+
+
+@pytest.mark.parametrize(
+    "error", [OperationalError(None, None, OSError("offline")), ConnectionError()]
+)
+def test_transient_advance_retries_the_run_on_the_next_pass(error, monkeypatch):
+    supervisor = _Supervisor(None, threading.Event(), None)
+    closed = []
+    supervisor.jobs[7] = (steps(closed, error), contextvars.copy_context())
+    run = SimpleNamespace(pipeline_run_id=7)
+    adopted = []
+    monkeypatch.setattr(type(supervisor.working), "refresh", lambda *_: [run])
+    monkeypatch.setattr(supervisor, "_unowned", lambda _: True)
+    monkeypatch.setattr(supervisor, "_adopt", adopted.append)
+
+    with paused_after(
+        supervisor._advance_runs,
+        owner=type(supervisor.working),
+        name="refresh",
+        when=lambda *_: True,
+    ):
+        assert closed == [True]
+        assert 7 in supervisor.jobs
+
+    assert adopted == []
+    supervisor._advance_runs()
+    assert adopted == [run]
