@@ -1,10 +1,13 @@
 """Synchronization waits once per caller and restores the patched boundary."""
 
+import subprocess
+import sys
 import threading
 import time
 
 import pytest
 
+from fixtures import races
 from fixtures.races import two_at_once
 
 pytestmark = pytest.mark.unit
@@ -46,3 +49,20 @@ def test_a_caller_that_never_arrives_does_not_leave_the_other_waiting(arrival_de
     with pytest.raises(threading.BrokenBarrierError):
         two_at_once(first, lambda: 2, at=f"{__name__}.checkpoint", timeout=0.05)
     assert checkpoint is original
+
+
+def test_exit_watch_waits_for_a_live_process_even_if_its_birth_probe_disappears(monkeypatch):
+    with subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"],
+        stdin=subprocess.PIPE,
+    ) as child:
+        assert child.stdin is not None
+        try:
+            with races.watch_process_exit(child.pid, races.process_start(child.pid)) as exited:
+                monkeypatch.setattr(races, "process_start", lambda _: None)
+                assert not exited(0)
+                child.stdin.close()
+                assert exited(5)
+        finally:
+            if child.poll() is None:
+                child.kill()

@@ -172,6 +172,7 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.service) }}
     env:
       ETL_CRAFT_REQUIRE_SERVICES: "1"
+      ETL_CRAFT_TEST_POSTGRES_BIND: "127.0.0.1::5432"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -190,6 +191,8 @@ jobs:
             warehouse-iceberg) docker compose up -d --wait postgres trino ;;
             *) echo "Unknown service profile: $PROFILE" >&2; exit 1 ;;
           esac
+          postgres_endpoint=$(docker compose port postgres 5432)
+          printf 'ETL_CRAFT_TEST_POSTGRES=%s\n' "$postgres_endpoint" >> "$GITHUB_ENV"
       - name: Execute assigned service tests
         env:
           ETL_CRAFT_CI_CACHE_MODE: ${{ inputs.cache || 'warm' }}

@@ -136,10 +136,10 @@ def test_a_lost_agent_stops_its_writer_before_a_second_holder(cluster, monkeypat
     from datetime import UTC, datetime, timedelta
 
     from etl_craft.core.actor import acting_as
-    from etl_craft.execution.leases import process_start
     from etl_craft.execution.reconcile import reconcile
     from etl_craft.handlers.resources import LocalLocker
     from etl_craft.warehouse.connection import open_warehouse
+    from fixtures.races import watch_process_exit
 
     p, url, token, agent_dir = cluster
     (agent_dir / "python_scripts" / "load.py").write_text(
@@ -184,17 +184,17 @@ def test_a_lost_agent_stops_its_writer_before_a_second_holder(cluster, monkeypat
                 "LEASE_EXPIRES_AT AS lease FROM AUD_TASK_ATTEMPTS"
             )
         ).one()
-    if failure == "agent-killed":
-        agent.signal(signal.SIGKILL)
-        agent.wait()
-    else:
-        ui = next(command for command in p.processes if "ui" in command.process.args)
-        ui.signal(signal.SIGKILL)
-        ui.wait()
-    deadline = time.monotonic() + (5 if failure == "agent-killed" else 55)
-    while process_start(attempt.pid) == attempt.birth:
-        assert time.monotonic() < deadline, agent.output
-        threading.Event().wait(0.02)
+    with watch_process_exit(attempt.pid, attempt.birth) as exited:
+        if failure == "agent-killed":
+            agent.signal(signal.SIGKILL)
+            agent.wait()
+        else:
+            ui = next(command for command in p.processes if "ui" in command.process.args)
+            ui.signal(signal.SIGKILL)
+            ui.wait()
+        assert exited(5 if failure == "agent-killed" else 55), (
+            f"writer pid={attempt.pid} did not exit after {failure}: {agent.output}"
+        )
     # The old writer must end while its reservation still excludes a successor.
     assert datetime.now(UTC) < attempt.lease
     with p.engine.begin() as conn:
