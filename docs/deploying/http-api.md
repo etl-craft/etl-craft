@@ -34,6 +34,11 @@ extra is removed without an alias. UI pages are delivered separately; this role 
 `[IPv6-address]:port`. For a team URL, place a TLS reverse proxy in front of the listener.
 Bearer credentials should travel over HTTPS when the client is not on localhost.
 
+## Request body limits
+
+JSON and browser form requests default to a 64 KiB body limit. Project bundles and agent reports and log chunks have their own limits. A request that exceeds its limit returns HTTP 413 and the
+maximum byte count. Send a smaller body before retrying.
+
 ## Tokens and roles
 
 Create the first admin credential locally:

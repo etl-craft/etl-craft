@@ -1402,7 +1402,7 @@ def test_streamed_upload_limits_apply_before_parsing_or_action_dispatch(
     )
     monkeypatch.setattr(model, "MAX_BODY_BYTES", 64)
     response = client.post(path, headers=headers, content=(b" " * 40 for _ in range(3)))
-    assert response.status_code == 400, response.text
+    assert response.status_code == 413, response.text
     assert "request body" in response.text and "at most 64" in response.text
     with db.engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) AS n FROM AUD_PROJECT_BUNDLES")).scalar_one() == 0
@@ -1430,14 +1430,16 @@ def test_agent_ending_keeps_reported_values_and_only_the_configured_output_tail(
         credential_token_id=owner,
     )
     # The public HTTP path uses its host's default 8192-byte budget.
+    reported = "ROWS = 7"
     if budget == 8192:
+        reported += "\n" + "task output " * 6000
         response = post(
             agent_scene,
             "report",
             attempt_id=attempt,
             operation="END",
             status="SUCCESS",
-            task_log="ROWS = 7",
+            task_log=reported,
         )
         assert response.status_code == 200, response.text
     else:
@@ -1450,7 +1452,7 @@ def test_agent_ending_keeps_reported_values_and_only_the_configured_output_tail(
                 attempt_id=attempt,
                 operation=AgentReport.END,
                 status=AttemptStatus.SUCCESS,
-                task_log="ROWS = 7",
+                task_log=reported,
             ),
         )
     with db.engine.connect() as conn:
@@ -1462,7 +1464,7 @@ def test_agent_ending_keeps_reported_values_and_only_the_configured_output_tail(
             ),
             {"id": attempt},
         ).one()
-    expected = "\n\n".join(p for p in ("ROWS = 7", byte_tail(content, budget)) if p)
+    expected = "\n\n".join(p for p in (reported, byte_tail(content, budget)) if p)
     assert row.attempt_log == row.summary_log == expected
     assert row.log_path is not None
     assert len(byte_tail(content, budget).encode()) <= budget
