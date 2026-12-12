@@ -294,6 +294,10 @@ item's text, or work done early under another item.
   without a PyPI release are excluded while local/offline builds still work from git tags.
   `require_peer_version` in `core/compatibility.py` now accepts PEP 440 pre-releases (`aN`,
   `bN`, `rcN`) so `0.9.0a1` peers pass compatibility checks.
+- **S7.BY Choices that differ from the item text.** Support Insights resolves one exact PyPI
+  version on each deployment, starting with the live 0.9.0a2 rebuild. Its disposable S8.G
+  evidence workflow still verifies the candidate wheel by SHA-256 before publication.
+
 - **S7.BY Acceptance availability.** `make static docs`, `actionlint`, and the unit/docs-site
   tests ran locally; live PyPI publish, GHCR push, anonymous image pull smoke test, and
   Support Insights repin are owner steps after merge.
@@ -11863,7 +11867,7 @@ installs the package the way a user will.
   - [ ] `0.9.0a1` is on PyPI and both of its images are on GHCR, built from the same wheel,
         published from the `release/0.9.0a1` branch after the owner's approval.
   - [ ] A release run of `release.yml` finishes in under an hour, approval wait excluded.
-  - [ ] Support Insights installs that version, and its demo repin uses a version instead of a
+  - [x] Support Insights installs that version, and its demo repin uses a version instead of a
         commit.
   - [ ] The docs, CHANGELOG and AGENTS.md describe alphas and their lack of an upgrade path.
   - [ ] docs.etl-craft.dev lists the same versions as PyPI plus `dev`, the newest as `latest`,
