@@ -46,15 +46,18 @@ from etl_craft.engine import (
 from etl_craft.engine.agent_state import fence
 from etl_craft.engine.attempt_resources import AttemptResources, record_resources
 from etl_craft.engine.audit import ActionRequest
+from etl_craft.engine.erasure_inputs import locked_inputs
 from etl_craft.engine.notifications import notification_hub
+from etl_craft.engine.protection_events import target_identity
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.pipelines import selected_project
 from etl_craft.engine.task_store import LocalTaskStore, TaskIdentity
 from etl_craft.execution.bundle_files import prepare_task
 from etl_craft.execution.context import build_task_context
-from etl_craft.handlers.erasure import store_erase_written, store_filters
+from etl_craft.handlers.erasure import store_erase_written
 from etl_craft.handlers.registry import TaskContext
 from etl_craft.handlers.resources import LocalLocker
+from etl_craft.handlers.sql.spec import WRITERS
 from etl_craft.services.operations import log_storage
 from etl_craft.services.operations.agent_models import AgentReply, AgentTask
 from etl_craft.services.operations.agents import check_agent
@@ -149,8 +152,10 @@ def _target(ctx: OperationContext, task: TaskContext, target: str) -> None:
 def _lock(ctx: OperationContext, task: TaskContext, request: AgentTask) -> AgentReply:
     key = required(request.lock_key, "lock_key")
     allowed = {}
+    target_key = None
     if target := task.task_params.get("TARGET_OBJECT"):
         lock = locks.target(target, active_catalog(task.config))
+        target_key = lock.key
         allowed[lock.key] = lock.name
     if task.handler == Handler.BUSINESS_RULES:
         for rule in _store(ctx, task).state().rules:
@@ -191,14 +196,22 @@ def _lock(ctx: OperationContext, task: TaskContext, request: AgentTask) -> Agent
         if row is not None:
             held = (as_utc(row.db_now) - as_utc(row.acquired_at)).total_seconds()
             detail = f"holder={row.holder_id}, actor={row.actor}, held for {held:g}s"
-        return AgentReply(
-            {
-                "acquired": attempt.budget is not None,
-                "stale_holder": attempt.stale_holder,
-                "resource": allowed[key],
-                "holder": detail,
-            }
-        )
+        answer: dict[str, object] = {
+            "acquired": attempt.budget is not None,
+            "stale_holder": attempt.stale_holder,
+            "resource": allowed[key],
+            "holder": detail,
+        }
+        if (
+            attempt.budget is not None
+            and target is not None
+            and key == target_key
+            and task.handler == Handler.SQL
+            and task.task_params.get("SQL_ACTION") in WRITERS
+            and task.config.privacy_hmac_secret is not None
+        ):
+            answer["erasure_inputs"] = locked_inputs(conn, target_identity(task.config, target)[1])
+        return AgentReply(answer)
 
 
 async def _wait_lock(ctx: OperationContext, request: AgentTask) -> AgentReply:
@@ -308,9 +321,6 @@ def report(ctx: OperationContext, request: AgentTask) -> AgentReply | Awaitable[
         ),
         AgentReport.BUNDLE: lambda: bundle_report(ctx, task, request),
         AgentReport.STATE: lambda: store.state(task.task_params.get("SQL_ACTION")),
-        AgentReport.ERASURE_FILTERS: lambda: store_filters(
-            store, required(request.target, "target")
-        ),
         AgentReport.WATERMARK: lambda: _watermark(store, task, request),
         AgentReport.ITEMS: store.items,
         AgentReport.ITEM_PREPARE: lambda: store.prepare_items(request.item_keys),

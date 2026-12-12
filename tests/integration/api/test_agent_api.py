@@ -2129,32 +2129,170 @@ def test_a_sql_attempt_cannot_request_host_erasure(agent_scene):
     assert "expected PYTHON" in answer.text
 
 
-def test_erasure_filters_are_given_only_for_the_admitted_target(agent_scene, monkeypatch):
+def test_target_lock_only_carries_its_registered_erasure_inputs(agent_scene, monkeypatch):
+    from etl_craft.config.targets import active_catalog
     from etl_craft.core.erasure import ErasureEntry, ErasureFilter
-    from etl_craft.handlers import erasure
+    from etl_craft.engine import erasure_inputs, locks
 
-    entry = ErasureEntry("ds.people", "person", "private-key", "h")
-    monkeypatch.setattr(erasure, "active_entries", lambda engine: (entry,))
-    monkeypatch.setattr(
-        erasure,
-        "write_filters",
-        lambda engine, config, target, entries: (ErasureFilter("person", ("private-key",)),),
-    )
-    attempt = claim(agent_scene, "SQL", TARGET_OBJECT="ds.people")
+    _, _, _, _, _, config = agent_scene
+    seen = []
+
+    def entries(conn, table):
+        seen.append(table)
+        return (ErasureEntry(table, "person", "private-key", "h"),)
+
+    monkeypatch.setattr(erasure_inputs, "target_entries", entries)
+    attempt = claim(agent_scene, "SQL", SQL_ACTION="APPEND_TABLE", TARGET_OBJECT="ds.people")
+    catalog = active_catalog(config)
     other = post(
-        agent_scene, "report", attempt_id=attempt, operation="ERASURE_FILTERS", target="ds.other"
+        agent_scene,
+        "report",
+        attempt_id=attempt,
+        operation="LOCK",
+        lock_key=locks.target("ds.other", catalog).key,
     )
-    assert other.status_code == 403 and "admitted-target check failed" in other.text
+    assert other.status_code == 403 and seen == []
     answer = post(
-        agent_scene, "report", attempt_id=attempt, operation="ERASURE_FILTERS", target="ds.people"
+        agent_scene,
+        "report",
+        attempt_id=attempt,
+        operation="LOCK",
+        lock_key=locks.target("ds.people", catalog).key,
     )
     assert answer.status_code == 200, answer.text
-    assert answer.json()["data"] == [{"column": "person", "keys": ["private-key"]}]
+    assert answer.json()["data"]["erasure_inputs"] == [
+        encode(ErasureFilter("person", ("private-key",)))
+    ]
+    assert seen == [f"{catalog}.ds.people"]
+
+
+def test_twelve_registered_writers_need_no_separate_erasure_report(agent_scene):
+    from collections import Counter
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from etl_craft.agent.task_store import RemoteTaskStore
+    from etl_craft.config.privacy import privacy_secret
+    from etl_craft.core.enums import AgentReport
+    from etl_craft.core.privacy import PrivacyDomain, digest
+    from etl_craft.core.time import as_utc
+    from etl_craft.handlers import sql
+    from etl_craft.handlers.registry import TaskContext
+    from etl_craft.services.operations.agent_models import AgentReply
+    from etl_craft.services.operations.serialization import from_json
+    from etl_craft.warehouse.connection import build_warehouse_engine
+
+    db, client, _, _, _, config = agent_scene
+    admin = OperationContext(db.engine, config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
+    key_check = digest(privacy_secret(config), PrivacyDomain.CHECK)
+    targets = [f"registered_{i}" for i in range(12)]
+    with db.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "WAVE")
+        conn.execute(text("UPDATE CFG_PROJECTS SET MAX_RUNNING_TASKS=12 WHERE PROJECT_ID=1"))
+        conn.execute(
+            text("UPDATE CFG_PIPELINES SET MAX_PARALLEL_TASKS=12 WHERE PIPELINE_ID=:id"),
+            {"id": pipeline},
+        )
+        tasks = []
+        for target in targets:
+            task = add_task(
+                conn,
+                pipeline,
+                target,
+                SQL_ACTION="CREATE_TABLE",
+                TARGET_OBJECT=f"main.{target}",
+                SELECT_QUERY="SELECT 'private-wave-key' AS person, 1 AS n UNION ALL SELECT NULL, 2",
+            )
+            tasks.append(task)
+            conn.execute(
+                text(
+                    "INSERT INTO AUD_ERASURE_SUBJECTS "
+                    "(PROJECT_ID,TABLE_NAME,COLUMN_NAME,SUBJECT_KEY,KEY_HMAC,REASON,"
+                    "CREATED_BY,CREATED_AT,KEY_CHECK) VALUES "
+                    "(1,:target,'person','private-wave-key',:digest,'request','owner',:now,:check)"
+                ),
+                {
+                    "target": f"w.main.{target}",
+                    "digest": "a" * 64,
+                    "now": datetime.now(UTC),
+                    "check": key_check,
+                },
+            )
+
+        run = transitions.create_run(conn, pipeline, SYSTEM_ACTOR)
+        for task in tasks:
+            summary = transitions.find_or_create_task_run(conn, task, run)
+            transitions.queue_attempt(conn, summary.task_run_id, SYSTEM_ACTOR)
+
+    leases = []
+    for target in targets:
+        token = invoke(
+            admin,
+            ActionName.TOKEN_CREATE,
+            TokenCreate(name=target, role=ApiRole.AGENT, pool="default"),
+        )
+        headers = {"Authorization": f"Bearer {token.token}"}
+        registered = client.post(
+            "/api/v1/agent/register",
+            headers=headers,
+            json={
+                "version": __version__,
+                "pool": "default",
+                "resources": encode(resources(node=target, host=target)),
+            },
+        )
+        assert registered.status_code == 200, registered.text
+        response = client.post(
+            "/api/v1/agent/claim",
+            headers=headers,
+            json={"version": __version__, "free_kinds": ["warehouse"]},
+        )
+        assert response.status_code == 200, response.text
+        lease = response.json()["data"]
+        assert lease is not None, response.text
+        leases.append(lease)
+
+    ready = Barrier(len(targets))
+
+    def write(lease):
+        credential = {"Authorization": "Bearer " + lease["credential"]}
+        reports = Counter()
+
+        class Client:
+            def call(self, action, request, timeout=None):
+                reports[request.operation.value] += 1
+                answer = client.post(
+                    "/api/v1/agent/report", headers=credential, json=encode(request)
+                )
+                assert answer.status_code == 200, answer.text
+                return AgentReply(answer.json()["data"])
+
+        context = from_json(TaskContext, lease["task"] | {"config": encode(config)})
+        store = RemoteTaskStore(Client(), context.attempt_id, lambda _: None, lease["holder_id"])
+        started = store.call(replace(store.request(AgentReport.START), pid=123))
+        ready.wait(timeout=30)
+        result = sql.run(replace(context, started_at=as_utc(started["started_at"])), store)
+        assert result.insert_count == 1
+        assert reports["ERASURE_FILTERS"] == 0
+        assert reports["LOCK"] >= 1
+
+    with ThreadPoolExecutor(max_workers=len(targets)) as workers:
+        list(workers.map(write, leases))
+
+    warehouse = build_warehouse_engine(config)
+    try:
+        with warehouse.connect() as conn:
+            for target in targets:
+                assert conn.execute(
+                    text(f"SELECT person AS person, n AS n FROM main.{target}")
+                ).one() == (None, 2)
+    finally:
+        warehouse.dispose()
 
 
 def test_host_erasure_binds_locks_and_sessions_to_the_fenced_attempt(agent_scene, monkeypatch):
     from etl_craft.core.erasure import ErasureEntry, ErasureReport
-    from etl_craft.engine import resource_locks
+    from etl_craft.engine import erasure_inputs, resource_locks
     from etl_craft.handlers import erasure
 
     attempt = claim(agent_scene, "PYTHON", TARGET_OBJECT="ds.people")
@@ -2173,7 +2311,7 @@ def test_host_erasure_binds_locks_and_sessions_to_the_fenced_attempt(agent_scene
         return ErasureReport()
 
     entry = ErasureEntry("warehouse.ds.people", "person", "private-key", "a" * 64)
-    monkeypatch.setattr(erasure, "active_entries", lambda engine: (entry,))
+    monkeypatch.setattr(erasure_inputs, "target_entries", lambda conn, table: (entry,))
     monkeypatch.setattr(erasure, "apply_entries", applied)
     answer = post(
         agent_scene, "report", attempt_id=attempt, operation="ERASURE", target="ds.people"

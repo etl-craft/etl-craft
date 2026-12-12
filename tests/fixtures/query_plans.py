@@ -65,6 +65,7 @@ VALUES = {
     "events": json.dumps(
         [{"kind": "WRITE", "key_hash": "a" * 64, "columns": '["id"]', "hashes": "[null]"}]
     ),
+    "action": "DROP",
     "subject_key": "private-test-value",
     "key_hmac": "a" * 64,
     "key_hashes": json.dumps(["a" * 64]),

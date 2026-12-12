@@ -47,6 +47,7 @@ class RemoteTaskStore:
     holder_id: str
     held: set[int] = field(default_factory=set)
     contracts: dict[str, TargetState] = field(default_factory=dict)
+    erasure_inputs: dict[int, tuple[ErasureFilter, ...]] = field(default_factory=dict, repr=False)
     files_dir: Path = field(default_factory=Path.cwd)
 
     def protection_read(self, target: str, cursor: int = 0) -> ProtectionPage:
@@ -97,17 +98,13 @@ class RemoteTaskStore:
             )
         return result
 
-    def erasure_filters(self, target: str) -> tuple[ErasureFilter, ...]:
-        """Fetch only this attempt's target filters; the keys are bound, never logged."""
-        reply = self.client.call(
-            ActionName.AGENT_REPORT,
-            replace(self.request(AgentReport.ERASURE_FILTERS), target=target),
-        )
-        if not isinstance(reply.data, list):
+    def locked_erasure_inputs(self, key: int) -> tuple[ErasureFilter, ...]:
+        """Read the registered filters accompanying the current target lock."""
+        if key not in self.erasure_inputs:
             raise ServerError(
-                "agent erasure filters: expected a list; upgrade the API and agent together"
+                "target lock omitted erasure inputs; upgrade the API and agent together"
             )
-        return tuple(from_json(ErasureFilter, item) for item in reply.data)
+        return self.erasure_inputs[key]
 
     def erase_written(self, target: str) -> ErasureReport:
         """Return only the host's HMAC/count report for this script's target."""
@@ -287,10 +284,16 @@ class RemoteTaskStore:
         self.contracts.clear()
         completed = False
         try:
+            inputs = result.get("erasure_inputs")
+            if inputs is not None:
+                if not isinstance(inputs, list):
+                    raise ServerError(f"{name}: expected erasure inputs; check the API version")
+                self.erasure_inputs[key] = tuple(from_json(ErasureFilter, item) for item in inputs)
             yield
             completed = True
         finally:
             self.held.remove(key)
+            self.erasure_inputs.pop(key, None)
             self.contracts.clear()
             if not completed:
                 confirm_stale(self.confirm, name, self.holder_id)

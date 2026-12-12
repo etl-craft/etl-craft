@@ -480,58 +480,6 @@ def test_failed_register_insert_never_exposes_bound_subject_key(erasure_project,
     assert key not in str(rows)
 
 
-def test_sql_writers_never_write_erased_keys_and_keep_null_identifiers(erasure_project):
-    import duckdb
-
-    from etl_craft.engine import transitions
-    from etl_craft.engine.runlog import RunSelector
-    from etl_craft.execution import runner
-
-    ctx = erasure_project
-    with acting_as(ctx.actor), ctx.engine.begin() as conn:
-        pipeline = add_pipeline(conn, "COPYING")
-        add_task(
-            conn,
-            pipeline,
-            "COPY",
-            SQL_ACTION="CREATE_TABLE",
-            TARGET_OBJECT="ds.copy",
-            SELECT_QUERY="SELECT person AS customer,n FROM ds.people",
-        )
-    with duckdb.connect(str(ctx.config.project_dir / "warehouse.db")) as conn:
-        conn.execute("CREATE TABLE ds.copy AS SELECT person AS customer,n FROM ds.people")
-    act(
-        ctx,
-        ActionName.PROJECT_SET,
-        project=ctx.project or ctx.config.project,
-        governance="RELAXED",
-        reason="Exercise standalone re-parse",
-    )
-    reparsed = act(ctx, ActionName.PIPELINE_REPARSE)
-    assert all(str(r.status) == "SUCCESS" for r in reparsed.reparses), reparsed
-    args = {"table": "ds.people", "column": "person", "value": "private-person-key"}
-    act(ctx, ActionName.ERASE, **args, reason="request")
-    # A source resends the erased identifier, next to a row with no identifier at all.
-    with duckdb.connect(str(ctx.config.project_dir / "warehouse.db")) as conn:
-        conn.execute("INSERT INTO ds.people VALUES ('private-person-key',3),(NULL,4)")
-    with acting_as(ctx.actor), ctx.engine.begin() as conn:
-        run = transitions.create_active_run(conn, pipeline)
-    with acting_as(ctx.actor):
-        runner.run_task(ctx.engine, ctx.config, "COPYING", "COPY", selector=RunSelector(run_id=run))
-    with duckdb.connect(str(ctx.config.project_dir / "warehouse.db")) as conn:
-        assert conn.execute("SELECT customer,n FROM ds.copy ORDER BY n").fetchall() == [
-            ("retained", 2),
-            (None, 4),
-        ]
-    act(ctx, ActionName.ERASE, **args, reason="entry corrected", lift=True)
-    with acting_as(ctx.actor):
-        runner.run_task(
-            ctx.engine, ctx.config, "COPYING", "COPY", selector=RunSelector(run_id=run), force=True
-        )
-    with duckdb.connect(str(ctx.config.project_dir / "warehouse.db")) as conn:
-        assert conn.execute("SELECT COUNT(*) FROM ds.copy WHERE n=3").fetchone()[0] == 1
-
-
 @pytest.mark.parametrize("fails", [False, True])
 def test_a_script_that_resends_an_erased_key_has_it_removed_in_the_same_attempt(
     erasure_project, fails

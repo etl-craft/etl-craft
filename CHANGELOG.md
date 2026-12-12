@@ -6,6 +6,12 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Standing erasure filters apply at the registered table. Register with `--action DROP` to
+  drop matching rows or `--action ANONYMIZE` to clear a nullable identifier on future SQL
+  writes. Initial erasure still deletes existing matching rows through lineage.
+
 ### Security
 
 - Vault secret reads refuse HTTP redirects and report the Vault URL and redirect target.
