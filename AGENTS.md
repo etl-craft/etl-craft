@@ -301,9 +301,9 @@ make services-up          # local PostgreSQL, MinIO, Iceberg REST, Trino, Mailpi
 - **Tests:** locally, run touched tests. CI runs the complete suite on Linux 3.11, units and
   SQLite transitions on other supported Python/Linux and newest Python on macOS (skipped if no
   runner), and the wheel demos on every PR in under ten minutes. `make test` and `make check`
-  run in parallel (four service workers). Release evidence (`release/required-suites.toml`,
-  `make release-gate`) covers only `cloud-databricks` and `cloud-snowflake`, plus the Support
-  Insights example manifest (`release/example.toml`, S8.G), for `rc`/final; alphas need none.
+  run in parallel (four service workers). For rc/final, `make release-gate` requires
+  `cloud-databricks`, `cloud-snowflake` and the Support Insights manifest
+  (`release/example.toml`, S8.G). Alphas need no evidence.
 - **Before a PR, run the touched suites** (owner, 2026-10-30): run `tests/unit` and touched
   modules. For API or template changes, run `tests/integration/api` and `tests/browser`.
   Run `test_query_plans.py` for Engine DB SQL, `test_upgrade.py` for migrations or schema
