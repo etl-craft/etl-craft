@@ -133,10 +133,10 @@ for i in $(seq 20); do
 done
 ```
 
-CI runs every supported Python on Linux and the newest on macOS; release evidence covers only
-the two cloud suites CI cannot run (`cloud-databricks` and `cloud-snowflake`, required for `rc`
-and final versions; alphas need none). Read a version- or macOS-only CI failure before
-rerunning it.
+CI runs every supported Python on Linux and the newest on macOS. Release candidates and final
+versions require evidence from both cloud suites CI cannot run (`cloud-databricks` and
+`cloud-snowflake`) and the Support Insights example manifest (`release/example.toml`, S8.G).
+Alphas require neither. Read a version- or macOS-only CI failure before rerunning it.
 
 ## 2. Installed-wheel demos
 

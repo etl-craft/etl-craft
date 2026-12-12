@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0a1] - 2026-12-12
+
 - **Release preparation and default S8.G gate.** Added `make release-prepare VERSION=0.9.0aN`
   (`scripts/release_prepare.py`) to move `[Unreleased]` CHANGELOG entries into
   `## [VERSION] - <today>`, set `pyproject.toml`'s version, and refresh `uv.lock`.
@@ -2466,4 +2468,5 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 - Added a remote CLI guide for laptop and CI deployment and run control, with a local-server
   Quick Start example.
 
-[Unreleased]: https://github.com/etl-craft/etl-craft/commits/main
+[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a1...HEAD
+[0.9.0a1]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a1
