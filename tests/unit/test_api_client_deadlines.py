@@ -14,6 +14,7 @@ from etl_craft.core.erasure import ErasureReport
 from etl_craft.core.errors import EtlCraftError, ExitCode, ServerError
 from etl_craft.services.operations.deploy import DeployInput, Deployment
 from etl_craft.services.operations.erasure import EraseInput
+from etl_craft.services.operations.renames import RenameInput, RenameResult
 from etl_craft.services.operations.requests import NoInput
 from fixtures.tls import localhost_tls
 
@@ -53,10 +54,18 @@ def delayed_api(monkeypatch, request, tmp_path):
                 self.send_response(200)
                 self.end_headers()
             with suppress(BrokenPipeError, ConnectionResetError):
+                responses = {
+                    "erasure": b'{"tables":[],"unfollowed":[],"dry_run":true}',
+                    "renames": (
+                        b'{"pipeline_id":1,"task_id":2,"old_code":"load","new_code":"load_orders",'
+                        b'"config_files":[],"reparses":[]}'
+                    ),
+                }
                 self.wfile.write(
-                    b'{"tables":[],"unfollowed":[],"dry_run":true}'
-                    if self.path.endswith("/erasure")
-                    else b'{"plan":true,"bundle_id":null,"config":null}'
+                    responses.get(
+                        self.path.rsplit("/", 1)[-1],
+                        b'{"plan":true,"bundle_id":null,"config":null}',
+                    )
                 )
 
         def do_POST(self):
@@ -98,6 +107,12 @@ def delayed_api(monkeypatch, request, tmp_path):
             ActionName.ERASE,
             EraseInput(table="customers", column="id", value="test", reason="test", dry_run=True),
             ErasureReport(dry_run=True),
+        ),
+        pytest.param(
+            ActionName.RENAME,
+            RenameInput(pipeline_code="orders", task_code="load", to="load_orders", reason="test"),
+            RenameResult(1, 2, "load", "load_orders", (), ()),
+            id="rename",
         ),
     ],
 )
