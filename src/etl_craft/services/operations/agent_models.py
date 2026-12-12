@@ -11,6 +11,7 @@ from etl_craft.core.errors import UsageError
 from etl_craft.core.failures import Failure
 from etl_craft.core.items import ItemRecord
 from etl_craft.core.protection import ProtectionCandidates, ProtectionReport
+from etl_craft.engine.project_files import MAX_BYTES
 from etl_craft.engine.repository.offsets import StoredOffset
 from etl_craft.engine.task_store import RuleEnding, TargetPublication
 from etl_craft.engine.timestamp_windows import WindowDefinition
@@ -60,6 +61,8 @@ class AgentRenew(AgentRequest):
 class AgentTask(AgentRequest):
     """Report one bounded operation against this token's exact owned attempt."""
 
+    # Reports can carry bundle path inventories, item keys and task output.
+    MAX_BODY_BYTES: ClassVar[int] = MAX_BYTES * 2
     attempt_id: int
     bundle_paths: tuple[str, ...] = field(default=(), metadata={"audit": False})
     upload_id: int | None = None

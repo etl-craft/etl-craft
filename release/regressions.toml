@@ -510,3 +510,7 @@ vault-secret-redirect = [
 console-request-body-limit = [
     "tests/integration/api/test_ui_console.py::test_console_refuses_oversized_json_before_running_the_command",
 ]
+
+api-default-body-limit = [
+    "tests/unit/test_upload_body.py::test_default_body_limit_refuses_the_stream_before_reading_past_it",
+]

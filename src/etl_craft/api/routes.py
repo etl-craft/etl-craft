@@ -32,6 +32,7 @@ from etl_craft.services.operations.run_zip import RunZip
 from etl_craft.services.operations.tokens import authenticate
 
 BEARER = HTTPBearer(auto_error=False)
+DEFAULT_BODY_BYTES = 65536
 
 Endpoint = Callable[..., Awaitable[Response]]
 
@@ -219,16 +220,17 @@ def _browser_fields(body: dict[str, object], action: ActionName, request: Reques
         body["token"] = request.cookies.get(browser.SESSION, "")
 
 
-async def read_body(request: Request, maximum: int | None) -> object:
+async def read_body(request: Request, maximum: int | None = None) -> object:
     """Bound upload bytes before JSON parsing, including chunked requests without a length."""
-    maximum = maximum or (65536 if browser.browser_request(request) else None)
+    limit = DEFAULT_BODY_BYTES if maximum is None else maximum
     content = bytearray()
     async for chunk in request.stream():
         found = len(content) + len(chunk)
-        if maximum is not None and found > maximum:
-            raise UsageError(
+        if found > limit:
+            raise HTTPException(
+                413,
                 f"{request.url.path}: request body has at least {found} bytes; expected "
-                f"at most {maximum}; send a smaller request with shorter paths or content"
+                f"at most {limit}; send a smaller request with shorter paths or content",
             )
         content.extend(chunk)
     try:

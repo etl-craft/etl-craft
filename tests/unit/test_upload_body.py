@@ -3,10 +3,10 @@
 import asyncio
 
 import pytest
+from fastapi import HTTPException
 from starlette.requests import Request
 
 from etl_craft.api.routes import read_body
-from etl_craft.core.errors import UsageError
 from etl_craft.services.operations.agent_models import AgentLog
 from etl_craft.services.operations.bundles import PublishBundle
 
@@ -18,9 +18,9 @@ def request(chunks):
     pending = iter(chunks)
 
     async def receive():
-        chunk = next(pending)
+        chunk = next(pending, b"")
         observed.append(chunk)
-        return {"type": "http.request", "body": chunk, "more_body": True}
+        return {"type": "http.request", "body": chunk, "more_body": bool(chunk)}
 
     return Request(
         {
@@ -38,8 +38,9 @@ def request(chunks):
 def test_upload_limits_stop_streaming_before_json_decoding(model, monkeypatch):
     monkeypatch.setattr(model, "MAX_BODY_BYTES", 8)
     incoming, observed = request([b"      ", b"   ", b"must not be read"])
-    with pytest.raises(UsageError) as caught:
+    with pytest.raises(HTTPException) as caught:
         asyncio.run(read_body(incoming, model.MAX_BODY_BYTES))
+    assert caught.value.status_code == 413
     for part in ("/upload", "9 bytes", "at most 8", "smaller request"):
         assert part in str(caught.value)
     assert observed == [b"      ", b"   "]
@@ -52,3 +53,13 @@ def test_empty_and_bounded_json_bodies_remain_json_objects(content, expected):
 
     incoming = Request({"type": "http", "path": "/upload", "headers": []}, receive)
     assert asyncio.run(read_body(incoming, 9)) == expected
+
+
+@pytest.mark.parametrize("maximum", [(), (None,)], ids=["omitted", "route-default"])
+def test_default_body_limit_refuses_the_stream_before_reading_past_it(maximum):
+    incoming, observed = request([b" " * 65536, b" ", b"{}"])
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(read_body(incoming, *maximum))
+    assert caught.value.status_code == 413
+    assert "at most 65536" in caught.value.detail
+    assert observed == [b" " * 65536, b" "]

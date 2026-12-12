@@ -10,6 +10,7 @@ All notable changes are recorded here. The format follows
 
 - Vault secret reads refuse HTTP redirects and report the Vault URL and redirect target.
 - The web console limits command request bodies to 64 KiB before parsing.
+- API JSON and browser form bodies default to a 64 KiB limit. Oversized bodies return HTTP 413.
 
 ## [0.9.0a1] - 2026-12-12
 
