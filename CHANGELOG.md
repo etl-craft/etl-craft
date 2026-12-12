@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Vault secret reads refuse HTTP redirects and report the Vault URL and redirect target.
+
 ## [0.9.0a1] - 2026-12-12
 
 - **Release preparation and default S8.G gate.** Added `make release-prepare VERSION=0.9.0aN`

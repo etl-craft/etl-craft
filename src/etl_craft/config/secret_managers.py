@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING
 
 from etl_craft.core.enums import SecretsSource
 from etl_craft.core.errors import ConfigurationError
+from etl_craft.core.http_client import open_request
+from etl_craft.core.text import mask_arguments
 
 if TYPE_CHECKING:
     from etl_craft.config.model import SourceConfig
@@ -116,9 +118,18 @@ def _vault(source: SourceConfig) -> dict[str, str]:
     url = f"{str(source.address).rstrip('/')}/v1/{mount}/data/{secret}"
     request = urllib.request.Request(url, headers={"X-Vault-Token": token})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with open_request(request, timeout=TIMEOUT_SECONDS) as response:
             document = json.loads(response.read())
     except urllib.error.HTTPError as error:
+        with error:
+            location = error.headers.get("Location") or error.headers.get("URI")
+        if 300 <= error.code < 400 and location is not None:
+            target = mask_arguments({"location": location.replace(token, "[REDACTED]")})["location"]
+            raise ConfigurationError(
+                f"{_where(source)}: {url} returned HTTP {error.code} redirect to {target!r}; "
+                "expected a direct Vault response; configure Secrets.Address or VAULT_ADDR "
+                "to reach the Vault endpoint without redirects"
+            ) from None
         raise ConfigurationError(
             f"{_where(source)}: Vault answered HTTP {error.code} for {url}; expected a readable "
             "KV v2 entry; check the mount and path and the token's read policy"
