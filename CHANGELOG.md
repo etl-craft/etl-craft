@@ -6,28 +6,35 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0a2] - 2026-12-12
+
 ### Changed
 
 - Standing erasure filters apply at the registered table. Register with `--action DROP` to
   drop matching rows or `--action ANONYMIZE` to clear a nullable identifier on future SQL
-  writes. Initial erasure still deletes existing matching rows through lineage.
+  writes. Initial erasure still deletes existing matching rows through lineage. (#593)
 
 ### Security
 
-- Vault secret reads refuse HTTP redirects and report the Vault URL and redirect target.
-- The web console limits command request bodies to 64 KiB before parsing.
-- API JSON and browser form bodies default to a 64 KiB limit. Oversized bodies return HTTP 413.
+- Vault secret reads refuse HTTP redirects and report the Vault URL and redirect target. (#584)
+- The web console limits command request bodies to 64 KiB before parsing. (#587)
+- API JSON and browser form bodies default to a 64 KiB limit. Oversized bodies return HTTP 413. (#588)
 
 ### Fixed
 
 - GitHub release notes link to the full changelog when the body exceeds 120,000 characters.
-  Rerunning the release job accepts a matching tag and preserves an existing release.
+  Rerunning the release job accepts a matching tag and preserves an existing release. (#594)
 - UI and controller listeners expose `/health/live` for process liveness and `/health/ready`
   for Engine DB and schema readiness. Overlapping readiness requests share one check.
-  Standalone UI keeps `/health` as its readiness alias, and the controller keeps it as liveness.
+  Standalone UI keeps `/health` as its readiness alias, and the controller keeps it as liveness. (#592)
 
-- Run admission refusals record the requesting actor, pipeline and reason in the action audit.
-- The controller retries interrupted run advancement on a later pass after a transient outage.
+- Run admission refusals record the requesting actor, pipeline and reason in the action audit. (#585)
+- The controller retries interrupted run advancement on a later pass after a transient outage. (#586)
+
+- The Compose smoke run supplies the required run reason. (#589)
+- Deployment smoke checks verify the rows written by the installed release. (#590)
+- Service shards use their published PostgreSQL ports and wait for the DuckDB writer to exit
+  before testing takeover. (#591)
 
 ## [0.9.0a1] - 2026-12-12
 
@@ -2491,5 +2498,6 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 - Added a remote CLI guide for laptop and CI deployment and run control, with a local-server
   Quick Start example.
 
-[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a1...HEAD
+[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a2...HEAD
+[0.9.0a2]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a2
 [0.9.0a1]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a1
