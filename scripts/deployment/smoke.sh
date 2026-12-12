@@ -85,7 +85,8 @@ assert "ENGINE_PASSWORD" not in os.environ and "CONTROLLER_TOKEN" not in os.envi
 assert "Engine:" not in Path("craft-connector.yml").read_text()
 PY
 ETL_CRAFT_TOKEN="$CONTROLLER_TOKEN" compose run --rm -T --no-deps -e ETL_CRAFT_TOKEN agent \
-    run --pipeline-code SMOKE --init-only --run-key deployment-smoke
+    run --pipeline-code SMOKE --init-only --run-key deployment-smoke \
+    --reason "deployment smoke check"
 compose exec -T controller python - deployment-smoke "$SMOKE_AGENT_ID" \
     < "$root/scripts/deployment/check-attempt.py"
 if [ "${1:-}" = "--k3d" ]; then
