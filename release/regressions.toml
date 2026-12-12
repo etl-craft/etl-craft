@@ -518,3 +518,8 @@ api-default-body-limit = [
 run-admission-refusal-audit = [
     "tests/integration/engine/test_actor_audit.py::test_refused_manual_run_admission_records_actor_pipeline_and_reason",
 ]
+
+controller-advance-outage = [
+    "tests/integration/controller/test_server.py::test_advance_keeps_the_run_after_the_engine_db_ends_its_session",
+    "tests/unit/test_controller_supervisor.py::test_transient_advance_retries_the_run_on_the_next_pass",
+]

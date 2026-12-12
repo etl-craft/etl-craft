@@ -1,5 +1,6 @@
 """Leadership, CLI admission and bounded recovery of the real local server."""
 
+import contextvars
 import signal
 import sys
 import threading
@@ -11,7 +12,7 @@ import yaml
 from sqlalchemy import text
 
 from etl_craft.controller.leadership import leadership
-from etl_craft.controller.supervisor import WorkingSet
+from etl_craft.controller.supervisor import WorkingSet, _Supervisor
 from etl_craft.core.actor import SYSTEM_ACTOR
 from etl_craft.core.enums import ApiRole
 from etl_craft.core.errors import RunRefusedError
@@ -372,6 +373,28 @@ def released_script(project):
         "    return ScriptResult(1)\n"
     )
     assert project.run("deploy")[0] == 0
+
+
+@POSTGRES_ONLY
+def test_advance_keeps_the_run_after_the_engine_db_ends_its_session(engine_db):
+    engine = engine_db.engine
+    ctx = OperationContext(engine, engine_db.config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
+    supervisor = _Supervisor(ctx, threading.Event(), None)
+    with engine.begin() as conn:
+        run_id = start_run(conn, add_pipeline(conn, "P"))
+
+    with engine.connect() as conn:
+
+        def steps():
+            yield 0.0
+            conn.execute(text("SELECT 1 AS connected"))
+
+        supervisor.jobs[run_id] = (steps(), contextvars.copy_context())
+        supervisor.advance(run_id)
+        with engine_db_cut_off(engine):
+            supervisor.advance(run_id)
+
+    assert run_id in supervisor.jobs
 
 
 @POSTGRES_ONLY

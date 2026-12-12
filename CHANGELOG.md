@@ -15,6 +15,7 @@ All notable changes are recorded here. The format follows
 ### Fixed
 
 - Run admission refusals record the requesting actor, pipeline and reason in the action audit.
+- The controller retries interrupted run advancement on a later pass after a transient outage.
 
 ## [0.9.0a1] - 2026-12-12
 

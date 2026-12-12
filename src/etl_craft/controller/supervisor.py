@@ -88,7 +88,8 @@ class WorkingSet:
             return result
 
 
-Jobs = dict[int, tuple[Generator[float, None, run_types.PipelineOutcome], contextvars.Context]]
+RunJob = tuple[Generator[float, None, run_types.PipelineOutcome], contextvars.Context]
+RUN_OUTAGES = (*TRANSIENT_ERRORS, ConnectionError, TimeoutError)
 
 
 @dataclass
@@ -102,17 +103,25 @@ class _Supervisor:
     schedules: Schedules = field(default_factory=Schedules)
     restarts: Restarts = field(default_factory=Restarts)
     retention: RetentionSchedule = field(default_factory=RetentionSchedule)
-    jobs: Jobs = field(default_factory=dict)
+    jobs: dict[int, RunJob | None] = field(default_factory=dict)
     next_heartbeat: float = 0.0
 
     def advance(self, run_id: int) -> None:
-        """Take one step of a run; drop it when it ends or cannot go on."""
-        steps, context = self.jobs[run_id]
+        """Advance a run or keep its ID pending after an outage closes its generator."""
+        job = self.jobs[run_id]
+        assert job is not None
+        steps, context = job
         try:
             context.run(next, steps)
         except StopIteration as done:
             del self.jobs[run_id]
             logger.info("%s", done.value.message)
+        except RUN_OUTAGES as error:
+            if self.stop.is_set():
+                del self.jobs[run_id]
+            else:
+                self.jobs[run_id] = None
+            logger.warning("pipeline_run_id=%s: controller advance interrupted: %s", run_id, error)
         except (EtlCraftError, InterruptedError, SQLAlchemyError, OSError):
             del self.jobs[run_id]
             logger.exception("pipeline_run_id=%s: controller could not finish run", run_id)
@@ -132,12 +141,22 @@ class _Supervisor:
         self.schedules.refresh(self.ctx, datetime.now(UTC), self.stop)
         self.restarts.refresh(self.ctx, datetime.now(UTC), self.stop)
         self.retention.refresh(self.ctx, datetime.now(UTC), self.stop)
+        self._advance_runs()
+
+    def _advance_runs(self) -> None:
+        """Retry deferred runs after refreshing their eligibility and ownership."""
+        deferred = {run_id for run_id, job in self.jobs.items() if job is None}
         for run_id in list(self.jobs):
-            self.advance(run_id)
-        for run in self.working.refresh(self.ctx):
+            if run_id not in deferred:
+                self.advance(run_id)
+        active = self.working.refresh(self.ctx)
+        for run_id in deferred - {run.pipeline_run_id for run in active}:
+            del self.jobs[run_id]
+        for run in active:
             if self.stop.is_set():
                 break
-            if run.pipeline_run_id not in self.jobs and self._unowned(run.pipeline_run_id):
+            run_id = run.pipeline_run_id
+            if (run_id not in self.jobs or run_id in deferred) and self._unowned(run_id):
                 self._adopt(run)
 
     def _unowned(self, run_id: int) -> bool:
@@ -167,7 +186,11 @@ class _Supervisor:
         self.stop.set()
         deadline = time.monotonic() + self.ctx.config.limits.shutdown_grace_seconds
         # Queued admissions have no child or lease to drain.
-        for run_id, (steps, context) in list(self.jobs.items()):
+        for run_id, job in list(self.jobs.items()):
+            if job is None:
+                del self.jobs[run_id]
+                continue
+            steps, context = job
             with self.ctx.engine.connect() as conn:
                 status = fetch_pipeline_run_status(conn, run_id)
             if status == RunStatus.QUEUED:
@@ -178,7 +201,9 @@ class _Supervisor:
                 self.advance(run_id)
             if self.jobs:
                 time.sleep(0.1)
-        for steps, context in self.jobs.values():
+        for job in self.jobs.values():
+            assert job is not None
+            steps, context = job
             context.run(steps.close)
         self.pool.close()
         controllers.heartbeat(self.ctx.engine, controller_id, stopped=True)
