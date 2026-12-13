@@ -6,6 +6,12 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A pipeline trigger's agent reports its process exit even when a lease renewal fenced the
+  handed-off attempt first. Before, about one trigger run in five kept no exit evidence, and
+  Recover refused its run for good ("requires ended ownership and process/query evidence").
+
 ## [0.9.0a5] - 2026-12-13
 
 ### Changed

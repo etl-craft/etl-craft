@@ -553,3 +553,7 @@ alpha-engine-db-migrations = [
     "tests/integration/engine/test_upgrade.py::test_an_a2_engine_db_takes_the_a3_event_wait_limit",
     "tests/integration/engine/test_upgrade.py::test_an_engine_db_matching_no_published_state_is_refused_unchanged",
 ]
+
+fenced-trigger-exit = [
+    "tests/unit/test_agent_trigger_exit.py::test_a_handed_off_trigger_reports_its_reaped_process",
+]
