@@ -544,3 +544,7 @@ agent-trigger-exit-evidence = [
 triggered-run-ui-link = [
     "tests/browser/test_react_pipelines.py::test_trigger_task_opens_the_exact_child_run",
 ]
+
+controller-trigger-retry = [
+    "tests/integration/execution/test_pipeline_triggers.py::test_scheduler_retries_failed_child_without_admitting_another",
+]

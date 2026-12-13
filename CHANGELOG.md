@@ -9,6 +9,8 @@ All notable changes are recorded here. The format follows
 ### Fixed
 
 - The run and trigger task views link to the exact child run under its own pipeline.
+- A failed child of a waiting pipeline trigger is considered for its configured retry before
+  the controller finishes the parent. The retry keeps the original child run.
 
 ## [0.9.0a4] - 2026-12-12
 
