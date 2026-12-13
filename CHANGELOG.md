@@ -11,6 +11,12 @@ All notable changes are recorded here. The format follows
 - `reconcile --attest-ended` records the missing exit of a handed-off trigger attempt whose
   agent died before reporting it. Before, such a run could never be recovered. The attempt
   keeps `HANDED_OFF` and its child run.
+- A DRAIN pause lets a pipeline trigger that is already running admit its child. Before, the
+  trigger failed with exit 35. A trigger whose child pipeline is paused fails at once, naming the
+  child, its pause mode and the remedy: resume the child, then recover the parent run.
+- An agent task process that fails with an etl-craft error before writing its outcome stores the
+  error's class and message as the attempt error. Before, it stored only "agent task process
+  exited N; inspect its log".
 - A pipeline trigger's agent reports its process exit even when a lease renewal fenced the
   handed-off attempt first. Before, about one trigger run in five kept no exit evidence, and
   Recover refused its run for good ("requires ended ownership and process/query evidence").

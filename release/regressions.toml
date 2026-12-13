@@ -561,3 +561,8 @@ fenced-trigger-exit = [
 handed-off-exit-evidence = [
     "tests/integration/api/test_agent_api.py::test_a_handed_off_trigger_whose_agent_died_is_recovered_after_attested_reconcile",
 ]
+
+trigger-drain-in-flight = [
+    "tests/integration/api/test_agent_api.py::test_a_drain_finishes_an_in_flight_trigger_and_a_paused_child_fails_it_at_once",
+    "tests/unit/test_agent_trigger_exit.py::test_an_escaped_error_keeps_its_class_and_message_as_the_attempt_ending",
+]

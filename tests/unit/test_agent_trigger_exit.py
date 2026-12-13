@@ -43,3 +43,25 @@ def test_a_handed_off_trigger_reports_its_reaped_process(tmp_path, fenced):
     assert (report.operation, report.status) == (AgentReport.END, AttemptStatus.SUCCESS)
     assert (report.attempt_id, report.pid, report.process_start) == (7, 4242, "boot/17")
     assert loop.tasks == {}
+
+
+def test_an_escaped_error_keeps_its_class_and_message_as_the_attempt_ending(tmp_path):
+    from argparse import Namespace
+
+    from etl_craft.agent.child import escaped_ending
+    from etl_craft.core.errors import DrainRefusedError
+
+    work = tmp_path / "work.json"
+    error = DrainRefusedError("pipeline_run_id=101, task_id=116: pipeline pause is DRAIN")
+
+    escaped_ending(Namespace(work_file=work, attempt_id=289), error)
+
+    ending = json.loads((tmp_path / "result").read_text(encoding="utf-8"))
+    assert ending["attempt_id"] == 289 and ending["status"] == AttemptStatus.FAILED
+    assert ending["error_message"] == (
+        "DrainRefusedError: pipeline_run_id=101, task_id=116: pipeline pause is DRAIN"
+    )
+    assert ending["exit_code"] == error.exit_code
+    # An ending the process already wrote is kept.
+    escaped_ending(Namespace(work_file=work, attempt_id=289), DrainRefusedError("later"))
+    assert json.loads((tmp_path / "result").read_text(encoding="utf-8")) == ending

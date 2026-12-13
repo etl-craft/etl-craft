@@ -222,7 +222,27 @@ def _load_bundle(
 def failed(kind: type[BaseException], error: BaseException, trace: TracebackType | None) -> None:
     """Log a masked process-boundary failure and exit without waiting for script threads."""
     logger.error("agent task failed", exc_info=(kind, error, trace))
+    if isinstance(error, EtlCraftError):
+        escaped_ending(_arguments(), error)
     exit_now(error.exit_code if isinstance(error, EtlCraftError) else ExitCode.UNEXPECTED)
+
+
+def escaped_ending(args: argparse.Namespace, error: EtlCraftError) -> None:
+    """Keep the cause of an error that escaped before the process wrote its ending."""
+    folder = args.work_file.parent
+    if (folder / "result").is_file():
+        return
+    _write_result(
+        folder,
+        AgentTask(
+            version=__version__,
+            attempt_id=args.attempt_id,
+            operation=AgentReport.END,
+            status=AttemptStatus.FAILED,
+            error_message=f"{type(error).__name__}: {error}",
+            exit_code=error.exit_code,
+        ),
+    )
 
 
 def started_context(context: TaskContext, started: object) -> TaskContext:
