@@ -141,6 +141,46 @@ def test_drain_finishes_running_attempt_then_waits_until_resume_without_repair(
         )
 
 
+@pytest.mark.chaos
+def test_drain_ends_run_when_last_running_task_finishes(ctx, tmp_path):
+    ready, release = tmp_path / "ready", tmp_path / "release"
+    with ctx.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "P")
+        task = add_task(
+            conn,
+            pipeline,
+            "last",
+            "PYTHON",
+            BEHAVIOUR="barrier",
+            READY_FILE=str(ready),
+            RELEASE_FILE=str(release),
+        )
+        run = start_run(conn, pipeline)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(
+            contextvars.copy_context().run,
+            run_pipeline,
+            ctx.engine,
+            ctx.config,
+            "P",
+            child=ctx.child,
+            selector=RunSelector(run_id=run),
+        )
+        try:
+            wait_for(ready.exists)
+            pause(ctx)
+            release.touch()
+            assert future.result(timeout=10).status == RunStatus.SUCCESS
+            with ctx.engine.connect() as conn:
+                assert runlog.fetch_task_run_status(conn, task, run) == RunStatus.SUCCESS
+                assert runlog.fetch_pipeline_run_status(conn, run) == RunStatus.SUCCESS
+                assert standing_pauses.drains(conn, pipeline, run)
+        finally:
+            release.touch()
+            resume(ctx)
+
+
 def test_finish_allows_admitted_run_to_complete_and_blocks_new_runs(ctx):
     p, _, _ = seed(ctx)
     with ctx.engine.begin() as conn:

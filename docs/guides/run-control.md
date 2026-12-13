@@ -220,11 +220,11 @@ etl-craft resume --pipeline-code SALES_DAILY --then wait --reason "maintenance c
 
 A pipeline pause blocks new runs and chooses what happens to runs admitted before it:
 
-- **DRAIN** (the default): running attempts finish with their own outcome; a running trigger
-  task still admits its child. No new task attempt,
-  retry, force dispatch or restart claim starts. The original run stays `IN-PROGRESS` and waits
-  without reserving an agent slot. Already-admitted gate and event waits can finish, but their
-  downstream tasks wait for resume.
+- **DRAIN** (the default): running attempts finish with their own outcome, and a running
+  trigger task still admits its child. Already-admitted gate and event waits can finish.
+  The pause blocks new attempts, retries, force dispatch and restart claims. A run with
+  tasks still waiting to start stays `IN-PROGRESS` without reserving an agent slot. When all
+  its tasks are final, the run commits its outcome while the pipeline remains paused.
 - **FINISH**: admitted runs dispatch and complete normally; new runs remain blocked.
 
 A run with explicit **RUN_PAUSED** permission is exempt from DRAIN. Resume releases drained

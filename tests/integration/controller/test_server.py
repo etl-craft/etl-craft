@@ -14,10 +14,13 @@ from sqlalchemy import text
 from etl_craft.controller.leadership import leadership
 from etl_craft.controller.supervisor import WorkingSet, _Supervisor
 from etl_craft.core.actor import SYSTEM_ACTOR
-from etl_craft.core.enums import ApiRole
+from etl_craft.core.enums import ActionName, ApiRole, ControlAction, RunStatus
 from etl_craft.core.errors import RunRefusedError
+from etl_craft.engine import transitions
 from etl_craft.engine.repository import controllers
 from etl_craft.services.operations import OperationContext
+from etl_craft.services.operations.actions import invoke
+from etl_craft.services.operations.requests import ControlRequest
 from fixtures.engine_db import engine_db_cut_off, postgres_admin
 from fixtures.metadata import add_pipeline, add_task, start_run
 
@@ -93,6 +96,23 @@ def test_working_set_retains_admitted_graphs_across_edits_and_restart(engine_db)
         )
     assert working.refresh(ctx) == []
     assert working.graphs == {}
+
+
+def test_controller_keeps_admitted_runs_visible_while_paused(engine_db):
+    ctx = OperationContext(engine_db.engine, engine_db.config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
+    with ctx.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "P")
+        active = start_run(conn, pipeline)
+        transitions.create_run(conn, pipeline, SYSTEM_ACTOR, status=RunStatus.QUEUED)
+        idle = add_pipeline(conn, "IDLE")
+        transitions.create_run(conn, idle, SYSTEM_ACTOR, status=RunStatus.QUEUED)
+    for code in ("P", "IDLE"):
+        invoke(
+            ctx,
+            ActionName.CONTROL,
+            ControlRequest(pipeline_code=code, action=ControlAction.PAUSE, reason="maintenance"),
+        )
+    assert {run.pipeline_run_id for run in WorkingSet().refresh(ctx)} == {active}
 
 
 def test_server_picks_up_cli_run_and_second_server_is_refused(cli_project):

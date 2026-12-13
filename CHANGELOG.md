@@ -8,6 +8,8 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- A run whose last task finishes during DRAIN commits its outcome while the pipeline stays
+  paused. Tasks still waiting to start resume under the original run when the pause is lifted.
 - Recover names the run, task and handed-off attempt when exit evidence is missing and
   includes the scoped `reconcile --attest-ended` command.
 
