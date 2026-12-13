@@ -1,6 +1,7 @@
 """One role policy across real CLI, HTTP and Python service boundaries."""
 
 import os
+import shutil
 from dataclasses import replace
 
 import pytest
@@ -11,6 +12,7 @@ from etl_craft.api.app import create_app
 from etl_craft.cli import main
 from etl_craft.core.actor import SYSTEM_ACTOR
 from etl_craft.core.enums import ActionName, ApiRole, Audit, ControlAction
+from etl_craft.dialects.engine import for_engine
 from etl_craft.dialects.engine.base import EngineDialect
 from etl_craft.services.operations import OperationContext, accounts, tokens
 from etl_craft.services.operations.actions import ACTIONS, admitted
@@ -243,8 +245,8 @@ def test_developer_can_apply_project_migrations_but_not_engine_migrations(
     monkeypatch.setenv("ETL_CRAFT_TOKEN", creds[ApiRole.DEVELOPER].token)
     assert main(["migrate", "--migrations-dir", str(directory)]) == 0, capsys.readouterr()
     packaged = tmp_path / "packaged"
-    packaged.mkdir()
-    (packaged / "0001_engine.sql").write_text("CREATE TABLE ENGINE_NOTE (ID INTEGER)\n")
+    shutil.copytree(for_engine(p.engine).migrations_dir(), packaged)
+    (packaged / "9001_engine.sql").write_text("CREATE TABLE ENGINE_NOTE (ID INTEGER)\n")
     monkeypatch.setattr(EngineDialect, "migrations_dir", lambda self: packaged)
     assert main(["migrate", "--migrations-dir", str(directory)]) == 26
     assert "admin role is required" in capsys.readouterr().err

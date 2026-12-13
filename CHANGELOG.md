@@ -6,7 +6,21 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Every published version upgrades in place from 0.9.0a1 on, alphas included: install the new
+  version and run `etl-craft migrate`. Recreating the Engine DB is never part of an upgrade.
+- New Engine DBs record the SHA-256 of the `schema.sql` that created them in
+  `SCHEMA_MIGRATIONS`.
+
 ### Fixed
+
+- `migrate` upgrades Engine DBs created by 0.9.0a1 to 0.9.0a4. It recognises the release that
+  created the database from its catalog, records the packaged migrations that schema already
+  contains, and applies the rest: `0001_erasure_write_action.sql` (the 0.9.0a2 erasure write
+  action) and `0002_gate_wait_looks_by_kind.sql` (the 0.9.0a3 event-wait look limit). Before,
+  `migrate` reported an 0.9.0a2 Engine DB as up to date and event waits stopped at 30 looks. An
+  Engine DB matching none of those releases is refused unchanged.
 
 - The run and trigger task views link to the exact child run under its own pipeline.
 - A failed child of a waiting pipeline trigger is considered for its configured retry before

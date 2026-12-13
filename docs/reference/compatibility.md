@@ -1,14 +1,14 @@
 # Compatibility policy
 
-The compatibility baseline is **0.9.0**, the first public stable release. Breaking changes
-remain possible before that baseline. Version 1.0.0 follows user feedback; it does not reset
-the guarantees made at 0.9.0.
+The compatibility baseline is **0.9.0a1**, the first published alpha. Every later release,
+alphas included, upgrades in place from it. Version 1.0.0 follows user feedback; it does not
+reset these guarantees.
 
 This page states the release contract, not a claim that unreleased compatibility gates
 already pass. The package currently identifies itself as 0.9.0a1 in
 [`pyproject.toml`](https://github.com/etl-craft/etl-craft/blob/main/pyproject.toml).
-Alphas (`0.9.0aN`) carry no upgrade path: recreate the Engine DB between alphas.
-There are no 0.9.0 or 1.x released schema fixtures yet. The rolling checks below are unit-level until 0.9.0 is cut; the release gate then certifies
+Alphas (`0.9.0aN`) upgrade in place with `etl-craft migrate`; the upgrade test starts from a
+schema fixture for every published version. The rolling checks below are unit-level until 0.9.0 is cut; the release gate then certifies
 actual mixed-version controller, UI, agent and CLI deployments and previous binaries against
 the upgraded database. No released 0.9.x binary exists to run that acceptance today.
 
@@ -16,9 +16,9 @@ the upgraded database. No released 0.9.x binary exists to run that acceptance to
 
 The package uses `MAJOR.MINOR.PATCH`. Patch releases fix defects without breaking contracts;
 minor releases add compatible features. Every later 0.x and 1.x release must continue to read
-0.9.0 Engine DBs, `craft-connector.yml`, configuration CSVs, CLI invocations, JSON documents
-and the version-one HTTP API. **Removal waits until 2.0.0**, after at least one complete minor
-release with a warning. Moving from 0.x to 1.0 is not permission to break the 0.9.0 contract.
+Engine DBs, `craft-connector.yml`, configuration CSVs, CLI invocations, JSON documents and the
+version-one HTTP API from 0.9.0a1 on. **Removal waits until 2.0.0**, after at least one complete
+minor release with a warning. Moving from 0.x to 1.0 is not permission to break this contract.
 
 | Surface | Breaking changes that cannot ship in a compatible release | Compatible evolution and existing evidence |
 | --- | --- | --- |
@@ -51,12 +51,15 @@ Engine DB migrations are forward-only. Every release after the baseline must upg
 earlier supported released baseline, including every earlier 1.x release once such releases
 exist. There is no promise about nonexistent past 1.x releases and no down-migration path.
 
-Every Engine DB starts from the 0.9.0 baseline, which `init-db` records in
-`SCHEMA_MIGRATIONS`. Engine DBs created by development builds before 0.9.0 are not upgraded:
-`migrate`, run on the controller's host, refuses them and names the remedy, recreating them with `init-db`. From 0.9.0 the
-upgrade tests start from each tagged schema snapshot in `tests/fixtures/schemas/` and check
-upgraded structure against fresh initialization and retained data by named columns on SQLite
-and PostgreSQL. Released migration files remain immutable; corrections ship forward.
+Every Engine DB starts from the 0.9.0a1 baseline, which `init-db` records in
+`SCHEMA_MIGRATIONS` with the SHA-256 of the `schema.sql` it applied; every later change is a
+packaged migration. 0.9.0a1 to 0.9.0a4 recorded only the baseline label, so `migrate`, run on
+the controller's host, recognises which of them created a database from its catalog, records
+the migrations that schema already contains, and applies the rest. A database matching none of
+them is refused unchanged, as an etl-craft defect to report. The upgrade tests start from each
+published version's schema in `tests/fixtures/schemas/` and check upgraded structure against
+fresh initialization and retained data by named columns on SQLite and PostgreSQL. Released
+migration files remain immutable; corrections ship forward.
 
 From 0.9.0, rolling upgrades across controller, UI, agent and CLI use declared same-major
 compatible ranges and additive API contracts instead of exact-version equality. The explicit

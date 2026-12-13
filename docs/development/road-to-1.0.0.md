@@ -286,6 +286,19 @@ item's text, or work done early under another item.
   assertion now distinguishes new keys, changed keys, and rows written.
 
 
+- **S7.BY Choices that differ from the item text.** Owner, 2026-12-13: compatibility forever,
+  from 0.9.0a1. Every published version, alphas included, upgrades in place to every later one;
+  a change a published alpha cannot upgrade from is a defect. This replaces S7.BY's "Alphas
+  promise no upgrade path ... recreate the Engine DB" and the 0.9.0 checklist's "Engine DBs from
+  before 0.9.0 (released versions and alphas) are recreated, not upgraded". `baseline-0.9.0` is
+  the v0.9.0a1 schema; the a2 and a3 changes ship as `0001_erasure_write_action.sql` and
+  `0002_gate_wait_looks_by_kind.sql` in both dialects. `migrate` recognises Engine DBs from
+  0.9.0a1 to 0.9.0a4 by their catalog (the owner approved this one recognition step), and new
+  Engine DBs record the SHA-256 of the `schema.sql` that created them.
+- **S7.G start point.** Owner, 2026-12-13: the compatibility policy (Engine DB migrations,
+  `craft-connector.yml`, config files, CLI, JSON output and API) applies from 0.9.0a1, not
+  0.9.0. The additive-only migration scan and mixed-version certification keep their 0.9.0
+  start.
 - **S7.BY Choices that differ from the item text.** `tests/plugins/suites.py`
   now reads registered suite markers from `pyproject.toml` instead of
   `release/required-suites.toml`, because `required-suites.toml` now holds only the two cloud
@@ -972,7 +985,8 @@ item's text, or work done early under another item.
   dropping the upgrade path from pre-0.9 Engine DBs. Every Engine DB starts from the 0.9.0
   baseline (`init-db` records `baseline-0.9.0`); `migrate` refuses a ledger without it or with
   a changed checksum. Until `v0.9.0` is tagged, Engine DB changes edit both `schema.sql` files
-  directly and development Engine DBs (the demo's included) are recreated. The S7.G
+  directly and development Engine DBs (the demo's included) are recreated (superseded on
+  2026-12-13: the baseline is frozen at v0.9.0a1 and later changes are migrations). The S7.G
   compatibility inventory's conversion rows are gone; `rehash`, `upgrade-targets` and
   `refuse_legacy` remain for the warehouse cleanup, and retired team-history freezing for the
   readable `schema.sql` regeneration. `current_project_id()` still falls back to project 1.
@@ -11825,8 +11839,8 @@ installs the package the way a user will.
       shorter gate;
     - a release run finishes in about 30 minutes, the approval wait excluded.
   - Alphas need no cloud evidence; `rc` and final versions do.
-  - Alphas promise no upgrade path. Each alpha may change the Engine DB baseline: recreate the
-    Engine DB. Upgrades are supported from `0.9.0` on.
+  - Upgrade path: superseded (owner, 2026-12-13); see Handover notes, "S7.BY Choices that
+    differ from the item text".
   - Owner steps outside the repository: register `etl-craft/etl-craft`, workflow `release.yml`,
     environment `pypi` as the PyPI trusted publisher, and make the GHCR packages public.
   - The documentation site matches PyPI (owner, 2026-12-07): it lists exactly the versions
@@ -11844,9 +11858,9 @@ installs the package the way a user will.
     - references to those versions in the docs and tests, replaced or deleted.
     The `archive/*` tags stay.
 - *Docs.*
-  - The PyPI description and the install page say "alpha" first: no upgrade path between
-    alphas, and `pip install etl-craft` installs the latest alpha while no stable release
-    exists.
+  - The PyPI description and the install page say "alpha" first, and `pip install etl-craft`
+    installs the latest alpha while no stable release exists. (Upgrade path: superseded, owner,
+    2026-12-13; see Handover notes.)
   - The Compose and Kubernetes pages (`docs/deploying/compose/`, `docs/deploying/kubernetes/`)
     pin an alpha image by its exact version.
   - The CHANGELOG gets a section per alpha.
@@ -12658,9 +12672,9 @@ Moved after 0.9.0, because no checklist line needs them and users never see them
 - [ ] Many projects share one Engine DB, with per-project configuration, limits and pauses.
 - [ ] The API can do everything the CLI can, and the UI every operational action, under roles,
       each through its one action-table row. The UI edits no metadata. Airflow is not supported.
-- [ ] Metadata, API and JSON are versioned under the compatibility policy. Engine DBs from
-      before 0.9.0 (released versions and alphas) are recreated, not upgraded; upgrades are
-      tested from 0.9.0 on.
+- [ ] Metadata, API and JSON are versioned under the compatibility policy. (Engine DB upgrade
+      start: superseded, owner, 2026-12-13; see Handover notes, "S7.BY Choices that differ from
+      the item text".)
 - [ ] Retention keeps the Engine DB bounded, and the load benchmark meets its budgets.
 - [ ] No secret etl-craft resolves reaches the catalog, the logs, the API or the clones.
 - [ ] `status` and `explain` answer every state, and exit codes tell a script what happened.

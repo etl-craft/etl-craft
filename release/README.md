@@ -5,7 +5,7 @@ docs, installed-wheel demos, and Python/OS compatibility) on every commit that r
 The release workflow does not repeat pull-request CI; it checks only what CI cannot run.
 
 - **Alphas (`0.9.0aN`):** need neither cloud evidence nor the Support Insights example manifest.
-  Alphas carry no Engine DB upgrade path. Recreate the Engine DB between alphas.
+  Alphas upgrade in place like every release: `migrate` takes each published Engine DB forward.
 - **Release candidates (`X.Y.ZrcN`) and final releases (`X.Y.Z`):** require passing evidence for
   both cloud suites in [required-suites.toml](required-suites.toml) (`cloud-databricks` and
   `cloud-snowflake`) and the Support Insights example manifest configured in

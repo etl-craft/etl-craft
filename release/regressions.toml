@@ -548,3 +548,8 @@ triggered-run-ui-link = [
 controller-trigger-retry = [
     "tests/integration/execution/test_pipeline_triggers.py::test_scheduler_retries_failed_child_without_admitting_another",
 ]
+
+alpha-engine-db-migrations = [
+    "tests/integration/engine/test_upgrade.py::test_an_a2_engine_db_takes_the_a3_event_wait_limit",
+    "tests/integration/engine/test_upgrade.py::test_an_engine_db_matching_no_published_state_is_refused_unchanged",
+]
