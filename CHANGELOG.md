@@ -19,6 +19,12 @@ All notable changes are recorded here. The format follows
   paused. Tasks still waiting to start resume under the original run when the pause is lifted.
 - Recover names the run, task and handed-off attempt when exit evidence is missing and
   includes the scoped `reconcile --attest-ended` command.
+- An agent keeps working through a short API stall. A timeout, a lost connection or HTTP
+  502/503/504 is retried with the same request key until the attempt's lease budget runs
+  out, and the server replays the recorded result instead of applying a change twice.
+  Before, one 5-second timeout on the lock release could record committed work as FAILED.
+  A retried lock request gets the attempt's own lock again. Engine DBs upgrade in place
+  with migration `0004_agent_request_receipts.sql`.
 
 ## [0.9.0a6] - 2026-12-13
 

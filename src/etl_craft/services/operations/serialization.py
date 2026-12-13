@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import types
 from collections.abc import Mapping
@@ -12,6 +13,7 @@ from pathlib import Path, PurePath
 from typing import Any, Literal, TypeVar, Union, cast, get_args, get_origin, get_type_hints
 
 from etl_craft.core.errors import ServerError, UsageError
+from etl_craft.core.text import sha256_hex
 
 T = TypeVar("T")
 
@@ -42,6 +44,12 @@ def encode(obj: object) -> object:
     from etl_craft.core.redaction import mask
 
     return mask(_encode(obj))
+
+
+def request_digest(obj: object) -> str:
+    """Fingerprint the complete request without returning its unredacted representation."""
+    encoded = json.dumps(_encode(obj), sort_keys=True, separators=(",", ":"))
+    return sha256_hex(encoded.encode())
 
 
 def decode(hint: object, document: object) -> object:

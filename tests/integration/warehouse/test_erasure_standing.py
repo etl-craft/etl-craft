@@ -32,6 +32,9 @@ def test_preview_resends_lift_double_lift_and_registration(erasure_world, write_
     with ctx.engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_ERASURE_SUBJECTS")).scalar_one() == 0
     assert sum(t.rows for t in act(ctx, ActionName.ERASE, **args).tables) == 2
+    assert sum(t.rows for t in act(ctx, ActionName.ERASE, **args).tables) == 0
+    assert w.rows(f"SELECT person,n FROM {w.name('landing')} ORDER BY n") == [("retained", 1)]
+    assert w.rows(f"SELECT renamed,n FROM {w.name('copied')} ORDER BY n") == [("retained", 1)]
 
     def resend():
         w.run(
@@ -49,6 +52,10 @@ def test_preview_resends_lift_double_lift_and_registration(erasure_world, write_
 
     resend()
     expected = [(None, 3), (None, 4)] if action == ErasureAction.ANONYMIZE else [(None, 4)]
+    assert w.rows(f"SELECT person,n FROM {w.name('landing')} ORDER BY n") == expected
+    assert w.rows(f"SELECT renamed,n FROM {w.name('copied')} ORDER BY n") == expected
+    # A repeated erasure must leave already-null identifiers alone.
+    assert sum(t.rows for t in act(ctx, ActionName.ERASE, **args).tables) == 0
     assert w.rows(f"SELECT person,n FROM {w.name('landing')} ORDER BY n") == expected
     assert w.rows(f"SELECT renamed,n FROM {w.name('copied')} ORDER BY n") == expected
     lift_args = {key: value for key, value in args.items() if key != "action"}

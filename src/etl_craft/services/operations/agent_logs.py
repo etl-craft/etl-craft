@@ -1,10 +1,14 @@
 """Ordered shared log chunks, fenced and committed in the Engine DB until external storage."""
 
+from etl_craft.core.enums import ActionName
 from etl_craft.core.errors import UsageError
 from etl_craft.core.text import mask_arguments, sha256_hex
+from etl_craft.engine import agent_receipts
+from etl_craft.engine.agent_receipts import Receipt
 from etl_craft.engine.agent_state import fence
 from etl_craft.engine.queries import statement
 from etl_craft.services.operations.agent_models import AgentLog, AgentReply
+from etl_craft.services.operations.agent_receipts import receipt_key
 from etl_craft.services.operations.agents import check_agent
 from etl_craft.services.operations.context import OperationContext
 
@@ -13,7 +17,9 @@ def upload(ctx: OperationContext, request: AgentLog) -> AgentReply:
     """Acknowledge an identical retry; never replace a committed chunk or leave a sequence gap."""
     agent_id = check_agent(ctx, request)
     content = str(mask_arguments({"message": request.content})["message"])
-    reply = AgentReply() if content == request.content else AgentReply({"log_redacted": True})
+    result: dict[str, object] = {} if content == request.content else {"log_redacted": True}
+    reply = AgentReply(result or None)
+    key = receipt_key(ctx, ActionName.AGENT_LOG, request)
     data = content.encode()
     if len(data) > 65536:
         raise UsageError(
@@ -22,6 +28,8 @@ def upload(ctx: OperationContext, request: AgentLog) -> AgentReply:
         )
     digest = sha256_hex(data)
     with ctx.engine.begin() as conn:
+        if key is not None and (receipt := agent_receipts.read(conn, key)) is not None:
+            return AgentReply(receipt.result or None)
         fence(conn, request.attempt_id, str(agent_id))
         previous = conn.execute(
             statement(conn, "agent_chunk"),
@@ -36,6 +44,8 @@ def upload(ctx: OperationContext, request: AgentLog) -> AgentReply:
                     f"attempt {request.attempt_id}, sequence {request.sequence}: hash differs; "
                     "resend the original chunk"
                 )
+            if key is not None:
+                agent_receipts.record(conn, key, Receipt(request.attempt_id, None, result))
             return reply
         last = conn.execute(
             statement(conn, "agent_chunk_last"), {"attempt_id": request.attempt_id}
@@ -59,4 +69,6 @@ def upload(ctx: OperationContext, request: AgentLog) -> AgentReply:
                 "now": conn.execute(statement(conn, "agent_now")).scalar_one(),
             },
         )
+        if key is not None:
+            agent_receipts.record(conn, key, Receipt(request.attempt_id, None, result))
     return reply

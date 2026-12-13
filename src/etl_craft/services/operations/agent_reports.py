@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import time
 from collections.abc import Awaitable, Callable
@@ -25,6 +26,7 @@ from etl_craft.core.enums import (
     Handler,
     YesNo,
 )
+from etl_craft.core.erasure import ErasureReport
 from etl_craft.core.errors import (
     LockTimeoutError,
     PermissionDeniedError,
@@ -36,6 +38,7 @@ from etl_craft.core.ownership import attempt_holder
 from etl_craft.core.text import qualify, sha256_hex
 from etl_craft.core.time import as_utc
 from etl_craft.engine import (
+    agent_receipts,
     attempt_cancellation,
     attempt_starts,
     controls,
@@ -43,6 +46,7 @@ from etl_craft.engine import (
     resource_locks,
     transitions,
 )
+from etl_craft.engine.agent_receipts import Receipt, ReceiptKey
 from etl_craft.engine.agent_state import fence
 from etl_craft.engine.attempt_resources import AttemptResources, record_resources
 from etl_craft.engine.audit import ActionRequest
@@ -60,6 +64,7 @@ from etl_craft.handlers.resources import LocalLocker
 from etl_craft.handlers.sql.spec import WRITERS
 from etl_craft.services.operations import log_storage
 from etl_craft.services.operations.agent_models import AgentReply, AgentTask
+from etl_craft.services.operations.agent_receipts import receipt_key
 from etl_craft.services.operations.agents import check_agent
 from etl_craft.services.operations.bundles import bundle_report
 from etl_craft.services.operations.context import OperationContext
@@ -67,6 +72,7 @@ from etl_craft.services.operations.serialization import encode
 from etl_craft.warehouse.connection import WAREHOUSE_LOCK_KEY, is_single_writer
 
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
 
 
 def required(value: T | None, name: str) -> T:
@@ -174,10 +180,16 @@ def _lock(ctx: OperationContext, task: TaskContext, request: AgentTask) -> Agent
         request.attempt_id,
     )
     with ctx.engine.begin() as conn:
-        fence(conn, request.attempt_id, holder.owner)
         if request.operation == AgentReport.UNLOCK:
+            identity = receipt_key(ctx, f"{ActionName.AGENT_REPORT} {request.operation}", request)
+            if identity is not None and agent_receipts.read(conn, identity) is not None:
+                return AgentReply()
+            fence(conn, request.attempt_id, holder.owner)
             resource_locks.release(conn, key, holder)
+            if identity is not None:
+                agent_receipts.record(conn, identity, Receipt(request.attempt_id, None, {}))
             return AgentReply()
+        fence(conn, request.attempt_id, holder.owner)
         owned = conn.execute(
             statement(conn, "resource_lock_owned"),
             {
@@ -293,9 +305,10 @@ def report(ctx: OperationContext, request: AgentTask) -> AgentReply | Awaitable[
         return direct[request.operation](ctx, request)
     task = _context(ctx, request)
     if request.operation == AgentReport.ALERT and task.handler == Handler.ALERT:
-        return _alert_delivery(ctx, task)
+        return asyncio.to_thread(_alert_delivery, ctx, task, request)
     if request.operation == AgentReport.ERASURE:
-        return _erasure(ctx, task, required(request.target, "target"))
+        target = required(request.target, "target")
+        return _external_report(ctx, request, lambda: _erasure(ctx, task, target))
     store = _store(ctx, task)
     if (
         request.operation in {AgentReport.ITEMS, AgentReport.ITEM_EVENT, AgentReport.ITEM_PREPARE}
@@ -305,6 +318,40 @@ def report(ctx: OperationContext, request: AgentTask) -> AgentReply | Awaitable[
             f"attempt {task.attempt_id}: handler={task.handler}; expected PYTHON for item reports; "
             "report only this task's admitted work"
         )
+    safe = {
+        AgentReport.UPLOAD_VALIDATION,
+        AgentReport.EVENT_FILE_RESULT,
+        AgentReport.ITEM_PREPARE,
+        AgentReport.PUBLISH,
+        AgentReport.RULE_BEGIN,
+        AgentReport.RULE_END,
+    }
+    if request.operation in safe or (
+        request.operation == AgentReport.WATERMARK and request.window is None
+    ):
+        return _store_receipt(ctx, request, task, store)
+    return _store_report(ctx, request, task, store)
+
+
+def _store_receipt(
+    ctx: OperationContext, request: AgentTask, task: TaskContext, store: LocalTaskStore
+) -> AgentReply:
+    key = receipt_key(ctx, f"{ActionName.AGENT_REPORT} {request.operation}", request)
+    if key is None:
+        return _store_report(ctx, request, task, store)
+    with ctx.engine.begin() as conn:
+        if (receipt := agent_receipts.read(conn, key)) is not None:
+            return AgentReply(receipt.result["reply"])
+        reply = _store_report(ctx, request, task, replace(store, transaction=conn))
+        agent_receipts.record(
+            conn, key, Receipt(request.attempt_id, None, {"reply": encode(reply.data)})
+        )
+    return reply
+
+
+def _store_report(
+    ctx: OperationContext, request: AgentTask, task: TaskContext, store: LocalTaskStore
+) -> AgentReply:
     progress: dict[AgentReport, Callable[[], object]] = {
         AgentReport.UPLOADS: lambda: task.upload_inputs,
         AgentReport.UPLOAD_VALIDATION: lambda: store.validation_result(
@@ -397,23 +444,29 @@ def _commit_end(ctx: OperationContext, request: AgentTask) -> AgentReply:
         AttemptStatus.CANCELLED,
     }:
         raise UsageError(f"agent ending {status}: expected SUCCESS, FAILED, TIMED_OUT or CANCELLED")
-    digest = sha256_hex(json.dumps(encode(request), sort_keys=True).encode())
+    identity = receipt_key(ctx, f"{ActionName.AGENT_REPORT} {request.operation}", request)
+    digest = (
+        ""
+        if identity is not None
+        else sha256_hex(json.dumps(encode(request), sort_keys=True).encode())
+    )
     owner = str(ctx.credential_token_id)
     with ctx.engine.begin() as conn:
+        if identity is not None and agent_receipts.read(conn, identity) is not None:
+            return AgentReply()
         row = conn.execute(
             statement(conn, "agent_work"), {"attempt_id": request.attempt_id}
         ).one_or_none()
-        receipt = conn.execute(
-            statement(conn, "agent_ending_receipt"), {"attempt_text": str(request.attempt_id)}
-        ).one_or_none()
-        if row is not None and row.owner_id == owner and receipt is not None:
-            if receipt.request_sha256 == digest:
-                return AgentReply()
-            raise StaleTransitionError(
-                f"attempt {request.attempt_id}: ending differs from its committed report; "
-                "keep the original ending"
-            )
+        if (
+            identity is None
+            and row is not None
+            and row.owner_id == owner
+            and _legacy_end_replayed(conn, request.attempt_id, digest)
+        ):
+            return AgentReply()
         if _observe_trigger_exit(conn, ctx, request, row):
+            if identity is not None:
+                agent_receipts.record(conn, identity, Receipt(request.attempt_id, None, {}))
             return AgentReply()
         fence(conn, request.attempt_id, owner)
         observed = _ending_identity(row, request) and ctx.credential_attempt_id is None
@@ -449,20 +502,50 @@ def _commit_end(ctx: OperationContext, request: AgentTask) -> AgentReply:
         log_storage.ensure_source(conn, request.attempt_id)
         if observed:
             controls.observe_exit(conn, request.attempt_id, queries_ended=request.queries_ended)
-        ActionRequest(
-            ActionName.AGENT_REPORT,
-            {
-                "attempt_id": str(request.attempt_id),
-                "operation": AgentReport.END,
-                "request_sha256": digest,
-            },
-            datetime.now(UTC),
-            actor=ctx.actor,
-            outcome=ActionOutcome.SUCCESS,
-            project_id=None if row is None else int(row.project_id),
-            exit_code=request.exit_code,
-        ).write(conn)
+        _record_end(conn, ctx, request, row, identity, digest)
     return AgentReply()
+
+
+def _legacy_end_replayed(conn: Connection, attempt_id: int, digest: str) -> bool:
+    """Honor an a6 agent's original unkeyed ending receipt."""
+    receipt = conn.execute(
+        statement(conn, "agent_ending_receipt"), {"attempt_text": str(attempt_id)}
+    ).one_or_none()
+    if receipt is None:
+        return False
+    if receipt.request_sha256 != digest:
+        raise StaleTransitionError(
+            f"attempt {attempt_id}: ending differs from its committed report; "
+            "keep the original ending"
+        )
+    return True
+
+
+def _record_end(
+    conn: Connection,
+    ctx: OperationContext,
+    request: AgentTask,
+    row: Row[tuple[object, ...]] | None,
+    identity: ReceiptKey | None,
+    digest: str,
+) -> None:
+    """Keep the END evidence used by the version of the sender."""
+    if identity is not None:
+        agent_receipts.record(conn, identity, Receipt(request.attempt_id, None, {}))
+        return
+    ActionRequest(
+        ActionName.AGENT_REPORT,
+        {
+            "attempt_id": str(request.attempt_id),
+            "operation": AgentReport.END,
+            "request_sha256": digest,
+        },
+        datetime.now(UTC),
+        actor=ctx.actor,
+        outcome=ActionOutcome.SUCCESS,
+        project_id=None if row is None else int(row.project_id),
+        exit_code=request.exit_code,
+    ).write(conn)
 
 
 def _observe_trigger_exit(
@@ -585,7 +668,7 @@ def _watermark(store: LocalTaskStore, task: TaskContext, request: AgentTask) -> 
     return None
 
 
-def _erasure(ctx: OperationContext, task: TaskContext, target: str) -> AgentReply:
+def _erasure(ctx: OperationContext, task: TaskContext, target: str) -> ErasureReport:
     """Delete erased keys a Python script wrote to its admitted target, on the host."""
     from etl_craft.engine.run_definitions import for_run
 
@@ -599,11 +682,43 @@ def _erasure(ctx: OperationContext, task: TaskContext, target: str) -> AgentRepl
         store.identity.holder_id, task.owner or "", ctx.actor, task.attempt_id
     )
     with for_run(ctx.engine, task.pipeline_run_id), resource_locks.holder_scope(holder):
-        return AgentReply(store_erase_written(store, target))
+        return store_erase_written(store, target)
 
 
-async def _alert_delivery(ctx: OperationContext, task: TaskContext) -> AgentReply:
-    """Keep long backoffs out of the HTTP request pool used by lease renewals."""
+def _alert_delivery(ctx: OperationContext, task: TaskContext, request: AgentTask) -> AgentReply:
+    """Use the event ledger to resume a send interrupted before its final receipt."""
     from etl_craft.services.operations.alert_delivery import deliver
 
-    return AgentReply(await asyncio.to_thread(deliver, ctx, task))
+    return _external_report(ctx, request, lambda: deliver(ctx, task))
+
+
+def _external_report(
+    ctx: OperationContext, request: AgentTask, apply: Callable[[], object]
+) -> AgentReply:
+    """Record the handoff before running an effect outside the Engine DB."""
+    key = receipt_key(ctx, f"{ActionName.AGENT_REPORT} {request.operation}", request)
+    if key is None:
+        return AgentReply(apply())
+    with ctx.engine.begin() as conn:
+        if (receipt := agent_receipts.read(conn, key)) is not None:
+            return AgentReply(receipt.result["reply"])
+        started = agent_receipts.read(conn, key, completed=False)
+        if started is None:
+            with ctx.engine.begin() as marker:
+                agent_receipts.record(
+                    marker, key, Receipt(request.attempt_id, None, {}), completed=False
+                )
+        result = apply()
+        replay = {"reply": encode(result), "retried": started is not None}
+        if started is not None and isinstance(result, ErasureReport):
+            rows = sum(table.rows for table in result.tables)
+            replay["retry_deleted_rows"] = rows
+            logger.warning(
+                "attempt %d: erasure request %s replayed after an uncertain commit; "
+                "retry deleted %d row(s)",
+                request.attempt_id,
+                key.request_key,
+                rows,
+            )
+        agent_receipts.record(conn, key, Receipt(request.attempt_id, None, replay))
+    return AgentReply(result)

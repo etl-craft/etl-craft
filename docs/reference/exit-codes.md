@@ -43,6 +43,8 @@ error class has its own status; every error etl-craft raises on purpose belongs 
 | `33` | `API_READ_TIMEOUT` | The API request was sent, but the server did not finish responding before the read deadline (`ApiReadTimeoutError`). Check the action’s recorded outcome before retrying. |
 | `34` | `CONDITION` | A task run condition has invalid syntax, an unknown reference, or a cycle. Correct the named condition and deploy again. |
 | `35` | `DRAIN_REFUSED` | A DRAIN pause holds dispatch. Resume the pipeline or replace the pause with FINISH. |
+| `36` | `AGENT_RECEIPT_CONFLICT` | An agent reused a request key with a different request (`AgentReceiptConflictError`). The message names the key, the action and both digests; report it as an etl-craft defect. |
+| `37` | `AGENT_API_RETRY_EXHAUSTED` | The agent kept retrying an unavailable API until the attempt's lease budget ran out (`AgentApiRetryExhaustedError`). The message gives how long and how many calls; restore the API or network, then recover the run. |
 
 Task pause without `--outcome SUCCESS|SKIPPED|FAILED`, or task pause with `--active-runs`, is
 `UsageError` (exit 2). A DRAIN dispatch refusal is `DrainRefusedError` (exit 35).

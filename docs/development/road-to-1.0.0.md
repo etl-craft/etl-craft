@@ -393,6 +393,10 @@ item's text, or work done early under another item.
   stack stayed down: SQLite and DuckDB ran locally; PostgreSQL (Engine DB and warehouse), Trino
   Iceberg and DuckDB Iceberg ran in CI only. Cloud suites did not run (no cloud budget for
   this change).
+- **S8.H agent API retry.** Migration 0004 adds the actor-guarded
+  `AUD_AGENT_REQUEST_RECEIPTS` table in both Engine DB dialects. It stores request and
+  credential digests with replay-safe results. The a6 ending receipt remains available for
+  unkeyed agents during a rolling upgrade.
 - **S8.H generators.** The client generators wrapped IDs inside a fixed 10,000-key space, so
   every load after saturation was update-only. They now issue IDs from a growing sequence
   (support-insights#54); scenario keys stay outside it.

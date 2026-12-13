@@ -12,6 +12,9 @@ class HistoryTable:
     period: str
 
 
+AGENT_RECEIPTS = "AUD_AGENT_REQUEST_RECEIPTS"
+
+
 TABLES = (
     HistoryTable(
         "AUD_ALERT_EVENT_DELIVERIES", "retention_aud_alert_event_deliveries", "run_history_days"

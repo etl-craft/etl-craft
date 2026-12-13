@@ -16,7 +16,7 @@ from etl_craft.core.actor import current_actor
 from etl_craft.core.business_rules import RULE_TEXT_LIMIT, table_result
 from etl_craft.core.definitions import Definition, using
 from etl_craft.core.enums import BusinessRuleLevel, Handler, RunStatus, SqlAction, YesNo
-from etl_craft.core.errors import HandlerError, StaleTransitionError
+from etl_craft.core.errors import HandlerError, PermissionDeniedError, StaleTransitionError
 from etl_craft.core.items import ItemRecord, ItemState, ItemStore
 from etl_craft.core.landing import GENERATED_COLUMNS, DeclaredColumn, LandingContract
 from etl_craft.core.ownership import ResourceLocker, attempt_holder
@@ -29,7 +29,7 @@ from etl_craft.core.protection import (
 from etl_craft.core.text import qualify
 from etl_craft.core.time import as_utc
 from etl_craft.core.uploads import UploadFile
-from etl_craft.engine import locks, resource_locks, transitions
+from etl_craft.engine import controls, items, locks, resource_locks, transitions
 from etl_craft.engine.agent_state import fence
 from etl_craft.engine.event_files import (
     AdmittedFile,
@@ -39,6 +39,7 @@ from etl_craft.engine.event_files import (
     record,
     require_source_event,
 )
+from etl_craft.engine.protection_events import target_identity
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.business_rules import (
     BusinessRule,
@@ -59,6 +60,7 @@ from etl_craft.engine.repository.hash_versions import (
 from etl_craft.engine.repository.offsets import StoredOffset, fetch_task_offset
 from etl_craft.engine.repository.tasks import (
     TargetTask,
+    fetch_task_parameters,
 )
 from etl_craft.engine.resource_locks import currently_holds, holder_tag
 from etl_craft.engine.timestamp_windows import (
@@ -214,6 +216,16 @@ class LocalTaskStore:
     definition: Definition | None = None
     _contracts: dict[str, TargetState] = field(default_factory=dict, compare=False)
     parameters: Mapping[str, str] = field(default_factory=dict, repr=False)
+    transaction: Connection | None = field(default=None, repr=False, compare=False)
+
+    @contextmanager
+    def _write_scope(self) -> Iterator[Connection]:
+        """Join the receipt transaction for a remote mutation."""
+        if self.transaction is None:
+            with self.engine.begin() as conn:
+                yield conn
+        else:
+            yield self.transaction
 
     @classmethod
     def standalone(
@@ -245,12 +257,11 @@ class LocalTaskStore:
         from etl_craft.engine.protection_events import append, append_fenced
 
         key = privacy_secret(self.config)
-        with guarded(self.config), self.engine.begin() as conn:
+        with guarded(self.config), self._write_scope() as conn:
             canonical, fencing = self._protection_scope(conn, target)
             if request := append_fenced(conn, canonical, report, fencing, key):
                 return request
             canonical = self._protection_fence(conn, target)
-            from etl_craft.engine.protection_events import target_identity
 
             physical = target_identity(self.config, target)[1]
             return append(
@@ -258,9 +269,6 @@ class LocalTaskStore:
             )
 
     def _protection_scope(self, conn: Connection, target: str) -> tuple[str, dict[str, object]]:
-        from etl_craft.core.errors import PermissionDeniedError
-        from etl_craft.engine.protection_events import target_identity
-        from etl_craft.engine.repository.tasks import fetch_task_parameters
 
         identity = self.identity
         where = f"attempt {identity.attempt_id}, target {target}"
@@ -327,10 +335,6 @@ class LocalTaskStore:
 
     def admit_target(self, target: str) -> None:
         """Refuse a stale attempt or any target other than the attempt's TARGET_OBJECT."""
-        from etl_craft.core.errors import PermissionDeniedError
-        from etl_craft.engine.protection_events import target_identity
-        from etl_craft.engine.repository.tasks import fetch_task_parameters
-
         with self.engine.connect() as conn, using(self.definition):
             self._assert(conn)
             expected = fetch_task_parameters(conn, self.identity.task_id).get("TARGET_OBJECT")
@@ -367,7 +371,7 @@ class LocalTaskStore:
         """Fence each per-file decision against this validator's live attempt."""
         from etl_craft.engine.uploads import validation_result
 
-        with self.engine.begin() as conn:
+        with self._write_scope() as conn:
             self._assert(conn)
             from etl_craft.engine.repository.tasks import fetch_task_execution_detail
 
@@ -387,7 +391,7 @@ class LocalTaskStore:
         self, wait_code: str, path: str, digest: tuple[str, int], reason: str | None
     ) -> None:
         """Fence each per-file decision against this validator's live attempt."""
-        with self.engine.begin() as conn:
+        with self._write_scope() as conn:
             self._assert(conn)
             require_source_event(conn, self.definition, self.identity.task_id, wait_code)
             i = self.identity
@@ -474,8 +478,6 @@ class LocalTaskStore:
 
     def _landing_contract(self, conn: Connection) -> LandingContract | None:
         """Expose only the declared landing target and active column types of this task."""
-        from etl_craft.engine.repository.tasks import fetch_task_parameters
-
         target = fetch_task_parameters(conn, self.identity.task_id).get("TARGET_OBJECT")
         if target is None:
             return None
@@ -570,7 +572,7 @@ class LocalTaskStore:
             and publication.view_statement is None
         ):
             return
-        with self.engine.begin() as conn:
+        with self._write_scope() as conn:
             self._assert(conn)
             if self.identity.attempt_id is not None:
                 key = locks.target(publication.target, active_catalog(self.config)).key
@@ -598,7 +600,7 @@ class LocalTaskStore:
     def watermark(self, start: str, end: str) -> None:
         """Fence the staged range to the current attempt without moving the offset."""
         identity = self.identity
-        with self.engine.begin() as conn:
+        with self._write_scope() as conn:
             self._assert(conn)
             transitions.record_watermark_range(
                 conn,
@@ -617,7 +619,7 @@ class LocalTaskStore:
         from etl_craft.engine.repository.pipelines import has_selected_project, selected_project
 
         identity = self.identity
-        with self.engine.begin() as conn:
+        with self._write_scope() as conn:
             self._assert(conn)
             scope = (
                 nullcontext()
@@ -644,8 +646,6 @@ class LocalTaskStore:
 
     def items(self) -> ItemState:
         """Read durable items and this attempt's actual admitted memory."""
-        from etl_craft.engine import items
-
         with self.engine.begin() as conn:
             self._assert(conn)
             reservation = conn.execute(
@@ -663,10 +663,9 @@ class LocalTaskStore:
     def prepare_items(self, keys: tuple[str, ...]) -> None:
         """Register keys and retain successes in one serialized, owned transaction."""
         from etl_craft.core.items import bounded_keys
-        from etl_craft.engine import controls, items
 
         checked = bounded_keys(keys, 1000)
-        with self.engine.begin() as conn:
+        with self._write_scope() as conn:
             controls.lock_run(conn, self.identity.pipeline_run_id)
             self._assert(conn)
             assert self.identity.attempt_id is not None
@@ -674,9 +673,7 @@ class LocalTaskStore:
 
     def item_event(self, event: ItemRecord) -> ItemRecord:
         """Serialize item results with operator decisions and reject an expired owner."""
-        from etl_craft.engine import controls, items
-
-        with self.engine.begin() as conn:
+        with self._write_scope() as conn:
             controls.lock_run(conn, self.identity.pipeline_run_id)
             self._assert(conn)
             assert self.identity.attempt_id is not None
@@ -687,7 +684,6 @@ class LocalTaskStore:
             return items.record(conn, self.identity.task_run_id, self.identity.attempt_id, event)
 
     def _rule(self, conn: Connection, rule_id: int) -> BusinessRule:
-        from etl_craft.core.errors import PermissionDeniedError
 
         with using(self.definition):
             rules = fetch_business_rules_for_task(conn, self.identity.task_id)
@@ -720,7 +716,7 @@ class LocalTaskStore:
 
     def begin_rule(self, rule_id: int) -> RuleRunBinding:
         """Bind a validated rule under this attempt's task run."""
-        with using(self.definition), self.engine.begin() as conn:
+        with using(self.definition), self._write_scope() as conn:
             self._assert(conn)
             self._rule_lock(conn, self._rule(conn, rule_id))
             return begin_rule_run(conn, rule_id, self.identity.task_run_id, datetime.now(UTC))
@@ -734,11 +730,8 @@ class LocalTaskStore:
 
     def end_rule(self, ending: RuleEnding) -> None:
         """Commit rule keys and ending together, rejecting another task's run id."""
-        from etl_craft.core.errors import PermissionDeniedError
-        from etl_craft.engine.queries import statement
-
         now = datetime.now(UTC)
-        with self.engine.begin() as conn:
+        with self._write_scope() as conn:
             self._assert(conn)
             rule = self._rule(conn, ending.rule_id)
             self._rule_lock(conn, rule)

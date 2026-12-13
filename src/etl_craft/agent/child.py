@@ -55,14 +55,19 @@ def _interrupt(signum: int, frame: FrameType | None) -> None:
     raise KeyboardInterrupt(signal.Signals(signum).name)
 
 
+def _lease_deadline(lease: Path) -> float:
+    """Read the supervisor's fence. A missing or invalid deadline expires immediately."""
+    try:
+        return float(lease.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0.0
+
+
 def _watch(parent: int, birth: str, lease: Path) -> None:
     """Fence the entire task group even when SIGKILL removes its supervising agent."""
     waiting = threading.Event()
     while not waiting.wait(0.1):
-        try:
-            deadline = float(lease.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            deadline = 0
+        deadline = _lease_deadline(lease)
         if process_start(parent) != birth or time.monotonic() >= deadline:
             os.killpg(os.getpid(), signal.SIGKILL)
             return
@@ -147,7 +152,11 @@ def _run() -> int:
         config = load_config(args.config, agent=True)
     context = from_json(TaskContext, work["task"] | {"config": encode(config)})
     store = RemoteTaskStore(
-        AgentClient(args.api, token=work.pop("credential")),
+        AgentClient(
+            args.api,
+            token=work.pop("credential"),
+            deadline=lambda _: _lease_deadline(folder / "lease"),
+        ),
         args.attempt_id,
         lambda holder_id: confirm_stopped(config, holder_tag(holder_id)),
         work["holder_id"],

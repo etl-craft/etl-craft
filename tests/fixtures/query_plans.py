@@ -40,6 +40,13 @@ INTEGER_NAMES = frozenset(
 )
 MOMENT = datetime(2026, 1, 1, tzinfo=UTC)
 VALUES = {
+    "credential_token_id": 1,
+    "request_key": "request-1",
+    "completed": True,
+    "request_sha256": "a" * 64,
+    "credential_sha256": "b" * 64,
+    "retry_until": MOMENT,
+    "ownership_cutoff": MOMENT,
     "url_secret": "PLAN_URL",
     "signing_secret": "PLAN_KEY",
     "recipients": None,

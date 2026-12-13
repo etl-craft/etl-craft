@@ -578,3 +578,9 @@ same-run-alert-delivery = [
     "tests/integration/execution/test_email.py::test_a_killed_email_send_reuses_its_message_id_and_records_uncertainty",
     "tests/integration/execution/test_email.py::test_final_email_uses_each_committed_ending_even_if_the_run_has_already_recovered",
 ]
+
+agent-api-stall = [
+    "tests/unit/test_agent_client_retry.py::test_a_lock_release_that_times_out_twice_is_sent_again_with_one_key",
+    "tests/integration/engine/test_resource_locks.py::test_a_live_attempt_retrying_its_lock_request_gets_its_own_lock_again",
+    "tests/integration/api/test_agent_api.py::test_lost_claim_response_replays_one_attempt_and_rejects_changed_request",
+]
