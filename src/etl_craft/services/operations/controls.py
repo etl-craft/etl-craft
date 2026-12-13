@@ -145,7 +145,7 @@ def check_control(
     """Share state/capability decisions between previews and accepted requests."""
     run_id = selected.pipeline_run_id
     if request.action in RECOVERY_ACTIONS:
-        check_recovery(conn, selected, request.action, task_id)
+        check_recovery(conn, selected, request.action, task_id, project=ctx.project)
     else:
         if request.action == ControlAction.RUN_PAUSED and task_id is not None:
             raise UsageError(

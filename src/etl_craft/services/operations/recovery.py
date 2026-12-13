@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from shlex import join
 from typing import TYPE_CHECKING
 
 from sqlalchemy.engine import Connection
@@ -15,7 +16,11 @@ from etl_craft.engine.repository.dependencies import (
     fetch_pipeline_dependency_edges,
     fetch_pipeline_graph,
 )
-from etl_craft.engine.repository.tasks import resolve_task_id
+from etl_craft.engine.repository.tasks import (
+    fetch_task_codes,
+    fetch_task_execution_detail,
+    resolve_task_id,
+)
 from etl_craft.engine.run_definitions import for_admission
 from etl_craft.engine.transition_guards import reopen_status
 from etl_craft.execution.interventions import engine_skipped, reset_skipped
@@ -31,7 +36,12 @@ IMMEDIATE_ACTIONS = frozenset({ControlAction.RUN_PAUSED}) | RECOVERY_ACTIONS
 
 
 def check_recovery(
-    conn: Connection, selected: runlog.RunIdentity, action: ControlAction, task_id: int | None
+    conn: Connection,
+    selected: runlog.RunIdentity,
+    action: ControlAction,
+    task_id: int | None,
+    *,
+    project: str,
 ) -> None:
     """Require ended owners and evidence before reopening or replacing their work."""
     run_id = selected.pipeline_run_id
@@ -57,6 +67,11 @@ def check_recovery(
             f"owner={lease.owner_id!r}, pending_controls={pending}. "
             "Stop and acknowledge the exact work, then reconcile expired ownership; "
             "unknown server queries require their warehouse adapter."
+            + (
+                _handoff_remedies(conn, project, attempts)
+                if action == ControlAction.RECOVER
+                else ""
+            )
         )
     if action == ControlAction.RESTART:
         if selected.status not in {
@@ -97,6 +112,34 @@ def check_recovery(
             f"run_id={run_id}: the whole run is fenced; task recovery cannot release "
             f"another scope. Recover or release the run first."
         )
+
+
+def _handoff_remedies(
+    conn: Connection, project: str, attempts: tuple[controls.ControlAttempt, ...]
+) -> str:
+    """Name each handed-off attempt and its supported reconciliation scope."""
+    remedies = []
+    for attempt in attempts:
+        if attempt.status != AttemptStatus.HANDED_OFF:
+            continue
+        task = fetch_task_execution_detail(conn, attempt.task_id)
+        command = [
+            "etl-craft",
+            "--project",
+            project,
+            "reconcile",
+            "--pipeline-code",
+            task.pipeline_code,
+        ]
+        if attempt.task_id in fetch_task_codes(conn, task.pipeline_id):
+            command += ["--task-code", task.task_code]
+        command += ["--attest-ended", "--reason", "REASON"]
+        remedies.append(
+            f" {task.pipeline_code}.{task.task_code} attempt_id={attempt.attempt_id}: "
+            "HANDED_OFF with missing exit evidence. After its lease expires and the original "
+            f"agent instance is gone, run `{join(command)}` with your operator reason."
+        )
+    return "".join(remedies)
 
 
 def restart_selection(
