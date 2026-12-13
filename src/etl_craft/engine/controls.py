@@ -105,7 +105,12 @@ def blocked(conn: Connection, run_id: int) -> dict[int | None, ControlAction]:
 
 
 def _dispatch(
-    conn: Connection, scope: DispatchScope, *, wait: bool = False, apply_pause: bool = False
+    conn: Connection,
+    scope: DispatchScope,
+    *,
+    wait: bool = False,
+    apply_pause: bool = False,
+    in_flight: bool = False,
 ) -> bool:
     """Read policy after locking, before queuing or claiming any attempt."""
     from etl_craft.engine import standing_pauses
@@ -120,7 +125,7 @@ def _dispatch(
         if pause is not None:
             standing_pauses.apply(conn, pause, scope.run_id)
             return False
-    return _dispatch_permission(policy, scope, wait=wait)
+    return _dispatch_permission(policy, scope, wait=wait, in_flight=in_flight)
 
 
 def check_dispatch(conn: Connection, scope: DispatchScope, *, wait: bool = False) -> bool:
@@ -131,9 +136,14 @@ def check_dispatch(conn: Connection, scope: DispatchScope, *, wait: bool = False
 
 
 def _dispatch_permission(
-    policy: tuple[Row[tuple[object, ...]], ...], scope: DispatchScope, *, wait: bool
+    policy: tuple[Row[tuple[object, ...]], ...],
+    scope: DispatchScope,
+    *,
+    wait: bool,
+    in_flight: bool = False,
 ) -> bool:
-    if policy[0].draining and not policy[0].event_admitted:
+    # DRAIN lets in-flight work finish and starts nothing new; stop and abort fences still hold.
+    if policy[0].draining and not policy[0].event_admitted and not in_flight:
         if wait:
             return False
         raise DrainRefusedError(
@@ -151,10 +161,17 @@ def _dispatch_permission(
     return True
 
 
-def assert_dispatch(conn: Connection, run_id: int, task_id: int, *, wait: bool = False) -> bool:
-    """Refuse even force/retry admissions while the pipeline drains or this scope is stopped."""
+def assert_dispatch(
+    conn: Connection, run_id: int, task_id: int, *, wait: bool = False, in_flight: bool = False
+) -> bool:
+    """Refuse even force/retry admissions while the pipeline drains or this scope is stopped.
+
+    ``in_flight`` work, an attempt already running, finishes through a DRAIN pause.
+    """
     row = conn.execute(statement(conn, "control_run_context"), {"run_id": run_id}).one()
-    return _dispatch(conn, DispatchScope(row.pipeline_id, run_id, task_id), wait=wait)
+    return _dispatch(
+        conn, DispatchScope(row.pipeline_id, run_id, task_id), wait=wait, in_flight=in_flight
+    )
 
 
 def guard_task(conn: Connection, task_run_id: int) -> None:

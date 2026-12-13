@@ -356,6 +356,13 @@ item's text, or work done early under another item.
   missing exit evidence now includes `HANDED_OFF`: after the lease expires, `reconcile
   --attest-ended --reason` records the exit (attested once the original agent instance is
   gone), the attempt keeps `HANDED_OFF`, and Recover proceeds as after any reconciled ending.
+- **S8.H DRAIN and pipeline triggers.** Owner, 2026-12-13: DRAIN lets in-flight work finish and
+  starts nothing new. A trigger task already running is in-flight work and admits its child. If
+  the child pipeline is paused (any mode), the trigger starts no child and does not wait: the
+  task fails at once (FAILED, not SKIPPED, so the run cannot end SUCCESS without its child),
+  naming the child, its pause mode and the remedy (resume the child, then recover the run, which
+  fires the trigger). This applies equally to a trigger that starts while the child is paused.
+  A pause fails a trigger for no other reason, and nothing waits on a pause.
 - **S7.BP choices that differ from the item text.**
   - "A deleted key revived by the feed keeps its lock" cannot arise: a feed's `DELETE_ROWS`
     never deletes a locked key (it counts it as `PROTECTED_ROWS`), and no human action deletes

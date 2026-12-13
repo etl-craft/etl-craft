@@ -78,7 +78,8 @@ def initialize(ctx: OperationContext, request: RunRequest | TriggerRequest) -> P
                 f"trigger task_run_id={request.task_run_id}: actor={ctx.actor.name!r}; "
                 f"expected parent initiator {row.started_by!r}; dispatch from the parent run"
             )
-        controls.assert_dispatch(conn, row.pipeline_run_id, row.task_id)
+        # The attempt is already running: a DRAIN pause of the parent lets it finish.
+        controls.assert_dispatch(conn, row.pipeline_run_id, row.task_id, in_flight=True)
         transitions.assert_attempt(conn, request.attempt_id, request.task_run_id, request.owner)
         trigger = trigger_definition(
             conn, row.pipeline_id, fetch_admitted_parameters(conn, row.task_id, row.pipeline_run_id)
@@ -95,8 +96,10 @@ def initialize(ctx: OperationContext, request: RunRequest | TriggerRequest) -> P
             pause = fetch_open_pause(conn, child_id)
             if pause is not None:
                 raise RunRefusedError(
-                    f"child pipeline {trigger.pipeline_code}: {pause.describe()}; "
-                    "expected an unpaused pipeline; resume it or mark the trigger task"
+                    f"trigger {row.pipeline_code} run {row.pipeline_run_id}: child pipeline "
+                    f"{trigger.pipeline_code} is {pause.describe()}; expected an unpaused child "
+                    f"to start; resume {trigger.pipeline_code}, then recover run "
+                    f"{row.pipeline_run_id} to fire the trigger"
                 )
             run_id = transitions.create_run(
                 conn,

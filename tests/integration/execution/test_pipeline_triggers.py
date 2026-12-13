@@ -372,7 +372,11 @@ def test_paused_child_is_refused_with_remedy(trigger_scene):
     request = owned(scene)
     with project.engine.begin() as conn:
         record_pause(conn, child, ctx.actor.name, "maintenance")
-    with pytest.raises(RunRefusedError, match=r"maintenance.*resume.*mark"):
+    with pytest.raises(
+        RunRefusedError,
+        match=r"child pipeline CHILD is paused \(DRAIN\).*maintenance"
+        r".*resume CHILD, then recover run",
+    ):
         invoke(ctx, ActionName.TRIGGER_PIPELINE, request)
 
 

@@ -3518,6 +3518,60 @@ def test_a_handed_off_trigger_whose_agent_died_is_recovered_after_attested_recon
         check_recovery(conn, selected, ControlAction.RECOVER, None)
 
 
+@pytest.mark.parametrize("paused", ["PARENT", "CHILD"])
+def test_a_drain_finishes_an_in_flight_trigger_and_a_paused_child_fails_it_at_once(
+    agent_scene, paused
+):
+    """DRAIN on the parent lets a running trigger admit its child; a paused child refuses it."""
+    from etl_craft.core.actor import Actor, ActorKind
+    from fixtures.auth import service_token
+
+    db, client, _, human, _, _ = agent_scene
+    service_token(db.engine, "trigger-owner")
+    actor = Actor("trigger-owner", ActorKind.SERVICE)
+    with db.engine.begin() as conn:
+        parent = add_pipeline(conn, "PARENT")
+        add_pipeline(conn, "CHILD")
+        task = add_task(conn, parent, "trigger", "RUN_PIPELINE", TRIGGER_PIPELINE_CODE="CHILD")
+        run = transitions.create_run(conn, parent, actor)
+        summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
+        attempt_id = transitions.queue_attempt(conn, summary, actor)
+    assert claim_available(agent_scene).data["task"]["attempt_id"] == attempt_id
+    body = {"pipeline_code": paused, "action": "PAUSE", "active_runs": "DRAIN", "reason": "hold"}
+    response = client.post("/api/v1/projects/default/controls", json=body, headers=human)
+    assert response.status_code == 200, response.text
+
+    started = post(
+        agent_scene,
+        "report",
+        attempt_id=attempt_id,
+        operation="START",
+        pid=321,
+        process_start="drain-trigger-birth",
+    )
+
+    with db.engine.connect() as conn:
+        children = (
+            conn.execute(
+                text(
+                    "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG "
+                    "WHERE TRIGGERED_BY_TASK_RUN_ID=:summary"
+                ),
+                {"summary": summary},
+            )
+            .scalars()
+            .all()
+        )
+    if paused == "PARENT":
+        assert started.status_code == 200, started.text
+        assert started.json()["data"]["trigger"] and len(children) == 1
+        return
+    assert started.status_code >= 400 and children == []
+    message = started.text
+    assert f"trigger PARENT run {run}: child pipeline CHILD is paused (DRAIN)" in message
+    assert f"resume CHILD, then recover run {run}" in message
+
+
 @pytest.mark.parametrize("mode,ending", [("WAIT", "HANDED_OFF"), ("DETACH", "SUCCESS")])
 def test_trigger_owner_can_report_physical_exit_after_admitting_child(agent_scene, mode, ending):
     from etl_craft.core.actor import Actor, ActorKind
