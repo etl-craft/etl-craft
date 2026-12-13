@@ -15,7 +15,14 @@ from sqlalchemy.engine import Connection, Row
 from etl_craft import __version__
 from etl_craft.core.agent_resources import AgentResources, capacity
 from etl_craft.core.compatibility import require_peer_version
-from etl_craft.core.enums import AgentStatus, ApiRole, AttemptStatus, DeploymentTopology, SlotKind
+from etl_craft.core.enums import (
+    ActionName,
+    AgentStatus,
+    ApiRole,
+    AttemptStatus,
+    DeploymentTopology,
+    SlotKind,
+)
 from etl_craft.core.errors import (
     PermissionDeniedError,
     RunRefusedError,
@@ -25,7 +32,8 @@ from etl_craft.core.errors import (
 from etl_craft.core.resources import MIB, TASK_COST, size_agent
 from etl_craft.core.time import as_utc
 from etl_craft.dialects.engine import for_engine
-from etl_craft.engine import agent_transitions, resource_locks
+from etl_craft.engine import agent_receipts, agent_transitions, resource_locks
+from etl_craft.engine.agent_receipts import Receipt, ReceiptKey
 from etl_craft.engine.agent_state import fence
 from etl_craft.engine.notifications import agent_channel
 from etl_craft.engine.queries import statement
@@ -39,6 +47,7 @@ from etl_craft.services.operations.agent_models import (
     AgentRequest,
     AgentTask,
 )
+from etl_craft.services.operations.agent_receipts import receipt_key
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.permissions import condition_visibility
 from etl_craft.services.operations.requests import NoInput
@@ -201,8 +210,13 @@ def resource_parameters(report: AgentResources) -> dict[str, object]:
 def register(ctx: OperationContext, request: AgentRegister) -> AgentReply:
     """Register one token; a duplicate live process cannot replace its capacity."""
     agent_id = check_agent(ctx, request)
+    key = receipt_key(ctx, ActionName.AGENT_REGISTER, request)
+    result: dict[str, object] = {"agent_id": agent_id, "lease_seconds": 60}
     with ctx.engine.begin() as conn:
         from etl_craft.engine.placement import require_pool
+
+        if key is not None and (receipt := agent_receipts.read(conn, key)) is not None:
+            return AgentReply(receipt.result)
 
         require_pool(conn, request.pool, f"agent {agent_id}", token_id=agent_id)
         row = agent_transitions.register_agent(
@@ -222,13 +236,18 @@ def register(ctx: OperationContext, request: AgentRegister) -> AgentReply:
                 "wait for reconciliation, and use a distinct token for each agent"
             )
         resource_locks.notify(conn)
-    return AgentReply({"agent_id": agent_id, "lease_seconds": 60})
+        if key is not None:
+            agent_receipts.record(conn, key, Receipt(None, None, result))
+    return AgentReply(result)
 
 
 def deregister(ctx: OperationContext, request: AgentRequest) -> AgentReply:
     """Withdraw capacity after the agent has drained all its task processes."""
     agent_id = check_agent(ctx, request)
+    key = receipt_key(ctx, ActionName.AGENT_DEREGISTER, request)
     with ctx.engine.begin() as conn:
+        if key is not None and agent_receipts.read(conn, key) is not None:
+            return AgentReply()
         attempts = conn.execute(statement(conn, "agent_attempts"), {"owner": str(agent_id)}).all()
         if attempts:
             raise RunRefusedError(
@@ -248,90 +267,99 @@ def deregister(ctx: OperationContext, request: AgentRequest) -> AgentReply:
             },
         )
         resource_locks.notify(conn)
+        if key is not None:
+            agent_receipts.record(conn, key, Receipt(None, None, {}))
     return AgentReply()
 
 
 def renew(ctx: OperationContext, request: AgentRenew) -> AgentReply:
     """Renew the known live attempts using the database clock and return pending controls."""
     agent_id = check_agent(ctx, request)
+    key = receipt_key(ctx, ActionName.AGENT_RENEW, request)
     if ctx.credential_attempt_id is not None:
-        return _renew_child(ctx, agent_id)
+        return _renew_child(ctx, agent_id, key)
     with ctx.engine.begin() as conn:
-        row = conn.execute(statement(conn, "agent_get"), {"agent_id": agent_id}).one_or_none()
-        if row is None or row.status == AgentStatus.GONE:
-            raise RunRefusedError(
-                f"agent {agent_id}: GONE or unregistered; stop children and restart"
-            )
-        if request.status == AgentStatus.GONE:
-            raise UsageError("renew status GONE is refused; drain and deregister instead")
-        previous = from_json(AgentResources, json.loads(row.resource_report))
-        if (
-            previous.capacity_source != request.resources.capacity_source
-            or previous.node_id != request.resources.node_id
-            or previous.allocation.scope != request.resources.allocation.scope
-        ):
-            raise RunRefusedError(
-                f"agent {agent_id}: host identity changed; stop and register again"
-            )
-        updated = agent_transitions.heartbeat_agent(
-            conn,
-            {
-                "agent_id": agent_id,
-                "status": request.status,
-                **resource_parameters(request.resources),
-            },
+        if key is not None and (receipt := agent_receipts.read(conn, key)) is not None:
+            return AgentReply(receipt.result)
+        result = _renew_host(conn, agent_id, request)
+        if key is not None:
+            agent_receipts.record(conn, key, Receipt(None, None, result))
+    return AgentReply(result)
+
+
+def _renew_host(conn: Connection, agent_id: int, request: AgentRenew) -> dict[str, object]:
+    row = conn.execute(statement(conn, "agent_get"), {"agent_id": agent_id}).one_or_none()
+    if row is None or row.status == AgentStatus.GONE:
+        raise RunRefusedError(f"agent {agent_id}: GONE or unregistered; stop children and restart")
+    if request.status == AgentStatus.GONE:
+        raise UsageError("renew status GONE is refused; drain and deregister instead")
+    previous = from_json(AgentResources, json.loads(row.resource_report))
+    if (
+        previous.capacity_source != request.resources.capacity_source
+        or previous.node_id != request.resources.node_id
+        or previous.allocation.scope != request.resources.allocation.scope
+    ):
+        raise RunRefusedError(f"agent {agent_id}: host identity changed; stop and register again")
+    updated = agent_transitions.heartbeat_agent(
+        conn,
+        {
+            "agent_id": agent_id,
+            "status": request.status,
+            **resource_parameters(request.resources),
+        },
+    )
+    if updated is None:
+        raise RunRefusedError(
+            f"agent {agent_id}: heartbeat expired; stop children and register again"
         )
-        if updated is None:
-            raise RunRefusedError(
-                f"agent {agent_id}: heartbeat expired; stop children and register again"
-            )
-        renewed = []
-        for attempt in request.attempts:
-            lease = conn.execute(
-                statement(conn, "agent_renew_attempt"),
+    renewed = []
+    for attempt in request.attempts:
+        lease = conn.execute(
+            statement(conn, "agent_renew_attempt"),
+            {
+                "attempt_id": attempt,
+                "owner": str(agent_id),
+            },
+        ).one_or_none()
+        if lease is not None:
+            conn.execute(
+                statement(conn, "agent_renew_locks"),
                 {
                     "attempt_id": attempt,
                     "owner": str(agent_id),
                 },
-            ).one_or_none()
-            if lease is not None:
-                conn.execute(
-                    statement(conn, "agent_renew_locks"),
-                    {
-                        "attempt_id": attempt,
-                        "owner": str(agent_id),
-                    },
-                )
-                renewed.append(attempt)
-        now = conn.execute(statement(conn, "agent_now")).scalar_one()
-        for command in request.acknowledged_commands:
-            conn.execute(
-                statement(conn, "agent_command_ack"),
-                {
-                    "command_id": command,
-                    "agent_id": agent_id,
-                    "now": now,
-                },
             )
-        commands = tuple(
-            dict(r._mapping)
-            for r in conn.execute(statement(conn, "agent_commands"), {"agent_id": agent_id})
+            renewed.append(attempt)
+    now = conn.execute(statement(conn, "agent_now")).scalar_one()
+    for command in request.acknowledged_commands:
+        conn.execute(
+            statement(conn, "agent_command_ack"),
+            {
+                "command_id": command,
+                "agent_id": agent_id,
+                "now": now,
+            },
         )
-        cancel = tuple(
-            int(r.attempt_id)
-            for r in conn.execute(statement(conn, "agent_attempts"), {"owner": str(agent_id)})
-            if r.cancel_requested_at is not None
-        )
-    return AgentReply(
-        {"renewed": renewed, "cancel": cancel, "commands": commands, "lease_seconds": 60}
+    commands = tuple(
+        dict(r._mapping)
+        for r in conn.execute(statement(conn, "agent_commands"), {"agent_id": agent_id})
     )
+    cancel = tuple(
+        int(r.attempt_id)
+        for r in conn.execute(statement(conn, "agent_attempts"), {"owner": str(agent_id)})
+        if r.cancel_requested_at is not None
+    )
+    return {"renewed": renewed, "cancel": cancel, "commands": commands, "lease_seconds": 60}
 
 
-def _renew_child(ctx: OperationContext, agent_id: int) -> AgentReply:
+def _renew_child(ctx: OperationContext, agent_id: int, key: ReceiptKey | None) -> AgentReply:
     """Renew one fenced lease without accepting agent capacity or control changes."""
     attempt_id = ctx.credential_attempt_id
     assert attempt_id is not None
+    result: dict[str, object] = {"renewed": [attempt_id], "lease_seconds": 60}
     with ctx.engine.begin() as conn:
+        if key is not None and (receipt := agent_receipts.read(conn, key)) is not None:
+            return AgentReply(receipt.result)
         fence(conn, attempt_id, str(agent_id))
         parameters = {"attempt_id": attempt_id, "owner": str(agent_id)}
         renewed = conn.execute(statement(conn, "agent_renew_attempt"), parameters).one_or_none()
@@ -341,7 +369,9 @@ def _renew_child(ctx: OperationContext, agent_id: int) -> AgentReply:
                 "stop the child and reconcile before retrying"
             )
         conn.execute(statement(conn, "agent_renew_locks"), parameters)
-    return AgentReply({"renewed": [attempt_id], "lease_seconds": 60})
+        if key is not None:
+            agent_receipts.record(conn, key, Receipt(attempt_id, None, result))
+    return AgentReply(result)
 
 
 def command(ctx: OperationContext, request: AgentControl) -> AgentReply:

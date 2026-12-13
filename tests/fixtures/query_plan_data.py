@@ -384,6 +384,15 @@ SEEDS = [
         "generate_series(1,:pipelines) p",
     ),
     (
+        "AUD_AGENT_REQUEST_RECEIPTS",
+        "CREDENTIAL_TOKEN_ID,REQUEST_KEY,COMPLETED,ACTION,REQUEST_SHA256,ATTEMPT_ID,"
+        "RESULT,CREATED_BY,CREATED_BY_KIND,CREATED_AT,RETRY_UNTIL",
+        f"p,'request-'||{TASK_RUN_ID},true,'agent log',repeat('a',64),{TASK_RUN_ID},"
+        # Retention keeps up: only receipts whose retry window is still open remain.
+        f"'{{}}','plan','SYSTEM',{DAY},{DAY}+interval '2 year'",
+        RUNS + " CROSS JOIN generate_series(1,1) t",
+    ),
+    (
         "AUD_AGENT_COMMANDS",
         "AGENT_ID,COMMAND,ACTOR,ACTOR_KIND,REQUESTED_AT,ACKNOWLEDGED_AT",
         f"p,'DRAIN','plan','SYSTEM',{DAY},{DAY}",

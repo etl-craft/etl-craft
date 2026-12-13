@@ -116,3 +116,9 @@ entry whose old versions have no bound it can confirm, naming the table and the 
 configure. Removing old versions also needs the warehouse permissions for snapshot expiry or
 `VACUUM`; time travel queries need read access to the table. Database backups and source
 systems keep their own copies; protect and expire them separately.
+
+
+An agent retries host-side erasure if the warehouse may have committed before the API
+recorded the result. Repeating the operation removes only rows that still match registered
+keys. The receipt keeps the first recorded result, and an uncertain retry records its
+deletion count separately. The count can be lower if the first operation committed.

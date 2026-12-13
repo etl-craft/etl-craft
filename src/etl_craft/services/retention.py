@@ -10,11 +10,12 @@ from etl_craft.config import ConnectorConfig
 from etl_craft.core.actor import current_actor, purpose
 from etl_craft.core.enums import ActionName, ActionOutcome
 from etl_craft.core.faults import fault_point
+from etl_craft.engine.agent_receipts import RETRY_GRACE
 from etl_craft.engine.audit import ActionRequest
 from etl_craft.engine.project_scope import configured_project
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.pipelines import current_project_id
-from etl_craft.engine.retention_tables import TABLES
+from etl_craft.engine.retention_tables import AGENT_RECEIPTS, TABLES
 from etl_craft.services.archives import ArchiveSession
 from etl_craft.services.retention_bundles import cleanup_bundles
 from etl_craft.services.retention_files import cleanup_files, expire_logs
@@ -50,6 +51,7 @@ def purge_history(
             if archive is None
             else archive.run(now)
         )
+        counts[AGENT_RECEIPTS] = retire_agent_receipts(engine, now, dry_run=dry_run)
         counts["upload_files"] = uploaded
         counts["AUD_PROJECT_BUNDLES"] = cleanup_bundles(engine, config, now, dry_run=dry_run)
         return counts
@@ -94,6 +96,22 @@ def plain_history(
                     fault_point("retention.after_batch_commit")
             if dry_run or not progress:
                 return counts
+
+
+def retire_agent_receipts(engine: Engine, now: datetime, *, dry_run: bool) -> int:
+    """Remove expired retry evidence after its attempt has stopped owning work."""
+    params = {"now": now, "ownership_cutoff": now - RETRY_GRACE}
+    query = "retention_agent_request_receipts"
+    removed = 0
+    while True:
+        with engine.begin() as conn:
+            if dry_run:
+                return int(conn.execute(statement(conn, query + "_count"), params).scalar_one())
+            result = conn.execute(statement(conn, query), params)
+            count = result.rowcount
+        if count <= 0:
+            return removed
+        removed += count
 
 
 def retire_logs(

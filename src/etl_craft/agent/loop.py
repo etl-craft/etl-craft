@@ -130,7 +130,7 @@ class AgentLoop:
         if problem := cluster_problem(config):
             raise ConfigurationError(problem)
         self.config, self.options, self.stop = config, options, stop
-        self.client = AgentClient(options.api)
+        self.client = AgentClient(options.api, deadline=self._api_deadline)
         self.tasks: dict[int, RunningTask] = {}
         self.lock = threading.RLock()
         self.closed = threading.Event()
@@ -177,6 +177,21 @@ class AgentLoop:
         """Keep heartbeat and log processing from racing task joins and departures."""
         with self.lock:
             return tuple(self.tasks.values())
+
+    def _api_deadline(self, request: AgentRequest) -> float | None:
+        """Use the attempt's current lease, including renewals made by the heartbeat thread."""
+        attempt_ids: tuple[int, ...]
+        if isinstance(request, (AgentTask, AgentLog)):
+            attempt_ids = (request.attempt_id,)
+        elif isinstance(request, AgentRenew):
+            attempt_ids = request.attempts
+        else:
+            return None
+        with self.lock:
+            return min(
+                (task.deadline for key in attempt_ids if (task := self.tasks.get(key)) is not None),
+                default=None,
+            )
 
     def serve(self) -> None:
         """Stay outbound-only; retain processes only while their conservative lease permits."""

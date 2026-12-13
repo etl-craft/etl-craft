@@ -182,6 +182,35 @@ def _freeze_history(conn: Connection, table: str) -> None:
     )
 
 
+def _guard_append_only(conn: Connection, table: str, triggers: set[str]) -> None:
+    """Keep delivery and request receipts immutable outside retention."""
+    quote = conn.dialect.identifier_preparer.quote
+    if table.upper() == "AUD_ALERT_EVENT_DELIVERIES":
+        prefix = "trg_zz_alert_event_delivery"
+        function = "etl_craft_alert_deliveries_immutable"
+    elif table.upper() == "AUD_AGENT_REQUEST_RECEIPTS":
+        prefix = "trg_zz_agent_request_receipt"
+        function = "etl_craft_agent_request_receipts_immutable"
+        conn.exec_driver_sql(
+            "CREATE OR REPLACE FUNCTION etl_craft_agent_request_receipts_immutable() RETURNS "
+            "trigger LANGUAGE plpgsql AS $$ BEGIN "
+            "IF TG_OP='DELETE' AND current_setting('etl_craft.purpose', true)='retention' "
+            "THEN RETURN OLD; END IF; "
+            "RAISE EXCEPTION 'agent request receipts are append-only; "
+            "inspect the committed request'; "
+            "END; $$"
+        )
+    else:
+        return
+    for event, level in (("UPDATE OR DELETE", "ROW"), ("TRUNCATE", "STATEMENT")):
+        trigger = f"{prefix}_{level.lower()}"
+        if trigger not in triggers:
+            conn.exec_driver_sql(
+                f"CREATE TRIGGER {quote(trigger)} BEFORE {event} ON {quote(table)} "
+                f"FOR EACH {level} EXECUTE FUNCTION {function}()"
+            )
+
+
 def _configure_table(conn: Connection, table: str, table_id: int) -> bool:
     """Install package guards and return whether this table supplies current config history."""
     quote = conn.dialect.identifier_preparer.quote
@@ -191,7 +220,8 @@ def _configure_table(conn: Connection, table: str, table_id: int) -> bool:
                 "SELECT t.tgname AS name FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid "
                 "WHERE t.tgrelid=:id AND NOT t.tgisinternal AND p.proname IN "
                 "('etl_craft_guard','etl_craft_metadata_change','trg_set_audit_columns',"
-                "'etl_craft_retired_history_guard','etl_craft_alert_deliveries_immutable')"
+                "'etl_craft_retired_history_guard','etl_craft_alert_deliveries_immutable',"
+                "'etl_craft_agent_request_receipts_immutable')"
             ),
             {"id": table_id},
         ).scalars()
@@ -210,14 +240,7 @@ def _configure_table(conn: Connection, table: str, table_id: int) -> bool:
                 f"CREATE TRIGGER {quote(trigger)} BEFORE {event} ON {quote(table)} "
                 f"FOR EACH {level} EXECUTE FUNCTION {function}"
             )
-    if table.upper() == "AUD_ALERT_EVENT_DELIVERIES":
-        for event, level in (("UPDATE OR DELETE", "ROW"), ("TRUNCATE", "STATEMENT")):
-            trigger = f"trg_zz_alert_event_delivery_{level.lower()}"
-            if trigger not in triggers:
-                conn.exec_driver_sql(
-                    f"CREATE TRIGGER {quote(trigger)} BEFORE {event} ON {quote(table)} "
-                    f"FOR EACH {level} EXECUTE FUNCTION etl_craft_alert_deliveries_immutable()"
-                )
+    _guard_append_only(conn, table, triggers)
     if table.upper() not in CONFIG_TABLES:
         return False
     require_config_base(conn, table)

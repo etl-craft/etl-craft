@@ -40,7 +40,9 @@ ON CONFLICT (LOCK_KEY) DO UPDATE SET
     ATTEMPT_ID = excluded.ATTEMPT_ID, OWNER_ID = excluded.OWNER_ID,
     ACTOR = excluded.ACTOR, ACTOR_KIND = excluded.ACTOR_KIND,
     ACQUIRED_AT = excluded.ACQUIRED_AT, LEASE_EXPIRES_AT = excluded.LEASE_EXPIRES_AT
-WHERE AUD_RESOURCE_LOCKS.HOLDER_ID = (SELECT confirmed
+WHERE (AUD_RESOURCE_LOCKS.HOLDER_ID = :holder
+    AND AUD_RESOURCE_LOCKS.ATTEMPT_ID = CAST(:attempt_id AS bigint))
+   OR (AUD_RESOURCE_LOCKS.HOLDER_ID = (SELECT confirmed
 FROM requested
 WHERE requested.lock_key=AUD_RESOURCE_LOCKS.LOCK_KEY)
   AND (AUD_RESOURCE_LOCKS.LEASE_EXPIRES_AT <= (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000+00:00')
@@ -49,7 +51,7 @@ WHERE requested.lock_key=AUD_RESOURCE_LOCKS.LOCK_KEY)
         AND a.OWNER_ID = AUD_RESOURCE_LOCKS.OWNER_ID
         AND a.STATUS IN ('CLAIMED',
             'RUNNING') AND a.LEASE_EXPIRES_AT > (strftime('%Y-%m-%d %H:%M:%f',
-                'now') || '000+00:00'))))
+                'now') || '000+00:00')))))
 RETURNING LOCK_KEY AS lock_key,
     LEASE_EXPIRES_AT AS lease_expires_at,
     (strftime('%Y-%m-%d %H:%M:%f', 'now') || '000+00:00') AS db_now

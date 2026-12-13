@@ -55,6 +55,8 @@ class ExitCode(IntEnum):
     API_READ_TIMEOUT = 33
     CONDITION = 34
     DRAIN_REFUSED = 35
+    AGENT_RECEIPT_CONFLICT = 36
+    AGENT_API_RETRY_EXHAUSTED = 37
 
 
 class EtlCraftError(Exception):
@@ -135,6 +137,13 @@ class DrainRefusedError(RunRefusedError):
     exit_code = ExitCode.DRAIN_REFUSED
 
 
+class AgentReceiptConflictError(EtlCraftError):
+    """An agent request key was used with different request content."""
+
+    retryable = False
+    exit_code = ExitCode.AGENT_RECEIPT_CONFLICT
+
+
 class ConnectionTestError(EtlCraftError):
     """A connection failed its test before the run started."""
 
@@ -176,6 +185,12 @@ class ServerError(EtlCraftError):
     """A server could not be reached, or answered with something that is not etl-craft JSON."""
 
     exit_code = ExitCode.SERVER
+
+
+class AgentApiRetryExhaustedError(ServerError):
+    """A transient agent API outage consumed the remaining retry budget."""
+
+    exit_code = ExitCode.AGENT_API_RETRY_EXHAUSTED
 
 
 class ApiReadTimeoutError(EtlCraftError):

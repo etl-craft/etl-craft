@@ -23,6 +23,7 @@ class AgentRequest(Request):
     """Every agent request proves the running package version."""
 
     version: str
+    request_key: str | None = field(default=None, metadata={"omit_default": True})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -45,6 +46,7 @@ class AgentClaim(AgentRequest):
     """Wait for an eligible attempt while accepting commands and cancellations."""
 
     free_kinds: tuple[SlotKind, ...]
+    proposed_credential: str | None = field(default=None, repr=False, metadata={"audit": False})
 
 
 @dataclass(frozen=True, kw_only=True)

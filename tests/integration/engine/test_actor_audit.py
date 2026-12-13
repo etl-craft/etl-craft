@@ -337,6 +337,16 @@ def seeded_tables(db):
         for table in tables:
             if conn.exec_driver_sql(f'SELECT 1 FROM "{table}" LIMIT 1').first():
                 continue
+            if table.upper() == "AUD_AGENT_REQUEST_RECEIPTS":
+                from etl_craft.core.enums import ActionName
+                from etl_craft.engine.agent_receipts import Receipt, ReceiptKey, record
+
+                record(
+                    conn,
+                    ReceiptKey(1, "actor-test", ActionName.AGENT_LOG, "a" * 64),
+                    Receipt(None, None, {}),
+                )
+                continue
             payload = {}
             columns = inspector.get_columns(table, schema=schema)
             for column in columns:
@@ -965,3 +975,60 @@ def test_alert_channel_changes_have_typed_history_and_delivery_facts_are_immutab
             engine_db.engine.begin() as conn,
         ):
             conn.execute(text(sql))
+
+
+def test_agent_request_receipt_replays_committed_result_and_rejects_changed_input(engine_db):
+    from dataclasses import replace
+
+    from etl_craft.core.enums import ActionName
+    from etl_craft.core.errors import AgentReceiptConflictError
+    from etl_craft.engine.agent_receipts import Receipt, ReceiptKey, read, record
+
+    key = ReceiptKey(1, "request-7", ActionName.AGENT_LOG, "a" * 64)
+    result = Receipt(None, None, {"log_redacted": True})
+    with acting_as(ALICE), engine_db.engine.begin() as conn:
+        assert read(conn, key) is None
+        record(conn, key, result)
+    with acting_as(ALICE), engine_db.engine.begin() as conn:
+        assert read(conn, key) == result
+        with pytest.raises(AgentReceiptConflictError) as mismatch:
+            read(conn, replace(key, request_sha256="b" * 64))
+        assert key.request_key in str(mismatch.value)
+        assert key.action in str(mismatch.value)
+        assert "a" * 64 in str(mismatch.value)
+        assert "b" * 64 in str(mismatch.value)
+    with (
+        pytest.raises(DBAPIError, match=r"append-only|written only|immutable"),
+        acting_as(ALICE),
+        engine_db.engine.begin() as conn,
+    ):
+        conn.execute(text("UPDATE AUD_AGENT_REQUEST_RECEIPTS SET RESULT='{}'"))
+
+
+def test_agent_receipt_retention_keeps_live_attempts(engine_db):
+    from etl_craft.core.enums import ActionName
+    from etl_craft.engine.agent_receipts import Receipt, ReceiptKey, record
+    from etl_craft.services.retention import retaining, retire_agent_receipts
+
+    with acting_as(ALICE), engine_db.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "RECEIPTS")
+        task = add_task(conn, pipeline, "task", "PYTHON")
+        run = transitions.create_run(conn, pipeline, ALICE)
+        summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
+        attempt = transitions.queue_attempt(conn, summary, ALICE)
+        key = ReceiptKey(1, "live", ActionName.AGENT_LOG, "a" * 64)
+        record(conn, key, Receipt(attempt, None, {}))
+        from dataclasses import replace
+
+        record(conn, replace(key, request_key="detached"), Receipt(None, None, {}))
+    now = datetime.now(UTC)
+    with acting_as(ALICE), retaining():
+        assert retire_agent_receipts(engine_db.engine, now, dry_run=False) == 0
+        after_grace = now + timedelta(minutes=5)
+        assert retire_agent_receipts(engine_db.engine, after_grace, dry_run=True) == 1
+        assert retire_agent_receipts(engine_db.engine, after_grace, dry_run=False) == 1
+    with engine_db.engine.connect() as conn:
+        result = conn.execute(
+            text("SELECT REQUEST_KEY AS request_key FROM AUD_AGENT_REQUEST_RECEIPTS")
+        ).scalar_one()
+    assert result == "live"

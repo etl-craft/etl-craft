@@ -194,6 +194,46 @@ def test_a_queued_attempt_is_claimed_by_its_token_identity(agent_scene):
     assert row.cpu == 0.25 and row.memory == 128
 
 
+def test_lost_claim_response_replays_one_attempt_and_rejects_changed_request(agent_scene):
+    from etl_craft.core.errors import ExitCode
+
+    db, _, _, _, _, _ = agent_scene
+    attempt = queue(db)
+    credential = "A" * 43
+    request = {
+        "free_kinds": ["warehouse"],
+        "request_key": "claim-once",
+        "proposed_credential": credential,
+    }
+    first = post(agent_scene, "claim", **request)
+    replay = post(agent_scene, "claim", **request)
+    for reply in (first, replay):
+        assert reply.status_code == 200, reply.text
+        assert reply.json()["data"]["task"]["attempt_id"] == attempt
+        assert reply.json()["data"]["credential"] == credential
+    refused = post(agent_scene, "claim", **(request | {"free_kinds": ["python"]}))
+    assert refused.json()["exit_code"] == ExitCode.AGENT_RECEIPT_CONFLICT
+    assert "claim-once" in refused.text
+    assert "digest" in refused.text
+    with db.engine.connect() as conn:
+        receipt = conn.execute(
+            text(
+                "SELECT ATTEMPT_ID AS attempt_id, CREDENTIAL_SHA256 AS digest, RESULT AS result "
+                "FROM AUD_AGENT_REQUEST_RECEIPTS WHERE REQUEST_KEY='claim-once'"
+            )
+        ).one()
+        assert receipt.attempt_id == attempt
+        assert receipt.digest == sha256_hex(credential.encode())
+        assert credential not in receipt.result
+        assert (
+            conn.execute(
+                text("SELECT COUNT(*) AS tokens FROM CFG_API_TOKENS WHERE ATTEMPT_ID=:id"),
+                {"id": attempt},
+            ).scalar_one()
+            == 1
+        )
+
+
 def test_log_chunks_are_ordered_shared_and_idempotent(agent_scene):
     db, client, headers, _, _, _ = agent_scene
     attempt = claim(agent_scene)
@@ -2118,6 +2158,48 @@ def test_only_a_live_script_attempt_can_request_host_erasure(agent_scene):
         agent_scene, "report", attempt_id=attempt, operation="ERASURE", target="ds.people"
     )
     assert refused.status_code == 409
+
+
+def test_keyed_erasure_resumes_after_uncertain_commit(agent_scene, monkeypatch):
+    from etl_craft.core.erasure import ErasedTable, ErasureReport
+    from etl_craft.services.operations import agent_reports
+
+    db, _, _, _, _, _ = agent_scene
+    attempt = claim(agent_scene, "PYTHON", TARGET_OBJECT="ds.people")
+    calls = []
+
+    def erase(store, target):
+        calls.append(target)
+        if len(calls) == 1:
+            raise TimeoutError("warehouse committed before the response was recorded")
+        return ErasureReport((ErasedTable(target, "person", "a" * 64, 0),))
+
+    monkeypatch.setattr(agent_reports, "store_erase_written", erase)
+    request = {
+        "attempt_id": attempt,
+        "operation": "ERASURE",
+        "target": "ds.people",
+        "request_key": "erasure-once",
+    }
+    with pytest.raises(TimeoutError, match="warehouse committed"):
+        post(agent_scene, "report", **request)
+    recovered = post(agent_scene, "report", **request)
+    repeated = post(agent_scene, "report", **request)
+    assert recovered.status_code == repeated.status_code == 200
+    assert recovered.json() == repeated.json()
+    assert recovered.json()["data"]["tables"][0]["rows"] == 0
+    assert calls == ["ds.people", "ds.people"]
+    with db.engine.connect() as conn:
+        import json
+
+        result = conn.execute(
+            text(
+                "SELECT RESULT AS result FROM AUD_AGENT_REQUEST_RECEIPTS "
+                "WHERE REQUEST_KEY='erasure-once' AND COMPLETED"
+            )
+        ).scalar_one()
+    assert json.loads(result)["retried"] is True
+    assert json.loads(result)["retry_deleted_rows"] == 0
 
 
 def test_a_sql_attempt_cannot_request_host_erasure(agent_scene):

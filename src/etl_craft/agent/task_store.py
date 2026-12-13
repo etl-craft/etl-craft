@@ -1,6 +1,7 @@
 """Handler metadata and ownership through the agent API; never through an Engine DB engine."""
 
 import base64
+import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -11,7 +12,7 @@ from etl_craft.agent.client import AgentClient
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.enums import ActionName, AgentReport, SqlAction
 from etl_craft.core.erasure import ErasureFilter, ErasureReport
-from etl_craft.core.errors import ServerError
+from etl_craft.core.errors import AgentApiRetryExhaustedError, ServerError
 from etl_craft.core.items import ItemRecord, ItemState
 from etl_craft.core.protection import (
     ProtectionCandidates,
@@ -28,6 +29,8 @@ from etl_craft.engine.task_store import RuleEnding, TargetPublication, TargetSta
 from etl_craft.engine.timestamp_windows import TimestampWindow, WindowDefinition
 from etl_craft.services.operations.agent_models import AgentTask
 from etl_craft.services.operations.serialization import decode, from_json
+
+logger = logging.getLogger(__name__)
 
 BUNDLE_PATHS = 1000
 """Paths one bundle request names; the API answers with as many as its batch holds."""
@@ -297,7 +300,17 @@ class RemoteTaskStore:
             self.contracts.clear()
             if not completed:
                 confirm_stale(self.confirm, name, self.holder_id)
-            self.call(replace(self.request(AgentReport.UNLOCK), lock_key=key))
+            try:
+                self.call(replace(self.request(AgentReport.UNLOCK), lock_key=key))
+            except AgentApiRetryExhaustedError as error:
+                logger.warning(
+                    "attempt %s: release of %s (lock %s) could not be confirmed; "
+                    "the holder's lease will expire: %s",
+                    self.attempt_id,
+                    name,
+                    key,
+                    error,
+                )
 
     def project(self, config: ConnectorConfig, bundle_id: str) -> ConnectorConfig:
         """Download only this attempt's bundle through the API, retaining host credentials."""

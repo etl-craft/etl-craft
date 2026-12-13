@@ -231,3 +231,25 @@ def test_two_holders_cannot_split_a_group_of_resources(engine_db):
         ).all()
     assert {row.lock_key for row in rows} == {42, 43}
     assert {row.holder_id for row in rows} == {"a" if wins[0] else "b"}
+
+
+def test_a_live_attempt_retrying_its_lock_request_gets_its_own_lock_again(engine_db):
+    with engine_db.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "P")
+        task = add_task(conn, pipeline, "T")
+        run = transitions.create_run(conn, pipeline, SYSTEM_ACTOR)
+        summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
+        attempt = transitions.queue_attempt(conn, summary, SYSTEM_ACTOR)
+        transitions.claim_attempt(
+            conn,
+            attempt,
+            SYSTEM_ACTOR,
+            owner="agent",
+            lease_expires_at=datetime.now(UTC) + timedelta(seconds=60),
+        )
+        mine = holder("attempt", attempt, "agent")
+        assert acquire(conn, 42, "target", mine).budget
+        # The first answer was lost; the same request comes back.
+        assert acquire(conn, 42, "target", mine).budget
+    assert take(engine_db, holder("other")).budget is None
+    assert read(engine_db).holder_id == "attempt"

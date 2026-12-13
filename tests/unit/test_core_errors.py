@@ -29,6 +29,8 @@ EXIT_CODES = {
     errors.RunStateError: ExitCode.RUN_STATE,
     errors.RunRefusedError: ExitCode.RUN_REFUSED,
     errors.DrainRefusedError: ExitCode.DRAIN_REFUSED,
+    errors.AgentReceiptConflictError: ExitCode.AGENT_RECEIPT_CONFLICT,
+    errors.AgentApiRetryExhaustedError: ExitCode.AGENT_API_RETRY_EXHAUSTED,
     errors.ConnectionTestError: ExitCode.CONNECTION_TEST,
     errors.EngineDbError: ExitCode.ENGINE_DB,
     errors.MigrationError: ExitCode.MIGRATION,
