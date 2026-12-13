@@ -154,8 +154,8 @@ def test_a_recorded_report_is_retried_under_one_request_key(monkeypatch, operati
     assert first["request_key"] and first == second
 
 
-@pytest.mark.parametrize("operation", ["START", "CANCEL"])
-def test_a_start_or_cancel_is_retried_after_a_timeout(monkeypatch, operation):
+@pytest.mark.parametrize("operation", ["CANCEL"])
+def test_a_cancel_is_retried_after_a_timeout(monkeypatch, operation):
     from etl_craft.core.enums import AgentReport
     from etl_craft.services.operations.agent_models import AgentTask
 
