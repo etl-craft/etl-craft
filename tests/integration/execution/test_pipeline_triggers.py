@@ -595,6 +595,59 @@ def test_child_failure_is_permanent_for_captured_retry_policy(trigger_scene, pol
         assert task in exhausted
 
 
+def test_scheduler_retries_failed_child_without_admitting_another(trigger_scene):
+    from etl_craft.core.graph import build_graph
+    from etl_craft.engine.repository.dependencies import fetch_pipeline_graph
+    from etl_craft.execution.gates import Clock
+    from etl_craft.execution.scheduler import Scheduler
+    from integration.execution.test_scheduler_polling import RunningPool
+
+    scene = trigger_scene(RETRIES="1", RETRY_DELAY_SECONDS="0", RETRY_ON="ANY")
+    project, ctx, _, task, run = scene
+    request = owned(scene)
+    child = invoke(ctx, ActionName.TRIGGER_PIPELINE, request)
+    with project.engine.begin() as conn:
+        parent = conn.execute(
+            text(
+                "SELECT PIPELINE_ID AS pipeline_id FROM AUD_PIPELINES_RUN_LOG "
+                "WHERE PIPELINE_RUN_ID=:id"
+            ),
+            {"id": run},
+        ).one()
+        graph = fetch_pipeline_graph(conn, parent.pipeline_id)
+        transitions.admit_run(conn, child.pipeline_run_id, ctx.actor)
+        transitions.finalize_pipeline_run(conn, child.pipeline_run_id, RunStatus.FAILED)
+
+    config = replace(project.config, deployment=DeploymentTopology.CONTROLLER_AGENTS)
+    pool = RunningPool()
+    scheduler = Scheduler(
+        project.engine,
+        config,
+        "PARENT",
+        parent.pipeline_id,
+        run,
+        {task: "trigger"},
+        build_graph(graph.tasks, graph.same_pipeline_edges),
+        force=False,
+        clock=Clock(),
+        child=ChildOptions(),
+        pool=pool,
+        paused=lambda: False,
+        settle=lambda *_: [],
+    )
+    scheduler.attempted.add(task)
+    try:
+        assert not scheduler.step()
+        retry = owned(scene)
+        assert retry.attempt_id != request.attempt_id
+        assert retry.task_run_id == request.task_run_id
+        again = invoke(ctx, ActionName.TRIGGER_PIPELINE, retry)
+        assert again.pipeline_run_id == child.pipeline_run_id
+    finally:
+        pool.ended = True
+        scheduler.close()
+
+
 def test_child_queues_behind_an_explicit_existing_run(trigger_scene):
     scene = trigger_scene()
     project, ctx, child, _, _ = scene

@@ -156,6 +156,9 @@ class Scheduler:
             and not self.file_events.pending()
         ):
             return False
+        # A handed-off trigger can fail when its child ends. See that failure before retrying
+        # and settling the parent.
+        waiting = check_trigger_waits(self.engine, self.pipeline_run_id, self.clock.now())
         retries = self._refresh_retries()
         skipped = [] if self.force else self.settle(self.failures_final, self.jobs.keys())
         if self.failures_final:
@@ -170,7 +173,8 @@ class Scheduler:
         ready = [
             task_id for task_id in self._ready(state, pending, retries) if task_id not in fences
         ]
-        ready, waiting = self._standing(ready, self._waiting(retries))
+        waiting.extend(due for due in retries.values() if due > self.clock.now())
+        ready, waiting = self._standing(ready, waiting)
         failures_final = self.failures_final
         for task_id in ready:
             if task_id in retries and retries[task_id] > self.clock.now():
@@ -320,12 +324,6 @@ class Scheduler:
                 )
                 return [task_id for task_id in dispatch if task_id in admitted], waiting
         return dispatch, waiting
-
-    def _waiting(self, retries: dict[int, datetime]) -> list[datetime]:
-        """Collect retry deadlines and durable child waits without occupying the pool."""
-        return [due for due in retries.values() if due > self.clock.now()] + check_trigger_waits(
-            self.engine, self.pipeline_run_id, self.clock.now()
-        )
 
     def _refresh_retries(self) -> dict[int, datetime]:
         """Reconsider only eligible tasks after their durable retry deadline."""
