@@ -79,6 +79,20 @@ def repo(tmp_path):
     return root
 
 
+def write_fixture(repo: Path, version: str) -> None:
+    """Give ``repo`` a packaged schema per dialect and the release fixture that matches it."""
+    folder = repo / "tests" / "fixtures" / "schemas" / version
+    folder.mkdir(parents=True, exist_ok=True)
+    for dialect in ("postgres", "sqlite"):
+        schema = repo / "src" / "etl_craft" / "dialects" / "engine" / dialect / "schema.sql"
+        schema.parent.mkdir(parents=True, exist_ok=True)
+        schema.write_text(f"CREATE TABLE {dialect}_t (id INTEGER);\n")
+        (folder / f"{dialect}.sql").write_bytes(schema.read_bytes())
+        checksum = hashlib.sha256(schema.read_bytes()).hexdigest()
+        row = {"source": "ENGINE", "version": "baseline-0.9.0", "checksum": checksum}
+        (folder / f"{dialect}-ledger.json").write_text(json.dumps([row]))
+
+
 def suites(repo):
     return suites_module.load_suites(repo / "release" / "required-suites.toml")
 
@@ -527,6 +541,7 @@ def test_release_branch_validation_accepts_matching_main_commit(
     (repo / "pyproject.toml").write_text(
         f'[project]\nname = "demo"\nversion = "{version}"\n', encoding="utf-8"
     )
+    write_fixture(repo, version)
     commit_all(repo, f"bump to {version}")
     git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
     out_file = tmp_path / "github_output"
@@ -641,3 +656,33 @@ def test_release_workflow_has_no_legacy_jobs_and_publishes_via_pypi_environment(
     assert jobs["github-release"]["permissions"]["contents"] == "write"
     assert jobs["deploy-docs"]["environment"]["name"] == "github-pages"
     assert "github-release" in jobs["deploy-docs"]["needs"]
+
+
+@pytest.mark.parametrize("change", ["missing", "schema", "ledger"])
+def test_release_branch_refuses_a_version_without_its_engine_db_fixture(repo, capsys, change):
+    version = "0.9.0a6"
+    (repo / "pyproject.toml").write_text(
+        f'[project]\nname = "demo"\nversion = "{version}"\n', encoding="utf-8"
+    )
+    write_fixture(repo, version)
+    folder = repo / "tests" / "fixtures" / "schemas" / version
+    if change == "missing":
+        for path in folder.iterdir():
+            path.unlink()
+    elif change == "schema":
+        (repo / "src/etl_craft/dialects/engine/sqlite/schema.sql").write_text("-- changed\n")
+    else:
+        (folder / "postgres-ledger.json").write_text("[]")
+    commit_all(repo, "release commit")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    assert gate.main(["--repo", str(repo), "--check-branch", f"release/{version}"]) == 1
+
+    error = capsys.readouterr().err
+    assert f"make release-prepare VERSION={version}" in error
+    expected = {
+        "missing": "fixture missing",
+        "schema": "differs from the packaged sqlite schema.sql",
+        "ledger": "baseline-0.9.0 checksum None",
+    }[change]
+    assert expected in error

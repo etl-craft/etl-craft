@@ -11,13 +11,25 @@ pytestmark = pytest.mark.unit
 release_prepare = load("release_prepare")
 
 
+@pytest.fixture(autouse=True)
+def fixtures_written(monkeypatch):
+    """Record the Engine DB fixture writes; the real writer needs PostgreSQL (engine suite)."""
+    written = []
+    monkeypatch.setattr(
+        release_prepare.schema_fixture, "write", lambda version, repo: written.append(version)
+    )
+    return written
+
+
 def _write_repo(tmp_path, changelog: str, pyproject: str):
     (tmp_path / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text(pyproject, encoding="utf-8")
     return tmp_path
 
 
-def test_prepare_moves_unreleased_entries_and_updates_pyproject_version(tmp_path, capsys):
+def test_prepare_moves_unreleased_entries_and_updates_pyproject_version(
+    tmp_path, capsys, fixtures_written
+):
     changelog = (
         "# Changelog\n\n"
         "## [Unreleased]\n\n"
@@ -32,7 +44,9 @@ def test_prepare_moves_unreleased_entries_and_updates_pyproject_version(tmp_path
 
     status = release_prepare.main(["0.9.0a2", "--date", "2026-12-12", "--repo", str(repo)])
     assert status == 0
-    assert "prepared CHANGELOG.md and pyproject.toml for 0.9.0a2" in capsys.readouterr().out
+    assert fixtures_written == ["0.9.0a2"]
+    printed = capsys.readouterr().out
+    assert "prepared CHANGELOG.md, pyproject.toml and the Engine DB fixture for 0.9.0a2" in printed
 
     updated_changelog = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
     assert updated_changelog == (

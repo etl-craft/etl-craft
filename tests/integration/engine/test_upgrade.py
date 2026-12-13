@@ -8,6 +8,7 @@ and keep every row it had.
 
 import hashlib
 import json
+import shutil
 from dataclasses import replace
 
 import pytest
@@ -17,19 +18,28 @@ from sqlalchemy.exc import IntegrityError
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
 from etl_craft.core.errors import MigrationError
 from etl_craft.dialects.engine import build_engine
+from etl_craft.dialects.engine.base import EngineDialect
 from etl_craft.engine import migrations
 from etl_craft.engine.migrations import apply_pending_migrations
 from etl_craft.engine.schema import init_db
 from fixtures.catalog import snapshot
 from fixtures.engine_db import engine_config, sqlite_engine_db
 from fixtures.metadata import add_pipeline, add_task, start_run
-from fixtures.released_schema import RELEASES, install
+from fixtures.released_schema import RELEASES, SCHEMAS, install, kind
 
 pytestmark = pytest.mark.usefixtures("selected_default_project")
 
 ERASURE = "0001_erasure_write_action.sql"
 LOOKS = "0002_gate_wait_looks_by_kind.sql"
-APPLIED = {"0.9.0a1": [ERASURE, LOOKS], "0.9.0a2": [LOOKS], "0.9.0a3": [], "0.9.0a4": []}
+APPLIED = {
+    "0.9.0a1": [ERASURE, LOOKS],
+    "0.9.0a2": [LOOKS],
+    "0.9.0a3": [],
+    "0.9.0a4": [],
+    "0.9.0a5": [],
+}
+# Releases whose ledger names only the baseline label, recognised once from their catalog.
+RECOGNISED = {"0.9.0a1", "0.9.0a2", "0.9.0a3", "0.9.0a4"}
 HMAC, CHECK = "a" * 64, "b" * 64
 
 
@@ -148,13 +158,16 @@ def test_a_published_engine_db_upgrades_in_place_to_a_fresh_install(
     assert {file.version: file.checksum for file in stream.files}.items() <= ledger(
         db.engine
     ).items()
-    [(actor, arguments)] = recognitions(db.engine)
-    assert actor == SYSTEM_ACTOR.name
-    assert arguments["recorded"] == [
-        name for name in (ERASURE, LOOKS) if name not in APPLIED[release]
-    ]
-    assert release in arguments["recognised"]
-    assert "already contains" in arguments["reason"]
+    if release in RECOGNISED:
+        [(actor, arguments)] = recognitions(db.engine)
+        assert actor == SYSTEM_ACTOR.name
+        assert arguments["recorded"] == [
+            name for name in (ERASURE, LOOKS) if name not in APPLIED[release]
+        ]
+        assert release in arguments["recognised"]
+        assert "already contains" in arguments["reason"]
+    else:
+        assert recognitions(db.engine) == []
 
     other = fresh(db, tmp_path)
     try:
@@ -167,7 +180,7 @@ def test_a_published_engine_db_upgrades_in_place_to_a_fresh_install(
         other.dispose()
     with acting_as(SYSTEM_ACTOR):
         assert apply_pending_migrations(db.engine) == []
-    assert len(recognitions(db.engine)) == 1
+    assert len(recognitions(db.engine)) == (release in RECOGNISED)
 
 
 def test_an_a2_engine_db_takes_the_a3_event_wait_limit(empty_engine_db):
@@ -226,3 +239,56 @@ def test_a_new_engine_db_records_the_schema_file_that_created_it(empty_engine_db
     with acting_as(SYSTEM_ACTOR):
         assert apply_pending_migrations(db.engine) == []
     assert recognitions(db.engine) == []
+
+
+THROWAWAY = "0003_upgrade_test_table.sql"
+TABLE = "CREATE TABLE UPGRADE_TEST_TABLE (UPGRADE_TEST_ID INTEGER PRIMARY KEY, NOTE VARCHAR(40));\n"
+
+
+@pytest.fixture
+def next_migration(monkeypatch, tmp_path):
+    """Ship one more migration the way a real one ships: its file and both schema.sql edits."""
+    packaged = {}
+
+    def copy(self):
+        name = self.directory.name
+        if name not in packaged:
+            target = tmp_path / "packaged" / name
+            shutil.copytree(self.directory / "migrations", target / "migrations")
+            (target / "migrations" / THROWAWAY).write_text(TABLE)
+            schema = (self.directory / "schema.sql").read_text()
+            (target / "schema.sql").write_text(schema + "\n" + TABLE)
+            packaged[name] = target
+        return packaged[name]
+
+    monkeypatch.setattr(EngineDialect, "migrations_dir", lambda self: copy(self) / "migrations")
+    monkeypatch.setattr(EngineDialect, "schema_path", lambda self: copy(self) / "schema.sql")
+
+
+def test_an_a5_engine_db_takes_a_later_migration_without_recognition(
+    empty_engine_db, next_migration, tmp_path
+):
+    """a5 recorded its schema.sql checksum; a later release edits schema.sql and still upgrades."""
+    db = empty_engine_db
+    install(db, "0.9.0a5")
+    seed(db.engine)
+    before = contents(db.engine)
+
+    with acting_as(SYSTEM_ACTOR):
+        assert apply_pending_migrations(db.engine) == [THROWAWAY]
+
+    assert_kept(before, contents(db.engine))
+    assert recognitions(db.engine) == []
+    assert (
+        ledger(db.engine)[migrations.BASELINE]
+        == hashlib.sha256((SCHEMAS / "0.9.0a5" / f"{kind(db)}.sql").read_bytes()).hexdigest()
+    )
+    other = fresh(db, tmp_path)
+    try:
+        with acting_as(SYSTEM_ACTOR):
+            init_db(other)
+        upgraded = snapshot(db.engine)
+        for section, expected in snapshot(other).items():
+            assert upgraded[section] == expected, section
+    finally:
+        other.dispose()

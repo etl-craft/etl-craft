@@ -4,7 +4,8 @@ Usage: ``python scripts/release_prepare.py VERSION [--date YYYY-MM-DD] [--repo D
 
 Moves the entries under ``## [Unreleased]`` in ``CHANGELOG.md`` into
 ``## [VERSION] - <date>``, leaves an empty ``## [Unreleased]`` section above it, updates the
-bottom link references, and sets ``[project].version`` in ``pyproject.toml`` to ``VERSION``.
+bottom link references, sets ``[project].version`` in ``pyproject.toml`` to ``VERSION``, and
+records the version's Engine DB fixture (``scripts/schema_fixture.py``; needs local PostgreSQL).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+import schema_fixture
 from release_gate import is_release_version
 from suites import REPO_ROOT
 
@@ -140,10 +142,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         prepare_release(args.version, args.repo.resolve(), args.date)
+        schema_fixture.write(args.version, args.repo.resolve())
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    print(f"prepared CHANGELOG.md and pyproject.toml for {args.version}")
+    print(f"prepared CHANGELOG.md, pyproject.toml and the Engine DB fixture for {args.version}")
     return 0
 
 

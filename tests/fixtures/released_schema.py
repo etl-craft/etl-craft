@@ -1,23 +1,44 @@
-"""Install a published release's Engine DB schema with the ledger that release recorded."""
+"""Install a published release's Engine DB as that release's ``init-db`` left it.
 
+``schemas/<version>/<dialect>.sql`` is the release's packaged schema, byte for byte, and
+``schemas/<version>/<dialect>-ledger.json`` holds the ``SCHEMA_MIGRATIONS`` rows the published
+wheel's ``init-db`` stored in a fresh database. The loader replays both; it writes no ledger row
+of its own.
+"""
+
+import json
 from pathlib import Path
 
-from etl_craft.engine.migrations import BASELINE, LEGACY_BASELINE_CHECKSUM
-from etl_craft.engine.queries import run_script, statement
+from sqlalchemy import text
+
+from etl_craft.engine.queries import run_script
 
 SCHEMAS = Path(__file__).parent / "schemas"
 RELEASES = sorted(path.name for path in SCHEMAS.iterdir() if path.is_dir())
 
 
+def kind(db):
+    return "postgres" if db.engine.dialect.name == "postgresql" else "sqlite"
+
+
+def ledger(release, dialect):
+    """The ledger rows ``release`` stored, as dumped from its published wheel."""
+    return json.loads((SCHEMAS / release / f"{dialect}-ledger.json").read_text())
+
+
 def install(db, release):
-    """Apply ``release``'s schema as its ``init-db`` did; 0.9.0a1 to a4 recorded only the label."""
-    kind = "postgres" if db.engine.dialect.name == "postgresql" else "sqlite"
+    """Apply ``release``'s schema and replay the ledger its ``init-db`` wrote."""
+    dialect = kind(db)
     with db.engine.begin() as conn:
         run_script(
-            conn, db.dialect.split_statements((SCHEMAS / release / f"{kind}.sql").read_text())
+            conn, db.dialect.split_statements((SCHEMAS / release / f"{dialect}.sql").read_text())
         )
         db.dialect.refresh_metadata_triggers(conn)
-        conn.execute(
-            statement(conn, "record_migration"),
-            {"source": "ENGINE", "version": BASELINE, "checksum": LEGACY_BASELINE_CHECKSUM},
-        )
+        for row in ledger(release, dialect):
+            conn.execute(
+                text(
+                    "INSERT INTO SCHEMA_MIGRATIONS (SOURCE, VERSION, CHECKSUM, APPLIED_AT, "
+                    "PROJECT_ID) VALUES (:source, :version, :checksum, :applied_at, :project_id)"
+                ),
+                row,
+            )
