@@ -557,3 +557,7 @@ alpha-engine-db-migrations = [
 fenced-trigger-exit = [
     "tests/unit/test_agent_trigger_exit.py::test_a_handed_off_trigger_reports_its_reaped_process",
 ]
+
+handed-off-exit-evidence = [
+    "tests/integration/api/test_agent_api.py::test_a_handed_off_trigger_whose_agent_died_is_recovered_after_attested_reconcile",
+]

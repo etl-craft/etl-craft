@@ -3419,6 +3419,105 @@ def test_agents_name_running_attempts_only_for_readers_who_see_their_pipeline(ag
     assert refused.status_code == 400 and "nonnegative child memory" in refused.text
 
 
+def test_a_handed_off_trigger_whose_agent_died_is_recovered_after_attested_reconcile(
+    agent_scene,
+):
+    """The agent dies after the handoff and before its exit report; reconcile records the exit."""
+    from etl_craft.core.actor import Actor, ActorKind
+    from etl_craft.core.enums import ControlAction, RunStatus
+    from etl_craft.core.errors import RunRefusedError
+    from etl_craft.engine import runlog
+    from etl_craft.execution.trigger_waits import check_trigger_waits
+    from etl_craft.services.operations.recovery import check_recovery
+    from etl_craft.services.operations.requests import ReconcileInput
+    from fixtures.auth import service_token
+    from fixtures.cancellation import wait_for
+
+    db, _, _, _, agent_id, config = agent_scene
+    service_token(db.engine, "trigger-owner")
+    actor = Actor("trigger-owner", ActorKind.SERVICE)
+    with db.engine.begin() as conn:
+        parent = add_pipeline(conn, "PARENT")
+        add_pipeline(conn, "CHILD")
+        task = add_task(conn, parent, "trigger", "RUN_PIPELINE", TRIGGER_PIPELINE_CODE="CHILD")
+        run = transitions.create_run(conn, parent, actor)
+        summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
+        attempt_id = transitions.queue_attempt(conn, summary, actor)
+    assert claim_available(agent_scene).data["task"]["attempt_id"] == attempt_id
+    # The lease the agent last renewed is the one the handoff keeps; it has since run out.
+    with db.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE AUD_TASK_ATTEMPTS SET LEASE_EXPIRES_AT=:soon WHERE ATTEMPT_ID=:id"),
+            {"soon": datetime.now(UTC) + timedelta(seconds=2), "id": attempt_id},
+        )
+    started = post(
+        agent_scene,
+        "report",
+        attempt_id=attempt_id,
+        operation="START",
+        pid=123,
+        process_start="killed-trigger-birth",
+    )
+    assert started.status_code == 200 and started.json()["data"]["trigger"]
+    # kill -9 of the agent: no END report, and its registration is gone.
+    with db.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE AUD_AGENTS SET STATUS='GONE' WHERE AGENT_ID=:id"), {"id": agent_id}
+        )
+        child = conn.execute(
+            text(
+                "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG "
+                "WHERE TRIGGERED_BY_TASK_RUN_ID=:summary"
+            ),
+            {"summary": summary},
+        ).scalar_one()
+        transitions.admit_run(conn, child, actor)
+        assert transitions.finalize_pipeline_run(conn, child, RunStatus.SUCCESS).ended
+    check_trigger_waits(db.engine, run, datetime.now(UTC))
+    with db.engine.begin() as conn:
+        assert transitions.finalize_pipeline_run(conn, run, RunStatus.FAILED).ended
+        selected = runlog.select_run(conn, parent, runlog.RunSelector(run_id=run))
+        with pytest.raises(RunRefusedError, match="requires ended ownership"):
+            check_recovery(conn, selected, ControlAction.RECOVER, None)
+
+    def expired():
+        with db.engine.connect() as conn:
+            return conn.execute(
+                text(
+                    "SELECT LEASE_EXPIRES_AT < CURRENT_TIMESTAMP AS expired "
+                    "FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:id"
+                ),
+                {"id": attempt_id},
+            ).scalar_one()
+
+    wait_for(expired)
+    operator = OperationContext(db.engine, config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
+    result = invoke(
+        operator,
+        ActionName.RECONCILE,
+        ReconcileInput(
+            pipeline_code="PARENT", attest_ended=True, reason="agent pod killed after the handoff"
+        ),
+    )
+
+    assert "1 ending evidence" in result.message
+    with db.engine.begin() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT a.STATUS AS status, e.KIND AS kind, e.EVIDENCE_KIND AS evidence, "
+                "e.REASON AS reason FROM AUD_TASK_ATTEMPTS a JOIN AUD_ATTEMPT_ACKNOWLEDGEMENTS e "
+                "ON e.ATTEMPT_ID=a.ATTEMPT_ID WHERE a.ATTEMPT_ID=:id"
+            ),
+            {"id": attempt_id},
+        ).all()
+        assert {row.kind for row in rows} == {"PROCESS", "QUERIES"}
+        assert {row.status for row in rows} == {"HANDED_OFF"}
+        assert {row.reason for row in rows} == {"agent pod killed after the handoff"}
+        assert "ATTESTED" in {row.evidence for row in rows}
+        selected = runlog.select_run(conn, parent, runlog.RunSelector(run_id=run))
+        check_recovery(conn, selected, ControlAction.RECOVER, None)
+
+
 @pytest.mark.parametrize("mode,ending", [("WAIT", "HANDED_OFF"), ("DETACH", "SUCCESS")])
 def test_trigger_owner_can_report_physical_exit_after_admitting_child(agent_scene, mode, ending):
     from etl_craft.core.actor import Actor, ActorKind

@@ -8,6 +8,9 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- `reconcile --attest-ended` records the missing exit of a handed-off trigger attempt whose
+  agent died before reporting it. Before, such a run could never be recovered. The attempt
+  keeps `HANDED_OFF` and its child run.
 - A pipeline trigger's agent reports its process exit even when a lease renewal fenced the
   handed-off attempt first. Before, about one trigger run in five kept no exit evidence, and
   Recover refused its run for good ("requires ended ownership and process/query evidence").
