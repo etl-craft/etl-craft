@@ -253,7 +253,7 @@ item's text, or work done early under another item.
 | S7.CA Warehouse outages fail loudly | Done | #582 | Warehouse read failures, event probe failures, agent timeout diagnostics and bounded window release |
 | S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
 | S7.CC Declare code renames in config | Planned | | Promote identity-preserving renames and check deploy before publishing |
-| S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
+| S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
 | S8.K Production-shaped environments | In progress | | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
@@ -365,6 +365,7 @@ item's text, or work done early under another item.
   missing exit evidence now includes `HANDED_OFF`: after the lease expires, `reconcile
   --attest-ended --reason` records the exit (attested once the original agent instance is
   gone), the attempt keeps `HANDED_OFF`, and Recover proceeds as after any reconciled ending.
+  Recover identifies the run, task and attempt and supplies the scoped attestation command.
 - **S8.H DRAIN and pipeline triggers.** Owner, 2026-12-13: DRAIN lets in-flight work finish and
   starts nothing new. A trigger task already running is in-flight work and admits its child. If
   the child pipeline is paused (any mode), the trigger starts no child and does not wait: the

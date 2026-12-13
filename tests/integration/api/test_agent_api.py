@@ -3424,16 +3424,14 @@ def test_a_handed_off_trigger_whose_agent_died_is_recovered_after_attested_recon
 ):
     """The agent dies after the handoff and before its exit report; reconcile records the exit."""
     from etl_craft.core.actor import Actor, ActorKind
-    from etl_craft.core.enums import ControlAction, RunStatus
-    from etl_craft.core.errors import RunRefusedError
-    from etl_craft.engine import runlog
+    from etl_craft.core.enums import ActionOutcome, RunStatus
+    from etl_craft.core.errors import ExitCode
     from etl_craft.execution.trigger_waits import check_trigger_waits
-    from etl_craft.services.operations.recovery import check_recovery
     from etl_craft.services.operations.requests import ReconcileInput
     from fixtures.auth import service_token
     from fixtures.cancellation import wait_for
 
-    db, _, _, _, agent_id, config = agent_scene
+    db, client, _, human, agent_id, config = agent_scene
     service_token(db.engine, "trigger-owner")
     actor = Actor("trigger-owner", ActorKind.SERVICE)
     with db.engine.begin() as conn:
@@ -3476,9 +3474,35 @@ def test_a_handed_off_trigger_whose_agent_died_is_recovered_after_attested_recon
     check_trigger_waits(db.engine, run, datetime.now(UTC))
     with db.engine.begin() as conn:
         assert transitions.finalize_pipeline_run(conn, run, RunStatus.FAILED).ended
-        selected = runlog.select_run(conn, parent, runlog.RunSelector(run_id=run))
-        with pytest.raises(RunRefusedError, match="requires ended ownership"):
-            check_recovery(conn, selected, ControlAction.RECOVER, None)
+
+    path = "/api/v1/projects/default/controls"
+    body = {
+        "pipeline_code": "PARENT",
+        "run_id": run,
+        "action": "RECOVER",
+        "reason": "resume the parent run",
+    }
+    refused = client.post(path, headers=human, json=body)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"] == "RunRefusedError"
+    assert refused.json()["exit_code"] == ExitCode.RUN_REFUSED
+    message = refused.json()["message"]
+    assert f"run_id={run}" in message
+    assert "PARENT.trigger" in message
+    assert f"attempt_id={attempt_id}" in message
+    assert "requires ended ownership and process/query evidence" in message
+    assert "missing exit evidence" in message
+    assert (
+        "etl-craft --project default reconcile --pipeline-code PARENT --task-code trigger "
+        "--attest-ended --reason REASON"
+    ) in message
+    audit = client.get("/api/v1/projects/default/audit", headers=human).json()["actions"]
+    assert any(
+        item["command"] == ActionName.CONTROL and item["outcome"] == ActionOutcome.FAILURE
+        for item in audit
+    )
+    with db.engine.connect() as conn:
+        assert not conn.execute(text("SELECT CONTROL_ID AS id FROM AUD_CONTROL_REQUESTS")).first()
 
     def expired():
         with db.engine.connect() as conn:
@@ -3496,7 +3520,10 @@ def test_a_handed_off_trigger_whose_agent_died_is_recovered_after_attested_recon
         operator,
         ActionName.RECONCILE,
         ReconcileInput(
-            pipeline_code="PARENT", attest_ended=True, reason="agent pod killed after the handoff"
+            pipeline_code="PARENT",
+            task_code="trigger",
+            attest_ended=True,
+            reason="agent pod killed after the handoff",
         ),
     )
 
@@ -3514,8 +3541,9 @@ def test_a_handed_off_trigger_whose_agent_died_is_recovered_after_attested_recon
         assert {row.status for row in rows} == {"HANDED_OFF"}
         assert {row.reason for row in rows} == {"agent pod killed after the handoff"}
         assert "ATTESTED" in {row.evidence for row in rows}
-        selected = runlog.select_run(conn, parent, runlog.RunSelector(run_id=run))
-        check_recovery(conn, selected, ControlAction.RECOVER, None)
+
+    recovered = client.post(path, headers=human, json={**body, "dry_run": True})
+    assert recovered.status_code == 200, recovered.text
 
 
 @pytest.mark.parametrize("paused", ["PARENT", "CHILD"])
@@ -3654,4 +3682,4 @@ def test_trigger_owner_can_report_physical_exit_after_admitting_child(agent_scen
     with db.engine.begin() as conn:
         assert transitions.finalize_pipeline_run(conn, run, RunStatus.FAILED).ended
         selected = runlog.select_run(conn, parent, runlog.RunSelector(run_id=run))
-        check_recovery(conn, selected, ControlAction.RECOVER, None)
+        check_recovery(conn, selected, ControlAction.RECOVER, None, project="default")

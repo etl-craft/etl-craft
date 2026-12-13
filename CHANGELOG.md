@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Recover names the run, task and handed-off attempt when exit evidence is missing and
+  includes the scoped `reconcile --attest-ended` command.
+
 ## [0.9.0a6] - 2026-12-13
 
 ### Fixed

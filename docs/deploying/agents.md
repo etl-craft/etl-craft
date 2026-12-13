@@ -282,6 +282,9 @@ etl-craft reconcile --pipeline-code P --task-code T --attest-ended \
   --reason 'Original pod <name> was deleted; I attest that its task process ended'
 ```
 
+If a handed-off trigger is missing exit evidence, Recover reports its run, task and attempt ID
+and gives the scoped attestation command. Replace `REASON` with the operator's evidence.
+
 Attestation requires an expired lease and a terminal/fenced attempt. Ordinary verified
 reconciliation of a terminal local worker does not wait for its lease to expire. The warehouse must independently
 confirm that no query with its session tag remains. The original instance must not have a
