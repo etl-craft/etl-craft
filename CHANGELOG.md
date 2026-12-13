@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0a6] - 2026-12-13
+
 ### Fixed
 
 - `reconcile --attest-ended` records the missing exit of a handed-off trigger attempt whose
@@ -2552,7 +2554,8 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 - Added a remote CLI guide for laptop and CI deployment and run control, with a local-server
   Quick Start example.
 
-[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a5...HEAD
+[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a6...HEAD
+[0.9.0a6]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a6
 [0.9.0a5]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a5
 [0.9.0a4]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a4
 [0.9.0a3]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a3
