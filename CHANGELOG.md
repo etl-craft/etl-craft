@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0a5] - 2026-12-13
+
 ### Changed
 
 - Every published version upgrades in place from 0.9.0a1 on, alphas included: install the new
@@ -21,7 +23,6 @@ All notable changes are recorded here. The format follows
   action) and `0002_gate_wait_looks_by_kind.sql` (the 0.9.0a3 event-wait look limit). Before,
   `migrate` reported an 0.9.0a2 Engine DB as up to date and event waits stopped at 30 looks. An
   Engine DB matching none of those releases is refused unchanged.
-
 - The run and trigger task views link to the exact child run under its own pipeline.
 - A failed child of a waiting pipeline trigger is considered for its configured retry before
   the controller finishes the parent. The retry keeps the original child run.
@@ -2536,7 +2537,8 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 - Added a remote CLI guide for laptop and CI deployment and run control, with a local-server
   Quick Start example.
 
-[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a4...HEAD
+[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a5...HEAD
+[0.9.0a5]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a5
 [0.9.0a4]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a4
 [0.9.0a3]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a3
 [0.9.0a2]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a2
