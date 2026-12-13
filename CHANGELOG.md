@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0a7] - 2026-12-13
+
 ### Changed
 
 - End and live-event alerts run as tasks in the pipeline run they report on. Each
@@ -2574,7 +2576,8 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 - Added a remote CLI guide for laptop and CI deployment and run control, with a local-server
   Quick Start example.
 
-[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a6...HEAD
+[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a7...HEAD
+[0.9.0a7]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a7
 [0.9.0a6]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a6
 [0.9.0a5]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a5
 [0.9.0a4]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a4
