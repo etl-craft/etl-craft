@@ -21,7 +21,7 @@ import { controlAnswers, DANGER, EFFECT, label as actionLabel, ScopeControls } f
 import { isFailure, slaVerdict, StatusBadge, solidClass, taskStatus } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Table, Td, Th } from "@/components/ui/table";
-import { unavailableAction, useActionAvailability } from "@/hooks";
+import { unavailableAction, useActionAvailability, useRunReference } from "@/hooks";
 import { getJson, getText, project } from "@/lib/api";
 import { elapsedSeconds, formatDuration, formatSeconds, runDuration, runSeconds } from "@/lib/format";
 import { Tabs } from "@/components/tabs";
@@ -153,6 +153,9 @@ export function TaskDetails({ code, pipeline, run, task, handler, action, cell, 
       <Link className="text-xs text-accent hover:underline" to={catalogPath(code, "tasks", `${pipeline}.${task}`, "mapping")}>Open in catalog</Link>
       {attempt && attempt.attempt_number > 1 ? <span className="text-xs">Try {attempt.attempt_number}</span> : null}
     </div>
+    {summary?.child_run_ids?.length ? <FactList inline>
+      <Fact inline label="Triggered runs"><RelatedRuns code={code} ids={summary.child_run_ids} /></Fact>
+    </FactList> : null}
     {handler === "ALERT" ? null : <FactList inline>
       {start ? <Fact inline label="Started"><When iso={start} now={!end ? Math.max(now, Date.parse(start)) : now} /></Fact> : null}
       {end ? <Fact inline label="Ended"><When iso={end} /></Fact> : null}
@@ -358,12 +361,12 @@ export function RunOverview({ code, pipeline, runId, task, taskOrder, cells, tab
       <RecoverRun code={code} run={r} /><RunActions code={code} run={r} />
       {r.run_label ? <CopyButton text={copyRunLabel(r.run_label)} label="Copy the run identifier" done="Run identifier copied." className="size-control" /> : null}
     </div>
-    <RunFacts run={r} />
+    <RunFacts code={code} run={r} />
     {r.status === "SUCCESS" && tolerated.length ? <Notice warn>Tolerated failures: {tolerated.map(step => step.task_code).join(", ")}</Notice> : null}
     <Tabs tabs={runTabs} value={active} onChange={onTab} panelId="run-instance-tab" />
     <div role="tabpanel" id="run-instance-tab" aria-labelledby={`tab-${active}`} className="grid gap-3">
     {active === "log" ? <RunLog code={code} run={r} /> : null}
-    {active === "details" ? <RunRecord code={code} run={r} /> : null}
+    {active === "details" ? <RunRecord run={r} /> : null}
     {active === "instances" ? <>
       {steps.isError ? <Notice>{steps.error.message}</Notice> : null}
       <Table aria-label="Task instances" className="stacked-table" unwrapped>
@@ -399,8 +402,7 @@ function alertCondition(event: string | undefined): string {
 }
 
 /** What the run recorded about itself beyond the facts above the tabs: its identity, verdicts and lineage. */
-function RunRecord({ code, run: r }: { code: string; run: RunView }) {
-  const runLink = (id: number) => <Link key={id} to={runPath(code, r.pipeline_code, id)} className="text-accent hover:underline">#{id}</Link>;
+function RunRecord({ run: r }: { run: RunView }) {
   const flags = [r.backfill && "Backfill", r.full_refresh && "Full refresh"].filter(Boolean).join(" · ");
   return <FactList className="gap-3 sm:grid-cols-3">
     <Fact label="Run">#{r.pipeline_run_id}</Fact>
@@ -411,18 +413,32 @@ function RunRecord({ code, run: r }: { code: string; run: RunView }) {
     {r.ended_by ? <Fact label="Ended by">{r.ended_by}</Fact> : null}
     {flags ? <Fact label="Kind">{flags}</Fact> : null}
     {r.selected_task_ids?.length ? <Fact label="Selected tasks">{r.selected_task_ids.length.toLocaleString()}</Fact> : null}
-    {r.parent_run_id ? <Fact label="Started by run">{runLink(r.parent_run_id)}</Fact> : null}
-    {r.child_run_ids.length ? <Fact label="Runs it started"><span className="flex flex-wrap gap-2">{r.child_run_ids.map(runLink)}</span></Fact> : null}
     {r.newer_metadata_available ? <Fact label="Metadata">A newer deploy exists; this run keeps the definitions it started with.</Fact> : null}
   </FactList>;
 }
 
-export function RunFacts({ run: r }: { run: RunView }) {
+function RelatedRun({ code, id }: { code: string; id: number }) {
+  const run = useRunReference(code, String(id)).data;
+  if (!run) return <span>#{id}</span>;
+  return <Link to={runPath(code, run.pipeline_code, id)} className="text-accent hover:underline">
+    {run.pipeline_code} #{id}
+  </Link>;
+}
+
+function RelatedRuns({ code, ids }: { code: string; ids: number[] }) {
+  return <span className="inline-flex flex-wrap gap-x-2">
+    {ids.map(id => <RelatedRun key={id} code={code} id={id} />)}
+  </span>;
+}
+
+export function RunFacts({ code, run: r }: { code: string; run: RunView }) {
   const now = useNow();
   return <>
     <FactList inline>
       {r.run_date ? <Fact inline label="Run date">{r.run_date}</Fact> : null}
       <Fact inline label="Trigger">{words(r.trigger_kind)}</Fact>
+      {r.parent_run_id ? <Fact inline label="Parent run"><RelatedRun code={code} id={r.parent_run_id} /></Fact> : null}
+      {r.child_run_ids.length ? <Fact inline label="Triggered runs"><RelatedRuns code={code} ids={r.child_run_ids} /></Fact> : null}
       {r.started_by ? <Fact inline label="Started by">{r.started_by}</Fact> : null}
       {r.start_date ? <Fact inline label="Started"><When iso={r.start_date} /></Fact> : null}
       {r.end_date ? <Fact inline label="Ended"><When iso={r.end_date} /></Fact> : null}

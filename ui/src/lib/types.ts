@@ -221,6 +221,7 @@ export interface TaskRunView {
   duplicate_count: number | null;
   error_message: string | null;
   attempts: AttemptView[];
+  child_run_ids?: number[];
   item_progress: string | null;
   run_label?: string;
   task_run_label?: string;
