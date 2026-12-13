@@ -497,15 +497,17 @@ class AgentLoop:
         future = task.future
         if future is None:
             return
+        # A handed-off trigger is no longer renewed, so a renewal can fence it before its
+        # process is reaped; its exit is still reported, or recovery would wait for it forever.
+        if task.trigger and future.done() and (task.folder / "result").is_file():
+            self._complete(task, future.result())
+            return
         if task.fenced:
             task.cancel.set()
             if future.done():
                 self._forget(task)
             return
-        if task.trigger and not future.done():
-            return
-        if task.trigger and (task.folder / "result").is_file():
-            self._complete(task, future.result())
+        if task.trigger:
             return
         if task.pending:
             self._upload_log(task)
