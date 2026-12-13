@@ -126,3 +126,13 @@ def test_stable_binary_accepts_future_engine_ledger_but_keeps_known_checksums(
         migrations.verify_ledger({(migrations.ENGINE, "0091_missing.sql"): "missing"}, [stream])
     with pytest.raises(MigrationError, match="missing"):
         migrations.verify_ledger({(migrations.ENGINE, "0092_other.sql"): "missing"}, [stream])
+
+
+@pytest.mark.parametrize("version", ["0.9.0a5", "0.9.0rc1", "0.8.3"])
+def test_a_binary_before_0_9_0_refuses_a_future_engine_ledger(tmp_path, monkeypatch, version):
+    (tmp_path / "0002_existing.sql").write_text("CREATE TABLE EXAMPLE (ID INT);")
+    stream = migrations.read_stream(migrations.ENGINE, tmp_path)
+    monkeypatch.setattr(migrations, "__version__", version, raising=False)
+    ledger = {(migrations.ENGINE, "0003_future.sql"): "newer-binary-checksum"}
+    with pytest.raises(MigrationError, match=r"0003_future\.sql.*missing"):
+        migrations.verify_ledger(ledger, [stream])

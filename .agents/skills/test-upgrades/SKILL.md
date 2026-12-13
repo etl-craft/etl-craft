@@ -11,7 +11,7 @@ out is found in production. This skill proves the path from every release.
 ## How every check is written
 
 - **Every published schema.** `tests/fixtures/schemas/<version>/` holds each published tag's
-  packaged schema, from 0.9.0a1 on; `fixtures/released_schema.install` applies one with the
+  packaged schema, from 0.9.0a1 on; `install` in `tests/fixtures/released_schema.py` applies one with the
   ledger that release recorded. Add the new tag's fixture with every release. Loop over the
   folder, never a hand-written list.
 - **Real rows, not an empty schema.** Seed each released schema with rows a team of that

@@ -194,8 +194,12 @@ def verify_ledger(ledger: dict[tuple[str, str], str], streams: list[Stream]) -> 
 
 
 def _future_additive_version(version: str, streams: list[Stream]) -> bool:
-    release = tuple(int(part) for part in __version__.split(".")[:2])
-    if release < (0, 9):
+    """From 0.9.0 on (its pre-releases excluded), accept a newer additive Engine migration."""
+    parts = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(.*)", __version__)
+    if parts is None:
+        return False
+    release = (int(parts[1]), int(parts[2]), int(parts[3]))
+    if release < (0, 9, 0) or (release == (0, 9, 0) and re.match(r"(a|b|rc)\d", parts[4])):
         return False
     files = [f.version for stream in streams if stream.source == ENGINE for f in stream.files]
     return (
