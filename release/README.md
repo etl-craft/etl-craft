@@ -16,15 +16,20 @@ collected test in `regressions.toml`.
 
 ## Starting a release
 
-0. **Prepare the release commit on `main`.** Run:
+0. **Prepare the release commit on `main`.** Start the local services, then run:
 
    ```bash
+   make services-up
    make release-prepare VERSION=0.9.0a1
    ```
 
    This moves the entries under `## [Unreleased]` in `CHANGELOG.md` into
    `## [0.9.0a1] - <today>`, updates `[project].version` in `pyproject.toml`, and refreshes
-   `uv.lock`. Commit and merge that change to `main` (through a pull request so CI runs on it)
+   `uv.lock`. It also records the version's Engine DB fixture in
+   `tests/fixtures/schemas/<version>/`: the packaged `schema.sql` of each dialect and the
+   `SCHEMA_MIGRATIONS` rows `init-db` stores in a fresh SQLite file and a fresh PostgreSQL
+   database. The release gate refuses a release branch whose fixture is missing or differs from
+   the packaged schema. Commit and merge that change to `main` (through a pull request so CI runs on it)
    before cutting the release branch.
 
 1. Cut a branch named `release/<version>` (for example `release/0.9.0a1`) from that commit on

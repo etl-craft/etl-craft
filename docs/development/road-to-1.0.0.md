@@ -299,6 +299,14 @@ item's text, or work done early under another item.
   `craft-connector.yml`, config files, CLI, JSON output and API) applies from 0.9.0a1, not
   0.9.0. The additive-only migration scan and mixed-version certification keep their 0.9.0
   start.
+- **S7.G additive scan and release fixtures.** Owner, after 0.9.0a5: the additive-only scan
+  covers every packaged migration from 0.9.0a1 on, except `0001` and `0002` (the alpha schema
+  changes), a set a unit test freezes; mixed-version certification keeps its 0.9.0 start. Each
+  release's fixture holds the `SCHEMA_MIGRATIONS` rows its `init-db` stored: 0.9.0a1 to 0.9.0a5
+  were dumped from the published wheels (a1 to a4: the baseline label only; a5: the `schema.sql`
+  SHA-256 plus `0001` and `0002`, matching main), and `make release-prepare` records the next.
+  An a5 Engine DB took a later migration that also edited both `schema.sql` files with no
+  recognition step and no refusal, so `migrate` needed no change.
 - **S7.BY Choices that differ from the item text.** `tests/plugins/suites.py`
   now reads registered suite markers from `pyproject.toml` instead of
   `release/required-suites.toml`, because `required-suites.toml` now holds only the two cloud

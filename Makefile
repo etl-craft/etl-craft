@@ -91,7 +91,7 @@ acceptance-cloud: ## Run the Databricks and Snowflake suites locally: make accep
 release-gate: ## Check the release evidence of every required suite
 	$(UV) run python scripts/release_gate.py
 
-release-prepare: ## Move [Unreleased] CHANGELOG entries to VERSION and set pyproject.toml version
+release-prepare: ## Move [Unreleased] CHANGELOG entries to VERSION, set the version, record the Engine DB fixture (needs services-up)
 	@test -n "$(VERSION)" || { echo "usage: make release-prepare VERSION=0.9.0aN" >&2; exit 2; }
 	$(UV) run python scripts/release_prepare.py "$(VERSION)"
 	$(UV) lock

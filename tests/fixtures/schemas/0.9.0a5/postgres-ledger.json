@@ -1,0 +1,23 @@
+[
+  {
+    "source": "ENGINE",
+    "version": "0001_erasure_write_action.sql",
+    "checksum": "59225c86e892abfa762dfd124bde198805d25d419e2e884c076013f8ddf4da21",
+    "applied_at": "2026-12-13 05:38:46.231656+00:00",
+    "project_id": 1
+  },
+  {
+    "source": "ENGINE",
+    "version": "0002_gate_wait_looks_by_kind.sql",
+    "checksum": "930a2827194f270cac0ba82482d96272f9691f8ece0c1a855569c8d6f973c53c",
+    "applied_at": "2026-12-13 05:38:46.231656+00:00",
+    "project_id": 1
+  },
+  {
+    "source": "ENGINE",
+    "version": "baseline-0.9.0",
+    "checksum": "d0b07ddc7c16f4cfcf3e3b44f16bc24e8c6191b20baec9bb80d97ee010d66990",
+    "applied_at": "2026-12-13 05:38:46.231656+00:00",
+    "project_id": 1
+  }
+]

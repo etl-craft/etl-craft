@@ -57,7 +57,8 @@ packaged migration. 0.9.0a1 to 0.9.0a4 recorded only the baseline label, so `mig
 the controller's host, recognises which of them created a database from its catalog, records
 the migrations that schema already contains, and applies the rest. A database matching none of
 them is refused unchanged, as an etl-craft defect to report. The upgrade tests start from each
-published version's schema in `tests/fixtures/schemas/` and check upgraded structure against
+published version's schema and migration ledger in `tests/fixtures/schemas/`, as that version's
+`init-db` stored them, and check upgraded structure against
 fresh initialization and retained data by named columns on SQLite and PostgreSQL. Released
 migration files remain immutable; corrections ship forward.
 

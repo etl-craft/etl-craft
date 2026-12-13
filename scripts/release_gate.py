@@ -33,6 +33,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import schema_fixture
 from suites import REPO_ROOT, Suite, evidence_dir, load_suites, project_version
 
 SCHEMA = 2
@@ -85,6 +86,8 @@ def check_release_branch(
             f"release branch {branch!r} expects version {branch_version!r}, "
             f"but pyproject.toml declares {package_version!r}"
         )
+    elif is_release_version(package_version):
+        problems.extend(schema_fixture.check(package_version, repo))
     head = git(repo, "rev-parse", "HEAD")
     if head.returncode != 0 or not head.stdout.strip():
         problems.append("cannot resolve HEAD commit")

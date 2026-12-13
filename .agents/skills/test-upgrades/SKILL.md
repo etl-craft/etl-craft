@@ -11,8 +11,11 @@ out is found in production. This skill proves the path from every release.
 ## How every check is written
 
 - **Every published schema.** `tests/fixtures/schemas/<version>/` holds each published tag's
-  packaged schema, from 0.9.0a1 on; `install` in `tests/fixtures/released_schema.py` applies one with the
-  ledger that release recorded. Add the new tag's fixture with every release. Loop over the
+  packaged schema, from 0.9.0a1 on, and the `SCHEMA_MIGRATIONS` rows its `init-db` stored
+  (`<dialect>-ledger.json`, dumped from the published wheel for 0.9.0a1 to 0.9.0a5 and by
+  `make release-prepare` from then on). `install` in `tests/fixtures/released_schema.py` applies
+  the schema and replays those rows; it never writes a ledger row of its own. A ledger that
+  differs from what `migrate` expects is a defect in `migrate`, never a fixture edit. Loop over the
   folder, never a hand-written list.
 - **Real rows, not an empty schema.** Seed each released schema with rows a team of that
   release would have: pipelines, tasks, dependencies, runs, attempts, audit, history, tokens.
