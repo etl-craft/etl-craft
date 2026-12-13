@@ -204,7 +204,7 @@ def resolved_files(
                 )
             rows[key] = FileRow(row.line, values, row.provided)
         resolved[table.file] = rows
-    return ConfigFiles(files.directory, files.revision, resolved)
+    return replace(files, rows=resolved)
 
 
 def snapshot(
@@ -324,7 +324,7 @@ def complete_files(
         for table in TABLES
         if table.file in files.rows
     }
-    return ConfigFiles(files.directory, files.revision, rows)
+    return replace(files, rows=rows)
 
 
 def final_rows(

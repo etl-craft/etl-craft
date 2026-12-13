@@ -916,3 +916,130 @@ def test_renaming_an_upstream_rewrites_start_condition_and_retains_edge(rename_p
             ).scalar_one()
             == "Y"
         )
+
+
+RENAMES_HEADER = "OBJECT_KIND,PIPELINE_CODE,OLD_CODE,NEW_CODE,REASON\n"
+
+
+def declared(tmp_path, renames, pipelines="NEW,P,FULL\n", tasks="NEW,T2,ETL,PYTHON\n"):
+    directory = tmp_path / "declared"
+    directory.mkdir(exist_ok=True)
+    (directory / "pipelines.csv").write_text(
+        "PIPELINE_CODE,PIPELINE_NAME,REFRESH_TYPE\n" + pipelines
+    )
+    (directory / "tasks.csv").write_text("PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER\n" + tasks)
+    (directory / "renames.csv").write_text(RENAMES_HEADER + renames)
+    return directory
+
+
+BOTH = "PIPELINE,NEW,P,NEW,clearer name\nTASK,NEW,T,T2,clearer name\n"
+
+
+def test_declared_renames_keep_identity_and_replay_as_already_applied(rename_project, tmp_path):
+    from etl_craft.core.enums_config import RenameStatus
+
+    ctx, pipeline, task, _ = rename_project
+    with ctx.engine.begin() as conn:
+        save_task_offset(conn, task, StoredOffset("NUMBER", "42"))
+    directory = declared(tmp_path, BOTH)
+    planned = act(ctx, ActionName.CONFIG_PLAN, config_dir=directory)
+    assert [r.status for r in planned.renames] == [RenameStatus.APPLIED] * 2
+    with ctx.engine.connect() as conn:
+        assert conn.execute(text("SELECT PIPELINE_CODE FROM CFG_PIPELINES")).scalar_one() == "P"
+    first = deploy_config(ctx, directory).config
+    assert first.applied and [r.status for r in first.renames] == [RenameStatus.APPLIED] * 2
+    with ctx.engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT p.PIPELINE_ID AS pipeline_id, p.PIPELINE_CODE AS pipeline_code, "
+                "t.TASK_ID AS task_id, t.TASK_CODE AS task_code FROM CFG_TASKS t "
+                "JOIN CFG_PIPELINES p ON p.PIPELINE_ID=t.PIPELINE_ID"
+            )
+        ).one()
+        assert (row.pipeline_id, row.pipeline_code) == (pipeline, "NEW")
+        assert (row.task_id, row.task_code) == (task, "T2")
+        assert fetch_task_offset(conn, task).offset_value == "42"
+    again = deploy_config(ctx, directory).config
+    assert [r.status for r in again.renames] == [RenameStatus.ALREADY_APPLIED] * 2
+    assert again.changes == ()
+
+
+def test_a_fresh_environment_reports_a_declared_rename_as_not_applicable(rename_project, tmp_path):
+    from etl_craft.core.enums_config import RenameStatus
+
+    ctx, _, _, _ = rename_project
+    directory = declared(
+        tmp_path,
+        "PIPELINE,FRESH,OLDER,FRESH,never here\n",
+        pipelines="FRESH,F,FULL\n",
+        tasks="",
+    )
+    done = deploy_config(ctx, directory).config
+    assert done.applied
+    (outcome,) = done.renames
+    assert outcome.status == RenameStatus.NOT_APPLICABLE
+    assert "OLDER never existed here" in outcome.detail
+
+
+@pytest.mark.parametrize(
+    "renames,pipelines,expected",
+    [
+        ("PIPELINE,NEW,P,NEW,collide\n", "NEW,P,FULL\n", "both exist"),
+        ("PIPELINE,GONE,MISSING,GONE,typo\n", "P,P,FULL\n", "neither"),
+    ],
+)
+def test_unresolvable_declared_renames_refuse_and_change_nothing(
+    rename_project, tmp_path, renames, pipelines, expected
+):
+    ctx, _, _, _ = rename_project
+    if expected == "both exist":
+        with ctx.engine.begin() as conn:
+            add_pipeline(conn, "NEW")
+    directory = declared(tmp_path, renames, pipelines=pipelines, tasks="")
+    bundles = "SELECT COUNT(*) AS bundles FROM AUD_PROJECT_BUNDLES"
+    with ctx.engine.connect() as conn:
+        published = conn.execute(text(bundles)).scalar_one()
+    with pytest.raises(MetadataFileError, match=expected) as error:
+        deploy_config(ctx, directory)
+    assert "renames.csv line 2" in str(error.value)
+    with ctx.engine.connect() as conn:
+        codes = conn.execute(text("SELECT PIPELINE_CODE FROM CFG_PIPELINES")).scalars().all()
+        assert conn.execute(text(bundles)).scalar_one() == published
+    assert "P" in codes and "GONE" not in codes
+
+
+def test_a_non_terminal_run_refuses_the_declared_rename_and_the_whole_deploy(
+    rename_project, tmp_path
+):
+    ctx, pipeline, _, _ = rename_project
+    with ctx.engine.begin() as conn:
+        start_run(conn, pipeline)
+    with pytest.raises(RunRefusedError, match="non-terminal"):
+        deploy_config(ctx, declared(tmp_path, BOTH))
+    with ctx.engine.connect() as conn:
+        assert conn.execute(text("SELECT PIPELINE_CODE FROM CFG_PIPELINES")).scalar_one() == "P"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "renames,tasks,expected",
+    [
+        ("PIPE,NEW,P,NEW,r\n", "", "column OBJECT_KIND"),
+        ("PIPELINE,NEW,P,NEW,\n", "", "column REASON: empty"),
+        ("PIPELINE,NEW,P,NEW,a\nPIPELINE,NEW,P,NEW,b\n", "", "both rename PIPELINE 'P'"),
+        ("TASK,P,A,B,a\nTASK,P,B,A,b\n", "", "rename into each other"),
+        ("PIPELINE,NEW,P,NEW,a\nTASK,P,T,T2,b\n", "", "name the pipeline's final code"),
+        ("PIPELINE,NEW,P,NEW,a\n", "NEW,T,ETL,PYTHON\nNEW,P,ETL,PYTHON\n", None),
+        ("TASK,NEW,T,T2,a\n", "NEW,T,ETL,PYTHON\n", "still names TASK 'T'"),
+    ],
+)
+def test_malformed_and_stale_rename_files_are_refused_offline(tmp_path, renames, tasks, expected):
+    from etl_craft.services.config_files import read_config_files
+
+    directory = declared(tmp_path, renames, tasks=tasks)
+    if expected is None:
+        assert len(read_config_files(directory).renames) == 1
+        return
+    with pytest.raises(MetadataFileError, match=expected) as error:
+        read_config_files(directory)
+    assert "renames.csv" in str(error.value) or "tasks.csv" in str(error.value)

@@ -121,6 +121,8 @@ def sync_folder(
     apply: bool,
 ) -> config_files.ConfigSync:
     """Merge (or plan) one folder's config files; tag effects use the validating snapshot."""
+    from etl_craft.services.operations.renames import apply_declared
+
     files = config_files.read_config_files(folder)
     changes: list[TagAccessChange] = []
 
@@ -133,8 +135,11 @@ def sync_folder(
         config,
         files,
         apply=apply,
-        authorize=authorize,
-        condition_visibility=lambda conn: condition_visibility(conn, ctx),
+        hooks=config_files.SyncHooks(
+            authorize=authorize,
+            condition_visibility=lambda conn: condition_visibility(conn, ctx),
+            renames=lambda conn, read: apply_declared(conn, ctx, read),
+        ),
     )
     from etl_craft.engine.standing_pauses import current
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import ClassVar, Literal
 
 from etl_craft.core.enums import YesNo
+from etl_craft.core.enums_config import RenameKind, RenameStatus
 from etl_craft.engine.repository.config_rows import ACTIVE_FLAG, Key, Value
 from etl_craft.engine.standing_pauses import TaskPause
 from etl_craft.services.validate import Finding
@@ -34,6 +35,32 @@ class ConfigFiles:
     directory: Path
     revision: str
     rows: dict[str, dict[Key, FileRow]]
+    renames: tuple["RenameRow", ...] = ()
+
+
+@dataclass(frozen=True)
+class RenameRow:
+    """One ``config/renames.csv`` row; a task row names its pipeline's final code."""
+
+    line: int
+    kind: RenameKind
+    pipeline_code: str
+    old_code: str
+    new_code: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class RenameOutcome:
+    """What deploy did, or in a plan would do, with one declared rename."""
+
+    line: int
+    kind: RenameKind
+    pipeline_code: str
+    old_code: str
+    new_code: str
+    status: RenameStatus
+    detail: str
 
 
 @dataclass(frozen=True)
@@ -90,6 +117,7 @@ class ConfigSync:
     findings: tuple[Finding, ...] = ()
     tag_access_changes: tuple[TagAccessChange, ...] = ()
     task_pauses: tuple[TaskPause, ...] = ()
+    renames: tuple[RenameOutcome, ...] = ()
 
 
 @dataclass(frozen=True)

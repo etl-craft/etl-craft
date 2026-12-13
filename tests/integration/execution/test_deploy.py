@@ -94,6 +94,7 @@ def test_a_failed_config_step_stops_seeds_and_refresh(scene):
     )  # fmt: skip
     code, done = deployed(p)
     assert code == 1 and done["config"]["failed"], done
+    assert done["plan"] is False and done["bundle_id"] is None, done
     assert done["seed_loads"] == [] and done["reparses"] == []
     code, output = p.run("deploy")
     assert code == 1 and "validate failed the result" in output, output

@@ -90,3 +90,16 @@ def mark_connections(engine: Engine) -> None:
             )
 
         event.listen(engine, "begin", begun)
+
+
+def relabel_migration(conn: Connection) -> None:
+    """Apply the current migration label inside an open transaction.
+
+    SQLite reads the label at each write; PostgreSQL history triggers read the transaction
+    setting, which ``begin`` sets once.
+    """
+    if conn.dialect.name == "postgresql":
+        conn.exec_driver_sql(
+            "SELECT set_config('etl_craft.migration', %s, true) AS migration",
+            (migration.get(),),
+        )

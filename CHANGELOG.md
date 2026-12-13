@@ -6,6 +6,15 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `config/renames.csv` declares pipeline and task code renames that travel with the config
+  through git and every environment. Deploy applies each row in the config transaction,
+  keeping IDs, history, offsets, consumed events and grants. It reports each row as applied,
+  already applied or not applicable, and refuses collisions, missing codes, cycles, malformed
+  rows and config cells still naming an old code. With `Artifacts.Store`, deploy now checks
+  the config and renames before publishing, so a refused deploy publishes nothing.
+
 ### Fixed
 
 - The remaining agent reports also survive a short API stall. Item events, watermark windows
