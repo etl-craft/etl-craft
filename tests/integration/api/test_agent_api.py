@@ -3760,3 +3760,65 @@ def test_trigger_owner_can_report_physical_exit_after_admitting_child(agent_scen
         assert transitions.finalize_pipeline_run(conn, run, RunStatus.FAILED).ended
         selected = runlog.select_run(conn, parent, runlog.RunSelector(run_id=run))
         check_recovery(conn, selected, ControlAction.RECOVER, None, project="default")
+
+
+def test_a_trigger_start_sent_twice_admits_one_child(agent_scene):
+    """A START retried after a lost answer finds the recorded start and the existing child."""
+    from etl_craft.core.actor import Actor, ActorKind
+    from fixtures.auth import service_token
+
+    db, _, _, _, _, _ = agent_scene
+    service_token(db.engine, "trigger-owner")
+    actor = Actor("trigger-owner", ActorKind.SERVICE)
+    with db.engine.begin() as conn:
+        parent = add_pipeline(conn, "PARENT")
+        add_pipeline(conn, "CHILD")
+        task = add_task(conn, parent, "trigger", "RUN_PIPELINE", TRIGGER_PIPELINE_CODE="CHILD")
+        run = transitions.create_run(conn, parent, actor)
+        summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
+        attempt_id = transitions.queue_attempt(conn, summary, actor)
+    assert claim_available(agent_scene).data["task"]["attempt_id"] == attempt_id
+    start = {"attempt_id": attempt_id, "operation": "START", "pid": 321, "process_start": "birth"}
+    for _ in range(2):
+        started = post(agent_scene, "report", **start)
+        assert started.status_code == 200, started.text
+        assert started.json()["data"]["trigger"]
+    with db.engine.connect() as conn:
+        children = conn.execute(
+            text(
+                "SELECT COUNT(*) AS children FROM AUD_PIPELINES_RUN_LOG "
+                "WHERE TRIGGERED_BY_TASK_RUN_ID=:summary"
+            ),
+            {"summary": summary},
+        ).scalar_one()
+    assert children == 1
+
+
+def test_a_cancel_report_sent_twice_is_accepted_both_times(agent_scene):
+    """A CANCEL retried after a lost answer finds the same pending control."""
+    from etl_craft.core.enums import ControlAction
+    from etl_craft.services.operations.requests import ControlRequest
+
+    db, client, headers, _, _, config = agent_scene
+    attempt = claim(agent_scene)
+    started = post(
+        agent_scene, "report", attempt_id=attempt, operation="START", pid=123, process_start="b"
+    )
+    assert started.status_code == 200, started.text
+    ctx = OperationContext(db.engine, config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
+    invoke(
+        ctx,
+        ActionName.CONTROL,
+        ControlRequest(pipeline_code="P", action=ControlAction.ABORT, reason="cancel owned work"),
+    )
+    body = {
+        "version": __version__,
+        "attempt_id": attempt,
+        "operation": "CANCEL",
+        "pid": 123,
+        "process_start": "b",
+        "queries_ended": True,
+    }
+    for _ in range(2):
+        response = client.post("/api/v1/agent/report", headers=headers, json=body)
+        assert response.status_code == 200, response.text

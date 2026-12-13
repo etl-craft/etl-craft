@@ -60,6 +60,22 @@ def assert_started(
         raise stale_attempt(conn, int(row.row_id), "RUNNING", owner)
 
 
+def handed_off_as(
+    conn: Connection, attempt_id: int, owner: str, pid: int, process_start: str | None
+) -> bool:
+    """Whether this owner's trigger process already started and handed the attempt off."""
+    row = conn.execute(
+        statement(conn, "transition_row_attempt"), {"row_id": attempt_id}
+    ).one_or_none()
+    return (
+        row is not None
+        and row.status == AttemptStatus.HANDED_OFF
+        and row.owner_id == owner
+        and row.pid == pid
+        and (process_start is None or row.process_start == process_start)
+    )
+
+
 def _started_as(
     row: Row[Any] | None,
     owner: str,
