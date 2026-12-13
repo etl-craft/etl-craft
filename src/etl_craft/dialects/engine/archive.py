@@ -5,7 +5,7 @@ from sqlglot import exp, parse_one
 
 from etl_craft.core.archive import ArchivePart, Scalar
 from etl_craft.core.text import quote_identifier
-from etl_craft.dialects.engine.base import SHARED_QUERIES
+from etl_craft.dialects.engine.base import SHARED_QUERIES, expand_fragments
 
 BATCH_ROWS = 100
 
@@ -26,9 +26,13 @@ def key_filter(part: ArchivePart, alias: str = "") -> tuple[str, dict[str, Scala
     return "(" + " OR ".join(conditions) + ")", params
 
 
+def _shared_query(name: str) -> str:
+    return expand_fragments((SHARED_QUERIES / f"{name}.sql").read_text(), _shared_query)
+
+
 def candidate_query(name: str, *, selected: ArchivePart | None = None) -> TextClause:
     """Project full rows from the same bounded candidate set as plain purge."""
-    tree = parse_one((SHARED_QUERIES / f"{name}.sql").read_text())
+    tree = parse_one(_shared_query(name))
     if isinstance(tree, exp.Select):
         candidate = tree
         candidate.set("expressions", [exp.column("ATTEMPT_ID", table="a")])

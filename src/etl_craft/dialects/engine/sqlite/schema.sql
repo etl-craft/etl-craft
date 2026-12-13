@@ -2295,7 +2295,7 @@ CREATE UNIQUE INDEX ux_alert_event_admission
 ON AUD_ALERT_DELIVERIES(CHANNEL_ID, EVENT_ID)
 WHERE STATUS='ADMITTED';
 
--- Append-only alert deliveries inside the run they report on, with each committed ending's snapshot.
+-- Append-only alert deliveries inside the run they report on, with each ending's snapshot.
 CREATE TABLE AUD_ALERT_EVENT_DELIVERIES (
     DELIVERY_ID       INTEGER PRIMARY KEY AUTOINCREMENT,
     CHANNEL_ID        BIGINT NOT NULL REFERENCES CFG_ALERT_CHANNELS(CHANNEL_ID),
