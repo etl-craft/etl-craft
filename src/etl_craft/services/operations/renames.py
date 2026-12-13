@@ -10,15 +10,25 @@ from etl_craft.core.actor import migration
 from etl_craft.core.conditions import rename_start_reference
 from etl_craft.core.enums import ActionName
 from etl_craft.core.enums_access import Permission
-from etl_craft.core.errors import ResourceNotFoundError, RunRefusedError, SqlGuardError, UsageError
+from etl_craft.core.enums_config import RenameKind, RenameStatus
+from etl_craft.core.errors import (
+    MetadataFileError,
+    ResourceNotFoundError,
+    RunRefusedError,
+    SqlGuardError,
+    UsageError,
+)
 from etl_craft.core.governance import check_reason
 from etl_craft.core.text import is_metadata_code
 from etl_craft.dialects.engine import for_engine
+from etl_craft.dialects.engine.actors import relabel_migration
 from etl_craft.engine import locks, standing_pauses
 from etl_craft.engine.queries import statement
+from etl_craft.engine.repository.config_rows import PIPELINES, TASKS
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.handlers.sql.watermarks import source_pipelines
-from etl_craft.services.config_renames import mentioned_files
+from etl_craft.services.config_models import ConfigFiles, RenameOutcome, RenameRow
+from etl_craft.services.config_renames import RENAMES_FILE, mentioned_files
 from etl_craft.services.operations.authorization import allows
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.permissions import require_project
@@ -78,8 +88,7 @@ def rename(ctx: OperationContext, request: RenameInput) -> RenameResult:
                 single_writer_lock(ctx.config, LocalLocker(ctx.engine, ctx.config)),
                 ctx.engine.begin() as conn,
             ):
-                pipeline_id = _quiescent_pipeline(conn, ctx, request)
-                task_id, affected = _change(conn, ctx, request, pipeline_id)
+                pipeline_id, task_id, affected = rename_on(conn, ctx, request)
                 reparsed = reparse_on(conn, ctx, ReparseInput(), pipeline_ids=affected)
                 if reparsed.failed:
                     raise RunRefusedError(
@@ -102,6 +111,100 @@ def rename(ctx: OperationContext, request: RenameInput) -> RenameResult:
         files,
         reparsed.reparses,
     )
+
+
+def rename_on(
+    conn: Connection, ctx: OperationContext, request: RenameInput
+) -> tuple[int, int | None, frozenset[int]]:
+    """Rename one quiescent pipeline or task in the caller's transaction, keeping its IDs."""
+    pipeline_id = _quiescent_pipeline(conn, ctx, request)
+    task_id, affected = _change(conn, ctx, request, pipeline_id)
+    return pipeline_id, task_id, affected
+
+
+def apply_declared(
+    conn: Connection, ctx: OperationContext, files: ConfigFiles
+) -> tuple[RenameOutcome, ...]:
+    """Apply ``renames.csv`` rows in order in the config transaction; refuse unresolvable rows."""
+    outcomes = []
+    renamed = {
+        (r.old_code, r.new_code, r.pipeline_code if r.file == TASKS.file else "")
+        for r in conn.execute(statement(conn, "renamed_codes"), {"project_id": ctx.project_id})
+    }
+    for row in files.renames:
+        status, detail = _declared(conn, ctx, files, row, renamed)
+        outcomes.append(
+            RenameOutcome(
+                row.line, row.kind, row.pipeline_code, row.old_code, row.new_code, status, detail
+            )
+        )
+    return tuple(outcomes)
+
+
+def _declared(
+    conn: Connection,
+    ctx: OperationContext,
+    files: ConfigFiles,
+    row: RenameRow,
+    renamed: set[tuple[str, str, str]],
+) -> tuple[RenameStatus, str]:
+    where = f"{files.directory / RENAMES_FILE} line {row.line}"
+    old, new = _exists(conn, ctx, row, row.old_code), _exists(conn, ctx, row, row.new_code)
+    if old and new:
+        raise MetadataFileError(
+            f"{where}: {row.kind} {row.old_code!r} and {row.new_code!r} both exist as separate "
+            "objects; expected only the old code; remove the row or retire one object first"
+        )
+    if old:
+        token = migration.set("rename")
+        try:
+            relabel_migration(conn)
+            rename_on(conn, ctx, _request(row))
+        finally:
+            migration.reset(token)
+            relabel_migration(conn)
+        return RenameStatus.APPLIED, ""
+    scope = "" if row.kind == RenameKind.PIPELINE else row.pipeline_code
+    if (row.old_code, row.new_code, scope) in renamed:
+        return RenameStatus.ALREADY_APPLIED, "metadata history records this rename"
+    if new or _declared_in_files(files, row):
+        return RenameStatus.NOT_APPLICABLE, f"{row.old_code} never existed here"
+    raise MetadataFileError(
+        f"{where}: neither {row.kind} {row.old_code!r} nor {row.new_code!r} exists after this "
+        "deploy; expected the old code in the Engine DB or the new code in the config files; "
+        "correct the codes or remove the row"
+    )
+
+
+def _request(row: RenameRow) -> RenameInput:
+    if row.kind == RenameKind.PIPELINE:
+        return RenameInput(pipeline_code=row.old_code, to=row.new_code, reason=row.reason)
+    return RenameInput(
+        pipeline_code=row.pipeline_code,
+        task_code=row.old_code,
+        to=row.new_code,
+        reason=row.reason,
+    )
+
+
+def _exists(conn: Connection, ctx: OperationContext, row: RenameRow, code: str) -> bool:
+    if row.kind == RenameKind.PIPELINE:
+        params = {"project_id": ctx.project_id, "code": code}
+        return conn.execute(statement(conn, "rename_pipeline"), params).first() is not None
+    pipeline = conn.execute(
+        statement(conn, "rename_pipeline"),
+        {"project_id": ctx.project_id, "code": row.pipeline_code},
+    ).one_or_none()
+    if pipeline is None:
+        return False
+    params = {"pipeline_id": pipeline.pipeline_id, "code": code}
+    return conn.execute(statement(conn, "rename_task"), params).first() is not None
+
+
+def _declared_in_files(files: ConfigFiles, row: RenameRow) -> bool:
+    if row.kind == RenameKind.PIPELINE:
+        return (row.new_code,) in files.rows.get(PIPELINES.file, {})
+    return (row.pipeline_code, row.new_code) in files.rows.get(TASKS.file, {})
 
 
 def _quiescent_pipeline(conn: Connection, ctx: OperationContext, request: RenameInput) -> int:

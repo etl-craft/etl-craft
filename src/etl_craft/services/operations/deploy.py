@@ -7,7 +7,9 @@ the project has ``config/`` (a project kept in migrations has none); seed tables
 has ``seeds/``; every pipeline is re-parsed. The first failing step stops the rest.
 
 ``plan`` runs the same steps without writing: the upload is checked and unpacked but not
-published, the config changes are validated and rolled back, and the seed tables are listed.
+published, the config changes and ``config/renames.csv`` are validated and rolled back, and the
+seed tables are listed. A deploy with a store runs that plan first and publishes nothing when it
+fails or refuses.
 """
 
 from __future__ import annotations
@@ -88,16 +90,24 @@ def deploy(ctx: OperationContext, request: DeployInput) -> Deployment:
     if not store:
         return _steps(ctx, request, ctx.config, None)
     if request.plan:
-        bundles.check_upload(ctx, bundles.PublishBundle(files=request.files))
-        with tempfile.TemporaryDirectory(prefix="etl-craft-deploy-") as scratch:
-            root = _unpack(request.files, Path(scratch))
-            config = pinned_config(ctx.config, root / CONNECTOR, ctx.project)
-            return _steps(ctx, request, config, None)
+        return _candidate(ctx, request)
+    checked = _candidate(ctx, request)
+    if checked.failed:
+        return replace(checked, plan=False)
     published = bundles.publish(ctx, bundles.PublishBundle(files=request.files))
     with ctx.engine.connect() as conn:
         bundle = Bundle.select(conn, ctx.project_id, published.bundle_id)
     config = bundle.config(ctx.config)
     return _steps(ctx, request, config, published.bundle_id)
+
+
+def _candidate(ctx: OperationContext, request: DeployInput) -> Deployment:
+    """Plan the upload unpublished: config, renames and seeds are checked, then rolled back."""
+    bundles.check_upload(ctx, bundles.PublishBundle(files=request.files))
+    with tempfile.TemporaryDirectory(prefix="etl-craft-deploy-") as scratch:
+        root = _unpack(request.files, Path(scratch))
+        config = pinned_config(ctx.config, root / CONNECTOR, ctx.project)
+        return _steps(ctx, replace(request, plan=True), config, None)
 
 
 def _check_source(ctx: OperationContext, request: DeployInput, *, store: bool) -> None:

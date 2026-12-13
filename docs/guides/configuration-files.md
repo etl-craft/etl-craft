@@ -295,7 +295,45 @@ limits and examples. Updating the level preserves the id; absence never retires 
 
 ## Renaming pipelines and tasks
 
-Use the attributed rename action instead of retiring a row and inserting its replacement:
+### Declare renames in config/renames.csv
+
+Declare a rename in `config/renames.csv`, in the same commit that changes the code everywhere
+else in the files. Deploy then renames the pipeline or task in every environment it reaches,
+keeping its IDs, run history, offsets, consumed events, timestamp windows, waits, lineage and
+grants:
+
+```csv
+OBJECT_KIND,PIPELINE_CODE,OLD_CODE,NEW_CODE,REASON
+PIPELINE,SALES_ORDERS,ORDERS,SALES_ORDERS,Clarify ownership
+TASK,SALES_ORDERS,load,load_orders,Clarify task
+```
+
+- `OBJECT_KIND` is `PIPELINE` or `TASK`. A `PIPELINE` row repeats the new code in
+  `PIPELINE_CODE`. A `TASK` row names its pipeline's final code, after any pipeline rename in
+  the file.
+- Add rows and never edit them: git keeps the history. Deploy evaluates them in file order,
+  first, in the same transaction as the rest of the config.
+- For each row, deploy reports one of these outcomes:
+  - **applied:** the old code existed, and the object now has the new code;
+  - **already applied:** metadata history records this rename, so a repeated deploy changes
+    nothing;
+  - **not applicable:** the old code never existed in this environment, for example a fresh
+    one where this deploy creates the new code.
+- Deploy refuses, naming the row and the remedy, when:
+  - both codes exist as separate objects;
+  - neither code exists after the deploy;
+  - the pipeline has a non-terminal run or a pending window.
+- `validate` and deploy refuse a malformed file: a wrong header, an unknown kind, an invalid
+  code, an empty reason, two rows for one object, or two rows that rename into each other.
+- Every config cell that still names an old code is refused, with its file, line, column and
+  the new code to write, except free-text columns such as `DESCRIPTION`. Deploy never rewrites
+  your files.
+- `deploy --plan` lists each row with the outcome it would have. With `Artifacts.Store`,
+  deploy runs that plan before publishing, so a refusal leaves the published bundle unchanged.
+
+### Rename once with the command
+
+The attributed command renames in one environment, outside git:
 
 ```bash
 etl-craft rename --project sales --pipeline ORDERS --to SALES_ORDERS --reason "Clarify ownership"
@@ -335,7 +373,7 @@ inserting a code renamed away in the project, naming its old/new codes, actor, t
 update the file or choose a different code. Typed metadata history supplies this reservation; retention preserves the rename transition and
 its preceding version so the reservation survives history cleanup.
 A retire-plus-insert plan with the same task definition warns about a likely rename and names
-the safe command; that warning does not block an intentional replacement.
+the `config/renames.csv` row to add; that warning does not block an intentional replacement.
 
 ## Declared Python lineage
 

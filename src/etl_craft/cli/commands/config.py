@@ -65,6 +65,13 @@ def _configure(parser: argparse.ArgumentParser) -> None:
 def render_sync(out: Output, done: ConfigSync, verb: str) -> None:
     """Print each change, access effect, pause and finding, then whether it was applied."""
     out.line(f"config {done.revision} from {done.directory}: {len(done.changes)} change(s)")
+    for rename in done.renames:
+        status = rename.status.lower().replace("_", " ")
+        out.line(
+            f"  rename     renames.csv line {rename.line}: {rename.kind.lower()} "
+            f"{rename.old_code} -> {rename.new_code}: {status}"
+            + (f" ({rename.detail})" if rename.detail else "")
+        )
     for change in done.changes:
         details = [
             f"{column.column}: {column.before!r} -> {column.after!r}"

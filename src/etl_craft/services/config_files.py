@@ -25,6 +25,7 @@ import io
 import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy.engine import Connection, Engine
@@ -66,6 +67,7 @@ from etl_craft.services.config_models import (
 from etl_craft.services.config_models import (
     FileRow as FileRow,
 )
+from etl_craft.services.config_models import RenameOutcome, RenameRow
 from etl_craft.services.config_models import (
     cell as cell,
 )
@@ -100,7 +102,9 @@ def read_config_files(directory: Path) -> ConfigFiles:
     digest = hashlib.sha256()
     rows: dict[str, dict[Key, FileRow]] = {}
     problems: list[str] = []
-    known = {table.file for table in TABLES}
+    from etl_craft.services.config_renames import RENAMES_FILE, read_renames, stale_references
+
+    known = {table.file for table in TABLES} | {RENAMES_FILE}
     for path in sorted(path for path in directory.iterdir() if path.suffix.lower() == ".csv"):
         if path.name not in known:
             closest = suggest(path.name, known, limit=1, cutoff=0)
@@ -119,13 +123,21 @@ def read_config_files(directory: Path) -> ConfigFiles:
             continue
         digest.update(table.file.encode() + b"\0" + payload + b"\0")
         rows[table.file] = _read_table(table, path, payload, problems)
+    renames: tuple[RenameRow, ...] = ()
+    renames_path = directory / RENAMES_FILE
+    if renames_path.is_file():
+        payload = renames_path.read_bytes()
+        digest.update(RENAMES_FILE.encode() + b"\0" + payload + b"\0")
+        renames = read_renames(renames_path, payload, problems)
     if not rows:
         problems.append(f"{directory}: nothing to apply; supply at least one known config CSV")
+    files = ConfigFiles(directory, digest.hexdigest()[:12], rows, renames)
+    problems.extend(stale_references(files))
     if problems:
         raise MetadataFileError(
             f"{len(problems)} problem(s) in {directory}:\n  " + "\n  ".join(problems)
         )
-    return ConfigFiles(directory, digest.hexdigest()[:12], rows)
+    return files
 
 
 def _read_table(
@@ -257,14 +269,25 @@ def _derive_config_edges(conn: Connection, files: ConfigFiles, project_id: int) 
         raise ConditionError(f"{location}, column {column}: {error}") from error
 
 
+@dataclass(frozen=True)
+class SyncHooks:
+    """The caller's checks and steps inside the config transaction; each is optional."""
+
+    authorize: Callable[[Connection, ConfigFiles], None] | None = None
+    condition_visibility: PipelineVisibility | None = None
+    renames: Callable[[Connection, ConfigFiles], tuple[RenameOutcome, ...]] | None = None
+
+
+NO_HOOKS = SyncHooks()
+
+
 def sync_config(
     engine: Engine,
     config: ConnectorConfig,
     files: ConfigFiles,
     *,
     apply: bool,
-    authorize: Callable[[Connection, ConfigFiles], None] | None = None,
-    condition_visibility: PipelineVisibility | None = None,
+    hooks: SyncHooks = NO_HOOKS,
 ) -> ConfigSync:
     """Merge ``files`` into the ``CFG_`` tables; with ``apply`` false, roll it all back.
 
@@ -275,6 +298,7 @@ def sync_config(
     files = resolved_files(files, config, keys_only=True)
     changes: list[Change] = []
     findings: tuple[Finding, ...] = ()
+    outcomes: tuple[RenameOutcome, ...] = ()
     applied = False
     with locks.MIGRATE.hold(engine), _labelled(files.revision):
         try:
@@ -288,11 +312,13 @@ def sync_config(
                         "use `etl-craft project add --project CODE --reason REASON` first"
                     )
                 with selected_project(int(project.project_id)):
-                    merged, warnings = merge_rows(conn, files, config, authorize)
+                    if hooks.renames is not None and files.renames:
+                        outcomes = hooks.renames(conn, files)
+                    merged, warnings = merge_rows(conn, files, config, hooks.authorize)
                     changes.extend(merged)
                     _derive_config_edges(conn, files, int(project.project_id))
                     broken = broken_conditions(
-                        conn, int(project.project_id), config.project, condition_visibility
+                        conn, int(project.project_id), config.project, hooks.condition_visibility
                     )
                     if broken:
                         raise ConditionError("\n".join(item.message for item in broken))
@@ -308,5 +334,11 @@ def sync_config(
             "config %s from %s: %d change(s) applied", files.revision, files.directory, len(changes)
         )
     return ConfigSync(
-        str(files.directory), files.revision, applied, failed, tuple(changes), findings
+        str(files.directory),
+        files.revision,
+        applied,
+        failed,
+        tuple(changes),
+        findings,
+        renames=outcomes,
     )
