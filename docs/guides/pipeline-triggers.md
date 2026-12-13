@@ -39,7 +39,9 @@ Stopping or aborting the parent also stops or aborts its waiting `WAIT` children
 separate intervention naming the parent run. Detached children continue. Marking a waiting
 trigger closes its wait and leaves its child running. Pipeline pauses retain the ordinary DRAIN or FINISH policy. `status` and `explain` name the child and the controller-held wait; run-detail JSON
 exposes `parent_run_id`, `triggered_by_task_run_id` and `child_run_ids`. The catalog shows
-labelled trigger edges and links between parent and child run pages.
+labelled trigger edges. The parent run and its trigger task show **Triggered runs** links to
+the exact recorded child runs. A child run's **Parent run** link returns to the run that
+started it.
 
 Run `etl-craft validate` before deployment. Missing, inactive and self targets fail, as do
 cycles involving trigger tasks and pipeline dependencies. Children retain their own schedules;

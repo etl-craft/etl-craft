@@ -1307,3 +1307,31 @@ def test_first_waiting_task_has_a_clock_in_the_run_grid(site, appearance, width)
         evidence.scroll_into_view_if_needed()
         shoot(page, f"event-wait-task-{appearance}-{width}")
         browser.close()
+
+
+def test_trigger_task_opens_the_exact_child_run(site):
+    from etl_craft.services.operations.actions import invoke
+    from integration.execution.test_pipeline_triggers import build_scene, owned
+
+    ctx, url = site
+    with acting_as(ctx.actor):
+        scene = build_scene(ctx)
+        _, operator, _, _, parent = scene
+        child = invoke(operator, ActionName.TRIGGER_PIPELINE, owned(scene)).pipeline_run_id
+
+    parent_path = f"/ui/projects/default/runs/PARENT/{parent}"
+    child_path = f"/ui/projects/default/runs/CHILD/{child}"
+    with sync_playwright() as pw:
+        browser, page, problems = open_page(pw)
+        sign_in(page, url, f"{parent_path}?task=trigger")
+        link = page.get_by_role("region", name="Details", exact=True).get_by_role(
+            "link", name=f"CHILD #{child}", exact=True
+        )
+        expect(link).to_have_attribute("href", child_path)
+        link.click()
+        expect(page).to_have_url(f"{url}{child_path}")
+        expect(page.get_by_role("heading", name=f"Run #{child}", exact=True)).to_be_visible()
+        page.get_by_role("link", name=f"PARENT #{parent}", exact=True).click()
+        expect(page).to_have_url(f"{url}{parent_path}")
+        assert problems == []
+        browser.close()

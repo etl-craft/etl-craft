@@ -6,6 +6,10 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The run and trigger task views link to the exact child run under its own pipeline.
+
 ## [0.9.0a4] - 2026-12-12
 
 ### Fixed

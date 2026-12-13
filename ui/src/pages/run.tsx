@@ -142,7 +142,7 @@ export function RunPage() {
         <Button onClick={() => void navigator.clipboard.writeText(data.run_label ? copyRunLabel(data.run_label) : String(id))
           .then(() => toast("Run identifier copied."), () => toast("Could not copy the run identifier."))}>Copy id</Button>
       </div>}>
-      <RunFacts run={data} />
+      <RunFacts code={code} run={data} />
     </PageHeader>
     <Workspace id="run" initial={0.45} deep={task !== null} onUp={task ? up : undefined} fill={task !== null}
       upLabel={params.has("try") && task ? `Back to ${task}` : `Back to run #${id}`}
