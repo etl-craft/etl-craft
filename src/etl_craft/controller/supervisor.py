@@ -63,7 +63,7 @@ class WorkingSet:
         self.graphs: dict[int, PipelineGraphData] = {}
 
     def refresh(self, ctx: OperationContext) -> list[ActiveRun]:
-        """Read active unpaused runs; never scan or retain terminal history."""
+        """Read admitted runs and eligible queued runs without retaining terminal history."""
         with ctx.engine.connect() as conn:
             rows = conn.execute(statement(conn, "controller_active_runs")).all()
             active = {row.pipeline_run_id for row in rows}

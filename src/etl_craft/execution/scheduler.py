@@ -314,15 +314,17 @@ class Scheduler:
                     self.completed.add(task_id)
                 else:
                     dispatch.append(task_id)
-            if standing_pauses.drains(conn, self.pipeline_id, self.pipeline_run_id):
-                waiting.append(self.clock.now() + timedelta(seconds=ENGINE_POLL_SECONDS))
+            if dispatch and standing_pauses.drains(conn, self.pipeline_id, self.pipeline_run_id):
                 admitted = set(
                     conn.execute(
                         statement(conn, "pause_admitted_wait_tasks"),
                         {"run_id": self.pipeline_run_id},
                     ).scalars()
                 )
-                return [task_id for task_id in dispatch if task_id in admitted], waiting
+                allowed = [task_id for task_id in dispatch if task_id in admitted]
+                if len(allowed) < len(dispatch):
+                    waiting.append(self.clock.now() + timedelta(seconds=ENGINE_POLL_SECONDS))
+                return allowed, waiting
         return dispatch, waiting
 
     def _refresh_retries(self) -> dict[int, datetime]:
