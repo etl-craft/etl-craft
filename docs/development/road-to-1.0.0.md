@@ -252,6 +252,7 @@ item's text, or work done early under another item.
 | S7.BZ Commit source positions with the run's success | Planned | | `COMMIT_POSITIONS=RUN` holds offsets, consumed events and watermarks until the run succeeds; a failed run leaves them for the next run |
 | S7.CA Warehouse outages fail loudly | Done | #582 | Warehouse read failures, event probe failures, agent timeout diagnostics and bounded window release |
 | S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
+| S7.CC Declare code renames in config | Planned | | Promote identity-preserving renames and check deploy before publishing |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, and runnable README coverage |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -12008,6 +12009,55 @@ run is not enough on its own.
   - [ ] Failed and cancelled runs release their windows. Recovery checks later commits,
         retries keep their active window and the release/admission race preserves ownership.
   - [ ] The regression map, changelog and guides cover the four defects.
+
+### S7.CC Declare code renames in config
+
+- *Problem.* S7.AH retains identity when an operator runs `etl-craft rename`, but that command
+  does not carry the change through git and every environment. Deploy can publish a bundle
+  before its configuration and pipeline definitions pass their checks.
+- *Change.*
+  - Add optional `config/renames.csv` with columns `OBJECT_KIND` (`PIPELINE` or `TASK`),
+    `PIPELINE_CODE`, `OLD_CODE`, `NEW_CODE` and `REASON`. For tasks, use the pipeline's
+    code after any pipeline rename in the file. Append rows and retain the history in git.
+    Add no columns to existing config files or the Engine DB.
+  - Evaluate the rows in file order. Apply renames first in the config transaction using the
+    same service function as `etl-craft rename`, with the deploy actor and each row's reason.
+    Keep pipeline and task IDs. Refuse moves between pipelines, duplicate declarations, and
+    chains or cycles that do not resolve to a single final code for each object.
+  - If both codes identify separate objects, refuse. If the old code is absent and the new
+    code exists or will be created by this apply, skip the rename. Show whether history records
+    it or report "not applicable: OLD_CODE never existed here" with the actual old code. If
+    neither code exists after the proposed apply, refuse. Report the row, found value and remedy.
+  - Update all references in the same git commit, including tasks, parameters, dependency
+    rows, run conditions, alert watches, and cross-pipeline references and consumption. Deploy
+    and offline validate refuse stale references and name the file, row, column and new code.
+    Neither command rewrites the project files or silently substitutes a stale reference.
+    Offline validate also checks columns, kinds, duplicates and chains.
+  - Run all deployment checks, including config, renames, in-progress runs and reparse of
+    the candidate definitions, before publishing. Hold the admission guard from the checks
+    through config commit. Every refusal leaves the published bundle and applied state
+    unchanged. A publication failure rolls back config. This applies to every deploy,
+    including projects with no rename file.
+  - Show each rename in `deploy --plan` as applied, already applied, not applicable or
+    refused, with the reason where relevant. Point likely retire-and-insert renames to
+    `config/renames.csv`. Update the changelog, config reference, rename guide and demo.
+
+- *Done when.*
+  - [ ] On SQLite and PostgreSQL, pipeline and task renames preserve IDs, run history,
+        offsets, consumed events, timestamp windows, gate waits, lineage and grants.
+        A renamed task used in a run condition, dependency and alert resumes from its
+        saved position in the next run.
+  - [ ] On both engines, replaying a deploy has no further effect. A fresh environment can
+        create the final code in the same deploy and reports the never-applied row. Plan
+        distinguishes a rename in history from a fresh install and a refusal.
+  - [ ] On both engines, collisions, missing final codes, non-terminal runs, ambiguous
+        chains or cycles, cross-pipeline moves and stale references refuse with the remedy.
+        Offline validation tests malformed columns, kinds, duplicates, chains and stale
+        references, including the file, row and column for a leftover old-code reference.
+  - [ ] Tests show that config, rename, active-run and reparse refusals leave the published
+        bundle and config unchanged, that a failed publication leaves config unchanged, and
+        that run admission cannot slip between the checks and config commit.
+  - [ ] The changelog, config reference, rename guide and demo document the new workflow.
 
 ## Release candidate: the Support Insights example
 
