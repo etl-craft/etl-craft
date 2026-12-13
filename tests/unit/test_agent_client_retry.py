@@ -128,3 +128,50 @@ def test_a_lock_request_is_retried_after_a_timeout(monkeypatch):
     )
     assert reply.data == {"acquired": True}
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("operation", ["ITEM_EVENT", "PROTECTION_EVENT", "WATERMARK"])
+def test_a_recorded_report_is_retried_under_one_request_key(monkeypatch, operation):
+    from etl_craft.core.enums import AgentReport
+    from etl_craft.services.operations.agent_models import AgentTask
+
+    requests = []
+
+    def exchange(self, message, timeout):
+        requests.append(json.loads(message.data))
+        if len(requests) == 1:
+            raise TimeoutError("The read operation timed out")
+        return AgentReply()
+
+    monkeypatch.setattr(transport.AgentClient, "_read", exchange)
+    monkeypatch.setattr(transport.time, "sleep", lambda _: None)
+    client = transport.AgentClient("http://localhost:8000", token="agent-test")
+    client.call(
+        ActionName.AGENT_REPORT,
+        AgentTask(version=__version__, attempt_id=7, operation=AgentReport(operation)),
+    )
+    first, second = requests
+    assert first["request_key"] and first == second
+
+
+@pytest.mark.parametrize("operation", ["CANCEL"])
+def test_a_cancel_is_retried_after_a_timeout(monkeypatch, operation):
+    from etl_craft.core.enums import AgentReport
+    from etl_craft.services.operations.agent_models import AgentTask
+
+    calls = []
+
+    def exchange(self, message, timeout):
+        calls.append(message)
+        if len(calls) == 1:
+            raise TimeoutError("The read operation timed out")
+        return AgentReply()
+
+    monkeypatch.setattr(transport.AgentClient, "_read", exchange)
+    monkeypatch.setattr(transport.time, "sleep", lambda _: None)
+    client = transport.AgentClient("http://localhost:8000", token="agent-test")
+    client.call(
+        ActionName.AGENT_REPORT,
+        AgentTask(version=__version__, attempt_id=7, operation=AgentReport(operation)),
+    )
+    assert len(calls) == 2

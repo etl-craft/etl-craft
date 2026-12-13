@@ -30,10 +30,12 @@ from etl_craft.services.operations.agent_models import (
 from etl_craft.services.operations.serialization import encode, from_json
 
 logger = logging.getLogger(__name__)
-# Reads, and LOCK: a live attempt re-acquiring its own lock gets it again.
+# Reads, plus reports the server recognises when repeated: LOCK (a live attempt gets its
+# own lock again) and CANCEL. START keeps one exchange: the child waits only briefly for it.
 _READ_REPORTS = frozenset(
     {
         AgentReport.BUNDLE,
+        AgentReport.CANCEL,
         AgentReport.EVENT_FILES,
         AgentReport.ITEMS,
         AgentReport.LOCK,
@@ -54,6 +56,9 @@ _KEYED_REPORTS = frozenset(
         AgentReport.UPLOAD_VALIDATION,
         AgentReport.EVENT_FILE_RESULT,
         AgentReport.ITEM_PREPARE,
+        AgentReport.ITEM_EVENT,
+        AgentReport.PROTECTION_EVENT,
+        AgentReport.WATERMARK,
         AgentReport.PUBLISH,
         AgentReport.RULE_BEGIN,
         AgentReport.RULE_END,
@@ -91,10 +96,7 @@ class AgentClient:
             )
         if (
             isinstance(request, AgentTask)
-            and (
-                request.operation in _KEYED_REPORTS
-                or (request.operation == AgentReport.WATERMARK and request.window is None)
-            )
+            and request.operation in _KEYED_REPORTS
             and request.request_key is None
         ):
             request = replace(request, request_key=uuid4().hex)

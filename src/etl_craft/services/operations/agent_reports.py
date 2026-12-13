@@ -283,8 +283,13 @@ def _protection_report(ctx: OperationContext, request: AgentTask) -> AgentReply:
             if request.protection_candidates is not None:
                 return AgentReply(store.protection_match(target, request.protection_candidates))
             return AgentReply(store.protection_read(target, request.protection_cursor))
-        return AgentReply(
-            store.protection_event(target, required(request.protection, "protection"))
+        protection = required(request.protection, "protection")
+        return _store_receipt(
+            ctx,
+            request,
+            task,
+            store,
+            lambda scoped: AgentReply(scoped.protection_event(target, protection)),
         )
 
 
@@ -303,6 +308,8 @@ def report(ctx: OperationContext, request: AgentTask) -> AgentReply | Awaitable[
     }
     if request.operation in direct:
         return direct[request.operation](ctx, request)
+    if request.operation == AgentReport.START and _trigger_start_replayed(ctx, request):
+        return AgentReply({"trigger": True})
     task = _context(ctx, request)
     if request.operation == AgentReport.ALERT and task.handler == Handler.ALERT:
         return asyncio.to_thread(_alert_delivery, ctx, task, request)
@@ -319,6 +326,8 @@ def report(ctx: OperationContext, request: AgentTask) -> AgentReply | Awaitable[
             "report only this task's admitted work"
         )
     safe = {
+        AgentReport.ITEM_EVENT,
+        AgentReport.WATERMARK,
         AgentReport.UPLOAD_VALIDATION,
         AgentReport.EVENT_FILE_RESULT,
         AgentReport.ITEM_PREPARE,
@@ -326,23 +335,27 @@ def report(ctx: OperationContext, request: AgentTask) -> AgentReply | Awaitable[
         AgentReport.RULE_BEGIN,
         AgentReport.RULE_END,
     }
-    if request.operation in safe or (
-        request.operation == AgentReport.WATERMARK and request.window is None
-    ):
+    if request.operation in safe:
         return _store_receipt(ctx, request, task, store)
     return _store_report(ctx, request, task, store)
 
 
 def _store_receipt(
-    ctx: OperationContext, request: AgentTask, task: TaskContext, store: LocalTaskStore
+    ctx: OperationContext,
+    request: AgentTask,
+    task: TaskContext,
+    store: LocalTaskStore,
+    run: Callable[[LocalTaskStore], AgentReply] | None = None,
 ) -> AgentReply:
+    """Apply a store change and its receipt in one transaction; a replay returns the receipt."""
+    apply = run or (lambda scoped: _store_report(ctx, request, task, scoped))
     key = receipt_key(ctx, f"{ActionName.AGENT_REPORT} {request.operation}", request)
     if key is None:
-        return _store_report(ctx, request, task, store)
+        return apply(store)
     with ctx.engine.begin() as conn:
         if (receipt := agent_receipts.read(conn, key)) is not None:
             return AgentReply(receipt.result["reply"])
-        reply = _store_report(ctx, request, task, replace(store, transaction=conn))
+        reply = apply(replace(store, transaction=conn))
         agent_receipts.record(
             conn, key, Receipt(request.attempt_id, None, {"reply": encode(reply.data)})
         )
@@ -395,6 +408,18 @@ def _store_report(
         case AgentReport.RULE_END:
             store.end_rule(required(request.rule_ending, "rule_ending"))
     return AgentReply()
+
+
+def _trigger_start_replayed(ctx: OperationContext, request: AgentTask) -> bool:
+    """Recognize a retried trigger START whose first answer was lost by its own handoff."""
+    with ctx.engine.connect() as conn:
+        return attempt_starts.handed_off_as(
+            conn,
+            request.attempt_id,
+            str(ctx.credential_token_id),
+            required(request.pid, "pid"),
+            request.process_start,
+        )
 
 
 def _start(ctx: OperationContext, task: TaskContext, request: AgentTask) -> AgentReply:

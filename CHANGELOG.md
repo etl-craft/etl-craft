@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The remaining agent reports also survive a short API stall. Item events, watermark windows
+  and protection events replay their recorded result under one request key, and CANCEL is
+  retried. A repeated trigger START is recognized by its own handoff; before, it was refused
+  as stale even though the child run had been admitted.
+
 ## [0.9.0a7] - 2026-12-13
 
 ### Changed
