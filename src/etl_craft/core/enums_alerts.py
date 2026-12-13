@@ -19,6 +19,7 @@ class AlertStatus(StrEnum):
 
     ADMITTED = "ADMITTED"
     STARTED = "STARTED"
+    SENDING = "SENDING"
     SENT = "SENT"
     RETRY = "RETRY"
     FAILED = RunStatus.FAILED
@@ -29,6 +30,8 @@ class AlertErrorClass(StrEnum):
 
     HTTP = "HTTPError"
     TRANSPORT = "TransportError"
+    UNCERTAIN_SEND = "UncertainSend"
+    PREFLIGHT = "PreflightError"
 
 
 class AlertOutcome(StrEnum):

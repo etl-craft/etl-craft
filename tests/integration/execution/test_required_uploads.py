@@ -6,10 +6,6 @@ from pathlib import Path
 import yaml
 from sqlalchemy import text
 
-from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
-from etl_craft.core.enums import ApiRole
-from etl_craft.services.operations.alert_admission import admit_pending
-from etl_craft.services.operations.context import OperationContext
 from fixtures.metadata import add_task
 
 
@@ -104,16 +100,17 @@ def test_missing_required_upload_is_recorded_once_and_alerts_on_failure(cli_proj
         assert part in attempt["error_message"]
         assert part in Path(attempt["log_path"]).read_text(encoding="utf-8")
     assert relay.messages == []
-    ctx = OperationContext(
-        p.engine, p.config, SYSTEM_ACTOR, role=ApiRole.ADMIN, project_id=1, project="default"
+    interrupted = p.start("controller", fault="alert.before_dispatch:kill")
+    assert interrupted.wait(timeout=30) == 137, interrupted.output
+    assert relay.messages == []
+    p.start("controller")
+    p.wait_for(
+        "SELECT count(*) FROM AUD_ALERT_EVENT_DELIVERIES WHERE STATUS='SENT'",
+        expected=1,
+        timeout=60,
     )
-    with acting_as(SYSTEM_ACTOR):
-        (alert_run,) = admit_pending(ctx)
-    code, output = p.run(
-        "run", "--reason", "deliver the alert", "--pipeline-code", "P", "--run-id",
-        str(alert_run), timeout=60,
-    )  # fmt: skip
-    assert code == 0, output
+    with p.engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
     assert len(relay.messages) == 1
     message = message_from_bytes(relay.messages[0], policy=policy.default)
     body = message.get_body(preferencelist=("html", "plain")).get_content()

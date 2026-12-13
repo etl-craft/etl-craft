@@ -10,6 +10,7 @@ from etl_craft.core.enums import ApiRole
 from etl_craft.core.enums_access import Permission
 
 UTILITIES = {
+    "alert_delivery_ledger": "Union fragment tested through each query that scopes it.",
     "controller_listen": "LISTEN has no query plan.",
     "controller_unlisten": "UNLISTEN has no query plan.",
 }
@@ -234,7 +235,11 @@ def bindings(sql, name=""):
         "access_list": {"project": "default"},
         "alert_channel_add": {"kind": "WEBHOOK"},
         "alert_channel_set": {"kind": "WEBHOOK"},
-        "alert_delivery_insert": {"status": "STARTED", "actor_kind": "SYSTEM"},
+        "alert_delivery_insert": {
+            "status": "SENDING",
+            "actor_kind": "SYSTEM",
+            "ending_snapshot": None,
+        },
         "alert_delivery_history": {"pipeline_codes": ["PLAN_1"]},
         "window_reserve": {"high": MOMENT},
         "connection_reservation_insert": {

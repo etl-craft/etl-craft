@@ -2,6 +2,8 @@
 
 import html
 import json
+import multiprocessing
+import os
 import re
 import socket
 import sys
@@ -9,6 +11,8 @@ import urllib.parse
 import urllib.request
 import uuid
 from dataclasses import replace
+from email import policy
+from email.parser import BytesParser
 
 import psycopg
 import pytest
@@ -22,7 +26,6 @@ from etl_craft.engine import transitions
 from etl_craft.execution.connections import probe_email_relay
 from etl_craft.execution.context import build_task_context
 from etl_craft.services.operations import alert_delivery
-from etl_craft.services.operations.alert_admission import admit_pending
 from etl_craft.services.operations.context import OperationContext
 from fixtures.metadata import add_pipeline, add_task, start_run, task_run
 from fixtures.services import POSTGRES_DB, POSTGRES_PASSWORD, POSTGRES_USER, require
@@ -57,7 +60,7 @@ def mailpit(engine_db):
 
 @pytest.fixture
 def failed(engine_db, monkeypatch):
-    """Pipeline P whose run failed at check, an EMAIL channel, and its admitted alert run."""
+    """Pipeline P whose run failed at check, an EMAIL channel, and its committed alert event."""
     monkeypatch.setattr(alert_delivery, "RETRY_DELAYS", (0, 0, 0))
     engine = engine_db.engine
     ids = {}
@@ -70,7 +73,7 @@ def failed(engine_db, monkeypatch):
             text(
                 "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,RECIPIENTS,"
                 "DEFAULT_ALERT_ON) VALUES(1,'mail','EMAIL','ops@example.com|lead@example.com',"
-                "'FAILURE')"
+                "'FAILURE|SUCCESS|COMPLETED_WITH_ERRORS')"
             )
         )
         ids["run"] = start_run(conn, ids["P"])
@@ -83,12 +86,14 @@ def failed(engine_db, monkeypatch):
     ctx = OperationContext(
         engine, engine_db.config, SYSTEM_ACTOR, role=ApiRole.ADMIN, project_id=1, project="default"
     )
-    with acting_as(SYSTEM_ACTOR):
-        (ids["alert_run"],) = admit_pending(ctx)
-        with engine.begin() as conn:
-            ids["task_run"] = transitions.find_or_create_task_run(
-                conn, ids["alert"], ids["alert_run"]
-            ).task_run_id
+    with engine.connect() as conn:
+        ids["task_run"] = conn.execute(
+            text(
+                "SELECT TASK_RUN_ID FROM AUD_TASK_RUN_LOG "
+                "WHERE TASK_ID=:task AND PIPELINE_RUN_ID=:run"
+            ),
+            {"task": ids["alert"], "run": ids["run"]},
+        ).scalar_one()
     return ctx, ids
 
 
@@ -105,7 +110,7 @@ def recorded(ctx):
         return [
             row.status
             for row in conn.execute(
-                text("SELECT STATUS AS status FROM AUD_ALERT_DELIVERIES ORDER BY DELIVERY_ID")
+                text("SELECT STATUS AS status FROM AUD_ALERT_EVENT_DELIVERIES ORDER BY DELIVERY_ID")
             )
         ]
 
@@ -141,14 +146,62 @@ def test_an_alert_emails_the_channel_recipients_with_a_digest(mailpit, failed):
     assert re.search(r"Rows</th><td>read [^,]+, written [^,]+, rejected [^<]+</td>", body)
     assert '<th scope="col">Rows</th>' in body and re.search(r"\d+ tr(y|ies)<", body)
     assert "Rows: read" in message["Text"] and "tries" in message["Text"]
-    assert recorded(failed[0]) == ["ADMITTED", "STARTED", "SENT"]
-    assert deliver(failed, config).variables == {"ALERT_SENT": True}
-    assert recorded(failed[0]) == ["ADMITTED", "STARTED", "SENT"]
+    assert recorded(failed[0]) == ["ADMITTED", "SENDING", "SENT"]
+    assert deliver(failed, config).variables["ALERT_SENT"] is False
+    assert recorded(failed[0]) == ["ADMITTED", "SENDING", "SENT"]
+
+
+@pytest.mark.chaos
+@pytest.mark.parametrize(
+    ("point", "copies"), [("alert.before_smtp_send", 1), ("alert.after_smtp_acceptance", 2)]
+)
+def test_a_killed_email_send_reuses_its_message_id_and_records_uncertainty(
+    failed, tls_relay, point, copies
+):
+    ctx, _ = failed
+    relay = tls_relay()
+    config = relay_config(
+        ctx.config, relay.host, relay.port, tls_mode="STARTTLS", ca_file=relay.ca_file
+    )
+
+    def send_then_die():
+        ctx.engine.dispose(close=False)
+        os.environ["ETL_CRAFT_FAULT"] = f"{point}:kill"
+        deliver(failed, config)
+
+    process = multiprocessing.get_context("fork").Process(target=send_then_die)
+    process.start()
+    try:
+        process.join(20)
+        assert process.exitcode == 137
+    finally:
+        if process.is_alive():
+            process.kill()
+            process.join(5)
+    assert len(relay.messages) == copies - 1
+    assert recorded(ctx) == ["ADMITTED", "SENDING"]
+
+    assert deliver(failed, config).variables["ALERT_SENT"] is True
+    assert len(relay.messages) == copies
+    parsed = [BytesParser(policy=policy.default).parsebytes(message) for message in relay.messages]
+    assert parsed[0]["Message-ID"]
+    assert {message["Message-ID"] for message in parsed} == {parsed[0]["Message-ID"]}
+    with ctx.engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT STATUS AS status, ERROR_CLASS AS error FROM AUD_ALERT_EVENT_DELIVERIES "
+                "ORDER BY DELIVERY_ID"
+            )
+        ).all()
+    assert [(row.status, row.error) for row in rows][-3:] == [
+        ("RETRY", "UncertainSend"),
+        ("SENDING", None),
+        ("SENT", None),
+    ]
 
 
 def test_a_multiline_database_error_is_safe_in_the_subject_and_kept_in_the_body(mailpit, failed):
     config, read = mailpit
-    ctx, ids = failed
     pg = require("postgres")
     with (
         psycopg.connect(
@@ -163,20 +216,49 @@ def test_a_multiline_database_error_is_safe_in_the_subject_and_kept_in_the_body(
         conn.execute("SELECT CAST('bad' AS INTEGER)")
     error = str(caught.value)
     assert "\n" in error
-    with ctx.engine.begin() as conn:
-        conn.execute(
-            text("UPDATE AUD_TASK_RUN_LOG SET ERROR_MESSAGE = :error WHERE PIPELINE_RUN_ID = :run"),
-            {"error": error, "run": ids["run"]},
-        )
     tag = uuid.uuid4().hex[:8]
-    deliver(failed, config, ALERT_SUBJECT=f"{tag}: $$error_message", ALERT_BODY="$$error_message")
+    deliver(failed, config, ALERT_SUBJECT=f"{tag}: {error}", ALERT_BODY=error)
     message = read(tag)
     assert message["Subject"] == f"[CUSTOM] {tag}: " + " ".join(error.split())
     rendered = message["HTML"].replace("\r\n", "\n")
-    assert (
-        html.unescape(rendered.split("<pre", 1)[1].split(">", 1)[1].split("</pre>", 1)[0]) == error
-    )
+    assert all(html.unescape(line) in html.unescape(rendered) for line in error.splitlines())
     assert "<br>" in rendered
+
+
+def test_final_email_uses_each_committed_ending_even_if_the_run_has_already_recovered(
+    failed, tls_relay
+):
+    ctx, ids = failed
+    run = ids["run"]
+    relay = tls_relay()
+    config = relay_config(
+        ctx.config, relay.host, relay.port, tls_mode="STARTTLS", ca_file=relay.ca_file
+    )
+    with acting_as(SYSTEM_ACTOR), ctx.engine.begin() as conn:
+        transitions.reopen_run(conn, run, SYSTEM_ACTOR)
+        check = conn.execute(
+            text("SELECT TASK_ID FROM CFG_TASKS WHERE PIPELINE_ID=:pipeline AND TASK_CODE='check'"),
+            {"pipeline": ids["P"]},
+        ).scalar_one()
+        task_run(conn, check, run, RunStatus.SUCCESS)
+        assert transitions.finalize_pipeline_run(conn, run, RunStatus.SUCCESS).ended
+    for expected in ("FAILURE", "SUCCESS"):
+        assert deliver(failed, config, ALERT_SUBJECT="$$trigger").variables["ALERT_SENT"]
+        message = BytesParser(policy=policy.default).parsebytes(relay.messages[-1])
+        assert message["Subject"] == f"[CUSTOM] {expected}"
+    first, second = (BytesParser(policy=policy.default).parsebytes(raw) for raw in relay.messages)
+    assert "3 rows had no key" in first.get_body(preferencelist=("plain",)).get_content()
+    assert "3 rows had no key" not in second.get_body(preferencelist=("plain",)).get_content()
+    assert first["Message-ID"] != second["Message-ID"]
+    with ctx.engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT PIPELINE_RUN_ID AS run, SOURCE_RUN_ID AS source "
+                "FROM AUD_ALERT_EVENT_DELIVERIES WHERE STATUS='SENT'"
+            )
+        ).all()
+        assert {(row.run, row.source) for row in rows} == {(run, run)}
+        assert conn.execute(text("SELECT count(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
 
 
 @pytest.mark.parametrize(
@@ -194,7 +276,7 @@ def test_recipient_refusal_is_logged_and_a_total_refusal_retries_then_fails(
         ctx.config, relay.host, relay.port, tls_mode="STARTTLS", ca_file=relay.ca_file
     )
     if outcome == "SENT":
-        assert deliver(failed, config).variables == {"ALERT_SENT": True}
+        assert deliver(failed, config).variables["ALERT_SENT"] is True
         assert "bad@example.com (550: no such recipient)" in caplog.text
     else:
         with pytest.raises(HandlerError, match="channel mail: delivery failed; expected a relay"):

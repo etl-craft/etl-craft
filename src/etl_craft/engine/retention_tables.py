@@ -13,6 +13,9 @@ class HistoryTable:
 
 
 TABLES = (
+    HistoryTable(
+        "AUD_ALERT_EVENT_DELIVERIES", "retention_aud_alert_event_deliveries", "run_history_days"
+    ),
     HistoryTable("AUD_ALERT_DELIVERIES", "retention_aud_alert_deliveries", "run_history_days"),
     HistoryTable(
         "AUD_CFG_ALERT_CHANNELS_HISTORY",

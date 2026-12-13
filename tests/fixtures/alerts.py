@@ -1,35 +1,48 @@
 """Real project channel metadata shared by API and browser delivery-history tests."""
 
+from datetime import UTC, datetime
+
 from sqlalchemy import text
 
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
 from etl_craft.core.alerts import AlertStatus
-from etl_craft.core.enums import ApiRole, RunStatus
+from etl_craft.core.enums import RunStatus
 from etl_craft.engine import transitions
-from etl_craft.engine.alert_deliveries import DeliveryAttempt, append, event
-from etl_craft.services.operations.alert_admission import admit_pending
-from etl_craft.services.operations.context import OperationContext
+from etl_craft.engine.alert_deliveries import AlertEvent, DeliveryAttempt, append
+from etl_craft.engine.alert_figures import figures
+from etl_craft.engine.alert_snapshot import EndingSnapshot
 from fixtures.metadata import add_task
 
 
 def failed_delivery(ctx, pipeline, source):
     """Admit a real event, then append a controlled failure without contacting a receiver."""
     with acting_as(SYSTEM_ACTOR), ctx.engine.begin() as conn:
-        add_task(conn, pipeline, "notify", "ALERT", ALERT_CHANNEL="ops", ALERT_ON="FAILURE")
-        conn.execute(
+        task = add_task(conn, pipeline, "notify", "ALERT", ALERT_CHANNEL="ops", ALERT_ON="FAILURE")
+        channel = conn.execute(
             text(
                 "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,URL_SECRET,"
                 "SIGNING_SECRET,DEFAULT_ALERT_ON) VALUES"
-                "(1,'ops','WEBHOOK','ALERT_URL','ALERT_KEY','FAILURE')"
+                "(1,'ops','WEBHOOK','ALERT_URL','ALERT_KEY','FAILURE') RETURNING CHANNEL_ID"
             )
-        )
+        ).scalar_one()
         transitions.finalize_pipeline_run(conn, source, RunStatus.FAILED)
-    system = OperationContext(
-        ctx.engine, ctx.config, SYSTEM_ACTOR, role=ApiRole.ADMIN, project_id=1, project="default"
-    )
-    with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(system)
-        with ctx.engine.begin() as conn:
-            recorded = event(conn, run)
-            append(conn, run, recorded, AlertStatus.FAILED, DeliveryAttempt(status_code=503))
-    return run
+        task_run = transitions.find_or_create_task_run(conn, task, source).task_run_id
+        event = AlertEvent(source, channel, f"task:{task}:failed-fixture", "FAILURE")
+        snapshot = EndingSnapshot(RunStatus.FAILED, figures([], None, None, datetime.now(UTC)))
+        append(
+            conn,
+            source,
+            event,
+            AlertStatus.ADMITTED,
+            DeliveryAttempt(task_run_id=task_run),
+            ending_snapshot=snapshot.encode(),
+        )
+        append(
+            conn,
+            source,
+            event,
+            AlertStatus.FAILED,
+            DeliveryAttempt(task_run_id=task_run, status_code=503),
+            ending_snapshot=snapshot.encode(),
+        )
+    return source

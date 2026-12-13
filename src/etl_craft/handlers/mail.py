@@ -55,6 +55,7 @@ def send_email(
     body_html: str,
     *,
     body_text: str | None = None,
+    message_id: str | None = None,
 ) -> str | None:
     """Send HTML email; return a partial-refusal warning, or fail with the transport and cause."""
     if config.email is None:
@@ -76,6 +77,8 @@ def send_email(
         message["Subject"] = subject
         message["From"] = formataddr((profile.from_name, profile.from_address))
         message["To"] = ", ".join(recipients)
+        if message_id is not None:
+            message["Message-ID"] = message_id
         message.set_content(
             body_text
             if body_text is not None

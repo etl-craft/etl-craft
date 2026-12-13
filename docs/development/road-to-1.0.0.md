@@ -244,7 +244,7 @@ item's text, or work done early under another item.
 | S7.BR Alerts from run conditions | Done | #567 | Condition alerts send inside their run and are skipped otherwise; end alerts leave ordinary runs and send only from their admitted alert run |
 | S7.BS Erasure filters at the registered table only | In progress | #593 | Writes filter erased keys only into the table and column an entry registers, by DROP or ANONYMIZE; no lineage after the first erasure and no API call per write |
 | S7.BT Task panels by handler | Planned | | One task-panel template with a design per handler; an alert shows what it sent, not a log |
-| S7.BU End alerts inside their run | Planned | | An end alert runs as the last task of the run it reports on, after the outcome commits; no separate alert runs |
+| S7.BU End alerts inside their run | In progress | #615 | An end alert runs as the last task of the run it reports on, after the outcome commits; no separate alert runs |
 | S7.BV Run duration and run date everywhere | Planned | | Duration is active time in every view, the grid bar included; the run date shows date and time |
 | S7.BW Code and DDL settings | Planned | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings |
 | S7.BX Connector deploys apart from code deploys | Planned | | Three deploy modes (code and connector, connector only, code only); a documented admin-only connector repository |
@@ -426,6 +426,17 @@ item's text, or work done early under another item.
   task selection after a failed whole run hides that failure; S7.BB.6 reads the latest whole
   run instead. Pipeline list views are one Show control rather than a second tab row (owner).
 
+- **S7.BU Choices that differ from the item text.** The additive migration creates the append-only
+  `AUD_ALERT_EVENT_DELIVERIES` ledger with a nullable `ENDING_SNAPSHOT`. The existing ledger
+  stays readable and writable by a6 during a rolling upgrade, when duplicate delivery is possible.
+  On a committed ending the delivery retains the final status, statistics, up to 50 task
+  rows and the omitted-row count. The snapshot commits with the ending and remains immutable.
+  Live events and legacy deliveries have no ending snapshot. Each committed ending, including
+  a successful repair, has a separate delivery identity. Email records SENDING before
+  transport, audits an uncertain retry, and reuses each delivery's Message-ID.
+- **S7.BU Acceptance availability.** The focused SQLite and PostgreSQL checks cover both delivery
+  ledgers, release-fixture upgrades, audit guards, query plans, committed endings and SMTP crash
+  recovery. The demo change and broad local rerun are pending.
 - **S7.BR Choices that differ from the item text.** End alerts do not run as the last task of
   the run they report on (owner, 2026-12-07): they are left out of ordinary runs entirely and
   send only from the one-task alert run the controller admits from the recorded ending, as

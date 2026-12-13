@@ -12,6 +12,9 @@ from etl_craft.core.errors import MetadataError
 
 RETRY_DELAYS = (5, 30, 120)
 HTTP_TIMEOUT = 10
+FINAL_ALERT_TRIGGERS = frozenset(
+    {AlertTrigger.FAILURE, AlertTrigger.SUCCESS, AlertTrigger.COMPLETED_WITH_ERRORS}
+)
 
 
 def triggers(value: str | None) -> tuple[str, ...]:

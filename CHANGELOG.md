@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- End and live-event alerts run as tasks in the pipeline run they report on. Each
+  committed ending retains its own status report, including the ending of a recovered
+  run. Email retries reuse a stable Message-ID and record uncertain sends in the audit.
+  Engine DBs upgrade in place with migration `0003_alert_event_deliveries.sql`.
+
 ### Fixed
 
 - A run whose last task finishes during DRAIN commits its outcome while the pipeline stays

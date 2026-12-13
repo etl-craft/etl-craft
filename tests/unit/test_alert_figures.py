@@ -4,8 +4,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from etl_craft.engine.alert_figures import TASK_ROWS, figures
 from etl_craft.engine.repository.runs import TaskStatus
-from etl_craft.handlers.alert_message import TASK_ROWS, figures
 
 pytestmark = pytest.mark.unit
 

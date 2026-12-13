@@ -3283,9 +3283,8 @@ def test_agent_claim_replays_recorded_run_inputs_after_config_changes(agent_scen
 def test_agent_alert_delivery_uses_scoped_attempt_and_server_credentials(agent_scene, monkeypatch):
     from etl_craft.core.enums import RunStatus
     from etl_craft.services.operations import alert_delivery
-    from etl_craft.services.operations.alert_admission import admit_pending
 
-    db, client, headers, _, _, config = agent_scene
+    db, client, headers, _, _, _ = agent_scene
     monkeypatch.setenv("ALERT_URL", "https://receiver.invalid/private-url-token")
     monkeypatch.setenv("ALERT_KEY", "private-signing-key-" + "x" * 32)
     with db.engine.begin() as conn:
@@ -3306,12 +3305,8 @@ def test_agent_alert_delivery_uses_scoped_attempt_and_server_credentials(agent_s
         )
         source = transitions.create_run(conn, pipeline, SYSTEM_ACTOR)
         transitions.finalize_pipeline_run(conn, source, RunStatus.FAILED)
-    ctx = OperationContext(
-        db.engine, config, SYSTEM_ACTOR, role=ApiRole.ADMIN, project_id=1, project="default"
-    )
-    (run,) = admit_pending(ctx)
     with db.engine.begin() as conn:
-        summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
+        summary = transitions.find_or_create_task_run(conn, task, source).task_run_id
         attempt = transitions.queue_attempt(conn, summary, SYSTEM_ACTOR)
     claimed = client.post(
         "/api/v1/agent/claim",

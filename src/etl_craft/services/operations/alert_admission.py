@@ -1,4 +1,4 @@
-"""Observe durable source events and admit only the configured alert task.
+"""Observe live events and admit their alert task on the source run.
 
 A subscription covers events from the moment it took its current form: the alert task's
 creation, or the latest change to its ``ALERT_CHANNEL``/``ALERT_ON`` or to its channel. Adding
@@ -9,23 +9,25 @@ missed SLA alerts.
 
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy.engine import Row
+
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
-from etl_craft.core.alerts import AlertStatus, AlertTrigger, triggers
+from etl_craft.core.alerts import FINAL_ALERT_TRIGGERS, AlertStatus, AlertTrigger, triggers
 from etl_craft.core.enums import YesNo
 from etl_craft.core.errors import MetadataError
 from etl_craft.core.time import as_utc
-from etl_craft.engine.alert_deliveries import AlertEvent, append
+from etl_craft.engine import transitions
+from etl_craft.engine.alert_deliveries import AlertEvent, DeliveryAttempt, append
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.pipelines import selected_project
 from etl_craft.engine.repository.tasks import fetch_task_parameters
-from etl_craft.engine.run_scopes import TaskSelection, create_manual_run
 from etl_craft.services.operations.context import OperationContext
 
 ADMISSION_BATCH = 100
 
 
 def admit_pending(ctx: OperationContext, now: datetime | None = None) -> tuple[int, ...]:
-    """Commit selected ordinary runs and event receipts together, without making HTTP calls."""
+    """Commit live event receipts on their exact runs without contacting the receiver."""
     now = now or datetime.now(UTC)
     admitted = []
     with ctx.engine.connect() as conn:
@@ -54,16 +56,10 @@ def admit_pending(ctx: OperationContext, now: datetime | None = None) -> tuple[i
                 )
             if channel.active_flag != YesNo.YES:
                 continue
-            since = max(
-                as_utc(value)
-                for value in (
-                    subscription.task_created,
-                    subscription.subscription_changed,
-                    subscription.channel_changed,
-                )
-                if value is not None
-            )
+            since = _subscribed_at(subscription)
             for selector in triggers(params.get("ALERT_ON", channel.default_alert_on)):
+                if selector in FINAL_ALERT_TRIGGERS:
+                    continue
                 if selector == AlertTrigger.SLA_BREACH and not ctx.config.limits.enforce_sla:
                     continue
                 minutes = (
@@ -82,14 +78,10 @@ def admit_pending(ctx: OperationContext, now: datetime | None = None) -> tuple[i
                     },
                 ).all()
                 for row in events:
-                    run_id = create_manual_run(
-                        conn,
-                        subscription.pipeline_id,
-                        SYSTEM_ACTOR,
-                        TaskSelection((subscription.task_id,), ignore_dependencies=True),
-                        "alert:" + row.event_id,
-                        row.run_date,
-                    )
+                    run_id = row.source_run_id
+                    task_run = transitions.find_or_create_task_run(
+                        conn, subscription.task_id, run_id
+                    ).task_run_id
                     source = AlertEvent(
                         row.source_run_id,
                         channel.channel_id,
@@ -98,8 +90,27 @@ def admit_pending(ctx: OperationContext, now: datetime | None = None) -> tuple[i
                         row.source_task_id,
                         row.source_attempt_id,
                     )
-                    append(conn, run_id, source, AlertStatus.ADMITTED)
+                    append(
+                        conn,
+                        run_id,
+                        source,
+                        AlertStatus.ADMITTED,
+                        DeliveryAttempt(task_run_id=task_run),
+                    )
                     admitted.append(run_id)
                     if len(admitted) >= ADMISSION_BATCH:
                         return tuple(admitted)
     return tuple(admitted)
+
+
+def _subscribed_at(subscription: Row[tuple[object, ...]]) -> datetime:
+    """Return when the current task and channel subscription became effective."""
+    return max(
+        as_utc(value)
+        for value in (
+            subscription.task_created,
+            subscription.subscription_changed,
+            subscription.channel_changed,
+        )
+        if value is not None
+    )

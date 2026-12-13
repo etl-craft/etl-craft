@@ -1,4 +1,4 @@
-INSERT INTO AUD_ALERT_DELIVERIES(CHANNEL_ID,
+INSERT INTO AUD_ALERT_EVENT_DELIVERIES(CHANNEL_ID,
     PIPELINE_RUN_ID,
     SOURCE_RUN_ID,
     SOURCE_TASK_ID,
@@ -12,7 +12,8 @@ INSERT INTO AUD_ALERT_DELIVERIES(CHANNEL_ID,
     ERROR_CLASS,
     CREATED_BY,
     CREATED_BY_KIND,
-    CREATED_AT)
+    CREATED_AT,
+    ENDING_SNAPSHOT)
 VALUES(:channel_id,
     :run_id,
     :source_run_id,
@@ -27,4 +28,6 @@ VALUES(:channel_id,
     :error_class,
     :actor,
     :actor_kind,
-    :now)
+    :now,
+    :ending_snapshot)
+RETURNING -DELIVERY_ID AS delivery_id

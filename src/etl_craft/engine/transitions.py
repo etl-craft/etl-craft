@@ -23,6 +23,7 @@ from etl_craft.core.enums import (
 from etl_craft.core.errors import RunStateError, StaleTransitionError
 from etl_craft.core.faults import fault_point
 from etl_craft.engine import controls, dispatch, run_scopes, runlog
+from etl_craft.engine.alert_endings import record_ending
 from etl_craft.engine.attempts import (
     ActiveAttempt as ActiveAttempt,
 )
@@ -796,3 +797,4 @@ def _guard(
             release_run_windows(conn, row_id, status)
         end_uploads(conn, row_id, status)
         lifecycle(conn, "run", row_id, status)
+        record_ending(conn, row_id, status)

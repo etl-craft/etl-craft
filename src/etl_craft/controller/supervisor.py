@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from etl_craft.controller.alerts import AlertTasks
 from etl_craft.controller.leadership import leadership
 from etl_craft.controller.restarts import Restarts
 from etl_craft.controller.retention import RetentionSchedule
@@ -100,6 +101,7 @@ class _Supervisor:
     pool: LocalPool | QueuePool
     working: WorkingSet = field(default_factory=WorkingSet)
     schedules: Schedules = field(default_factory=Schedules)
+    alerts: AlertTasks = field(default_factory=AlertTasks)
     restarts: Restarts = field(default_factory=Restarts)
     retention: RetentionSchedule = field(default_factory=RetentionSchedule)
     jobs: dict[int, RunJob | None] = field(default_factory=dict)
@@ -157,6 +159,8 @@ class _Supervisor:
         self.restarts.refresh(self.ctx, datetime.now(UTC), self.stop)
         self.retention.refresh(self.ctx, datetime.now(UTC), self.stop)
         self._advance_runs()
+        if not self.stop.is_set():
+            self.alerts.advance(self.ctx, self.pool)
 
     def _advance_runs(self) -> None:
         """Retry deferred runs after refreshing their eligibility and ownership."""

@@ -1,9 +1,4 @@
-"""What an alert task did for one run: sent, failed, still sending, skipped or still waiting.
-
-A condition alert runs inside its run, so its own task row says whether it ran. An end alert
-sends from the alert runs admitted for the run's events, so its outcome for a run is read from
-the deliveries recorded with that run as their source.
-"""
+"""Explain alert task outcomes using their recorded deliveries and task status."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -17,14 +12,9 @@ from etl_craft.core.alerts import AlertOutcome, AlertStatus
 from etl_craft.core.enums import RunStatus
 from etl_craft.core.time import as_utc
 from etl_craft.engine.queries import statement
-from etl_craft.services.operations.models import GridCell, RunView, TaskRunView
+from etl_craft.services.operations.models import RunView, TaskRunView
 
 ENDED = frozenset({RunStatus.SUCCESS, RunStatus.FAILED, RunStatus.CANCELLED, RunStatus.SKIPPED})
-CELL_STATUS = {
-    AlertOutcome.SENT: RunStatus.SUCCESS,
-    AlertOutcome.FAILED: RunStatus.FAILED,
-    AlertOutcome.SENDING: RunStatus.IN_PROGRESS,
-}
 
 
 @dataclass(frozen=True)
@@ -71,26 +61,6 @@ def _delivered(rows: Sequence[Row[Any]]) -> AlertOutcome | None:
     if AlertStatus.SENT in statuses:
         return AlertOutcome.SENT
     return AlertOutcome.FAILED if AlertStatus.FAILED in statuses else AlertOutcome.SENDING
-
-
-def end_alert_cells(conn: Connection, run_ids: Sequence[int]) -> list[GridCell]:
-    """Give each whole run one cell per end alert: what its deliveries for the run did."""
-    if not run_ids:
-        return []
-    query = statement(conn, "end_alert_runs").bindparams(bindparam("run_ids", expanding=True))
-    found: dict[tuple[int, str], list[Row[Any]]] = {}
-    for row in conn.execute(query, {"run_ids": sorted(run_ids)}):
-        found.setdefault((row.run_id, row.task_code), []).append(row)
-    cells = []
-    for (run_id, task_code), rows in found.items():
-        sent = [r for r in rows if r.status is not None]
-        outcome = _delivered(sent)
-        if outcome is None and rows[0].run_status not in ENDED:
-            continue
-        status = RunStatus.SKIPPED if outcome is None else CELL_STATUS[outcome]
-        at = as_utc(sent[-1].created_at if sent else rows[0].end_date)
-        cells.append(GridCell(task_code, 0, run_id, status, 0, None, at, at, ""))
-    return cells
 
 
 @dataclass(frozen=True)

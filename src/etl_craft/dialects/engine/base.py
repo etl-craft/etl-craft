@@ -14,7 +14,7 @@ PostgreSQL disagree on the case of unquoted identifiers.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, datetime
 from functools import cached_property
@@ -221,23 +221,7 @@ class EngineDialect(ABC):
                 "{{pipeline_metadata_capture}}",
                 self.query("metadata_capture").replace(":pipeline_id", "p.PIPELINE_ID"),
             )
-        for fragment in (
-            "access_principal",
-            "permission_eligible",
-            "permission_projects",
-            "permission_effective",
-            "protection_read_fence",
-            "protection_read",
-            "protection_activation",
-            "privacy_check",
-            "protection_request",
-            "protection_first_pending",
-            "protection_verified_upload",
-        ):
-            marker = "{{" + fragment + "}}"
-            if marker in sql:
-                sql = sql.replace(marker, self.query(fragment))
-        return sql
+        return expand_fragments(sql, self.query)
 
     def admitted_query(self, sql: str, definition: Definition, *, name: str = "") -> str:
         """Use JSON metadata rows in a SQLite execution-definition query."""
@@ -404,3 +388,28 @@ class EngineDialect(ABC):
                 ),
                 rows,
             )
+
+
+FRAGMENTS = (
+    "alert_delivery_ledger",
+    "access_principal",
+    "permission_eligible",
+    "permission_projects",
+    "permission_effective",
+    "protection_read_fence",
+    "protection_read",
+    "protection_activation",
+    "privacy_check",
+    "protection_request",
+    "protection_first_pending",
+    "protection_verified_upload",
+)
+
+
+def expand_fragments(sql: str, read: Callable[[str], str]) -> str:
+    """Replace each ``{{fragment}}`` marker with that fragment query's text from ``read``."""
+    for fragment in FRAGMENTS:
+        marker = "{{" + fragment + "}}"
+        if marker in sql:
+            sql = sql.replace(marker, read(fragment))
+    return sql

@@ -95,6 +95,8 @@ def refresh_metadata_triggers(conn: Connection) -> None:
         history_of_config = name.startswith("AUD_CFG_") and name.endswith("_HISTORY")
         if (name.startswith("AUD_") and not history_of_config) or name == "CFG_API_TOKENS":
             _guard_writes(conn, table)
+        if name == "AUD_ALERT_EVENT_DELIVERIES":
+            _guard_alert_events(conn, table)
     # Sorted, so every Engine DB gets the same triggers and view.
     configs = sorted(
         table
@@ -135,6 +137,17 @@ def _guard_writes(conn: Connection, table: str) -> None:
             f"ON {quote(table)} BEGIN SELECT CASE WHEN etl_craft_actor() IS NULL "
             f"THEN RAISE(ABORT, '{kind} are written only by etl-craft; "
             f"{remedy}') END; END"
+        )
+
+
+def _guard_alert_events(conn: Connection, table: str) -> None:
+    """Allow appends and retention deletes while refusing changes to delivery facts."""
+    for event, when in (("UPDATE", ""), ("DELETE", "WHEN etl_craft_purpose()<>'retention'")):
+        trigger = quote(f"trg_alert_event_delivery_{event.lower()}")
+        conn.exec_driver_sql(
+            f"CREATE TRIGGER IF NOT EXISTS {trigger} BEFORE {event} ON {quote(table)} {when} "
+            "BEGIN SELECT RAISE(ABORT, 'alert deliveries are append-only; "
+            "inspect the alert task'); END"
         )
 
 

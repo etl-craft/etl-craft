@@ -31,6 +31,10 @@ WHERE
           OFFSET 0
         )
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM AUD_ALERT_EVENT_DELIVERIES delivery
+        WHERE delivery.TASK_RUN_ID=t.TASK_RUN_ID
+      )
       AND NOT EXISTS(
         SELECT
           1
