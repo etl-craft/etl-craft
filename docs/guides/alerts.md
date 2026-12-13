@@ -4,27 +4,20 @@ An alert is a task with `HANDLER = 'ALERT'` that names a project **channel**. Th
 kinds, and the task's `RUN_CONDITION` decides which one it is:
 
 - An **end alert** has no `RUN_CONDITION`. It names the **events** it reports in `ALERT_ON`.
-  The controller watches the recorded run history; when a named event happens, it admits a
-  separate run of that one task, which delivers through the channel and records every attempt.
+  The controller runs it inside the pipeline run it reports on, using the normal task pool.
 - A **condition alert** has a `RUN_CONDITION` and no `ALERT_ON`. It is an ordinary task of its
   run: when its condition is true it sends, and when it is false it is `SKIPPED`.
 
 Email, HTTPS webhooks and Slack work the same way for both.
 
 ```text
-end alert:        source run ends FAILED  ──►  controller admits an alert run  ──►  ALERT task sends
-condition alert:  load.FAILED is true     ──►  ALERT task sends inside the same run
+end alert:        source run commits its ending  ──►  ALERT task sends inside that run
+condition alert:  load.FAILED is true            ──►  ALERT task sends inside that run
 ```
 
-!!! warning "End alerts do not appear in the pipeline's runs"
-    An end alert is not part of its pipeline's ordinary runs: the run grid, `status` and the run
-    history of an ordinary run do not show it. It appears only in its own alert run, one per
-    event, which the controller admits after the source run has ended (or, for `SLA_BREACH`,
-    `LOST` and `GATE_WAIT_OVER_<minutes>`, when that happens). A condition alert does appear in
-    its run, as the task its condition places there.
-
-The source run is never changed or delayed by its alerts; a failed send is recorded on the
-alert task and never changes the run's outcome.
+A final status alert waits for the run to commit its outcome. It is skipped when the ending
+does not match `ALERT_ON`. A failed send is recorded on the alert task. The data run keeps
+its committed status. Live SLA, lost-attempt and gate events can alert while the run is active.
 
 ## Condition alerts
 
@@ -40,7 +33,7 @@ A condition alert reports on specific tasks, with the condition grammar every ta
 | `NOT load.HAS_DATA` | the load found nothing to load |
 
 A failure is read only once it is final, so a task that fails and then succeeds on a retry sends
-nothing. Each delivery is recorded in `AUD_ALERT_DELIVERIES` with trigger `CONDITION` and the
+nothing. Each delivery is recorded in `AUD_ALERT_EVENT_DELIVERIES` with trigger `CONDITION` and the
 run as its source, once per run: a retried alert task does not send again after a send was
 accepted. The built-in body names the condition and the values that made it true, such as
 `condition [load.FAILED] is met: load.FAILED=true`; `$$condition` gives the same text to
@@ -151,10 +144,15 @@ every log line is.
 
 ## Delivery and recovery
 
-Run a controller to observe events and deliver. Each event is admitted once per task and channel,
-including after a controller restart, in batches of at most one hundred admissions per cycle. The
-alert run selects only the alert task, appears in ordinary run history and uses the normal
-pool and task capacity controls. Alert runs never raise alerts of their own.
+Run a controller to deliver recorded alerts. A selected final status produces one delivery
+per committed ending. If a run fails and Recover later succeeds, its alert task records two
+deliveries under the same run ID, failure first and then the successful repair. Live events
+that match `ALERT_ON` each have a separate delivery.
+
+The Engine DB records the final status, statistics, and up to 50 task rows with an omitted-row
+count in the same transaction as the ending. This snapshot keeps the report accurate even
+if a recovery changes the run before it sends. The controller renders the configured template
+at send time.
 
 A delivery has four attempts: at once, then after 5, 30 and 120 seconds. An HTTP attempt has a
 ten-second timeout; transport failures, HTTP 408, 429 and 5xx retry, and other non-2xx responses
@@ -162,21 +160,26 @@ fail at once. An email attempt that the relay refuses retries; a refusal of only
 is logged with each refused address and counts as sent. Configure a task timeout that covers the
 full schedule.
 
-`AUD_ALERT_DELIVERIES` appends the admission, each attempt's start and its outcome: event and run
+`AUD_ALERT_EVENT_DELIVERIES` appends the admission, each attempt's start and its outcome: event and run
 identities, channel, attempt number, status, HTTP code or a controlled error class, actor and UTC
 time. It holds no endpoint values, keys, response bodies or raw network errors. The pipeline
 Overview and **Administration → Projects** show the newest hundred visible records, and the API's
 pipeline and project documents, `pipeline --json` and `project list --json` include them.
 
-Delivery is **at least once**. A crash after the receiver accepts but before the outcome is
-recorded can repeat that attempt with the same `event_id`; a receiver must deduplicate it. A
-recorded success is not sent again on replay; a final failure stays failed, so repair the
-receiver and wait for the next event. Attempt history follows the project's run-history
-retention.
+Delivery is **at least once**. A crash after the receiver accepts a message and before
+the Engine DB records `SENT` can cause a duplicate. Each email is recorded as `SENDING`
+before transport. Retrying an interrupted `SENDING` appends a `RETRY` record with
+`UncertainSend` as the error class. Every retry reuses the delivery's `Message-ID`, which
+allows relays and clients that deduplicate by Message-ID to collapse copies. Webhook retries
+carry the same `event_id` for receivers to deduplicate. A recorded `SENT` prevents another
+send for that event. A terminal delivery failure stays in audit history.
 
-Pipeline `DRAIN` pauses let running alert attempts finish and stop new dispatch until resume. A
-standing `FAILED` task outcome creates no attempt and therefore no failure alert. A paused source
-pipeline does not suppress alerts.
+Earlier releases keep their delivery records in `AUD_ALERT_DELIVERIES`. History shows both
+ledgers. During a rolling upgrade an a6 controller can still deliver an alert through its
+separate-run path. If both versions handle the same ending during that window, recipients can
+get a duplicate email.
+
+Alerts use their own task capacity. A paused source pipeline can still send recorded alerts.
 
 ## Email
 

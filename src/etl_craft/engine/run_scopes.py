@@ -150,7 +150,7 @@ def scheduled(data: PipelineGraphData, scope: TaskSelection | None) -> PipelineG
     """Return what a run schedules: a selection's tasks, or a whole run without end alerts.
 
     An end alert (an ``ALERT`` task without a ``RUN_CONDITION``) sends from the recorded
-    ending, in the alert run its admission creates.
+    ending through a task attempt on the same run.
     """
     if scope is not None:
         return selected_graph(data, scope)

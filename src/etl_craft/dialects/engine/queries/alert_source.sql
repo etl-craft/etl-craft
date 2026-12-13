@@ -7,6 +7,7 @@ SELECT r.PIPELINE_ID AS pipeline_id,
 FROM AUD_TASK_RUN_LOG t
 WHERE t.PIPELINE_RUN_ID=r.PIPELINE_RUN_ID) AS error_message,
     r.RUN_LABEL AS run_label,
+    r.TASK_SELECTION AS task_selection,
     r.RUN_DATE AS run_date,
     r.START_DATE AS start_date,
     r.END_DATE AS end_date,

@@ -241,6 +241,15 @@ def seeded_tables(db):
             AlertEvent(r2, channel, "actor-guard-event", AlertTrigger.FAILURE),
             AlertStatus.SENT,
         )
+        conn.execute(
+            text(
+                "INSERT INTO AUD_ALERT_DELIVERIES (CHANNEL_ID, PIPELINE_RUN_ID, "
+                "SOURCE_RUN_ID, EVENT_ID, TRIGGER, ATTEMPT_NUMBER, STATUS, CREATED_BY, "
+                "CREATED_BY_KIND, CREATED_AT) VALUES (:channel, :run, :source, "
+                "'old-actor-guard-event', 'FAILURE', 1, 'SENT', :actor, :kind, CURRENT_TIMESTAMP)"
+            ),
+            {"channel": channel, "run": r1, "source": r2, "actor": ALICE.name, "kind": ALICE.kind},
+        )
         values = {
             "upload_id": 1,
             "bundle_id": "a" * 64,
@@ -928,18 +937,27 @@ def test_alert_channel_changes_have_typed_history_and_delivery_facts_are_immutab
         ).scalar_one()
         pipeline = add_pipeline(conn, "ALERTED")
         run = transitions.create_run(conn, pipeline, ALICE)
-        append(conn, run, AlertEvent(run, channel, "actor-event", "FAILURE"), AlertStatus.ADMITTED)
+        append(
+            conn,
+            run,
+            AlertEvent(run, channel, "actor-event", "FAILURE"),
+            AlertStatus.ADMITTED,
+            ending_snapshot='{"status":"FAILED"}',
+        )
         actor = conn.execute(
             text("SELECT ACTOR AS actor FROM AUD_CFG_ALERT_CHANNELS_HISTORY WHERE CURRENT_FLAG='Y'")
         ).scalar_one()
         assert actor == "alice"
         row = conn.execute(
-            text("SELECT CREATED_BY AS actor,CREATED_BY_KIND AS kind FROM AUD_ALERT_DELIVERIES")
+            text(
+                "SELECT CREATED_BY AS actor,CREATED_BY_KIND AS kind FROM AUD_ALERT_EVENT_DELIVERIES"
+            )
         ).one()
         assert row.actor == "alice" and row.kind == ActorKind.USER
     for sql in (
-        "UPDATE AUD_ALERT_DELIVERIES SET STATUS='SENT'",
-        "DELETE FROM AUD_ALERT_DELIVERIES",
+        "UPDATE AUD_ALERT_EVENT_DELIVERIES SET STATUS='SENT'",
+        "UPDATE AUD_ALERT_EVENT_DELIVERIES SET ENDING_SNAPSHOT='{}'",
+        "DELETE FROM AUD_ALERT_EVENT_DELIVERIES",
     ):
         with (
             pytest.raises(DBAPIError, match=r"append-only|written only"),

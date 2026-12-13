@@ -143,7 +143,7 @@ def finalize(
                 "request and release the exact scope before finalizing",
                 run.pipeline_run_id,
             )
-        running = _running_elsewhere(conn, run.pipeline_code, run.pipeline_run_id)
+        running = _running_elsewhere(conn, run)
         if running is not None:
             return running
         judgement = _judge_run(conn, run)
@@ -313,9 +313,7 @@ def _outcome(
     return outcome
 
 
-def _running_elsewhere(
-    conn: Connection, pipeline_code: str, pipeline_run_id: int
-) -> PipelineOutcome | None:
+def _running_elsewhere(conn: Connection, run: PipelineRun) -> PipelineOutcome | None:
     """Return the outcome that leaves the run open when a task of it is still running.
 
     By the time a local run is finalized, every task this process started has ended, so a task
@@ -323,21 +321,24 @@ def _running_elsewhere(
     outcome. Either way the run must not be ended under it.
     """
     running = [
-        row for row in fetch_task_rows(conn, pipeline_run_id) if row.status == RunStatus.IN_PROGRESS
+        row
+        for row in fetch_task_rows(conn, run.pipeline_run_id)
+        if row.status == RunStatus.IN_PROGRESS and row.task_id in run.graph.task_ids
     ]
     if not running:
         return None
     listed = ", ".join(f"{row.task_code} (task_run_id={row.task_run_id})" for row in running)
     first = running[0].task_code
     message = (
-        f"{pipeline_code}: pipeline_run_id={pipeline_run_id} stays IN-PROGRESS: {listed} "
+        f"{run.pipeline_code}: pipeline_run_id={run.pipeline_run_id} stays IN-PROGRESS: {listed} "
         f"{'is' if len(running) == 1 else 'are'} still IN-PROGRESS in another process. When it "
-        f"ends, `etl-craft run --pipeline-code {pipeline_code}` finishes the run. If that process "
-        f"is gone, record the task's outcome with `etl-craft mark --pipeline-code {pipeline_code} "
+        f"ends, `etl-craft run --pipeline-code {run.pipeline_code}` finishes the run. If that "
+        f"process is gone, record the task's outcome with `etl-craft mark --pipeline-code "
+        f"{run.pipeline_code} "
         f"--task-code {first} --status FAILED --stale --reason ...`"
     )
     logger.warning("%s", message)
-    return PipelineOutcome(RunStatus.IN_PROGRESS, message, pipeline_run_id)
+    return PipelineOutcome(RunStatus.IN_PROGRESS, message, run.pipeline_run_id)
 
 
 def sla_watch(

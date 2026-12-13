@@ -1,4 +1,4 @@
-"""Alert observations admit isolated work and retain sanitized delivery evidence."""
+"""Alert tasks use source runs and retain sanitized delivery evidence."""
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -9,7 +9,6 @@ from sqlalchemy import text
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
 from etl_craft.core.enums import ApiRole, RunStatus
 from etl_craft.engine import transitions
-from etl_craft.engine.run_scopes import fetch_selection
 from etl_craft.services.operations.context import OperationContext
 from fixtures.metadata import add_dependency, add_pipeline, add_task, start_run
 from fixtures.webhook import webhook as webhook
@@ -56,58 +55,24 @@ def failed_source(alerts):
     return ctx, source, task
 
 
-def test_failure_admits_only_alert_task_once_without_changing_paused_source(alerts):
-    from etl_craft.controller.supervisor import WorkingSet
-    from etl_craft.engine.repository.pauses import record_pause
-    from etl_craft.engine.runlog import RunSelector
-    from etl_craft.execution.interventions import open_pause
-    from etl_craft.services.operations.alert_admission import admit_pending
-
+def test_failure_commits_an_alert_delivery_on_its_run(alerts):
     ctx, source, task = failed_source(alerts)
-    with ctx.engine.begin() as conn:
-        record_pause(conn, alerts[1], "operator", "investigate")
-    with acting_as(SYSTEM_ACTOR):
-        admitted = admit_pending(ctx)
-        assert len(admitted) == 1
-        assert admit_pending(ctx) == ()
-        run = admitted[0]
-        assert (
-            open_pause(
-                ctx.engine, "ALERT_SOURCE", selector=RunSelector(run_id=run), pipeline_id=alerts[1]
+    with ctx.engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT d.PIPELINE_RUN_ID AS run, d.SOURCE_RUN_ID AS source, "
+                "d.ENDING_SNAPSHOT AS snapshot, t.TASK_ID AS task, r.STATUS AS status "
+                "FROM AUD_ALERT_EVENT_DELIVERIES d "
+                "JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=d.TASK_RUN_ID "
+                "JOIN AUD_PIPELINES_RUN_LOG r ON r.PIPELINE_RUN_ID=d.PIPELINE_RUN_ID "
+                "WHERE d.STATUS='ADMITTED'"
             )
-            is None
-        )
-        assert (
-            open_pause(
-                ctx.engine,
-                "ALERT_SOURCE",
-                selector=RunSelector(run_id=source),
-                pipeline_id=alerts[1],
-            )
-            is not None
-        )
-        with ctx.engine.connect() as conn:
-            assert fetch_selection(conn, run).task_ids == (task,)
-            assert fetch_selection(conn, run).ignore_dependencies
-            assert (
-                conn.execute(
-                    text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"),
-                    {"id": source},
-                ).scalar_one()
-                == RunStatus.FAILED
-            )
-        assert run in [r.pipeline_run_id for r in WorkingSet().refresh(ctx)]
-
-
-def test_alert_failures_never_admit_recursive_alerts(alerts):
-    from etl_craft.services.operations.alert_admission import admit_pending
-
-    ctx, _source, _task = failed_source(alerts)
-    with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(ctx)
-        with ctx.engine.begin() as conn:
-            transitions.finalize_pipeline_run(conn, run, RunStatus.FAILED)
-        assert admit_pending(ctx) == ()
+        ).one()
+        assert row.run == row.source == source
+        assert row.task == task
+        assert row.snapshot is not None
+        assert row.status == RunStatus.FAILED
+        assert conn.execute(text("SELECT count(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
 
 
 def test_sla_lost_and_gate_events_each_admit_once_while_source_is_running(alerts, monkeypatch):
@@ -140,7 +105,16 @@ def test_sla_lost_and_gate_events_each_admit_once_while_source_is_running(alerts
     with acting_as(SYSTEM_ACTOR):
         batches = [admit_pending(ctx, now) for _ in range(3)]
         assert [len(batch) for batch in batches] == [1, 1, 1]
-        assert len({run for batch in batches for run in batch}) == 3
+        assert {run for batch in batches for run in batch} == {source}
+        with ctx.engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT TRIGGER AS trigger, ENDING_SNAPSHOT AS snapshot "
+                    "FROM AUD_ALERT_EVENT_DELIVERIES"
+                )
+            ).all()
+            assert {row.trigger for row in rows} == {"SLA_BREACH", "LOST", "GATE_WAIT_OVER_5"}
+            assert all(row.snapshot is None for row in rows)
         assert admit_pending(ctx, now + timedelta(minutes=1)) == ()
 
 
@@ -158,12 +132,10 @@ def test_delivery_signs_exact_bytes_and_never_records_secrets(alerts, monkeypatc
     import json
 
     from etl_craft.services.operations import alert_delivery
-    from etl_craft.services.operations.alert_admission import admit_pending
 
     ctx, source, task = failed_source(alerts)
     with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(ctx)
-        context = task_for(ctx, run, task)
+        context = task_for(ctx, source, task)
     received = []
 
     def post(url, body, headers):
@@ -181,7 +153,7 @@ def test_delivery_signs_exact_bytes_and_never_records_secrets(alerts, monkeypatc
     assert headers["X-ETL-Craft-Signature"] == "v1=" + expected
     assert json.loads(body)["run"]["id"] == source
     with ctx.engine.connect() as conn:
-        facts = str(conn.execute(text("SELECT * FROM AUD_ALERT_DELIVERIES")).all())
+        facts = str(conn.execute(text("SELECT * FROM AUD_ALERT_EVENT_DELIVERIES")).all())
     for value in (url, "private-signing-key-" + "x" * 32):
         assert value not in facts and value not in caplog.text
 
@@ -192,7 +164,6 @@ def test_a_webhook_alert_carries_the_runs_figures_with_absent_and_zero_counts_ap
     import json
 
     from etl_craft.services.operations import alert_delivery
-    from etl_craft.services.operations.alert_admission import admit_pending
     from fixtures.metadata import task_run
 
     ctx, _pipeline, source, task, _channel, data = alerts
@@ -200,8 +171,7 @@ def test_a_webhook_alert_carries_the_runs_figures_with_absent_and_zero_counts_ap
         task_run(conn, data, source, "FAILED", rows_written=0)
         transitions.finalize_pipeline_run(conn, source, RunStatus.FAILED)
     with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(ctx)
-        context = task_for(ctx, run, task)
+        context = task_for(ctx, source, task)
     sent = []
     monkeypatch.setattr(
         alert_delivery,
@@ -225,7 +195,6 @@ def test_a_webhook_alert_hands_off_the_failure_without_data_sql_or_parameter_val
     from etl_craft.core.enums import FailureClass
     from etl_craft.core.failures import Failure
     from etl_craft.services.operations import alert_delivery
-    from etl_craft.services.operations.alert_admission import admit_pending
 
     ctx, pipeline, source, task, _channel, data = alerts
     with ctx.engine.begin() as conn:
@@ -248,8 +217,7 @@ def test_a_webhook_alert_hands_off_the_failure_without_data_sql_or_parameter_val
         transitions.finish_task_run(conn, summary, status="FAILED")
         transitions.finalize_pipeline_run(conn, source, RunStatus.FAILED)
     with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(ctx)
-        context = task_for(ctx, run, task)
+        context = task_for(ctx, source, task)
     sent = []
     monkeypatch.setattr(
         alert_delivery,
@@ -285,12 +253,10 @@ def test_a_webhook_alert_hands_off_the_failure_without_data_sql_or_parameter_val
 def test_failed_delivery_uses_fixed_backoff_and_records_terminal_failure(alerts, monkeypatch):
     from etl_craft.core.errors import HandlerError
     from etl_craft.services.operations import alert_delivery
-    from etl_craft.services.operations.alert_admission import admit_pending
 
-    ctx, _source, task = failed_source(alerts)
+    ctx, source, task = failed_source(alerts)
     with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(ctx)
-        context = task_for(ctx, run, task)
+        context = task_for(ctx, source, task)
     delays = []
 
     class Clock:
@@ -307,7 +273,7 @@ def test_failed_delivery_uses_fixed_backoff_and_records_terminal_failure(alerts,
         rows = conn.execute(
             text(
                 "SELECT STATUS AS status,ATTEMPT_NUMBER AS number "
-                "FROM AUD_ALERT_DELIVERIES ORDER BY DELIVERY_ID"
+                "FROM AUD_ALERT_EVENT_DELIVERIES ORDER BY DELIVERY_ID"
             )
         ).all()
     assert [r.number for r in rows if r.status == "STARTED"] == [1, 2, 3, 4]
@@ -317,12 +283,10 @@ def test_failed_delivery_uses_fixed_backoff_and_records_terminal_failure(alerts,
 def test_missing_admin_secret_reference_refuses_channel_without_echo(alerts, monkeypatch):
     from etl_craft.core.errors import ConfigurationError
     from etl_craft.services.operations import alert_delivery
-    from etl_craft.services.operations.alert_admission import admit_pending
 
-    ctx, _source, task = failed_source(alerts)
+    ctx, source, task = failed_source(alerts)
     with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(ctx)
-        context = task_for(ctx, run, task)
+        context = task_for(ctx, source, task)
     monkeypatch.delenv("ALERT_URL")
     with pytest.raises(ConfigurationError, match="channel ops, variable ALERT_URL: missing"):
         alert_delivery.deliver(ctx, context)
@@ -332,14 +296,12 @@ def test_slack_delivery_uses_plain_text_shape(alerts, monkeypatch):
     import json
 
     from etl_craft.services.operations import alert_delivery
-    from etl_craft.services.operations.alert_admission import admit_pending
 
     with alerts[0].engine.begin() as conn:
         conn.execute(text("UPDATE CFG_ALERT_CHANNELS SET KIND='SLACK'"))
-    ctx, _source, task = failed_source(alerts)
+    ctx, source, task = failed_source(alerts)
     with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(ctx)
-        context = task_for(ctx, run, task)
+        context = task_for(ctx, source, task)
     sent = []
     monkeypatch.setattr(
         alert_delivery,
@@ -365,7 +327,7 @@ def test_sla_breach_is_admitted_only_where_enforce_sla_is_on(alerts):
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT TRIGGER FROM AUD_ALERT_DELIVERIES WHERE PIPELINE_RUN_ID=:r"),
+                text("SELECT TRIGGER FROM AUD_ALERT_EVENT_DELIVERIES WHERE PIPELINE_RUN_ID=:r"),
                 {"r": run},
             ).scalar_one()
             == "SLA_BREACH"
@@ -377,22 +339,16 @@ def test_a_new_or_changed_subscription_never_replays_history(alerts):
 
     ctx, pipeline, source, _task, _channel, _data = alerts
     with ctx.engine.begin() as conn:
-        transitions.finalize_pipeline_run(conn, source, RunStatus.FAILED)
         conn.execute(text("UPDATE CFG_ALERT_CHANNELS SET ACTIVE_FLAG='N'"))
-    with ctx.engine.begin() as conn:
+        transitions.finalize_pipeline_run(conn, source, RunStatus.FAILED)
         conn.execute(text("UPDATE CFG_ALERT_CHANNELS SET ACTIVE_FLAG='Y'"))
-    with acting_as(SYSTEM_ACTOR):
-        assert admit_pending(ctx) == ()
-    with ctx.engine.begin() as conn:
         later = start_run(conn, pipeline)
         transitions.finalize_pipeline_run(conn, later, RunStatus.FAILED)
-    with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(ctx)
+    assert admit_pending(ctx) == ()
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT SOURCE_RUN_ID FROM AUD_ALERT_DELIVERIES WHERE PIPELINE_RUN_ID=:r"),
-                {"r": run},
+                text("SELECT SOURCE_RUN_ID FROM AUD_ALERT_EVENT_DELIVERIES WHERE STATUS='ADMITTED'")
             ).scalar_one()
             == later
         )
@@ -409,10 +365,10 @@ def test_a_new_or_changed_subscription_never_replays_history(alerts):
 def test_a_successful_run_is_reported_as_success_or_completed_with_errors(
     alerts, statuses, attempts, event
 ):
-    from etl_craft.services.operations.alert_admission import admit_pending
 
     ctx, pipeline, source, task, _channel, data = alerts
     with ctx.engine.begin() as conn:
+        transitions.finalize_pipeline_run(conn, source, RunStatus.SKIPPED)
         conn.execute(
             text(
                 "INSERT INTO CFG_TASK_PARAMETERS(TASK_ID,PARAMETER_NAME,PARAMETER_VALUE) "
@@ -422,6 +378,7 @@ def test_a_successful_run_is_reported_as_success_or_completed_with_errors(
         )
     with ctx.engine.begin() as conn:
         other = add_task(conn, pipeline, "other", "PYTHON", SCRIPT_FILE="other.py")
+        source = start_run(conn, pipeline)
         for task_id, status in zip((data, other), statuses, strict=True):
             binding = transitions.find_or_create_task_run(conn, task_id, source)
             conn.execute(
@@ -438,23 +395,23 @@ def test_a_successful_run_is_reported_as_success_or_completed_with_errors(
             {"id": binding.task_run_id},
         )
         transitions.finalize_pipeline_run(conn, source, RunStatus.SUCCESS)
-    with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(ctx)
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT TRIGGER FROM AUD_ALERT_DELIVERIES WHERE PIPELINE_RUN_ID=:r"),
-                {"r": run},
+                text("SELECT TRIGGER FROM AUD_ALERT_EVENT_DELIVERIES WHERE PIPELINE_RUN_ID=:r"),
+                {"r": source},
             ).scalar_one()
             == event
         )
 
 
-def test_concurrent_observers_admit_one_alert_run(alerts):
+def test_concurrent_observers_admit_one_live_alert(alerts):
     from etl_craft.services.operations.alert_admission import admit_pending
     from fixtures.races import two_at_once
 
-    ctx, _source, _task = failed_source(alerts)
+    ctx, _pipeline, source, _task, _channel, _data = alerts
+    with ctx.engine.begin() as conn:
+        transitions.mark_sla_breached(conn, source)
     first, second = two_at_once(
         lambda: admit_pending(ctx), lambda: admit_pending(ctx), at=(ctx.engine, "begin")
     )
@@ -466,12 +423,10 @@ def test_crash_after_receiver_acceptance_replays_the_same_event_id(alerts, monke
 
     from etl_craft.core.errors import InjectedFaultError
     from etl_craft.services.operations import alert_delivery
-    from etl_craft.services.operations.alert_admission import admit_pending
 
-    ctx, _source, task = failed_source(alerts)
+    ctx, source, task = failed_source(alerts)
     with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(ctx)
-        context = task_for(ctx, run, task)
+        context = task_for(ctx, source, task)
     events = []
 
     def interrupted(url, body, headers):
@@ -494,19 +449,29 @@ def test_crash_after_receiver_acceptance_replays_the_same_event_id(alerts, monke
 def test_alert_history_and_actor_guards_are_immutable_and_project_scoped(alerts):
     from sqlalchemy.exc import DBAPIError
 
-    from etl_craft.services.operations.alert_admission import admit_pending
     from etl_craft.services.operations.alert_history import history
 
     ctx, _source, _task = failed_source(alerts)
-    with acting_as(SYSTEM_ACTOR):
-        (_run,) = admit_pending(ctx)
+    with acting_as(SYSTEM_ACTOR), ctx.engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO AUD_ALERT_DELIVERIES (CHANNEL_ID, PIPELINE_RUN_ID, SOURCE_RUN_ID, "
+                "EVENT_ID, TRIGGER, ATTEMPT_NUMBER, STATUS, CREATED_BY, CREATED_BY_KIND, "
+                "CREATED_AT) "
+                "VALUES (:channel, :run, :run, 'legacy-event', 'CONDITION', 1, 'SENT', "
+                "'old-agent', 'SYSTEM', CURRENT_TIMESTAMP)"
+            ),
+            {"channel": alerts[4], "run": _source},
+        )
     with ctx.engine.connect() as conn:
-        assert len(history(conn, 1, ("ALERT_SOURCE",))) == 1
+        records = history(conn, 1, ("ALERT_SOURCE",))
+        assert {record.status for record in records} == {"SENT", "ADMITTED"}
+        assert len({record.delivery_id for record in records}) == 2
         assert history(conn, 2, ("ALERT_SOURCE",)) == ()
         assert history(conn, 1, ("OTHER",)) == ()
     for sql in (
-        "UPDATE AUD_ALERT_DELIVERIES SET EVENT_ID='changed'",
-        "DELETE FROM AUD_ALERT_DELIVERIES",
+        "UPDATE AUD_ALERT_EVENT_DELIVERIES SET EVENT_ID='changed'",
+        "DELETE FROM AUD_ALERT_EVENT_DELIVERIES",
     ):
         with (
             pytest.raises(DBAPIError, match=r"append-only|written only"),
@@ -515,7 +480,7 @@ def test_alert_history_and_actor_guards_are_immutable_and_project_scoped(alerts)
             conn.execute(text(sql))
 
 
-def test_selected_alert_run_executes_over_tls_while_source_is_paused(
+def test_end_alert_executes_over_tls_inside_its_paused_source(
     alerts, webhook, monkeypatch, tmp_path
 ):
     import hashlib
@@ -525,10 +490,11 @@ def test_selected_alert_run_executes_over_tls_while_source_is_paused(
     import yaml
 
     from etl_craft.config import load_config
+    from etl_craft.controller.alerts import AlertTasks
     from etl_craft.engine.repository.pauses import record_pause
-    from etl_craft.engine.runlog import RunSelector
-    from etl_craft.execution.pipeline import run_pipeline
+    from etl_craft.execution.pools.local import LocalPool
     from etl_craft.services.operations.alert_admission import admit_pending
+    from fixtures.cancellation import wait_for
     from fixtures.engine_db import profile_block
 
     ctx, source, task = failed_source(alerts)
@@ -554,12 +520,13 @@ def test_selected_alert_run_executes_over_tls_while_source_is_paused(
     with acting_as(SYSTEM_ACTOR):
         with ctx.engine.begin() as conn:
             record_pause(conn, alerts[1], "operator", "investigate failure")
-        (run,) = admit_pending(ctx)
-        assert received == []
-        outcome = run_pipeline(
-            ctx.engine, ctx.config, "ALERT_SOURCE", selector=RunSelector(run_id=run)
-        )
-        assert outcome.status == RunStatus.SUCCESS, outcome.message
+        pool = LocalPool(ctx.engine, ctx.config)
+        alerts_queue = AlertTasks()
+        try:
+            alerts_queue.advance(ctx, pool)
+            wait_for(lambda: bool(received))
+        finally:
+            pool.close()
         assert len(received) == 1
         path, body, headers = received[0]
         assert path == "/secret-endpoint"
@@ -574,7 +541,7 @@ def test_selected_alert_run_executes_over_tls_while_source_is_paused(
             tasks = (
                 conn.execute(
                     text("SELECT TASK_ID AS task FROM AUD_TASK_RUN_LOG WHERE PIPELINE_RUN_ID=:run"),
-                    {"run": run},
+                    {"run": source},
                 )
                 .scalars()
                 .all()
@@ -602,13 +569,11 @@ def test_selected_alert_run_executes_over_tls_while_source_is_paused(
 def test_bad_channel_secret_values_refuse_without_echoing_them(alerts, monkeypatch, name, value):
     from etl_craft.core.errors import ConfigurationError
     from etl_craft.services.operations import alert_delivery
-    from etl_craft.services.operations.alert_admission import admit_pending
 
-    ctx, _, task = failed_source(alerts)
+    ctx, source, task = failed_source(alerts)
     monkeypatch.setenv(name, value)
     with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(ctx)
-        context = task_for(ctx, run, task)
+        context = task_for(ctx, source, task)
     with pytest.raises(ConfigurationError) as caught:
         alert_delivery.deliver(ctx, context)
     message = str(caught.value)
@@ -616,69 +581,32 @@ def test_bad_channel_secret_values_refuse_without_echoing_them(alerts, monkeypat
     assert value not in message
 
 
-def test_retention_keeps_admission_receipt_until_source_history_is_removed(alerts):
+def test_retention_keeps_an_unsent_delivery_and_prunes_it_after_sending(alerts, monkeypatch):
     from etl_craft.core.actor import purpose
-    from etl_craft.core.alerts import AlertStatus
-    from etl_craft.engine.alert_deliveries import DeliveryAttempt, append, event
     from etl_craft.engine.queries import statement
     from etl_craft.engine.repository.pipelines import selected_project
-    from etl_craft.services.operations.alert_admission import admit_pending
+    from etl_craft.services.operations import alert_delivery
 
-    ctx, source, _ = failed_source(alerts)
-    cutoff = datetime.now(UTC) + timedelta(days=1)
+    ctx, source, task = failed_source(alerts)
+    params = {"cutoff": datetime.now(UTC) + timedelta(days=1)}
     token = purpose.set("retention")
     try:
+        with acting_as(SYSTEM_ACTOR), selected_project(ctx.project_id), ctx.engine.begin() as conn:
+            assert (
+                conn.execute(
+                    statement(conn, "retention_aud_alert_event_deliveries"), params
+                ).rowcount
+                == 0
+            )
+        monkeypatch.setattr(alert_delivery, "post", lambda *_: (204, None))
         with acting_as(SYSTEM_ACTOR):
-            (run,) = admit_pending(ctx)
-            params = {"cutoff": cutoff}
-            with selected_project(ctx.project_id), ctx.engine.begin() as conn:
-                conn.execute(statement(conn, "retention_aud_pipelines_run_log"), params)
-                assert (
-                    conn.execute(
-                        text(
-                            "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG "
-                            "WHERE PIPELINE_RUN_ID=:run"
-                        ),
-                        {"run": source},
-                    ).scalar_one()
-                    == source
-                )
-                transitions.finalize_pipeline_run(conn, run, RunStatus.FAILED)
-                append(
-                    conn,
-                    run,
-                    event(conn, run),
-                    AlertStatus.FAILED,
-                    DeliveryAttempt(status_code=503),
-                )
-            with selected_project(ctx.project_id), ctx.engine.begin() as conn:
-                conn.execute(statement(conn, "retention_aud_alert_deliveries"), params)
-            assert admit_pending(ctx) == ()
-            with selected_project(ctx.project_id), ctx.engine.begin() as conn:
-                remaining = (
-                    conn.execute(text("SELECT STATUS AS status FROM AUD_ALERT_DELIVERIES"))
-                    .scalars()
-                    .all()
-                )
-                assert remaining == [AlertStatus.ADMITTED]
-                conn.execute(statement(conn, "retention_aud_pipelines_run_log"), params)
-                assert (
-                    conn.execute(
-                        text(
-                            "SELECT COUNT(*) AS count FROM AUD_PIPELINES_RUN_LOG "
-                            "WHERE PIPELINE_RUN_ID=:id"
-                        ),
-                        {"id": source},
-                    ).scalar_one()
-                    == 0
-                )
-                conn.execute(statement(conn, "retention_aud_alert_deliveries"), params)
-                assert (
-                    conn.execute(
-                        text("SELECT COUNT(*) AS count FROM AUD_ALERT_DELIVERIES")
-                    ).scalar_one()
-                    == 0
-                )
+            assert alert_delivery.deliver(ctx, task_for(ctx, source, task)).variables["ALERT_SENT"]
+        with acting_as(SYSTEM_ACTOR), selected_project(ctx.project_id), ctx.engine.begin() as conn:
+            conn.execute(statement(conn, "retention_aud_alert_event_deliveries"), params)
+            assert (
+                conn.execute(text("SELECT COUNT(*) FROM AUD_ALERT_EVENT_DELIVERIES")).scalar_one()
+                == 0
+            )
     finally:
         purpose.reset(token)
 
@@ -686,14 +614,12 @@ def test_retention_keeps_admission_receipt_until_source_history_is_removed(alert
 def test_loading_channel_refuses_engine_credential_variable(alerts):
     from etl_craft.core.errors import ConfigurationError
     from etl_craft.services.operations import alert_delivery
-    from etl_craft.services.operations.alert_admission import admit_pending
 
-    ctx, _source, task = failed_source(alerts)
+    ctx, source, task = failed_source(alerts)
     engine_profile = replace(ctx.config.engine, extra={"secret_var": "ALERT_KEY"})
     ctx = replace(ctx, config=replace(ctx.config, engine=engine_profile))
     with acting_as(SYSTEM_ACTOR):
-        (run,) = admit_pending(ctx)
-        context = task_for(ctx, run, task)
+        context = task_for(ctx, source, task)
     with pytest.raises(
         ConfigurationError,
         match="channel ops, variable ALERT_KEY: reserved for host infrastructure",
@@ -746,7 +672,7 @@ def test_a_condition_alert_sends_once_inside_its_own_run(alerts, monkeypatch):
         rows = conn.execute(
             text(
                 "SELECT PIPELINE_RUN_ID AS run, SOURCE_RUN_ID AS source, CHANNEL_ID AS channel, "
-                "TRIGGER AS trigger, STATUS AS status FROM AUD_ALERT_DELIVERIES"
+                "TRIGGER AS trigger, STATUS AS status FROM AUD_ALERT_EVENT_DELIVERIES"
             )
         ).all()
     assert {(r.run, r.source, r.channel, r.trigger) for r in rows} == {
@@ -783,35 +709,32 @@ def test_a_local_condition_alert_receives_its_channel_credentials(alerts):
 
 def test_an_end_alert_shows_what_it_sent_for_each_run(alerts, monkeypatch):
     from etl_craft.core.enums import ActionName
+    from etl_craft.engine.repository.runs import fetch_task_statuses_for_run
     from etl_craft.services.operations import alert_delivery
-    from etl_craft.services.operations.alert_admission import admit_pending
-    from etl_craft.services.operations.alert_outcome import end_alert_cells
     from fixtures.actions import act
 
     ctx, pipeline, source, task, _channel, _data = alerts
     monkeypatch.setattr(alert_delivery, "post", lambda url, body, headers: (204, None))
     with acting_as(SYSTEM_ACTOR):
         failed_source(alerts)
-        (alert_run,) = admit_pending(ctx)
-        assert alert_delivery.deliver(ctx, task_for(ctx, alert_run, task)).variables["ALERT_SENT"]
+        assert alert_delivery.deliver(ctx, task_for(ctx, source, task)).variables["ALERT_SENT"]
         with ctx.engine.begin() as conn:
             quiet = start_run(conn, pipeline)
             transitions.finalize_pipeline_run(conn, quiet, RunStatus.SUCCESS)
         with ctx.engine.connect() as conn:
-            cells = {c.pipeline_run_id: c for c in end_alert_cells(conn, [source, quiet])}
+            skipped_rows = fetch_task_statuses_for_run(conn, pipeline, quiet)
         sent = act(
             ctx, ActionName.EXPLAIN, pipeline_code="ALERT_SOURCE", task_code="notify", run_id=source
         ).alert
         skipped = act(
             ctx, ActionName.EXPLAIN, pipeline_code="ALERT_SOURCE", task_code="notify", run_id=quiet
         ).alert
-    assert (cells[source].task_code, cells[source].status) == ("notify", RunStatus.SUCCESS)
-    assert cells[quiet].status == RunStatus.SKIPPED
+    assert next(row.status for row in skipped_rows if row.task_id == task) == RunStatus.SKIPPED
     assert (sent.outcome, sent.condition) == ("SENT", False)
     assert [(d.trigger, d.status, d.alert_run_id) for d in sent.deliveries][-1] == (
         "FAILURE",
         "SENT",
-        alert_run,
+        source,
     )
     assert skipped.outcome == "SKIPPED"
     assert skipped.reason.startswith("Nothing was sent: no event in ALERT_ON")

@@ -190,7 +190,8 @@ def _configure_table(conn: Connection, table: str, table_id: int) -> bool:
             text(
                 "SELECT t.tgname AS name FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid "
                 "WHERE t.tgrelid=:id AND NOT t.tgisinternal AND p.proname IN "
-                "('etl_craft_guard','etl_craft_metadata_change','trg_set_audit_columns','etl_craft_retired_history_guard')"
+                "('etl_craft_guard','etl_craft_metadata_change','trg_set_audit_columns',"
+                "'etl_craft_retired_history_guard','etl_craft_alert_deliveries_immutable')"
             ),
             {"id": table_id},
         ).scalars()
@@ -209,6 +210,14 @@ def _configure_table(conn: Connection, table: str, table_id: int) -> bool:
                 f"CREATE TRIGGER {quote(trigger)} BEFORE {event} ON {quote(table)} "
                 f"FOR EACH {level} EXECUTE FUNCTION {function}"
             )
+    if table.upper() == "AUD_ALERT_EVENT_DELIVERIES":
+        for event, level in (("UPDATE OR DELETE", "ROW"), ("TRUNCATE", "STATEMENT")):
+            trigger = f"trg_zz_alert_event_delivery_{level.lower()}"
+            if trigger not in triggers:
+                conn.exec_driver_sql(
+                    f"CREATE TRIGGER {quote(trigger)} BEFORE {event} ON {quote(table)} "
+                    f"FOR EACH {level} EXECUTE FUNCTION etl_craft_alert_deliveries_immutable()"
+                )
     if table.upper() not in CONFIG_TABLES:
         return False
     require_config_base(conn, table)

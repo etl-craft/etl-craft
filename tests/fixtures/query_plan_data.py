@@ -421,6 +421,14 @@ SEEDS = [
         f"p,{RUN_ID},{RUN_ID},'plan-'||{RUN_ID},'FAILURE',1,'SENT','plan','SYSTEM',{STAMP}",
         RUNS,
     ),
+    (
+        "AUD_ALERT_EVENT_DELIVERIES",
+        "CHANNEL_ID,PIPELINE_RUN_ID,SOURCE_RUN_ID,TASK_RUN_ID,EVENT_ID,TRIGGER,"
+        "ATTEMPT_NUMBER,STATUS,CREATED_BY,CREATED_BY_KIND,CREATED_AT",
+        f"p,{RUN_ID},{RUN_ID},({RUN_ID}-1)*:tasks+1,'event-'||{RUN_ID},"
+        f"'LOST',1,'SENT','plan','SYSTEM',{STAMP}",
+        RUNS,
+    ),
 ]
 
 

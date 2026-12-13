@@ -82,6 +82,26 @@ def seed(engine):
     return run, task
 
 
+def seed_alert(engine, run):
+    """Keep an existing terminal delivery on the published schema through upgrade."""
+    with acting_as(SYSTEM_ACTOR), engine.begin() as conn:
+        channel = conn.execute(
+            text(
+                "INSERT INTO CFG_ALERT_CHANNELS (PROJECT_ID, CHANNEL_NAME, KIND, RECIPIENTS) "
+                "VALUES (1, 'ops', 'EMAIL', 'ops@example.com') RETURNING CHANNEL_ID"
+            )
+        ).scalar_one()
+        return conn.execute(
+            text(
+                "INSERT INTO AUD_ALERT_DELIVERIES (CHANNEL_ID, PIPELINE_RUN_ID, SOURCE_RUN_ID, "
+                "EVENT_ID, TRIGGER, ATTEMPT_NUMBER, STATUS, CREATED_BY, CREATED_BY_KIND, "
+                "CREATED_AT) VALUES (:channel, :run, :run, 'kept', 'FAILURE', 1, 'SENT', "
+                ":actor, :kind, '2026-12-01 00:00:00+00:00') RETURNING DELIVERY_ID"
+            ),
+            {"channel": channel, "run": run, "actor": SYSTEM_ACTOR.name, "kind": SYSTEM_ACTOR.kind},
+        ).scalar_one()
+
+
 def contents(engine):
     """Every row of every table, by named column."""
     with engine.connect() as conn:
@@ -141,13 +161,15 @@ def test_a_published_engine_db_upgrades_in_place_to_a_fresh_install(
 ):
     db = empty_engine_db
     install(db, release)
-    seed(db.engine)
+    run, _ = seed(db.engine)
+    delivery = seed_alert(db.engine, run)
     before = contents(db.engine)
 
     stream = migrations.migration_streams(db.engine)[0]
     recorded = {row["version"] for row in released_ledger(release, kind(db))}
     expected = (
         RECOGNISED[release]
+        + [file.version for file in stream.files if file.version not in {ERASURE, LOOKS}]
         if release in RECOGNISED
         else [file.version for file in stream.files if file.version not in recorded]
     )
@@ -160,6 +182,14 @@ def test_a_published_engine_db_upgrades_in_place_to_a_fresh_install(
         actions = conn.execute(
             text("SELECT SUBJECT_KEY AS k, WRITE_ACTION AS a FROM AUD_ERASURE_SUBJECTS")
         ).all()
+        old_delivery = conn.execute(
+            text("SELECT STATUS AS status FROM AUD_ALERT_DELIVERIES WHERE DELIVERY_ID=:id"),
+            {"id": delivery},
+        ).scalar_one()
+        assert old_delivery == "SENT"
+        assert (
+            conn.execute(text("SELECT count(*) FROM AUD_ALERT_EVENT_DELIVERIES")).scalar_one() == 0
+        )
     assert {row.k: row.a for row in actions} == {"active": "DROP", "lifted": "DROP"}
     assert {file.version: file.checksum for file in stream.files}.items() <= ledger(
         db.engine
@@ -198,7 +228,7 @@ def test_an_a2_engine_db_takes_the_a3_event_wait_limit(empty_engine_db):
         conn.execute(look, {"run": run, "kind": "EVENT"})
 
     with acting_as(SYSTEM_ACTOR):
-        assert apply_pending_migrations(db.engine) == [LOOKS]
+        assert LOOKS in apply_pending_migrations(db.engine)
 
     with acting_as(SYSTEM_ACTOR), db.engine.begin() as conn:
         conn.execute(look, {"run": run, "kind": "EVENT"})
@@ -247,7 +277,7 @@ def test_a_new_engine_db_records_the_schema_file_that_created_it(empty_engine_db
     assert recognitions(db.engine) == []
 
 
-THROWAWAY = "0003_upgrade_test_table.sql"
+THROWAWAY = "9999_upgrade_test_table.sql"
 TABLE = "CREATE TABLE UPGRADE_TEST_TABLE (UPGRADE_TEST_ID INTEGER PRIMARY KEY, NOTE VARCHAR(40));\n"
 
 
@@ -281,7 +311,8 @@ def test_an_a5_engine_db_takes_a_later_migration_without_recognition(
     before = contents(db.engine)
 
     with acting_as(SYSTEM_ACTOR):
-        assert apply_pending_migrations(db.engine) == [THROWAWAY]
+        applied = apply_pending_migrations(db.engine)
+    assert THROWAWAY in applied
 
     assert_kept(before, contents(db.engine))
     assert recognitions(db.engine) == []

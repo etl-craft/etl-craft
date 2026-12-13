@@ -571,3 +571,10 @@ drained-run-finalization = [
     "tests/integration/execution/test_pipeline_pause_modes.py::test_drain_ends_run_when_last_running_task_finishes",
     "tests/integration/controller/test_server.py::test_controller_keeps_admitted_runs_visible_while_paused",
 ]
+
+same-run-alert-delivery = [
+    "tests/integration/engine/test_alert_channels.py::test_failure_commits_an_alert_delivery_on_its_run",
+    "tests/integration/execution/test_required_uploads.py::test_missing_required_upload_is_recorded_once_and_alerts_on_failure",
+    "tests/integration/execution/test_email.py::test_a_killed_email_send_reuses_its_message_id_and_records_uncertainty",
+    "tests/integration/execution/test_email.py::test_final_email_uses_each_committed_ending_even_if_the_run_has_already_recovered",
+]

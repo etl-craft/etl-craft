@@ -10,6 +10,12 @@ import type { AlertDelivery } from "@/lib/types";
 
 const columns = createColumnHelper<AlertDelivery>();
 
+function newestFirst(a: AlertDelivery, b: AlertDelivery) {
+  return b.created_at.localeCompare(a.created_at) ||
+    Number(b.delivery_id < 0) - Number(a.delivery_id < 0) ||
+    Math.abs(b.delivery_id) - Math.abs(a.delivery_id);
+}
+
 /** Show delivery facts without fetching or rendering channel credentials. */
 export function AlertDeliveries({ code, rows = [] }: { code: string; rows?: AlertDelivery[] }) {
   const byEvent = new Map<string | number, AlertDelivery[]>();
@@ -19,7 +25,8 @@ export function AlertDeliveries({ code, rows = [] }: { code: string; rows?: Aler
     records.push(row);
     byEvent.set(key, records);
   }
-  const latest = [...byEvent.values()].map(records => records.reduce((a, b) => a.delivery_id > b.delivery_id ? a : b));
+  for (const records of byEvent.values()) records.sort(newestFirst);
+  const latest = [...byEvent.values()].map(records => records[0]!);
   return <section aria-label="Alert delivery history" className="grid min-w-0 grid-cols-1 gap-2">
     <h3 className="text-sm font-semibold">Alert deliveries</h3>
     <DataTable label="Alert deliveries" data={latest} empty="No alert deliveries yet."
@@ -37,8 +44,8 @@ export function AlertDeliveries({ code, rows = [] }: { code: string; rows?: Aler
               <DisclosureSummary>Delivery details</DisclosureSummary>
               <div className="grid min-w-0 gap-2 py-2">
                 <span>{words(row.trigger)}</span>
-                <ol className="grid gap-1">{[...(byEvent.get(row.event_id ?? row.delivery_id) ?? [])].reverse().map(step =>
-                  <li key={step.delivery_id}>Attempt {step.attempt_number} · {words(step.status)} <When iso={step.created_at} /></li>)}</ol>
+                <ol className="grid gap-1">{(byEvent.get(row.event_id ?? row.delivery_id) ?? []).map(step =>
+                  <li key={step.delivery_id}>Attempt {step.attempt_number} · {words(step.status)} <When iso={step.created_at} />{step.error_class ? ` · ${step.error_class}` : ""}</li>)}</ol>
                 <span>Source run <RunLabel id={row.source_run_id} label={row.source_run_label} to={runPath(code, row.pipeline_code, row.source_run_id)} /></span>
                 <span>Alert run <RunLabel id={row.alert_run_id} label={row.alert_run_label} to={runPath(code, row.pipeline_code, row.alert_run_id)} /></span>
               </div>

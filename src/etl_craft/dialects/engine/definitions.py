@@ -38,6 +38,7 @@ QUERIES = frozenset(
         "transition_queue_attempt",
         "task_rule_counts",
         "task_statuses_for_run",
+        "alert_ending_tasks",
     }
 )
 
