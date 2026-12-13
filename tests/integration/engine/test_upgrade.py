@@ -26,20 +26,20 @@ from fixtures.catalog import snapshot
 from fixtures.engine_db import engine_config, sqlite_engine_db
 from fixtures.metadata import add_pipeline, add_task, start_run
 from fixtures.released_schema import RELEASES, SCHEMAS, install, kind
+from fixtures.released_schema import ledger as released_ledger
 
 pytestmark = pytest.mark.usefixtures("selected_default_project")
 
 ERASURE = "0001_erasure_write_action.sql"
 LOOKS = "0002_gate_wait_looks_by_kind.sql"
-APPLIED = {
+# Releases whose ledger names only the baseline label, recognised once from their catalog, and
+# the migrations each one's schema lacks. Later releases record every migration they contain.
+RECOGNISED = {
     "0.9.0a1": [ERASURE, LOOKS],
     "0.9.0a2": [LOOKS],
     "0.9.0a3": [],
     "0.9.0a4": [],
-    "0.9.0a5": [],
 }
-# Releases whose ledger names only the baseline label, recognised once from their catalog.
-RECOGNISED = {"0.9.0a1", "0.9.0a2", "0.9.0a3", "0.9.0a4"}
 HMAC, CHECK = "a" * 64, "b" * 64
 
 
@@ -144,8 +144,15 @@ def test_a_published_engine_db_upgrades_in_place_to_a_fresh_install(
     seed(db.engine)
     before = contents(db.engine)
 
+    stream = migrations.migration_streams(db.engine)[0]
+    recorded = {row["version"] for row in released_ledger(release, kind(db))}
+    expected = (
+        RECOGNISED[release]
+        if release in RECOGNISED
+        else [file.version for file in stream.files if file.version not in recorded]
+    )
     with acting_as(SYSTEM_ACTOR):
-        assert apply_pending_migrations(db.engine) == APPLIED[release]
+        assert apply_pending_migrations(db.engine) == expected
 
     after = contents(db.engine)
     assert_kept(before, after)
@@ -154,7 +161,6 @@ def test_a_published_engine_db_upgrades_in_place_to_a_fresh_install(
             text("SELECT SUBJECT_KEY AS k, WRITE_ACTION AS a FROM AUD_ERASURE_SUBJECTS")
         ).all()
     assert {row.k: row.a for row in actions} == {"active": "DROP", "lifted": "DROP"}
-    stream = migrations.migration_streams(db.engine)[0]
     assert {file.version: file.checksum for file in stream.files}.items() <= ledger(
         db.engine
     ).items()
@@ -162,7 +168,7 @@ def test_a_published_engine_db_upgrades_in_place_to_a_fresh_install(
         [(actor, arguments)] = recognitions(db.engine)
         assert actor == SYSTEM_ACTOR.name
         assert arguments["recorded"] == [
-            name for name in (ERASURE, LOOKS) if name not in APPLIED[release]
+            name for name in (ERASURE, LOOKS) if name not in RECOGNISED[release]
         ]
         assert release in arguments["recognised"]
         assert "already contains" in arguments["reason"]
