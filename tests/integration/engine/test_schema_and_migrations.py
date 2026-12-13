@@ -291,16 +291,10 @@ def test_the_backfill_check_has_one_name_on_every_dialect(initialized):
     assert "aud_pipelines_run_log_backfill_check" not in names
 
 
-@pytest.mark.parametrize("change", ["deleted", "edited"])
-def test_a_missing_or_changed_baseline_entry_stops_every_migration_check(initialized, change):
+def test_a_missing_baseline_entry_stops_every_migration_check(initialized):
     with acting_as(SYSTEM_ACTOR), initialized.begin() as conn:
-        conn.execute(
-            text("DELETE FROM SCHEMA_MIGRATIONS")
-            if change == "deleted"
-            else text("UPDATE SCHEMA_MIGRATIONS SET CHECKSUM=:c"),
-            {"c": "0" * 64},
-        )
-    message = "no baseline-0\\.9\\.0 entry" if change == "deleted" else "has checksum 0{64}"
+        conn.execute(text("DELETE FROM SCHEMA_MIGRATIONS"))
+    message = "no baseline-0\\.9\\.0 entry"
     with pytest.raises(MigrationError, match=message):
         migrations.pending_files(initialized)
     with pytest.raises(MigrationError, match=message):

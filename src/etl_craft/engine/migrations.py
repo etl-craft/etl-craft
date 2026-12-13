@@ -33,6 +33,7 @@ from etl_craft.dialects.engine.tables import AUDIT_TABLES, CONFIG_TABLES
 from etl_craft.engine import locks
 from etl_craft.engine.condition_edges import derive_edges
 from etl_craft.engine.migration_steps import MARKERS, NO_TARGET, Target, TargetOptions
+from etl_craft.engine.published_alphas import recognise, record_contained
 from etl_craft.engine.queries import run_script, statement
 
 logger = logging.getLogger(__name__)
@@ -46,8 +47,11 @@ MIGRATIONS_DIR_ENV_VAR = "ETL_CRAFT_MIGRATIONS_DIR"
 ENGINE = "ENGINE"
 PROJECT = "PROJECT"
 BASELINE = "baseline-0.9.0"
-BASELINE_CHECKSUM = sha256_hex(BASELINE.encode())
-"""Recorded by init-db: the Engine DB was created from the 0.9.0 baseline schema."""
+LEGACY_BASELINE_CHECKSUM = sha256_hex(BASELINE.encode())
+"""Recorded by 0.9.0a1 to 0.9.0a4, whose ledgers cannot say which published schema they have.
+
+From 0.9.0a5 on, ``init-db`` records the SHA-256 of the ``schema.sql`` it applied.
+"""
 
 
 @dataclass(frozen=True)
@@ -332,6 +336,7 @@ def apply_pending_migrations(
             ledger = _load_ledger(conn, query)
         require_baseline(ledger)
         verify_ledger(ledger, streams)
+        ledger = _recognise_published_alpha(engine, ledger, streams[0])
         pending = [
             file
             for stream in streams
@@ -356,19 +361,36 @@ def apply_pending_migrations(
     return applied
 
 
+def _recognise_published_alpha(
+    engine: Engine, ledger: dict[tuple[str, str], str], stream: Stream
+) -> dict[tuple[str, str], str]:
+    """Record what an alpha-created Engine DB already contains; return the updated ledger."""
+    if ledger[(ENGINE, BASELINE)] != LEGACY_BASELINE_CHECKSUM or any(
+        source == ENGINE and version != BASELINE for source, version in ledger
+    ):
+        return ledger
+    checksums = {file.version: file.checksum for file in stream.files}
+    with engine.begin() as conn:
+        state = recognise(conn)
+        record_contained(conn, state, checksums)
+    return {**ledger, **{(ENGINE, version): checksums[version] for version in state.contains}}
+
+
 def mark_packaged_migrations_applied(conn: Connection) -> list[str]:
     """Record the packaged ENGINE migrations as applied without running them.
 
     ``init-db`` calls this: the packaged schema already includes every packaged migration. A
-    project's migrations are not in the schema, so they stay pending. The caller holds the
-    MIGRATE lock and owns the transaction that creates the schema and records this ledger.
+    project's migrations are not in the schema, so they stay pending. The baseline entry carries
+    the SHA-256 of the ``schema.sql`` that created the database. The caller holds the MIGRATE
+    lock and owns the transaction that creates the schema and records this ledger.
     """
     stream = migration_streams(conn.engine)[0]
     ledger = _load_ledger(conn, "engine_applied_migrations")
     if (ENGINE, BASELINE) not in ledger:
+        schema = for_engine(conn).schema_path().read_bytes()
         conn.execute(
             statement(conn, "record_migration"),
-            {"source": ENGINE, "version": BASELINE, "checksum": BASELINE_CHECKSUM},
+            {"source": ENGINE, "version": BASELINE, "checksum": sha256_hex(schema)},
         )
     verify_ledger(ledger, [stream])
     for migration in stream.files:
@@ -378,20 +400,13 @@ def mark_packaged_migrations_applied(conn: Connection) -> list[str]:
 
 
 def require_baseline(ledger: dict[tuple[str, str], str]) -> None:
-    """Refuse a ledger without the unchanged baseline entry that ``init-db`` records."""
-    checksum = ledger.get((ENGINE, BASELINE))
-    if checksum is None:
+    """Refuse a ledger without the baseline entry that ``init-db`` records."""
+    if (ENGINE, BASELINE) not in ledger:
         raise MigrationError(
             f"SCHEMA_MIGRATIONS has no {BASELINE} entry; expected the entry `init-db` records "
             "for every Engine DB from 0.9.0 on (an Engine DB created by an etl-craft "
             "development build before 0.9.0 has none); recreate it with `etl-craft init-db` "
             "(or `setup`) and apply the project's config files again"
-        )
-    if checksum != BASELINE_CHECKSUM:
-        raise MigrationError(
-            f"SCHEMA_MIGRATIONS entry {BASELINE} has checksum {checksum}; expected "
-            f"{BASELINE_CHECKSUM}, the value `init-db` records; the ledger was changed outside "
-            "etl-craft; restore SCHEMA_MIGRATIONS from a backup or recreate the Engine DB"
         )
 
 
