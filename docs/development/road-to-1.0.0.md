@@ -348,6 +348,14 @@ item's text, or work done early under another item.
   its SCD2 layers (`dwh`, `dm`) are derived and take no human writes. Step 3's "names the SCD2
   target that demonstrates SCD2 protection" is met by S7.BP's package test. The example's
   coverage row says SCD2 stewardship does not apply by design and links that test.
+- **S8.H choices that differ from the item text: handed-off attempts without exit evidence.**
+  The a6 follow-up asked for such attempts to be reconciled as `LOST`. A handed-off trigger
+  attempt's outcome is already recorded (its child was admitted, the controller owns the wait,
+  and a retry reuses that child); only its process exit is unobserved. `LOST` means uncertain
+  side effects and puts the task on the ordinary retry path. So reconcile's existing rule for
+  missing exit evidence now includes `HANDED_OFF`: after the lease expires, `reconcile
+  --attest-ended --reason` records the exit (attested once the original agent instance is
+  gone), the attempt keeps `HANDED_OFF`, and Recover proceeds as after any reconciled ending.
 - **S7.BP choices that differ from the item text.**
   - "A deleted key revived by the feed keeps its lock" cannot arise: a feed's `DELETE_ROWS`
     never deletes a locked key (it counts it as `PROTECTED_ROWS`), and no human action deletes
