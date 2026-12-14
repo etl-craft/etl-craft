@@ -11,6 +11,8 @@ from sqlalchemy import bindparam
 from sqlalchemy.engine import Connection
 
 from etl_craft.core.actor import current_actor
+from etl_craft.core.enums_positions import HeldPositionKind
+from etl_craft.engine.held_positions import hold, holds_positions
 from etl_craft.engine.queries import statement
 
 
@@ -36,7 +38,8 @@ def record_event(
     """Store evidence and reserve each file and key in the successful outcome's transaction.
 
     Returns ``False`` when another run consumed one of the keys first; the caller then rolls
-    the whole outcome back and checks again.
+    the whole outcome back and checks again. A ``COMMIT_POSITIONS=RUN`` pipeline holds the files
+    and keys until its run ends successfully.
     """
     conn.execute(
         statement(conn, "insert_task_event"),
@@ -45,6 +48,13 @@ def record_event(
             "evidence": json.dumps(evidence, default=str),
         },
     )
+    keys = evidence.get("keys", [])
+    if holds_positions(conn, task_run_id):
+        for file in evidence.get("files", []):
+            hold(conn, task_run_id, HeldPositionKind.EVENT_FILE, file["path"])
+        for key in keys:
+            hold(conn, task_run_id, HeldPositionKind.EVENT_KEY, key)
+        return not consumed_keys(conn, task_id, keys)
     for file in evidence.get("files", []):
         conn.execute(
             statement(conn, "consume_event_file"),
@@ -55,7 +65,7 @@ def record_event(
             },
         )
     recorded = 0
-    for key in evidence.get("keys", []):
+    for key in keys:
         recorded += conn.execute(
             statement(conn, "consume_event_key"),
             {
@@ -65,7 +75,7 @@ def record_event(
                 "actor": current_actor().name,
             },
         ).rowcount
-    return recorded == len(evidence.get("keys", []))
+    return recorded == len(keys)
 
 
 @dataclass(frozen=True)

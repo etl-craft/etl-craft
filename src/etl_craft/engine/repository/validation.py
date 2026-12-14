@@ -34,6 +34,12 @@ def fetch_active_tasks(conn: Connection) -> list[ActiveTask]:
     return [ActiveTask(**r._mapping) for r in conn.execute(statement(conn, "active_tasks"))]
 
 
+def fetch_commit_positions(conn: Connection) -> dict[int, str | None]:
+    """Return each active pipeline's ``COMMIT_POSITIONS`` by pipeline id, read live."""
+    rows = conn.execute(statement(conn, "pipeline_commit_positions"))
+    return {int(r.pipeline_id): r.commit_positions for r in rows}
+
+
 def fetch_pipeline_parameters(conn: Connection) -> list[tuple[str, object]]:
     """Return every active pipeline's code and ``PIPELINE_PARAMETERS`` as stored."""
     rows = conn.execute(statement(conn, "active_pipeline_parameters"))

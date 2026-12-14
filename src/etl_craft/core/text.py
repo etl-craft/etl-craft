@@ -508,6 +508,14 @@ def is_metadata_code(code: str) -> bool:
     return re.fullmatch(METADATA_CODE_PATTERN, code) is not None
 
 
+def code_problem(column: str, code: str) -> str:
+    """Name an unsafe metadata code in ``column`` and its remedy."""
+    return (
+        f"{column}={code!r} must start with an ASCII letter and contain only letters, digits "
+        "and underscores, at most 128 characters; rename it before generating commands"
+    )
+
+
 _SAFE_OBJECT_REF = re.compile(
     r"^([A-Za-z_][A-Za-z0-9_]*\.)?[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$"
 )

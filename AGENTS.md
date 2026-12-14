@@ -106,6 +106,7 @@ that damages the package is not helpful; saying so, with a better option, is.
 - Successful attempt endings commit the outcome, task summary, returned script offset and
   recorded task-dependency consumption together. Pipeline endings commit status, SLA and
   recorded pipeline-dependency consumption together; finalization hooks run after commit.
+  `COMMIT_POSITIONS=RUN` holds positions until a successful run ending.
 - Order comes from `CFG_TASK_DEPENDENCY` and `CFG_PIPELINE_DEPENDENCY` rows, never from code.
 - Managed SQL tasks supply exactly one read-only SELECT; the engine wraps it in one of nine actions
   (`CREATE_TABLE`, `SETUP_TABLE`, `OVERWRITE_TABLE`, `APPEND_TABLE`, `SCD1_MERGE`, `SCD2_MERGE`,

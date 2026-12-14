@@ -95,7 +95,7 @@ def refresh_metadata_triggers(conn: Connection) -> None:
         history_of_config = name.startswith("AUD_CFG_") and name.endswith("_HISTORY")
         if (name.startswith("AUD_") and not history_of_config) or name == "CFG_API_TOKENS":
             _guard_writes(conn, table)
-        if name in {"AUD_ALERT_EVENT_DELIVERIES", "AUD_AGENT_REQUEST_RECEIPTS"}:
+        if name in _APPEND_ONLY:
             _guard_append_only(conn, table)
     # Sorted, so every Engine DB gets the same triggers and view.
     configs = sorted(
@@ -140,15 +140,26 @@ def _guard_writes(conn: Connection, table: str) -> None:
         )
 
 
+# Append-only tables: trigger prefix and refusal.
+_APPEND_ONLY = {
+    "AUD_ALERT_EVENT_DELIVERIES": (
+        "trg_alert_event_delivery",
+        "alert deliveries are append-only; inspect the alert task",
+    ),
+    "AUD_AGENT_REQUEST_RECEIPTS": (
+        "trg_agent_request_receipt",
+        "agent request receipts are append-only; inspect the committed request",
+    ),
+    "AUD_HELD_POSITIONS": (
+        "trg_held_position",
+        "held positions are append-only; recover the run that holds them",
+    ),
+}
+
+
 def _guard_append_only(conn: Connection, table: str) -> None:
     """Allow appends and retention deletes while refusing changes to durable facts."""
-    alerts = table.upper() == "AUD_ALERT_EVENT_DELIVERIES"
-    prefix = "trg_alert_event_delivery" if alerts else "trg_agent_request_receipt"
-    message = (
-        "alert deliveries are append-only; inspect the alert task"
-        if alerts
-        else "agent request receipts are append-only; inspect the committed request"
-    )
+    prefix, message = _APPEND_ONLY[table.upper()]
     for event, when in (("UPDATE", ""), ("DELETE", "WHEN etl_craft_purpose()<>'retention'")):
         trigger = quote(f"{prefix}_{event.lower()}")
         conn.exec_driver_sql(

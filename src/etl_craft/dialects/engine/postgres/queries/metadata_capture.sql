@@ -31,7 +31,7 @@ SELECT CAST(jsonb_build_object('_version',
             '["pipeline_id", "pipeline_code", "pipeline_name", "description", "run_schedule", "sla_in_hours", "refresh_type", "active_flag", "pipeline_parameters", "created_by", "create_date", "updated_by", "updated_date", "schedule_timezone", "catchup", "max_catchup_runs", "overlap_policy", "schedule_start_date", "max_parallel_tasks", "priority", "project_id", "block_on_reparse_error", "start_condition", "consume_repairs", "calendar_id", "non_business_day", "stewardable_flag", "auto_restart_condition"]'
              AS jsonb),
         'rows',
-        COALESCE((SELECT jsonb_agg(to_jsonb(r))
+        COALESCE((SELECT jsonb_agg(to_jsonb(r) - 'commit_positions')
 FROM (SELECT p.*
 FROM wanted_pipelines w
 CROSS JOIN LATERAL (SELECT * FROM CFG_PIPELINES p WHERE p.PIPELINE_ID=w.PIPELINE_ID LIMIT 1) p

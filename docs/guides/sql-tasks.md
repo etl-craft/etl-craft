@@ -108,6 +108,9 @@ for reporting; they are not used to gate this run's writes.
 
 ## SQL watermarks
 
+A watermark is committed when its task succeeds, or, with
+[`COMMIT_POSITIONS=RUN`](pipelines-and-tasks.md#commit-positions), when its run succeeds.
+
 A [full refresh](run-control.md#full-refresh-once) reads every watermarked task from its `WATERMARK_START`
 for one run and stores the position it reaches, so the next run is incremental again.
 

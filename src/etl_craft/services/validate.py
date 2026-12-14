@@ -37,11 +37,12 @@ from etl_craft.core.graph import build_graph
 from etl_craft.core.landing import DeclaredColumn
 from etl_craft.core.placement import ResourceRequest, resource_request
 from etl_craft.core.script_kinds import script_kind
-from etl_craft.core.text import is_metadata_code, qualify
+from etl_craft.core.text import code_problem, is_metadata_code, qualify
 from etl_craft.dialects.business_rules import expand_scope, output_key
 from etl_craft.dialects.query_analysis import managed_select_problem, output_columns, read_query
 from etl_craft.engine.condition_edges import problem as condition_problem
 from etl_craft.engine.connection import read_snapshot
+from etl_craft.engine.held_positions import position_findings
 from etl_craft.engine.project_scope import configured_project
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.business_rules import fetch_business_rules_for_task
@@ -58,6 +59,7 @@ from etl_craft.engine.repository.validation import (
     ActiveTask,
     DependencyEdge,
     fetch_active_tasks,
+    fetch_commit_positions,
     fetch_pipeline_parameters,
     fetch_task_dependency_edges,
 )
@@ -154,6 +156,7 @@ class _Metadata:
     pipeline_parameters: list[tuple[str, object]]
     pipeline_codes: list[str]
     placement: Placement
+    commit_positions: dict[int, str | None]
 
 
 @configured_project
@@ -257,6 +260,7 @@ def validate_on(
         edges=fetch_task_dependency_edges(conn),
         pipeline_parameters=pipeline_parameters,
         pipeline_codes=[code for code, _ in pipeline_parameters],
+        commit_positions=fetch_commit_positions(conn),
     )
     report = Report()
     project = conn.execute(
@@ -316,7 +320,7 @@ def _pipelines(
     invalid_pipeline = (condition_issue or "").partition(" RUN_CONDITION ")[0].rpartition(".")[0]
     for code, stored in data.pipeline_parameters:
         if not is_metadata_code(code):
-            report.fail(code, _code_problem("PIPELINE_CODE", code))
+            report.fail(code, code_problem("PIPELINE_CODE", code))
         problems, unknown = pipeline_parameter_problems(stored)
         for problem in problems:
             report.fail(code, problem)
@@ -399,7 +403,7 @@ def _task(
     params = data.params[task.task_id]
     where = task.label
     if not is_metadata_code(task.task_code):
-        report.fail(where, _code_problem("TASK_CODE", task.task_code))
+        report.fail(where, code_problem("TASK_CODE", task.task_code))
     try:
         from etl_craft.handlers.declared_lineage import validate as validate_lineage
 
@@ -430,6 +434,8 @@ def _task(
         _script_overlap(context, data, report)
     for warning in _unread_sql(conn, context):
         report.warn(where, warning)
+    for failed, finding in position_findings(data.commit_positions.get(task.pipeline_id), params):
+        (report.fail if failed else report.warn)(where, finding)
 
 
 def _unread_sql(conn: Connection, context: TaskContext) -> list[str]:
@@ -736,13 +742,6 @@ CHECKS: dict[str, Callable[[Connection, TaskContext, _Metadata], list[str]]] = {
     Handler.ALERT: _alert,
 }
 """Each handler's checks; each raises or returns the problems it finds."""
-
-
-def _code_problem(column: str, code: str) -> str:
-    return (
-        f"{column}={code!r} must start with an ASCII letter and contain only letters, digits "
-        "and underscores, at most 128 characters; rename it before generating commands"
-    )
 
 
 def _script_overlap(context: TaskContext, data: _Metadata, report: Report) -> None:

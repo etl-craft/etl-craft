@@ -33,6 +33,7 @@ from etl_craft.core.enums import (
     RefreshType,
     YesNo,
 )
+from etl_craft.core.enums_positions import CommitPositions
 from etl_craft.core.errors import MetadataFileError
 from etl_craft.engine.queries import statement
 
@@ -205,6 +206,12 @@ PIPELINES = ConfigTable(
         Column("BLOCK_ON_REPARSE_ERROR", "choice", default="N", choices=YES_NO),
         Column("START_CONDITION"),
         Column("CONSUME_REPAIRS", "choice", default="Y", choices=YES_NO),
+        Column(
+            "COMMIT_POSITIONS",
+            "choice",
+            default=CommitPositions.TASK,
+            choices=tuple(CommitPositions),
+        ),
         Column("SLA_IN_HOURS", "float"),
         Column("PIPELINE_PARAMETERS", "json"),
         Column("CALENDAR_CODE", "code"),
@@ -234,6 +241,7 @@ PIPELINES = ConfigTable(
         "BLOCK_ON_REPARSE_ERROR",
         "START_CONDITION",
         "CONSUME_REPAIRS",
+        "COMMIT_POSITIONS",
         "SLA_IN_HOURS",
         "PIPELINE_PARAMETERS",
         "NON_BUSINESS_DAY",

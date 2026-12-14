@@ -8,6 +8,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- `pipelines.csv` column `COMMIT_POSITIONS` (`TASK`, the default, or `RUN`). With `RUN`, the
+  offsets, consumed event keys and files, and SQL watermarks a run's tasks reach are held in
+  the new `AUD_HELD_POSITIONS` table and committed only when the run ends `SUCCESS` or
+  `SKIPPED`. A failed or cancelled run commits none, so the next run, scheduled or not, reads
+  the same range again. Recovering a failed run is refused once another run has committed
+  past its positions, naming that run. `validate` warns about an `APPEND_TABLE` task in a
+  `RUN` pipeline. Engine DB migration 0005 adds the column and the table.
 - `config/renames.csv` declares pipeline and task code renames that travel with the config
   through git and every environment. Deploy applies each row in the config transaction,
   keeping IDs, history, offsets, consumed events and grants. It reports each row as applied,

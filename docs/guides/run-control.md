@@ -426,6 +426,11 @@ or `run`, starts its own work and leaves the failed run's work where it stopped:
   does not wait for or read those files again;
 - offsets and watermarks a failed run committed have moved on, so a new run starts after them.
 
+A pipeline with [`COMMIT_POSITIONS=RUN`](pipelines-and-tasks.md#commit-positions) does this by
+itself: a failed run commits none of its offsets, watermarks or consumed events, so the next run,
+scheduled or not, reads its range again. Recovering it is optional; it is refused once another
+run has committed past its positions.
+
 A bounded timestamp window pending when a run ends **FAILED** or **CANCELLED** is released.
 The run history records the release and retains the attempted bounds. The next run starts at
 the committed offset and rereads the range. Delivery is at least once, so a row may be read

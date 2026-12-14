@@ -15,7 +15,9 @@ and the controller starts the next run at once: no five-minute gap, and no run p
 A run that ends in a status that is not listed, such as `FAILED`, stops the chain until an operator
 recovers or marks it; a recovered run that ends in a listed status restarts it. Recover the failed
 run rather than starting a new one: its events are consumed, and a new run does not read its files
-again ([After a failure](run-control.md#after-a-failure-recover-the-run-dont-start-a-new-one)). A cancelled run never
+again ([After a failure](run-control.md#after-a-failure-recover-the-run-dont-start-a-new-one)). With
+[`COMMIT_POSITIONS=RUN`](pipelines-and-tasks.md#commit-positions) the events stay unconsumed until the
+run succeeds, so the next run reads them again. A cancelled run never
 restarts. A restart is made at least 15 seconds after the previous run ended.
 
 `Orchestration.Allowed_auto_restarts` decides what may start on its own in an environment. In dev

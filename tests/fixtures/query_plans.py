@@ -478,6 +478,7 @@ FULL_READS = {
         "cfg_pipelines",
     ): "Checks cycles across projects and retains local edge identities.",
     ("active_tasks", "cfg_pipelines"): "Lists tasks across all active pipelines.",
+    ("pipeline_commit_positions", "cfg_pipelines"): "Validates every active pipeline's mode.",
     (
         "active_task_dependency_edges",
         "cfg_pipelines",
@@ -571,6 +572,10 @@ FULL_READS.update(
         (
             "retention_aud_task_items_count",
             "aud_task_items",
+        ): "Counts all eligible rows for the explicit retention snapshot.",
+        (
+            "retention_aud_held_positions_count",
+            "aud_held_positions",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
             "retention_aud_business_rules_results_count",

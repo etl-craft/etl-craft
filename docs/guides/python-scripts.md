@@ -20,7 +20,9 @@ Apply, validate and re-parse refuse metadata with missing or invalid values. An 
 adds `INGESTION` to existing tasks and preserves their offsets, including partitions.
 
 - `INGESTION` reads source data. Its `row_count` is required (zero is a measured empty batch),
-  and its offset commits with success. Partitioned offsets and fan-out keep the same rules.
+  and its offset commits with success, or with the run's success under
+  [`COMMIT_POSITIONS=RUN`](pipelines-and-tasks.md#commit-positions). Partitioned offsets and
+  fan-out keep the same rules.
 - `UTILITY` performs work such as dropping a delivery file, calling an API or starting an
   Informatica data-movement job. `task.offset` is always `None`, across retries and resumes.
   Returning an offset fails; use `INGESTION` for work with a source position. `row_count` is

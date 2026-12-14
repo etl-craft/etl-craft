@@ -29,6 +29,7 @@ from etl_craft.core.enums import (
     RunStatus,
 )
 from etl_craft.core.enums_access import Permission
+from etl_craft.core.enums_positions import HeldPositionKind
 from etl_craft.core.enums_ui import AnnouncementLevel
 from etl_craft.core.errors import RunRefusedError
 from etl_craft.engine import migrations, transitions
@@ -390,6 +391,8 @@ def seeded_tables(db):
                     )
                 if table.upper() == "AUD_BUSINESS_RULES_RESULTS" and lower == "status":
                     value = "REPORT"
+                if table.upper() == "AUD_HELD_POSITIONS" and lower == "kind":
+                    value = HeldPositionKind.OFFSET
                 if table.upper() == "AUD_ERASURE_SUBJECTS":
                     value = {"key_hmac": "a" * 64, "key_check": "c" * 64, "active_flag": "Y"}.get(
                         lower, value
