@@ -43,6 +43,7 @@ writes five pipelines this way, and runs as written on SQLite and PostgreSQL.
 | `SLA_IN_HOURS` | how long a run may take; each run is marked `MET` or `BREACHED` (see [Running a pipeline](running-pipelines.md#sla)) |
 | `REFRESH_TYPE` | `FULL` or `INCREMENTAL`; SQL tasks read it through [`$$pipeline_run_id_filter`](sql-tasks.md) |
 | `PIPELINE_PARAMETERS` | a JSON object of pipeline tags (below) |
+| `COMMIT_POSITIONS` | `TASK` (default) or `RUN`: when the source positions the pipeline's tasks reach are committed (see [Commit positions](#commit-positions)) |
 
 `PIPELINE_PARAMETERS` accepts one key, a list of strings:
 
@@ -62,6 +63,37 @@ lowercase ASCII letters, digits, `-`, `_` or `:`. For example,
 `validate` names each invalid value, its rule and its remedy; `deploy` refuses the whole
 change. Tags label pipelines and do not change their execution order or permissions.
 See [tag filters](inspecting.md#filter-by-tags) and [group controls](run-control.md#pause-or-resume-a-tagged-group).
+
+### Commit positions
+
+A task records how far it read a source:
+
+- an `INGESTION` Python script returns an offset;
+- an [event wait](event-waits.md) consumes event keys and matched files;
+- a SQL task with `WATERMARK_COLUMN` stores its [watermark](sql-tasks.md#sql-watermarks).
+
+With `COMMIT_POSITIONS=TASK` (the default), each position is committed when its task succeeds.
+When a later task of the same run fails, for example the merge after the landing, the position
+has already moved: the next run starts after it, and only recovering the failed run processes
+those rows.
+
+With `COMMIT_POSITIONS=RUN`, a task that succeeds records its position, but the position is
+held until the run ends `SUCCESS` or `SKIPPED`. That ending commits every held position in the
+same transaction as the run's status and SLA:
+
+- a run that ends `FAILED` or `CANCELLED` commits none of its positions. The next run,
+  scheduled, restarted or started by hand, reads from the last committed position, so it reads
+  the failed run's range again;
+- recovering the failed run before another run commits finishes its own batch, and its
+  successful ending commits its positions;
+- once another run has committed past them, recovering the failed run is refused, naming that
+  run: its rows reached the target through that run;
+- a source is read at least once. `SCD1_MERGE` and `SCD2_MERGE` absorb a row read twice.
+  An `APPEND_TABLE` task appends it again, so `validate` warns about an `APPEND_TABLE` task in
+  a `RUN` pipeline.
+
+Held positions are kept in `AUD_HELD_POSITIONS`, one row per offset, event key or file, with the
+run and task run that reached them.
 
 ## `CFG_TASKS`
 

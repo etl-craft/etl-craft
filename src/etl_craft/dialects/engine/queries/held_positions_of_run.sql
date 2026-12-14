@@ -1,0 +1,5 @@
+SELECT HELD_ID AS held_id, TASK_ID AS task_id, TASK_RUN_ID AS task_run_id, KIND AS kind,
+       OFFSET_TYPE AS offset_type, VALUE AS value
+FROM AUD_HELD_POSITIONS
+WHERE PIPELINE_RUN_ID=:run_id
+ORDER BY HELD_ID

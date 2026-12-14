@@ -54,7 +54,10 @@ def save_task_offset(conn: Connection, task_id: int, offset: StoredOffset) -> No
 def commit_task_offset(
     conn: Connection, task_id: int, task_run_id: int, offset: StoredOffset
 ) -> None:
-    """Advance a pending window only to its frozen high, in its owner's ending transaction."""
+    """Advance a pending window only to its frozen high, in its owner's ending transaction.
+
+    A ``COMMIT_POSITIONS=RUN`` pipeline holds the offset until its run ends successfully.
+    """
     before = fetch_task_offset(conn, task_id)
     try:
         returned = (
@@ -88,4 +91,9 @@ def commit_task_offset(
             f"{offset.offset_value!r}, pending owner={before.pending_task_run_id}, "
             f"high={before.pending_upper_bound}; resume the pending owner with its frozen high"
         )
-    save_task_offset(conn, task_id, offset)
+    from etl_craft.core.enums_positions import HeldPositionKind
+    from etl_craft.engine.held_positions import hold
+
+    kind = HeldPositionKind.OFFSET
+    if not hold(conn, task_run_id, kind, offset.offset_value, offset.offset_type):
+        save_task_offset(conn, task_id, offset)

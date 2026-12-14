@@ -358,6 +358,13 @@ SEEDS = [
         RUNS + " CROSS JOIN generate_series(1,1) t",
     ),
     (
+        "AUD_HELD_POSITIONS",
+        "PIPELINE_RUN_ID,TASK_ID,TASK_RUN_ID,KIND,OFFSET_TYPE,VALUE,CREATED_BY,CREATED_BY_KIND,"
+        "CREATED_AT",
+        f"{RUN_ID},{TASK_ID},{TASK_RUN_ID},'OFFSET','NUMBER',d::text,'plan','SYSTEM',{DAY}",
+        RUNS + " CROSS JOIN generate_series(1,1) t",
+    ),
+    (
         "AUD_ATTEMPT_ACKNOWLEDGEMENTS",
         "ATTEMPT_ID,KIND,OBSERVED_AT",
         f"{TASK_RUN_ID},'PROCESS',{DAY}",

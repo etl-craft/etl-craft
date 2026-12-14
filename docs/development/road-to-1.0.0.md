@@ -249,7 +249,7 @@ item's text, or work done early under another item.
 | S7.BW Code and DDL settings | Planned | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings |
 | S7.BX Connector deploys apart from code deploys | Planned | | Three deploy modes (code and connector, connector only, code only); a documented admin-only connector repository |
 | S7.BY Alpha releases on PyPI and GHCR | In progress | #578, #579, #583, #589, #590, #594, #595, #598, #601, #605, a6 release PR | Release workflow from `release/<version>` with PyPI trusted publishing, GHCR exact tags, shorter cloud-only gate + default S8.G manifest for rc/final, `make release-prepare`, `0.9.0a1` version/docs, and 0.1–0.3 removal; `0.9.0a2` published and installed by Support Insights. `0.9.0a3` published. `0.9.0a4` prepared after #599 and #600. `0.9.0a5` prepared after #602, #603 and #604 (Engine DB migrations from 0.9.0a1). `0.9.0a6` prepared after #606 to #609, with its Engine DB fixture recorded by `make release-prepare` |
-| S7.BZ Commit source positions with the run's success | Planned | | `COMMIT_POSITIONS=RUN` holds offsets, consumed events and watermarks until the run succeeds; a failed run leaves them for the next run |
+| S7.BZ Commit source positions with the run's success | In progress | #620 | `COMMIT_POSITIONS=RUN` holds offsets, consumed events and watermarks until the run succeeds; a failed run leaves them for the next run |
 | S7.CA Warehouse outages fail loudly | Done | #582 | Warehouse read failures, event probe failures, agent timeout diagnostics and bounded window release |
 | S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
 | S7.CC Declare code renames in config | In progress | #619 | Slice 1: `config/renames.csv` applied in the config transaction; config and rename refusals checked before publishing |
@@ -441,6 +441,18 @@ item's text, or work done early under another item.
 - **S7.BU Acceptance availability.** The focused SQLite and PostgreSQL checks cover both delivery
   ledgers, release-fixture upgrades, audit guards, query plans, committed endings and SMTP crash
   recovery. The demo change and broad local rerun are pending.
+- **S7.BZ Choices that differ from the item text.** Owner, 2026-12-14: held positions live in
+  a new append-only `AUD_HELD_POSITIONS` table (run, task, task run, kind, value). Three slices:
+  package core (#620), the run view's held/not-committed display, and Support Insights adopting
+  `RUN` with the Gamma-at-PRS drill. The `validate` refusal for an overlapping
+  `OVERLAP_POLICY` has no case to refuse: both values, `SKIP` and `QUEUE`, keep one run of a
+  pipeline at a time. Recovery is refused when another run committed positions of the same task
+  after this run held its own: either a `RUN` run that ended `SUCCESS` or `SKIPPED`, or a task
+  that committed per task. A manual `SUCCESS` mark of a failed run commits its held positions
+  and is refused the same way. The kill-inside-the-ending test raises a fault after the commit
+  statements and checks that the ending rolled back as one transaction.
+- **S7.BZ Acceptance availability.** SQLite and PostgreSQL integration tests ran locally. The
+  Support Insights drill belongs to slice 3.
 - **S7.CC Choices that differ from the item text.** Owner, 2026-12-13: two slices. Slice 1
   (#619) adds `config/renames.csv`, applies each row in the config transaction through the
   rename service's `rename_on`, and runs the config and rename plan on the upload before a

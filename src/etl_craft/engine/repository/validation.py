@@ -22,6 +22,7 @@ class ActiveTask:
     task_code: str
     handler: str
     refresh_type: str
+    commit_positions: str | None
 
     @property
     def label(self) -> str:

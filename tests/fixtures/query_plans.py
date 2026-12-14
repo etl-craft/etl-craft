@@ -573,6 +573,10 @@ FULL_READS.update(
             "aud_task_items",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
+            "retention_aud_held_positions_count",
+            "aud_held_positions",
+        ): "Counts all eligible rows for the explicit retention snapshot.",
+        (
             "retention_aud_business_rules_results_count",
             "aud_business_rules_results",
         ): "Counts all eligible rows for the explicit retention snapshot.",

@@ -182,26 +182,37 @@ def _freeze_history(conn: Connection, table: str) -> None:
     )
 
 
+# Append-only tables: trigger prefix, guard function and, when the function is created here, its
+# refusal. The alert delivery function is part of schema.sql.
+_APPEND_ONLY = {
+    "AUD_ALERT_EVENT_DELIVERIES": ("trg_zz_alert_event_delivery", "alert_deliveries", None),
+    "AUD_AGENT_REQUEST_RECEIPTS": (
+        "trg_zz_agent_request_receipt",
+        "agent_request_receipts",
+        "agent request receipts are append-only; inspect the committed request",
+    ),
+    "AUD_HELD_POSITIONS": (
+        "trg_zz_held_position",
+        "held_positions",
+        "held positions are append-only; recover the run that holds them",
+    ),
+}
+
+
 def _guard_append_only(conn: Connection, table: str, triggers: set[str]) -> None:
-    """Keep delivery and request receipts immutable outside retention."""
+    """Keep delivery receipts and held positions immutable outside retention."""
     quote = conn.dialect.identifier_preparer.quote
-    if table.upper() == "AUD_ALERT_EVENT_DELIVERIES":
-        prefix = "trg_zz_alert_event_delivery"
-        function = "etl_craft_alert_deliveries_immutable"
-    elif table.upper() == "AUD_AGENT_REQUEST_RECEIPTS":
-        prefix = "trg_zz_agent_request_receipt"
-        function = "etl_craft_agent_request_receipts_immutable"
+    if table.upper() not in _APPEND_ONLY:
+        return
+    prefix, name, message = _APPEND_ONLY[table.upper()]
+    function = f"etl_craft_{name}_immutable"
+    if message is not None:
         conn.exec_driver_sql(
-            "CREATE OR REPLACE FUNCTION etl_craft_agent_request_receipts_immutable() RETURNS "
+            f"CREATE OR REPLACE FUNCTION {function}() RETURNS "
             "trigger LANGUAGE plpgsql AS $$ BEGIN "
             "IF TG_OP='DELETE' AND current_setting('etl_craft.purpose', true)='retention' "
-            "THEN RETURN OLD; END IF; "
-            "RAISE EXCEPTION 'agent request receipts are append-only; "
-            "inspect the committed request'; "
-            "END; $$"
+            f"THEN RETURN OLD; END IF; RAISE EXCEPTION '{message}'; END; $$"
         )
-    else:
-        return
     for event, level in (("UPDATE OR DELETE", "ROW"), ("TRUNCATE", "STATEMENT")):
         trigger = f"{prefix}_{level.lower()}"
         if trigger not in triggers:
@@ -221,7 +232,7 @@ def _configure_table(conn: Connection, table: str, table_id: int) -> bool:
                 "WHERE t.tgrelid=:id AND NOT t.tgisinternal AND p.proname IN "
                 "('etl_craft_guard','etl_craft_metadata_change','trg_set_audit_columns',"
                 "'etl_craft_retired_history_guard','etl_craft_alert_deliveries_immutable',"
-                "'etl_craft_agent_request_receipts_immutable')"
+                "'etl_craft_agent_request_receipts_immutable','etl_craft_held_positions_immutable')"
             ),
             {"id": table_id},
         ).scalars()
