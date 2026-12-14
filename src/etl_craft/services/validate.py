@@ -59,6 +59,7 @@ from etl_craft.engine.repository.validation import (
     ActiveTask,
     DependencyEdge,
     fetch_active_tasks,
+    fetch_commit_positions,
     fetch_pipeline_parameters,
     fetch_task_dependency_edges,
 )
@@ -155,6 +156,7 @@ class _Metadata:
     pipeline_parameters: list[tuple[str, object]]
     pipeline_codes: list[str]
     placement: Placement
+    commit_positions: dict[int, str | None]
 
 
 @configured_project
@@ -258,6 +260,7 @@ def validate_on(
         edges=fetch_task_dependency_edges(conn),
         pipeline_parameters=pipeline_parameters,
         pipeline_codes=[code for code, _ in pipeline_parameters],
+        commit_positions=fetch_commit_positions(conn),
     )
     report = Report()
     project = conn.execute(
@@ -431,7 +434,7 @@ def _task(
         _script_overlap(context, data, report)
     for warning in _unread_sql(conn, context):
         report.warn(where, warning)
-    for failed, finding in position_findings(task.commit_positions, params):
+    for failed, finding in position_findings(data.commit_positions.get(task.pipeline_id), params):
         (report.fail if failed else report.warn)(where, finding)
 
 

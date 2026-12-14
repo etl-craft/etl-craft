@@ -22,7 +22,6 @@ class ActiveTask:
     task_code: str
     handler: str
     refresh_type: str
-    commit_positions: str | None
 
     @property
     def label(self) -> str:
@@ -33,6 +32,12 @@ class ActiveTask:
 def fetch_active_tasks(conn: Connection) -> list[ActiveTask]:
     """Return every active task of an active pipeline, by pipeline and task code."""
     return [ActiveTask(**r._mapping) for r in conn.execute(statement(conn, "active_tasks"))]
+
+
+def fetch_commit_positions(conn: Connection) -> dict[int, str | None]:
+    """Return each active pipeline's ``COMMIT_POSITIONS`` by pipeline id, read live."""
+    rows = conn.execute(statement(conn, "pipeline_commit_positions"))
+    return {int(r.pipeline_id): r.commit_positions for r in rows}
 
 
 def fetch_pipeline_parameters(conn: Connection) -> list[tuple[str, object]]:

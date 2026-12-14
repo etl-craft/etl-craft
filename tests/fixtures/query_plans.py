@@ -478,6 +478,7 @@ FULL_READS = {
         "cfg_pipelines",
     ): "Checks cycles across projects and retains local edge identities.",
     ("active_tasks", "cfg_pipelines"): "Lists tasks across all active pipelines.",
+    ("pipeline_commit_positions", "cfg_pipelines"): "Validates every active pipeline's mode.",
     (
         "active_task_dependency_edges",
         "cfg_pipelines",

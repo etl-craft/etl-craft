@@ -451,6 +451,9 @@ item's text, or work done early under another item.
   that committed per task. A manual `SUCCESS` mark of a failed run commits its held positions
   and is refused the same way. The kill-inside-the-ending test raises a fault after the commit
   statements and checks that the ending rolled back as one transaction.
+  `COMMIT_POSITIONS` is a nullable column defaulting to `TASK`, because the additive-migration
+  gate refuses NOT NULL and CHECK columns; `validate` refuses any other value. It is read live,
+  not from the pinned run definition, so runs admitted before the migration still read theirs.
 - **S7.BZ Acceptance availability.** SQLite and PostgreSQL integration tests ran locally. The
   Support Insights drill belongs to slice 3.
 - **S7.CC Choices that differ from the item text.** Owner, 2026-12-13: two slices. Slice 1
