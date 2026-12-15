@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import ClassVar
 from uuid import uuid4
 
-from sqlalchemy.engine import Connection
+from sqlalchemy import event
+from sqlalchemy.engine import Connection, Engine
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import connection_sha256, pinned_config, project_config
@@ -129,8 +130,16 @@ def publish(
                     "now": datetime.now(UTC),
                 },
             )
-    ctx.engine.update_execution_options(bundles_enabled=True)
+    if connection is None:
+        _enable_bundles(ctx.engine)
+    else:
+        event.listen(connection, "commit", lambda conn: _enable_bundles(conn.engine), once=True)
     return BundleView(bundle_id, manifest)
+
+
+def _enable_bundles(engine: Engine) -> None:
+    """Make run creation require a bundle once one is committed."""
+    engine.update_execution_options(bundles_enabled=True)
 
 
 def project_config_from_content(

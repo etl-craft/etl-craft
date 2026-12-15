@@ -24,7 +24,7 @@ import hashlib
 import io
 import logging
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,7 +37,7 @@ from etl_craft.core.enums import InputKind, YesNo
 from etl_craft.core.errors import ConditionError, EngineDbError, MetadataFileError
 from etl_craft.core.text import suggest
 from etl_craft.dialects.engine import for_engine
-from etl_craft.engine import locks
+from etl_craft.engine import locks, standing_pauses
 from etl_craft.engine.condition_edges import derive_edges
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.config_rows import (
@@ -276,6 +276,17 @@ class SyncHooks:
     authorize: Callable[[Connection, ConfigFiles], None] | None = None
     condition_visibility: PipelineVisibility | None = None
     renames: Callable[[Connection, ConfigFiles], tuple[RenameOutcome, ...]] | None = None
+    publish: Publish | None = None
+
+
+@dataclass(frozen=True)
+class Publish:
+    """Steps that commit with an applied config, and the locks they need first."""
+
+    commit: Callable[[Connection], bool]
+    """Runs in the config transaction once it validates; returning False rolls it all back."""
+    locks: Callable[[], AbstractContextManager[None]]
+    """Taken after ``MIGRATE``, before the transaction opens."""
 
 
 NO_HOOKS = SyncHooks()
@@ -292,7 +303,7 @@ def sync_config(
     """Merge ``files`` into the ``CFG_`` tables; with ``apply`` false, roll it all back.
 
     The result is validated in the same transaction; when ``validate`` fails it, nothing is
-    committed.
+    committed. Run admission in the project waits from the first check until the commit.
     """
     require_tables(engine)
     files = resolved_files(files, config, keys_only=True)
@@ -300,7 +311,8 @@ def sync_config(
     findings: tuple[Finding, ...] = ()
     outcomes: tuple[RenameOutcome, ...] = ()
     applied = False
-    with locks.MIGRATE.hold(engine), _labelled(files.revision):
+    publishing = hooks.publish.locks() if apply and hooks.publish else nullcontext()
+    with locks.MIGRATE.hold(engine), publishing, _labelled(files.revision):
         try:
             with engine.begin() as conn:
                 project = conn.execute(
@@ -312,6 +324,8 @@ def sync_config(
                         "use `etl-craft project add --project CODE --reason REASON` first"
                     )
                 with selected_project(int(project.project_id)):
+                    if apply:
+                        standing_pauses.lock_project(conn, int(project.project_id))
                     if hooks.renames is not None and files.renames:
                         outcomes = hooks.renames(conn, files)
                     merged, warnings = merge_rows(conn, files, config, hooks.authorize)
@@ -323,8 +337,10 @@ def sync_config(
                     if broken:
                         raise ConditionError("\n".join(item.message for item in broken))
                     findings = (*warnings, *validate_on(conn, config).findings)
-                if not apply or any(f.status is Status.FAIL for f in findings):
-                    raise _RollBackError
+                    if not apply or any(f.status is Status.FAIL for f in findings):
+                        raise _RollBackError
+                    if hooks.publish is not None and not hooks.publish.commit(conn):
+                        raise _RollBackError
                 applied = True
         except _RollBackError:
             pass

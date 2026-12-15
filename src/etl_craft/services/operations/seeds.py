@@ -59,6 +59,23 @@ def apply_seeds(ctx: OperationContext, seeds: tuple[Seed, ...]) -> SeedLoads:
         return SeedLoads(tuple(_apply_table(ctx, seed) for seed in seeds))
 
 
+def loading(conn: Connection, ctx: OperationContext, seeds: tuple[Seed, ...]) -> tuple[Seed, ...]:
+    """Select the seeds a deploy loads: changed since their last load, not under stewardship."""
+    return tuple(
+        seed for seed in seeds if not _unchanged(conn, seed) and _locked(conn, ctx, seed) is None
+    )
+
+
+def _unchanged(conn: Connection, seed: Seed) -> bool:
+    """Whether the seed's files are the ones its last successful load applied."""
+    previous = conn.execute(statement(conn, "seed_load_latest"), _parameters(seed)).one_or_none()
+    return (
+        previous is not None
+        and previous.status in (SeedStatus.LOADED, SeedStatus.UNCHANGED)
+        and previous.content_sha256 == seed.sha256
+    )
+
+
 def _apply_table(ctx: OperationContext, seed: Seed) -> SeedLoad:
     identity = str(uuid4())
     status, message = SeedStatus.FAILED, ""
@@ -69,16 +86,10 @@ def _apply_table(ctx: OperationContext, seed: Seed) -> SeedLoad:
         ):
             with ctx.engine.connect() as conn:
                 locked = _locked(conn, ctx, seed)
-                previous = conn.execute(
-                    statement(conn, "seed_load_latest"), _parameters(seed)
-                ).one_or_none()
+                unchanged = _unchanged(conn, seed)
             if locked is not None:
                 status, message = SeedStatus.LOCKED, locked
-            elif (
-                previous is not None
-                and previous.status in (SeedStatus.LOADED, SeedStatus.UNCHANGED)
-                and previous.content_sha256 == seed.sha256
-            ):
+            elif unchanged:
                 status, message = SeedStatus.UNCHANGED, f"{seed.target}: UNCHANGED"
             else:
                 merge = _load(ctx, seed)

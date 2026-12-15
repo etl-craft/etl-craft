@@ -252,7 +252,7 @@ item's text, or work done early under another item.
 | S7.BZ Commit source positions with the run's success | Done | #620, #621; support-insights #90-#93 | `COMMIT_POSITIONS=RUN` holds offsets, consumed events and watermarks until the run succeeds; a failed run leaves them for the next run |
 | S7.CA Warehouse outages fail loudly | Done | #582 | Warehouse read failures, event probe failures, agent timeout diagnostics and bounded window release |
 | S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
-| S7.CC Declare code renames in config | In progress | #619 | Slice 1: `config/renames.csv` applied in the config transaction; config and rename refusals checked before publishing |
+| S7.CC Declare code renames in config | In progress | #619, #624 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -469,18 +469,26 @@ item's text, or work done early under another item.
 - **S7.CC Choices that differ from the item text.** Owner, 2026-12-13: two slices. Slice 1
   (#619) adds `config/renames.csv`, applies each row in the config transaction through the
   rename service's `rename_on`, and runs the config and rename plan on the upload before a
-  store deploy publishes, so config and rename refusals publish nothing. Slice 2 still has to
-  do three things: reparse the candidate definitions before publishing; hold the admission
-  guard from the checks through config commit; and roll config back when publishing fails.
-  Until then, a reparse refusal after a successful config commit leaves the config applied, as
-  before. A declared rename skips the rename command's own re-parse, because the deploy's
-  reparse step follows. A row cannot express a move between pipelines: a task row names one
+  store deploy publishes, so config and rename refusals publish nothing. Slice 2 (#624) puts
+  the config apply, the bundle insert and the re-parse in one transaction, with the deploy,
+  bundle and warehouse-writer locks taken first, as rename takes them. It locks every active
+  pipeline's admission at the start, so the admission guard is held from the checks through
+  commit; "in-progress runs" is the rename's existing idle check, since deploy refuses nothing
+  else for a running pipeline. Atomicity is how a failed publication rolls config back. Seeds
+  load after the commit, because warehouse writes cannot roll back (owner, 2026-12-15): the
+  re-parse compares a seed table about to load with the seed's own columns instead of the
+  warehouse. A rolled-back re-parse leaves no re-parse history row; `deploy` reports its
+  findings. Seed targets now count as engine-written tables in the drift check, which fixes
+  drift on their audit columns. `deploy --plan` still does not re-parse, since that needs a
+  publication. A declared rename skips the rename command's own re-parse, because the deploy's
+  re-parse follows. A row cannot express a move between pipelines: a task row names one
   pipeline, so a moved task is a new task. The stale-reference check skips free-text columns
   (`DESCRIPTION`, `REASON`, names, alert subject and body). The item's offline validate is
   the file read that starts `config plan` and `deploy --plan` before any Engine DB access;
   `etl-craft validate` checks deployed metadata, not files.
-- **S7.CC Acceptance availability.** SQLite and PostgreSQL rename tests ran locally. The demo
-  will use the file for the `*_failure_alert` to `*_status_alert` rename after the next alpha.
+- **S7.CC Acceptance availability.** SQLite and PostgreSQL rename, deploy and seed tests ran
+  locally. The demo will use the file for the `*_failure_alert` to `*_status_alert` rename
+  after the next alpha.
 - **S7.BR Choices that differ from the item text.** End alerts do not run as the last task of
   the run they report on (owner, 2026-12-07): they are left out of ordinary runs entirely and
   send only from the one-task alert run the controller admits from the recorded ending, as

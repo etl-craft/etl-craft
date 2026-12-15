@@ -6,6 +6,22 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `deploy` applies the config files and `config/renames.csv`, publishes the bundle and
+  re-parses every pipeline in one Engine DB transaction, then loads seeds. A refused config,
+  a failed re-parse or a failed publication now changes nothing; before, a failed re-parse left
+  the config applied, the bundle published and the seeds loaded. Run admission in the project
+  waits while that transaction is open. A failed re-parse is reported by `deploy` but no longer
+  recorded in the re-parse history, since it is rolled back with the rest. The re-parse
+  compares a seed table about to load with the seed's own columns, so a seed column change
+  deploys in one step.
+
+### Fixed
+
+- A seed table declared in `columns.csv` no longer fails `validate` and re-parse with schema
+  drift for the audit columns its seed load adds.
+
 ## [0.9.0a8] - 2026-12-15
 
 ### Added

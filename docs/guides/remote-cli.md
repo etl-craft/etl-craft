@@ -52,10 +52,11 @@ etl-craft deploy --project SALES --project-dir ./sales-project
 
 Review the plan before applying it. `--plan` checks the uploaded files, validates and rolls
 back config changes, and lists seed tables; it publishes nothing and changes nothing.
-Deploy uploads the project, publishes a bundle to the configured store, applies config files,
-loads seeds and re-parses pipelines in that order. It stops at the first failure. A project
-without `config/` skips that step. See [configuration files](configuration-files.md) for the
-CSV format and merge rules.
+Deploy uploads the project, then applies config files, publishes a bundle to the configured
+store and re-parses pipelines in one Engine DB transaction: any refusal or failure there,
+including a failed publication, changes nothing. Seeds load after that commit. A project
+without `config/` skips the config files. See [configuration files](configuration-files.md)
+for the CSV format and merge rules.
 
 Project migrations are different: `migrate` is host-only and must run on the controller's
 host. Deploy does not send or apply `migrations/`. Have the deployment administrator apply

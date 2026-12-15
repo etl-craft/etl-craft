@@ -33,7 +33,10 @@ missing declaration, a different catalog or an invalid value, naming the file, r
 value and remedy. Types are never inferred. Keys must match the merge keys when a pipeline
 merges into the table. The seed then receives that merge's audit columns and version-2 hashes.
 
-`deploy` loads them, after applying the config and before re-parsing the pipelines:
+`deploy` loads them once the config, the publication and the re-parse have committed. The
+re-parse compares a seed table it is about to load with the seed's own `columns.csv`, as the
+table will be once loaded; a table whose seed is unchanged or stewarded is compared with the
+warehouse:
 
 ```bash
 etl-craft validate --project support
@@ -41,10 +44,14 @@ etl-craft deploy --project support --plan   # lists the seed tables it would loa
 etl-craft deploy --project support
 ```
 
-With `Artifacts.Store` set, the seeds come from the publication `deploy` just made; without
+With `Artifacts.Store` set, the seeds come from the files `deploy` just published; without
 one, from the project folder on the controller's host. A project without `seeds/` loads
 nothing. `--format json` returns the `etl-craft/deploy/1` document, whose `seed_loads` list
 each table's outcome.
+
+A seed load that fails after the commit fails the deploy, but the committed config and
+re-parse already describe the seed's new columns. Fix the cause the load names and run
+`deploy` again: an unchanged seed is skipped, and the failed one loads.
 
 The command waits for its in-process loads and reports each table as `LOADED`, `UNCHANGED`,
 `LOCKED` or `FAILED`. A SHA-256 of both files decides whether the table changed. A changed

@@ -377,6 +377,8 @@ def test_unmanaged_target_cannot_be_made_managed_by_stray_parameters(erasure_pro
     script = ctx.config.project_dir / "sql_scripts/team.sql"
     script.parent.mkdir(exist_ok=True)
     script.write_text("INSERT INTO ds.team SELECT person,n FROM ds.people")
+    # Deploy refuses the spoofed task's re-parse, so the script is published before the task.
+    act(ctx, ActionName.DEPLOY, files=collect(ctx.config.project_dir))
     with acting_as(ctx.actor), ctx.engine.begin() as conn:
         pipeline = add_pipeline(conn, "TEAM")
         add_task(
@@ -390,7 +392,6 @@ def test_unmanaged_target_cannot_be_made_managed_by_stray_parameters(erasure_pro
         )
     with duckdb.connect(str(ctx.config.project_dir / "warehouse.db")) as conn:
         conn.execute("CREATE TABLE ds.team AS SELECT * FROM ds.people")
-    act(ctx, ActionName.DEPLOY, files=collect(ctx.config.project_dir))
     result = act(
         ctx,
         ActionName.ERASE,

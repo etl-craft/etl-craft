@@ -57,6 +57,16 @@ def lock(conn: Connection, pipeline_id: int) -> None:
     for_engine(conn).standing_pause_lock(conn, advisory_key(f"standing-pause:{pipeline_id}"))
 
 
+def lock_project(conn: Connection, project_id: int) -> None:
+    """Hold every active pipeline's admission until the transaction ends, in a fixed order."""
+    rows = conn.execute(
+        statement(conn, "reparse_pipelines"),
+        {"project_id": project_id, "pipeline_code": None, "missing_only": False},
+    )
+    for pipeline_id in sorted(int(row.pipeline_id) for row in rows):
+        lock(conn, pipeline_id)
+
+
 def assert_admission(conn: Connection, pipeline_id: int) -> None:
     """Serialize a new run with a pause before creating any admission record."""
     lock(conn, pipeline_id)

@@ -415,7 +415,7 @@ def test_delayed_developer_publication_cannot_restore_a_superseded_contract(
 
     original, replacement = upload("first.db"), upload("replacement.db")
     invoke(admin, ActionName.DEPLOY, original)
-    hold = type(locks.BUNDLES).hold
+    hold = type(locks.MIGRATE).hold
     replaced = []
 
     with monkeypatch.context() as patch:
@@ -427,14 +427,14 @@ def test_delayed_developer_publication_cannot_restore_a_superseded_contract(
                 )
             )
 
-        # This interleaving occurs after role admission and before the developer's insert.
+        # This interleaving occurs after role admission and before the developer's first lock.
         def interleave(lock, *args, **kwargs):
-            if lock is locks.BUNDLES:
-                patch.setattr(type(locks.BUNDLES), "hold", hold)
+            if lock is locks.MIGRATE:
+                patch.setattr(type(locks.MIGRATE), "hold", hold)
                 replaced.append(invoke(admin, ActionName.DEPLOY, replacement).bundle_id)
             return hold(lock, *args, **kwargs)
 
-        patch.setattr(type(locks.BUNDLES), "hold", interleave)
+        patch.setattr(type(locks.MIGRATE), "hold", interleave)
         with pytest.raises(PermissionDeniedError, match="changed since admission"):
             invoke(replace(admin, role=ApiRole.DEVELOPER), ActionName.DEPLOY, original)
     with engine_db.engine.connect() as conn:
