@@ -16,3 +16,14 @@ class HeldPositionKind(StrEnum):
     OFFSET = "OFFSET"
     EVENT_KEY = "EVENT_KEY"
     EVENT_FILE = "EVENT_FILE"
+
+
+class HeldPositionsState(StrEnum):
+    """Where a run's held positions stand, from its status."""
+
+    HELD = "HELD"
+    """The run has not ended: they commit when it ends ``SUCCESS`` or ``SKIPPED``."""
+    COMMITTED = "COMMITTED"
+    """The run ended ``SUCCESS`` or ``SKIPPED``, and its ending committed them."""
+    NOT_COMMITTED = "NOT_COMMITTED"
+    """The run ended ``FAILED`` or ``CANCELLED``: the next run reads the same range again."""

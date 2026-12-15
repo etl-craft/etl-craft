@@ -11,6 +11,7 @@ import { Breadcrumbs, Loading, Notice, PageHeader } from "@/components/common";
 import { OptionalTask } from "@/components/dependency-mark";
 import { columnsOf, DataTable } from "@/components/data-table";
 import { RunGraph } from "@/components/lazy-run-graph";
+import { HeldPositions } from "@/components/held-positions";
 import { IncidentHandoff } from "@/components/incident-handoff";
 import { RunRecovery } from "@/components/run-recovery";
 import { RunFacts, TaskDetails } from "@/components/run-overview";
@@ -190,6 +191,7 @@ export function RunPage() {
           </ul>
         </section> : null}
         {handoff.length && !tolerated ? <IncidentHandoff code={code} run={data} failures={handoff} env={info && { type: info.environment_type, name: info.environment_name }} /> : null}
+        <HeldPositions run={data} />
         {failures.length ? null : <p className="m-0 text-sm text-muted">{data.end_date ? "No task failed in this run." : "No task has failed so far."} Select a task in a view above to see its logs.</p>}
       </div>}
     </Workspace>

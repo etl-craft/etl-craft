@@ -10,7 +10,16 @@ from sqlalchemy import Boolean, bindparam
 from sqlalchemy.engine import Connection
 
 from etl_craft.core.conditions import edge_kind, is_plain, pipeline_edge_kind
-from etl_craft.core.enums import ActionName, ApiRole, AttemptStatus, EdgeKind, RunStatus
+from etl_craft.core.enums import (
+    SETTLED_STATUSES,
+    TERMINAL_STATUSES,
+    ActionName,
+    ApiRole,
+    AttemptStatus,
+    EdgeKind,
+    RunStatus,
+)
+from etl_craft.core.enums_positions import HeldPositionKind, HeldPositionsState
 from etl_craft.core.errors import ConfigurationError, ResourceNotFoundError
 from etl_craft.core.graph import TaskNode, build_graph
 from etl_craft.core.restart import restart_note
@@ -48,6 +57,7 @@ from etl_craft.services.operations.models import (
     AuditView,
     GraphView,
     GridCell,
+    HeldPositionView,
     HistoryView,
     MetadataChangeView,
     PipelineListView,
@@ -448,7 +458,35 @@ def get_run(ctx: OperationContext, request: RunId) -> RunView:
         from etl_craft.services.operations.timeline import run_timeline
 
         view = run_view(conn, resolve_pipeline_id(conn, str(code)), request.run_id)
-        return replace(view, timeline=run_timeline(conn, request.run_id))
+        held = _held_positions(conn, request.run_id)
+        return replace(
+            view,
+            timeline=run_timeline(conn, request.run_id),
+            held_positions=held,
+            positions_state=_positions_state(view.status) if held else None,
+        )
+
+
+def _held_positions(conn: Connection, run_id: int) -> tuple[HeldPositionView, ...]:
+    rows = conn.execute(statement(conn, "run_held_positions"), {"run_id": run_id})
+    return tuple(
+        HeldPositionView(
+            row.task_code,
+            HeldPositionKind(row.kind),
+            row.value,
+            row.offset_type,
+            as_utc(row.held_at),
+        )
+        for row in rows
+    )
+
+
+def _positions_state(status: RunStatus) -> HeldPositionsState:
+    if status in SETTLED_STATUSES:
+        return HeldPositionsState.COMMITTED
+    if status in TERMINAL_STATUSES:
+        return HeldPositionsState.NOT_COMMITTED
+    return HeldPositionsState.HELD
 
 
 def get_attempt(ctx: OperationContext, request: AttemptId) -> AttemptView:

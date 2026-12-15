@@ -14,7 +14,9 @@ All notable changes are recorded here. The format follows
   `SKIPPED`. A failed or cancelled run commits none, so the next run, scheduled or not, reads
   the same range again. Recovering a failed run is refused once another run has committed
   past its positions, naming that run. `validate` warns about an `APPEND_TABLE` task in a
-  `RUN` pipeline. Engine DB migration 0005 adds the column and the table.
+  `RUN` pipeline. Engine DB migration 0005 adds the column and the table. The run page lists
+  a `RUN` run's positions as held, committed or not committed, and the single-run API read
+  returns them as `held_positions` and `positions_state`.
 - `config/renames.csv` declares pipeline and task code renames that travel with the config
   through git and every environment. Deploy applies each row in the config transaction,
   keeping IDs, history, offsets, consumed events and grants. It reports each row as applied,
