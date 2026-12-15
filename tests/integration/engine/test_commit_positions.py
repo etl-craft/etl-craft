@@ -4,12 +4,16 @@ import pytest
 from sqlalchemy import text
 
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as, current_actor
-from etl_craft.core.enums import RunStatus
+from etl_craft.core.enums import ActionName, ApiRole, RunStatus
+from etl_craft.core.enums_positions import HeldPositionKind, HeldPositionsState
 from etl_craft.core.errors import InjectedFaultError, RunRefusedError
 from etl_craft.engine import transitions as tr
 from etl_craft.engine.repository.events import consumed_files, consumed_keys, record_event
 from etl_craft.engine.repository.offsets import StoredOffset, fetch_task_offset
 from etl_craft.engine.repository.pipelines import selected_project
+from etl_craft.services.operations.actions import invoke
+from etl_craft.services.operations.context import OperationContext
+from etl_craft.services.operations.requests import RunId
 from etl_craft.services.validate import validate_on
 from fixtures.metadata import add_pipeline, add_task, finish_run, start_run
 
@@ -195,3 +199,47 @@ def test_validate_refuses_an_unknown_commit_positions_value(scene):
     assert any(
         "COMMIT_POSITIONS is 'RUNS'; expected TASK or RUN" in f.message for f in report.findings
     ), report.findings
+
+
+def run_detail(engine_db, run):
+    ctx = OperationContext(engine_db.engine, engine_db.config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
+    return invoke(ctx, ActionName.RUN_DETAIL, RunId(run_id=run))
+
+
+@pytest.mark.parametrize(
+    ("ending", "state"),
+    [
+        (None, HeldPositionsState.HELD),
+        (RunStatus.SUCCESS, HeldPositionsState.COMMITTED),
+        (RunStatus.FAILED, HeldPositionsState.NOT_COMMITTED),
+        (RunStatus.CANCELLED, HeldPositionsState.NOT_COMMITTED),
+    ],
+)
+def test_the_run_read_shows_held_positions_and_where_they_stand(scene, ending, state):
+    engine_db, pipeline, source, wait = scene
+    with acting_as(SYSTEM_ACTOR), engine_db.engine.begin() as conn:
+        run = start_run(conn, pipeline)
+        read(conn, run, source, wait, "10", "k1")
+        if ending is not None:
+            finish_run(conn, run, ending)
+    view = run_detail(engine_db, run)
+    assert view.positions_state == state
+    assert {(p.task_code, p.kind, p.value, p.offset_type) for p in view.held_positions} == {
+        ("land", HeldPositionKind.OFFSET, "10", "NUMBER"),
+        ("objects", HeldPositionKind.EVENT_KEY, "k1", None),
+        ("objects", HeldPositionKind.EVENT_FILE, "s3://landing/k1.json", None),
+    }
+
+
+def test_a_task_mode_run_shows_no_held_positions(scene):
+    engine_db, pipeline, source, wait = scene
+    with acting_as(SYSTEM_ACTOR), engine_db.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE CFG_PIPELINES SET COMMIT_POSITIONS='TASK' WHERE PIPELINE_ID=:id"),
+            {"id": pipeline},
+        )
+        run = start_run(conn, pipeline)
+        read(conn, run, source, wait, "10", "k1")
+        finish_run(conn, run, RunStatus.FAILED)
+    view = run_detail(engine_db, run)
+    assert (view.held_positions, view.positions_state) == ((), None)

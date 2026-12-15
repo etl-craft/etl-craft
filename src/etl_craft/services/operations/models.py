@@ -18,12 +18,25 @@ from etl_craft.core.enums import (
     TriggerKind,
     WaitKind,
 )
+from etl_craft.core.enums_positions import HeldPositionKind, HeldPositionsState
 from etl_craft.core.enums_timeline import TimelineKind, WaitOutcome
 from etl_craft.core.error_anchors import ErrorEvent
 from etl_craft.engine.repository.intervention_rows import Intervention
 from etl_craft.engine.repository.pauses import Pause, Resume
 from etl_craft.engine.standing_pauses import TaskPause
 from etl_craft.services.operations.alert_history import AlertDelivery
+
+
+@dataclass(frozen=True)
+class HeldPositionView:
+    """A source position a ``COMMIT_POSITIONS=RUN`` task reached, held against its run."""
+
+    task_code: str
+    kind: HeldPositionKind
+    value: str | None
+    """The offset value, event key or event file; ``None`` for a ``NULL`` offset."""
+    offset_type: str | None
+    held_at: datetime
 
 
 @dataclass(frozen=True)
@@ -102,6 +115,10 @@ class RunView:
     parameter_overrides: dict[str, dict[str, str]] | None = None
     timeline: tuple[TimelineSegment, ...] = ()
     """Recorded queue, wait and execution intervals; filled only by the single-run read."""
+    held_positions: tuple[HeldPositionView, ...] = ()
+    """Source positions held against the run; filled only by the single-run read."""
+    positions_state: HeldPositionsState | None = None
+    """Whether the held positions are still held, committed or not committed; ``None`` without."""
 
 
 class AnchorState(StrEnum):

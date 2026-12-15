@@ -62,6 +62,21 @@ export interface RunView {
   newer_metadata_available: boolean;
   /** Recorded queue, wait and execution intervals; only the single-run read fills it. */
   timeline?: TimelineSegment[];
+  /** Source positions a COMMIT_POSITIONS=RUN run holds; only the single-run read fills it. */
+  held_positions?: HeldPosition[];
+  /** Where the held positions stand; null when the run holds none. */
+  positions_state?: PositionsState | null;
+}
+
+export type PositionsState = "HELD" | "COMMITTED" | "NOT_COMMITTED";
+
+export interface HeldPosition {
+  task_code: string;
+  kind: "OFFSET" | "EVENT_KEY" | "EVENT_FILE";
+  /** The offset value, event key or event file; null for a NULL offset. */
+  value: string | null;
+  offset_type: string | null;
+  held_at: string;
 }
 
 export type TimelineKind = "QUEUE" | "GATE" | "EVENT" | "CHILD_RUN" | "EXECUTION";

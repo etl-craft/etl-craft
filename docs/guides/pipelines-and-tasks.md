@@ -93,7 +93,16 @@ same transaction as the run's status and SLA:
   a `RUN` pipeline.
 
 Held positions are kept in `AUD_HELD_POSITIONS`, one row per offset, event key or file, with the
-run and task run that reached them.
+run and task run that reached them. The run page lists them, with their task, kind and value,
+under one of three headings:
+
+- "Source positions held until the run succeeds" while the run has not ended;
+- "Source positions committed" once it ends `SUCCESS` or `SKIPPED`;
+- "Source positions not committed" once it ends `FAILED` or `CANCELLED`: the next run reads
+  that range again.
+
+The single-run API read ([`GET /runs/{run_id}`](../deploying/http-api.md)) returns them as
+`held_positions` and `positions_state` (`HELD`, `COMMITTED` or `NOT_COMMITTED`).
 
 ## `CFG_TASKS`
 

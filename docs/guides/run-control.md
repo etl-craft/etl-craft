@@ -429,7 +429,8 @@ or `run`, starts its own work and leaves the failed run's work where it stopped:
 A pipeline with [`COMMIT_POSITIONS=RUN`](pipelines-and-tasks.md#commit-positions) does this by
 itself: a failed run commits none of its offsets, watermarks or consumed events, so the next run,
 scheduled or not, reads its range again. Recovering it is optional; it is refused once another
-run has committed past its positions.
+run has committed past its positions. The failed run's page lists the positions it did not
+commit.
 
 A bounded timestamp window pending when a run ends **FAILED** or **CANCELLED** is released.
 The run history records the release and retains the attempted bounds. The next run starts at
