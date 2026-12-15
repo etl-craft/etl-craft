@@ -249,7 +249,7 @@ item's text, or work done early under another item.
 | S7.BW Code and DDL settings | Planned | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings |
 | S7.BX Connector deploys apart from code deploys | Planned | | Three deploy modes (code and connector, connector only, code only); a documented admin-only connector repository |
 | S7.BY Alpha releases on PyPI and GHCR | In progress | #578, #579, #583, #589, #590, #594, #595, #598, #601, #605, a6 release PR | Release workflow from `release/<version>` with PyPI trusted publishing, GHCR exact tags, shorter cloud-only gate + default S8.G manifest for rc/final, `make release-prepare`, `0.9.0a1` version/docs, and 0.1–0.3 removal; `0.9.0a2` published and installed by Support Insights. `0.9.0a3` published. `0.9.0a4` prepared after #599 and #600. `0.9.0a5` prepared after #602, #603 and #604 (Engine DB migrations from 0.9.0a1). `0.9.0a6` prepared after #606 to #609, with its Engine DB fixture recorded by `make release-prepare` |
-| S7.BZ Commit source positions with the run's success | In progress | #620, #621 | `COMMIT_POSITIONS=RUN` holds offsets, consumed events and watermarks until the run succeeds; a failed run leaves them for the next run |
+| S7.BZ Commit source positions with the run's success | Done | #620, #621; support-insights #90-#93 | `COMMIT_POSITIONS=RUN` holds offsets, consumed events and watermarks until the run succeeds; a failed run leaves them for the next run |
 | S7.CA Warehouse outages fail loudly | Done | #582 | Warehouse read failures, event probe failures, agent timeout diagnostics and bounded window release |
 | S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
 | S7.CC Declare code renames in config | In progress | #619 | Slice 1: `config/renames.csv` applied in the config transaction; config and rename refusals checked before publishing |
@@ -459,8 +459,13 @@ item's text, or work done early under another item.
   decided by the run read from the run's current status, so a recovered run that ends
   `SUCCESS` shows its positions committed.
 - **S7.BZ Acceptance availability.** SQLite and PostgreSQL integration tests ran locally, and
-  slice 2's browser test ran locally in light and dark at 1440 and 390 px. The Support Insights
-  drill belongs to slice 3.
+  slice 2's browser test ran locally in light and dark at 1440 and 390 px. Slice 3 ran on the
+  demo with 0.9.0a8 (support-insights #90-#93). Alpha, Beta and Gamma use `RUN`. Trino was
+  killed once Gamma run 914's PRS merge started, and run 914 failed with its 2 object keys
+  held and not committed; its page shows "Source positions not committed". The next run,
+  916, read the same objects again and moved the same 236 rows to PRS, and its successful
+  ending committed both keys. The three `*_cdc_to_preods` `APPEND_TABLE` warnings are
+  accepted: `*_preods_delete` empties the stage before each append.
 - **S7.CC Choices that differ from the item text.** Owner, 2026-12-13: two slices. Slice 1
   (#619) adds `config/renames.csv`, applies each row in the config transaction through the
   rename service's `rename_on`, and runs the config and rename plan on the upload before a
