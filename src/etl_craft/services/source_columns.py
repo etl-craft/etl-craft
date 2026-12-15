@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
@@ -25,6 +26,9 @@ from etl_craft.engine.repository.validation import fetch_active_tasks
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.handlers.sql.spec import resolve_select
 from etl_craft.warehouse.connection import open_warehouse, warehouse_dialect
+
+if TYPE_CHECKING:
+    from etl_craft.services.seeds import Seed
 
 
 def nullable(value: object) -> str | None:
@@ -249,11 +253,13 @@ def _business(columns: list[SourceColumn]) -> list[SourceColumn]:
     return [replace(column, column_position=index) for index, column in enumerate(kept, 1)]
 
 
-def engine_written_tables(conn: Connection, catalog: str | None) -> set[str]:
-    """Return the tables active managed SQL tasks create or write, named as lineage names them."""
+def engine_written_tables(
+    conn: Connection, catalog: str | None, seeds: Iterable[Seed] = ()
+) -> set[str]:
+    """Return the tables active managed SQL tasks or ``seeds`` write, named as lineage does."""
     from etl_craft.services.lineage import table_name
 
-    written = set()
+    written = {table_name(seed.target.split("."), catalog) for seed in seeds}
     for task in fetch_active_tasks(conn):
         params = fetch_task_parameters(conn, task.task_id)
         target = (params.get("TARGET_OBJECT") or "").strip()
@@ -264,3 +270,19 @@ def engine_written_tables(conn: Connection, catalog: str | None) -> set[str]:
         ):
             written.add(table_name(target.split("."), catalog))
     return written
+
+
+def seed_columns(
+    seeds: Iterable[Seed], catalog: str | None, stored: Callable[[str], str]
+) -> dict[str, list[SourceColumn]]:
+    """Give each seed table's columns once loaded: declared, types as stored, nullable."""
+    from etl_craft.services.lineage import table_name
+
+    tables = {}
+    for seed in seeds:
+        name = table_name(seed.target.split("."), catalog)
+        tables[name] = [
+            SourceColumn(name, column, stored(data_type), position, "Y", "TABLE")
+            for position, (column, data_type) in enumerate(seed.columns, 1)
+        ]
+    return tables

@@ -1,41 +1,54 @@
-"""``etl-craft deploy``: publish, apply config, load seeds and re-parse pipelines, in that order.
+"""``etl-craft deploy``: check and commit config, bundle and re-parse together, then load seeds.
 
-With ``Artifacts.Store`` set, the caller uploads the project's files; deploy publishes them as a
-bundle and every later step reads that publication. Without a store, every step reads the
-project folder on this host, so the API refuses a deploy there. Config files are applied when
-the project has ``config/`` (a project kept in migrations has none); seed tables load when it
-has ``seeds/``; every pipeline is re-parsed. The first failing step stops the rest.
+With ``Artifacts.Store`` set, the caller uploads the project's files and deploy publishes them as
+a bundle. Without a store, every step reads the project folder on this host, so the API refuses
+a deploy there. One Engine DB transaction applies ``config/renames.csv`` and the config files
+(a project kept in migrations has no ``config/``), publishes the bundle and re-parses every
+pipeline against it; run admission in the project waits from its first check until it commits.
+A refusal, a failed check or a failed publication rolls all of it back. Seed tables then load,
+and the catalog is rebuilt. The re-parse compares a seed table this deploy loads with the
+seed's own columns, which the table holds once loaded.
 
-``plan`` runs the same steps without writing: the upload is checked and unpacked but not
-published, the config changes and ``config/renames.csv`` are validated and rolled back, and the
-seed tables are listed. A deploy with a store runs that plan first and publishes nothing when it
-fails or refuses.
+``plan`` checks the upload, the config changes and the renames and rolls them back; it
+publishes, re-parses and loads nothing.
 """
 
 from __future__ import annotations
 
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import ClassVar
+
+from sqlalchemy.engine import Connection
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import pinned_config
 from etl_craft.core.enums import ActionName, ApiRole, RunStatus, Transport
 from etl_craft.core.enums_uploads import SeedStatus
 from etl_craft.core.errors import UsageError
-from etl_craft.engine.bundles import Bundle
+from etl_craft.engine import locks, standing_pauses
 from etl_craft.engine.project_files import decode_files
+from etl_craft.engine.repository.pipelines import selected_project
+from etl_craft.handlers.resources import LocalLocker
 from etl_craft.services import config_files
-from etl_craft.services.config_files import ConfigSync
+from etl_craft.services.config_files import ConfigSync, Publish
 from etl_craft.services.operations import bundles
 from etl_craft.services.operations.config_files import sync_folder
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.documents import DocsBuild, InternalDocs
+from etl_craft.services.operations.pipeline_reparse import (
+    ReparseInput,
+    project_checks,
+    reparse_on,
+)
 from etl_craft.services.operations.requests import Request
-from etl_craft.services.operations.seeds import SeedLoad, apply_seeds
-from etl_craft.services.reparse_models import PipelineReparse, ReparseResults
+from etl_craft.services.operations.seeds import SeedLoad, apply_seeds, loading
+from etl_craft.services.reparse_models import PipelineReparse
 from etl_craft.services.seeds import discover
+from etl_craft.warehouse.connection import single_writer_lock
 
 CONNECTOR = "craft-connector.yml"
 
@@ -84,30 +97,71 @@ def required_role(ctx: OperationContext, request: object) -> ApiRole:
 
 
 def deploy(ctx: OperationContext, request: DeployInput) -> Deployment:
-    """Run the steps in order and stop at the first failure."""
+    """Commit the checked config, bundle and re-parse together, then load seeds."""
     store = bool(ctx.config.artifacts.store)
     _check_source(ctx, request, store=store)
     if not store:
-        return _steps(ctx, request, ctx.config, None)
-    if request.plan:
-        return _candidate(ctx, request)
-    checked = _candidate(ctx, request)
-    if checked.failed:
-        return replace(checked, plan=False)
-    published = bundles.publish(ctx, bundles.PublishBundle(files=request.files))
-    with ctx.engine.connect() as conn:
-        bundle = Bundle.select(conn, ctx.project_id, published.bundle_id)
-    config = bundle.config(ctx.config)
-    return _steps(ctx, request, config, published.bundle_id)
-
-
-def _candidate(ctx: OperationContext, request: DeployInput) -> Deployment:
-    """Plan the upload unpublished: config, renames and seeds are checked, then rolled back."""
+        return _steps(ctx, request, ctx.config)
     bundles.check_upload(ctx, bundles.PublishBundle(files=request.files))
     with tempfile.TemporaryDirectory(prefix="etl-craft-deploy-") as scratch:
         root = _unpack(request.files, Path(scratch))
-        config = pinned_config(ctx.config, root / CONNECTOR, ctx.project)
-        return _steps(ctx, replace(request, plan=True), config, None)
+        return _steps(ctx, request, pinned_config(ctx.config, root / CONNECTOR, ctx.project))
+
+
+class _RolledBackError(Exception):
+    """Rolls back a deploy without config files whose re-parse failed."""
+
+
+@dataclass
+class _Publication:
+    """Publish the upload (or the project folder) and re-parse it in the caller's transaction."""
+
+    ctx: OperationContext
+    config: ConnectorConfig
+    files: dict[str, str]
+    bundle_id: str | None = None
+    reparses: tuple[PipelineReparse, ...] = ()
+
+    def commit(self, conn: Connection) -> bool:
+        """Publish and re-parse; whether every pipeline passed, so the transaction may commit."""
+        seeds = loading(conn, replace(self.ctx, config=self.config), discover(self.config))
+        if self.files:
+            published = bundles.publish(
+                self.ctx, bundles.PublishBundle(files=self.files), connection=conn
+            )
+            self.bundle_id = published.bundle_id
+        pinned = project_checks(conn, self.ctx, self.bundle_id, seeds)
+        checked = reparse_on(conn, self.ctx, ReparseInput(), checked=pinned)
+        self.reparses = checked.reparses
+        return not checked.failed
+
+    @contextmanager
+    def holding(self) -> Iterator[None]:
+        """Hold the bundle lock, then the warehouse writer the re-parse's comparisons need."""
+        engine = self.ctx.engine
+        with (
+            locks.BUNDLES.hold(engine),
+            single_writer_lock(self.config, LocalLocker(engine, self.config)),
+        ):
+            yield
+
+    def alone(self) -> bool:
+        """Commit for a project without ``config/``, holding admission as the config apply does."""
+        assert self.ctx.project_id is not None
+        engine = self.ctx.engine
+        try:
+            with (
+                locks.MIGRATE.hold(engine),
+                self.holding(),
+                selected_project(self.ctx.project_id),
+                engine.begin() as conn,
+            ):
+                standing_pauses.lock_project(conn, self.ctx.project_id)
+                if not self.commit(conn):
+                    raise _RolledBackError
+        except _RolledBackError:
+            return False
+        return True
 
 
 def _check_source(ctx: OperationContext, request: DeployInput, *, store: bool) -> None:
@@ -140,24 +194,36 @@ def _unpack(files: dict[str, str], root: Path) -> Path:
     return root
 
 
-def _steps(
-    ctx: OperationContext, request: DeployInput, config: ConnectorConfig, bundle_id: str | None
-) -> Deployment:
+def _steps(ctx: OperationContext, request: DeployInput, config: ConnectorConfig) -> Deployment:
     folder = config_files.config_directory(config)
-    synced = (
-        sync_folder(ctx, folder, config, bundle_id, apply=not request.plan)
-        if folder.is_dir()
-        else None
-    )
-    done = Deployment(request.plan, bundle_id, synced)
     seeds = discover(config)
-    done = replace(done, seeds=tuple(seed.target for seed in seeds))
-    if done.failed or request.plan:
+    publication = _Publication(ctx, config, request.files)
+    synced = None
+    if folder.is_dir():
+        synced = sync_folder(
+            ctx,
+            folder,
+            config,
+            None,
+            apply=not request.plan,
+            publish=None if request.plan else Publish(publication.commit, publication.holding),
+        )
+        committed = synced.applied
+    else:
+        committed = not request.plan and publication.alone()
+    bundle_id = publication.bundle_id if committed and request.files else None
+    if synced is not None and bundle_id is not None:
+        synced = replace(synced, directory=f"bundle {bundle_id}")
+    done = Deployment(
+        request.plan,
+        bundle_id,
+        synced,
+        seeds=tuple(seed.target for seed in seeds),
+        reparses=publication.reparses,
+    )
+    if done.failed or not committed:
         return done
     done = replace(done, seed_loads=apply_seeds(replace(ctx, config=config), seeds).loads)
-    if done.failed:
-        return done
-    done = replace(done, reparses=_reparse(ctx, bundle_id))
     if done.failed:
         return done
     return replace(done, catalog=_catalog(ctx))
@@ -170,12 +236,3 @@ def _catalog(ctx: OperationContext) -> DocsBuild:
     built = invoke(ctx, ActionName.GENERATE_DOCS, InternalDocs())
     assert isinstance(built, DocsBuild)
     return built
-
-
-def _reparse(ctx: OperationContext, bundle_id: str | None) -> tuple[PipelineReparse, ...]:
-    from etl_craft.services.operations.actions import invoke
-    from etl_craft.services.operations.pipeline_reparse import InternalReparse
-
-    checked = invoke(ctx, ActionName.PIPELINE_REPARSE, InternalReparse(bundle=bundle_id))
-    assert isinstance(checked, ReparseResults)
-    return checked.reparses

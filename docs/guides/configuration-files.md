@@ -59,7 +59,7 @@ Missing files and rows remain untouched. See the [multi-project layout and CI ex
 |---|---|
 | `etl-craft config export` | writes the Engine DB's rows as config files: the starting point for a project whose pipelines are in the Engine DB already. It refuses to overwrite files there unless given `--force`. It also seeds [source definitions](lineage.md#source-definitions-and-stars) from existing warehouse tables, and the business columns of each existing `SETUP_TABLE` target that has no contract yet. With `--as-of`, it writes the rows as they stood at a moment instead (see [Configuration as of a moment](#configuration-as-of-a-moment)) |
 | `etl-craft config plan` | shows what `deploy` would change and runs [`validate`](validating.md) on the result, then rolls it all back. Exits 1 when `validate` fails |
-| `etl-craft deploy` | makes the changes, in one transaction, unless `validate` fails the result: then it changes nothing and exits 1; then loads seeds and re-parses (see [Deploying](#deploying)) |
+| `etl-craft deploy` | makes the changes, publishes and re-parses in one transaction, unless a check fails: then it changes nothing and exits 1; then loads seeds (see [Deploying](#deploying)) |
 
 Each takes `--config-dir PATH` for a folder other than `config/`, and `--format json` for a
 document (`etl-craft/config-sync/1`, or `etl-craft/config-export/1` from `export`).
@@ -223,15 +223,20 @@ etl-craft deploy --plan
 etl-craft deploy
 ```
 
-`deploy` runs four steps and stops at the first that fails:
+`deploy` checks everything before anything takes effect. In one Engine DB transaction it:
 
-1. With `Artifacts.Store` set, it publishes the project's files as a bundle (see
-   [Pinned project bundles](../deploying/project-bundles.md)); every later step reads that
-   publication. Without a store, every step reads the project folder on the controller's host.
-2. It applies `config/`, unless `validate` fails the result. A project kept in
-   [migrations](configuration-migrations.md) has no `config/`, and this step says it skipped.
-3. It loads the [seed tables](seeds.md), when the project has `seeds/`.
-4. It re-parses every pipeline, pinned to the bundle it published.
+1. applies `config/renames.csv` and `config/`, refusing when `validate` fails the result. A
+   project kept in [migrations](configuration-migrations.md) has no `config/`, and this step
+   says it skipped;
+2. publishes the project's files as a bundle (see
+   [Pinned project bundles](../deploying/project-bundles.md)). With `Artifacts.Store` set, these
+   are the uploaded files; without one, the project folder on the controller's host;
+3. re-parses every pipeline, pinned to that bundle.
+
+A refusal, a failed check or a failed publication rolls all three back: the Engine DB and the
+published bundles stay as they were. While the transaction is open, new runs in the project wait
+to be admitted, so no run starts with half a deployment. After it commits, `deploy` loads the
+[seed tables](seeds.md) and rebuilds the catalog.
 
 `--plan` runs the same steps without writing: it checks the files, validates the config
 changes and rolls them back, and lists the seed tables. Its text is a review of the change in

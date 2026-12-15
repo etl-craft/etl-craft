@@ -4,6 +4,7 @@ import csv
 import json
 import shutil
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from etl_craft.engine.project_files import collect
 from etl_craft.services.operations import OperationContext
 from etl_craft.services.operations.config_files import ConfigDirectory
 from fixtures.actions import act
+from fixtures.cancellation import wait_for
 
 
 def python_task(folder: Path, code: str) -> None:
@@ -170,3 +172,105 @@ def test_the_request_is_audited_without_file_contents(scene):
             ).scalars()
         )
     assert recorded and all("python_scripts/load.py" not in str(a) for a in recorded), recorded
+
+
+def reparses(project) -> int:
+    with project.engine.connect() as conn:
+        return conn.execute(text("SELECT COUNT(*) AS n FROM AUD_PIPELINE_REPARSES")).scalar_one()
+
+
+def drifted_source(p, folder: Path) -> None:
+    """Declare a source column the warehouse table lacks, which only the re-parse compares."""
+    import duckdb
+
+    with duckdb.connect(str(p.config.project_dir / "warehouse.duckdb")) as conn:
+        conn.execute("CREATE TABLE main.feed (a INTEGER)")
+    add_row(
+        folder, "tables.csv", CATALOG_NAME="warehouse", SCHEMA_NAME="main", TABLE_NAME="feed",
+        OBJECT_KIND="TABLE", ACTIVE_FLAG="Y",
+    )  # fmt: skip
+    add_row(
+        folder, "columns.csv", CATALOG_NAME="warehouse", SCHEMA_NAME="main", TABLE_NAME="feed",
+        COLUMN_NAME="b", DATA_TYPE="INTEGER", COLUMN_POSITION="1", IS_NULLABLE="Y",
+        ACTIVE_FLAG="Y",
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("store", [True, False])
+def test_a_failed_reparse_publishes_nothing_and_leaves_config_unchanged(scene, store):
+    p, folder = scene
+    if not store:
+        raw = yaml.safe_load(p.config.config_path.read_text())
+        del raw["Artifacts"]
+        p.config.config_path.write_text(yaml.safe_dump(raw, sort_keys=False))
+    python_task(folder, "published")
+    drifted_source(p, folder)
+    before = count_bundles(p), reparses(p)
+    code, done = deployed(p)
+    assert code == 1 and done["bundle_id"] is None and not done["config"]["applied"], done
+    found = [f["message"] for r in done["reparses"] for f in r["findings"] if f["failed"]]
+    assert any("warehouse lacks column b" in message for message in found), done["reparses"]
+    assert (count_bundles(p), reparses(p)) == before and "published" not in codes(p)
+    assert done["seed_loads"] == [] and done["catalog"] is None
+
+
+def test_a_failed_publication_leaves_config_unchanged(scene, monkeypatch):
+    from etl_craft.engine.artifacts import ArtifactStore
+
+    p, folder = scene
+    python_task(folder, "published")
+
+    def unwritable(*_):
+        raise OSError("artifact store: no space left on device")
+
+    published = count_bundles(p)
+    monkeypatch.setattr(ArtifactStore, "write", unwritable)
+    files = collect(folder.parent)
+    with pytest.raises(OSError, match="no space left"):
+        act(over_http(p, ApiRole.ADMIN), ActionName.DEPLOY, files=files)
+    assert count_bundles(p) == published and "published" not in codes(p)
+
+
+def test_run_admission_waits_for_the_deploy_to_commit(scene):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from etl_craft.core.actor import acting_as
+    from etl_craft.engine import standing_pauses
+    from etl_craft.services.operations import bundles
+    from fixtures.races import paused_after
+
+    p, folder = scene
+    python_task(folder, "published")
+    with p.engine.connect() as conn:
+        pipeline = conn.execute(text("SELECT PIPELINE_ID FROM CFG_PIPELINES")).scalar_one()
+
+    def admit() -> int:
+        with acting_as(SYSTEM_ACTOR), p.engine.begin() as conn:
+            standing_pauses.assert_admission(conn, pipeline)
+            return conn.execute(
+                text("SELECT COUNT(*) FROM CFG_TASKS WHERE TASK_CODE='published'")
+            ).scalar_one()
+
+    def waiting() -> bool:
+        if p.engine.dialect.name != "postgresql":
+            return True  # SQLite's BEGIN IMMEDIATE already queues the admission's transaction
+        with p.engine.connect() as conn:
+            return bool(
+                conn.execute(
+                    text("SELECT COUNT(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted")
+                ).scalar_one()
+            )
+
+    deploy = partial(
+        act, over_http(p, ApiRole.ADMIN), ActionName.DEPLOY, files=collect(folder.parent)
+    )
+
+    def published(*_, connection=None, **__) -> bool:
+        return connection is not None  # inside the deploy's transaction
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with paused_after(deploy, owner=bundles, name="publish", when=published) as resume:
+            admitted = pool.submit(admit)
+            wait_for(lambda: admitted.done() or waiting())
+            resume.set()
+        assert admitted.result(timeout=30) == 1

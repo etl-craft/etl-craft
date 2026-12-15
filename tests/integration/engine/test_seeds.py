@@ -18,6 +18,9 @@ from fixtures.actions import act
 from fixtures.metadata import add_pipeline, add_task
 from fixtures.seeds import seed_project as seed_project
 
+SELECT = "SELECT 1 AS id, 'x' AS name"
+"""A valid SELECT for stewardship tasks, so the deploy's re-parse passes."""
+
 
 def rows(ctx):
     import duckdb
@@ -174,7 +177,12 @@ def test_retargeting_toward_a_seed_does_not_add_a_lock(seed_project):
     with acting_as(ctx.actor), ctx.engine.begin() as conn:
         pipeline = add_pipeline(conn, "STEWARD")
         task = add_task(
-            conn, pipeline, "write", TARGET_OBJECT="ds.other", SQL_ACTION="CREATE_TABLE"
+            conn,
+            pipeline,
+            "write",
+            TARGET_OBJECT="ds.other",
+            SQL_ACTION="CREATE_TABLE",
+            SELECT_QUERY=SELECT,
         )
         run = transitions.create_active_run(conn, pipeline)
         conn.execute(
@@ -210,6 +218,7 @@ def test_lock_normalizes_case_and_quoting_and_ignores_unaccepted_uploads(
             "write",
             TARGET_OBJECT='"WAREHOUSE"."DS"."AGENTS"',
             SQL_ACTION="CREATE_TABLE",
+            SELECT_QUERY=SELECT,
         )
         run = transitions.create_active_run(conn, pipeline)
         conn.execute(
@@ -432,7 +441,14 @@ def test_first_successful_completion_owns_handover_even_after_an_older_upload_is
     with acting_as(ctx.actor), ctx.engine.begin() as conn:
         for code, day in (("OLDER_UPLOAD", 3), ("FIRST_SUCCESS", 2)):
             pipeline = add_pipeline(conn, code)
-            add_task(conn, pipeline, "write", TARGET_OBJECT="ds.agents", SQL_ACTION="CREATE_TABLE")
+            add_task(
+                conn,
+                pipeline,
+                "write",
+                TARGET_OBJECT="ds.agents",
+                SQL_ACTION="CREATE_TABLE",
+                SELECT_QUERY=SELECT,
+            )
             run = transitions.create_active_run(conn, pipeline)
             conn.execute(
                 text(
@@ -461,7 +477,14 @@ def test_reopening_and_failing_a_successful_upload_run_never_unlocks_its_seed(se
     ctx, _, deploy = seed_project
     with acting_as(ctx.actor), ctx.engine.begin() as conn:
         pipeline = add_pipeline(conn, "STEWARD")
-        add_task(conn, pipeline, "write", TARGET_OBJECT="ds.agents", SQL_ACTION="CREATE_TABLE")
+        add_task(
+            conn,
+            pipeline,
+            "write",
+            TARGET_OBJECT="ds.agents",
+            SQL_ACTION="CREATE_TABLE",
+            SELECT_QUERY=SELECT,
+        )
         run = transitions.create_active_run(conn, pipeline)
         conn.execute(
             text(
@@ -513,3 +536,96 @@ def test_omitted_seed_column_is_unchanged_on_reapplication(seed_project):
             (1, None),
             (2, None),
         ]
+
+
+SOURCE_HEADER = (
+    "CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,COLUMN_NAME,DATA_TYPE,COLUMN_POSITION,IS_NULLABLE\n"
+)
+
+
+def declare_sources(ctx, *columns):
+    """Declare ``ds.agents``'s source columns in the project's config files."""
+    folder = ctx.config.project_dir / "config"
+    folder.mkdir(exist_ok=True)
+    (folder / "tables.csv").write_text(
+        "CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,OBJECT_KIND\nwarehouse,ds,agents,TABLE\n"
+    )
+    (folder / "columns.csv").write_text(
+        SOURCE_HEADER
+        + "".join(
+            f"warehouse,ds,agents,{name},{kind},{position},Y\n"
+            for position, (name, kind) in enumerate(columns, 1)
+        )
+    )
+    with ctx.engine.begin() as conn:
+        if not conn.execute(text("SELECT COUNT(*) FROM CFG_PIPELINES")).scalar_one():
+            add_pipeline(conn, "P")
+
+
+def agent_columns(ctx):
+    import duckdb
+
+    with duckdb.connect(str(ctx.config.project_dir / "warehouse.db")) as conn:
+        return [row[0] for row in conn.execute("DESCRIBE ds.agents").fetchall()]
+
+
+def failed_findings(done):
+    return [f.message for r in done.reparses for f in r.findings if f.failed]
+
+
+def test_a_seed_column_change_deploys_with_its_declared_source_columns(seed_project):
+    ctx, folder, deploy = seed_project
+    declare_sources(ctx, ("id", "INTEGER"), ("name", "VARCHAR"))
+    first = deploy()
+    assert not first.failed and first.seed_loads[0].status == SeedStatus.LOADED, first
+    (folder / "columns.csv").write_text(
+        "COLUMN_NAME|DATA_TYPE|KEY_FLAG\nid|INTEGER|Y\nname|VARCHAR|N\nteam|VARCHAR|N\n"
+    )
+    (folder / "data.csv").write_text("id|name|team\n1|Ada|core\n")
+    declare_sources(ctx, ("id", "INTEGER"), ("name", "VARCHAR"), ("team", "VARCHAR"))
+    changed = deploy()
+    assert not failed_findings(changed), failed_findings(changed)
+    assert changed.seed_loads[0].status == SeedStatus.LOADED
+    assert "team" in agent_columns(ctx)
+    replayed = deploy()
+    assert not failed_findings(replayed), failed_findings(replayed)
+    assert replayed.seed_loads[0].status == SeedStatus.UNCHANGED
+
+
+def test_a_seed_that_disagrees_with_its_source_columns_refuses_before_loading(seed_project):
+    ctx, folder, deploy = seed_project
+    declare_sources(ctx, ("id", "INTEGER"), ("name", "VARCHAR"))
+    assert not deploy().failed
+    (folder / "columns.csv").write_text(
+        "COLUMN_NAME|DATA_TYPE|KEY_FLAG\nid|INTEGER|Y\nname|VARCHAR|N\nteam|VARCHAR|N\n"
+    )
+    declare_sources(ctx, ("id", "INTEGER"), ("name", "VARCHAR"), ("squad", "VARCHAR"))
+    with ctx.engine.connect() as conn:
+        published = conn.execute(text("SELECT COUNT(*) FROM AUD_PROJECT_BUNDLES")).scalar_one()
+    done = deploy()
+    assert done.failed and done.bundle_id is None and done.seed_loads == ()
+    assert any("lacks column squad" in message for message in failed_findings(done)), done
+    assert "team" not in agent_columns(ctx) and {"id", "name"} <= set(agent_columns(ctx))
+    with ctx.engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PROJECT_BUNDLES")).scalar_one() == (
+            published
+        )
+
+
+def test_a_failed_reparse_without_config_files_publishes_and_loads_nothing(seed_project):
+    ctx, _, deploy = seed_project
+    with ctx.engine.begin() as conn:
+        add_task(conn, add_pipeline(conn, "P"), "T", "PYTHON", SCRIPT_FILE="python_scripts/gone.py")
+        published = conn.execute(text("SELECT COUNT(*) FROM AUD_PROJECT_BUNDLES")).scalar_one()
+    ctx.engine.update_execution_options(bundles_enabled=False)  # as a store-less engine starts
+    done = deploy()
+    assert done.failed and done.config is None and done.bundle_id is None, done
+    assert failed_findings(done) and done.seed_loads == ()
+    with ctx.engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PROJECT_BUNDLES")).scalar_one() == (
+            published
+        )
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_SEED_LOADS")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_REPARSES")).scalar_one() == 0
+    # A rolled-back bundle must not make run creation require bundles.
+    assert not ctx.engine.get_execution_options()["bundles_enabled"]

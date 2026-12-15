@@ -119,8 +119,12 @@ def sync_folder(
     bundle_id: str | None,
     *,
     apply: bool,
+    publish: config_files.Publish | None = None,
 ) -> config_files.ConfigSync:
-    """Merge (or plan) one folder's config files; tag effects use the validating snapshot."""
+    """Merge (or plan) one folder's config files; tag effects use the validating snapshot.
+
+    ``publish`` commits with the merged config, once it validates.
+    """
     from etl_craft.services.operations.renames import apply_declared
 
     files = config_files.read_config_files(folder)
@@ -139,6 +143,7 @@ def sync_folder(
             authorize=authorize,
             condition_visibility=lambda conn: condition_visibility(conn, ctx),
             renames=lambda conn, read: apply_declared(conn, ctx, read),
+            publish=publish,
         ),
     )
     from etl_craft.engine.standing_pauses import current

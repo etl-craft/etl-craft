@@ -6,7 +6,7 @@ import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
-from sqlalchemy.engine import Connection
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlglot import Dialect, exp
 from sqlglot.errors import SqlglotError
@@ -16,14 +16,15 @@ from etl_craft.config.project import project_file
 from etl_craft.config.targets import active_catalog
 from etl_craft.core.enums import YesNo
 from etl_craft.core.enums_uploads import UploadFormat
-from etl_craft.core.errors import MetadataError
+from etl_craft.core.errors import EtlCraftError, MetadataError
 from etl_craft.core.text import is_safe_identifier
 from etl_craft.core.upload_reader import UploadReader
 from etl_craft.core.uploads import UploadFile
 from etl_craft.dialects.warehouse.seeds import cast_value
 from etl_craft.engine.repository.normalization import ObjectIdentity, object_identity
+from etl_craft.handlers.resources import LocalLocker
 from etl_craft.handlers.sql.tables import ENGINE_COLUMNS
-from etl_craft.warehouse.connection import warehouse_dialect
+from etl_craft.warehouse.connection import open_warehouse, warehouse_dialect
 
 
 @dataclass(frozen=True)
@@ -198,3 +199,25 @@ def cast_rows(conn: Connection, seed: Seed) -> list[dict[str, object]]:
                 ) from error
         result.append(values)
     return result
+
+
+def cast_problems(
+    engine: Engine, config: ConnectorConfig, seeds: tuple[Seed, ...]
+) -> list[tuple[str, str]]:
+    """Cast every seed's rows in the warehouse; name each seed that fails, or the warehouse."""
+    if not seeds:
+        return []
+    problems = []
+    try:
+        with (
+            open_warehouse(config, LocalLocker(engine, config)) as warehouse,
+            warehouse.connect() as conn,
+        ):
+            for seed in seeds:
+                try:
+                    cast_rows(conn, seed)
+                except EtlCraftError as error:
+                    problems.append((f"seed {seed.target}", str(error)))
+    except (EtlCraftError, OSError) as error:
+        problems.append(("seeds", str(error)))
+    return problems

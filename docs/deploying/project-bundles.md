@@ -54,12 +54,12 @@ Remove generated files before publishing: a publication permits at most 10,000 f
 including requests without Content-Length. Shorten paths or reduce content if this limit is
 reached. File bytes are omitted from action audit arguments.
 
-`deploy` publishes the files, then applies the publication's `config/`, loads its seeds and
-pins every pipeline to it, so a runner with no access to the host deploys exactly what it
-uploaded (`config plan --bundle ID` previews an existing publication). It needs a developer
-token with project CAN_MANAGE; a publication that changes the approved connection contract
-needs an admin. A failing step stops the later ones; the publication stays, and becomes the
-next run's bundle, so fix the finding and deploy again.
+`deploy` applies the upload's `config/`, publishes the files and pins every pipeline to them
+in one transaction, then loads its seeds, so a runner with no access to the host deploys
+exactly what it uploaded (`config plan --bundle ID` previews an existing publication). It needs
+a developer token with project CAN_MANAGE; a publication that changes the approved connection
+contract needs an admin. A refused config, a failed re-parse or a failed publication changes
+nothing: the previous bundle stays the next run's bundle, so fix the finding and deploy again.
 
 With `Artifacts.Store` set, starting a run without any publication fails before admission.
 A new publication becomes the next run's bundle, even when its files match an earlier one.

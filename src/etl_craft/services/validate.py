@@ -43,6 +43,7 @@ from etl_craft.dialects.query_analysis import managed_select_problem, output_col
 from etl_craft.engine.condition_edges import problem as condition_problem
 from etl_craft.engine.connection import read_snapshot
 from etl_craft.engine.held_positions import position_findings
+from etl_craft.engine.privacy import problems as privacy_problems
 from etl_craft.engine.project_scope import configured_project
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.business_rules import fetch_business_rules_for_task
@@ -85,6 +86,7 @@ from etl_craft.handlers.sql.watermarks import source_pipelines
 from etl_craft.services.calendar_checks import schedule_findings
 from etl_craft.services.condition_safety import PipelineVisibility, broken_conditions
 from etl_craft.services.doctor import Status
+from etl_craft.services.erasure import problems_on
 from etl_craft.services.lineage import (
     dialect_and_catalog,
     extract,
@@ -92,11 +94,12 @@ from etl_craft.services.lineage import (
     table_name,
 )
 from etl_craft.services.placement import Placement, placement
-from etl_craft.services.seeds import cast_rows, discover
+from etl_craft.services.seeds import Seed, cast_problems, discover
 from etl_craft.services.source_columns import (
     definition_problem,
     drift,
     engine_written_tables,
+    seed_columns,
     warehouse_columns,
 )
 from etl_craft.services.stewardship_checks import graph_problems, sql_problems, validation_problems
@@ -190,10 +193,14 @@ def validate_snapshot(
 
 
 def environment_findings(
-    conn: Connection, engine: Engine, config: ConnectorConfig
+    conn: Connection, engine: Engine, config: ConnectorConfig, loading: tuple[Seed, ...] = ()
 ) -> list[Finding]:
-    """Check objects that require warehouse access or an external project input."""
-    report = Report()
+    """Check objects that need the warehouse; ``loading`` seeds are compared as they will load."""
+    report, seeds = Report(), tuple[Seed, ...]()
+    try:
+        seeds = discover(config)
+    except (EtlCraftError, OSError) as error:
+        report.fail("seeds", str(error))
     definitions = fetch_source_columns(conn)
     dialect, catalog = dialect_and_catalog(config)
     grouped: dict[str, list[SourceColumn]] = {}
@@ -206,12 +213,13 @@ def environment_findings(
                 open_warehouse(config, LocalLocker(engine, config)) as warehouse,
                 warehouse.connect() as warehouse_conn,
             ):
-                written = engine_written_tables(conn, catalog)
+                written = engine_written_tables(conn, catalog, seeds)
                 stored = warehouse_dialect(config).evolution_column_type
+                seeded = seed_columns(loading, catalog, stored)
                 for table, declared in grouped.items():
                     # Compare with the type the warehouse stores for the declared one.
                     columns = [replace(c, data_type=stored(c.data_type)) for c in declared]
-                    found = warehouse_columns(warehouse_conn, config, table)
+                    found = seeded.get(table) or warehouse_columns(warehouse_conn, config, table)
                     for message in drift(columns, found, dialect, engine_written=table in written):
                         report.fail(f"source {table}", f"schema drift: {message}")
         except (EtlCraftError, SQLAlchemyError) as error:
@@ -220,26 +228,10 @@ def environment_findings(
                 f"could not compare source definitions with the warehouse: {error}; restore "
                 f"the warehouse connection and run validate again",
             )
-    try:
-        seeds = discover(config)
-        if seeds:
-            with (
-                open_warehouse(config, LocalLocker(engine, config)) as warehouse,
-                warehouse.connect() as warehouse_conn,
-            ):
-                for seed in seeds:
-                    try:
-                        cast_rows(warehouse_conn, seed)
-                    except EtlCraftError as error:
-                        report.fail(f"seed {seed.target}", str(error))
-    except (EtlCraftError, OSError) as error:
-        report.fail("seeds", str(error))
-    from etl_craft.engine.privacy import problems as privacy_problems
-
+    for where, message in cast_problems(engine, config, seeds):
+        report.fail(where, message)
     for message in privacy_problems(conn, config):
         report.fail("privacy", message)
-    from etl_craft.services.erasure import problems_on
-
     for message in problems_on(conn, engine, config, check_coverage=False):
         report.fail("erasure", message)
     return report.findings

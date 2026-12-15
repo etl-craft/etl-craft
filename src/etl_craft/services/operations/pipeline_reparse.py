@@ -37,6 +37,10 @@ from etl_craft.services.operations.requests import InternalRequest, Request
 from etl_craft.services.reparse_changes import differences
 from etl_craft.services.reparse_models import PipelineReparse, ReparseFinding
 from etl_craft.services.reparse_models import ReparseResults as ReparseResults
+from etl_craft.services.seeds import Seed
+
+Checked = tuple[ConnectorConfig, str | None, ReparseFinding | None, list[validate.Finding]]
+"""The pinned config, its bundle, any problem pinning it, and the warehouse findings."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -138,8 +142,7 @@ def reparse_on(
     *,
     missing_only: bool = False,
     pipeline_ids: frozenset[int] | None = None,
-    checked: tuple[ConnectorConfig, str | None, ReparseFinding | None, list[validate.Finding]]
-    | None = None,
+    checked: Checked | None = None,
 ) -> ReparseResults:
     """Re-parse a stable image; callers hold MIGRATE/BUNDLES and own the writer."""
     assert ctx.project_id is not None
@@ -149,13 +152,7 @@ def reparse_on(
         return ReparseResults(())
     condition_failure = _derive_conditions(conn, ctx.project_id)
     if checked is None:
-        config, bundle_id, bundle_problem = _project_bundle(ctx, conn, request.bundle)
-        checked = (
-            config,
-            bundle_id,
-            bundle_problem,
-            validate.environment_findings(conn, ctx.engine, config),
-        )
+        checked = project_checks(conn, ctx, request.bundle)
     config, bundle_id, bundle_problem, environment = checked
     project_findings = _project_findings(conn, config, environment, request.pipeline_code)
     for pipeline_id, pipeline_code in pipelines:
@@ -204,6 +201,19 @@ def reparse_on(
             )
         )
     return ReparseResults(tuple(outcomes))
+
+
+def project_checks(
+    conn: Connection, ctx: OperationContext, bundle: str | None, seeds: tuple[Seed, ...] = ()
+) -> Checked:
+    """Pin the bundle and check the warehouse once for a whole re-parse.
+
+    ``seeds`` are the seed tables the caller loads after committing: their declared columns stand
+    in for the warehouse's.
+    """
+    config, bundle_id, bundle_problem = _project_bundle(ctx, conn, bundle)
+    environment = validate.environment_findings(conn, ctx.engine, config, seeds)
+    return config, bundle_id, bundle_problem, environment
 
 
 def _derive_conditions(conn: Connection, project_id: int) -> ReparseFinding | None:
