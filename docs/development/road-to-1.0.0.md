@@ -464,8 +464,9 @@ item's text, or work done early under another item.
   killed once Gamma run 914's PRS merge started, and run 914 failed with its 2 object keys
   held and not committed; its page shows "Source positions not committed". The next run,
   916, read the same objects again and moved the same 236 rows to PRS, and its successful
-  ending committed both keys. The three `*_cdc_to_preods` `APPEND_TABLE` warnings are
-  accepted: `*_preods_delete` empties the stage before each append.
+  ending committed both keys. The three `*_cdc_to_preods` `APPEND_TABLE` warnings were
+  false positives: `*_preods_delete` empties the stage before each append. #626 stops the
+  warning when a same-target `DELETE_ROWS` task always succeeds first in the pipeline.
 - **S7.CC Choices that differ from the item text.** Owner, 2026-12-13: two slices. Slice 1
   (#619) adds `config/renames.csv`, applies each row in the config transaction through the
   rename service's `rename_on`, and runs the config and rename plan on the upload before a

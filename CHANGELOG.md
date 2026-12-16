@@ -20,6 +20,9 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- `validate` no longer warns about an `APPEND_TABLE` task in a `COMMIT_POSITIONS=RUN`
+  pipeline when a `DELETE_ROWS` task on the same target always succeeds before it in the
+  same pipeline. A delete-and-load cannot append a failed run's rows twice.
 - A seed table declared in `columns.csv` no longer fails `validate` and re-parse with schema
   drift for the audit columns its seed load adds.
 
