@@ -265,12 +265,47 @@ def test_run_admission_waits_for_the_deploy_to_commit(scene):
         act, over_http(p, ApiRole.ADMIN), ActionName.DEPLOY, files=collect(folder.parent)
     )
 
-    def published(*_, connection=None, **__) -> bool:
-        return connection is not None  # inside the deploy's transaction
-
     with ThreadPoolExecutor(max_workers=1) as pool:
-        with paused_after(deploy, owner=bundles, name="publish", when=published) as resume:
+        # The bundle is recorded inside the deploy's transaction.
+        with paused_after(deploy, owner=bundles, name="record", when=lambda *_: True) as resume:
             admitted = pool.submit(admit)
             wait_for(lambda: admitted.done() or waiting())
             resume.set()
         assert admitted.result(timeout=30) == 1
+
+
+@pytest.mark.parametrize("slow", ["warehouse read", "store write"])
+def test_run_admission_does_not_wait_on_the_deploys_warehouse_or_store(scene, slow):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from etl_craft.core.actor import acting_as
+    from etl_craft.engine import standing_pauses
+    from etl_craft.engine.artifacts import ArtifactStore
+    from etl_craft.warehouse.connection import warehouse_dialect
+    from fixtures.races import paused_after
+
+    p, folder = scene
+    python_task(folder, "published")
+    drifted_source(p, folder)  # a declared table, so the deploy reads the warehouse
+    with p.engine.connect() as conn:
+        pipeline = conn.execute(text("SELECT PIPELINE_ID FROM CFG_PIPELINES")).scalar_one()
+
+    def admit() -> bool:
+        with acting_as(SYSTEM_ACTOR), p.engine.begin() as conn:
+            standing_pauses.assert_admission(conn, pipeline)
+        return True
+
+    deploy = partial(
+        act, over_http(p, ApiRole.ADMIN), ActionName.DEPLOY, files=collect(folder.parent)
+    )
+    owner, name = (
+        (type(warehouse_dialect(p.config)), "column_metadata_query")
+        if slow == "warehouse read"
+        else (ArtifactStore, "write")
+    )
+    # The deploy stays paused in that call while admission runs.
+    with (
+        ThreadPoolExecutor(max_workers=1) as pool,
+        paused_after(deploy, owner=owner, name=name, when=lambda *_: True),
+    ):
+        assert pool.submit(admit).result(timeout=5)

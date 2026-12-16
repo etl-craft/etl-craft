@@ -14,11 +14,10 @@ Each finding is a ``FAIL`` (a run would fail, hang or silently do something else
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from sqlalchemy.engine import Connection, Engine
-from sqlalchemy.exc import SQLAlchemyError
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import python_script
@@ -54,7 +53,7 @@ from etl_craft.engine.repository.pipelines import (
     pipeline_parameter_problems,
     resolve_pipeline_id,
 )
-from etl_craft.engine.repository.source_columns import SourceColumn, fetch_source_columns
+from etl_craft.engine.repository.source_columns import fetch_source_columns
 from etl_craft.engine.repository.tasks import fetch_target_tasks, fetch_tasks_parameters
 from etl_craft.engine.repository.validation import (
     ActiveTask,
@@ -77,7 +76,6 @@ from etl_craft.handlers import (
 from etl_craft.handlers.business_rules import check_output, check_rule
 from etl_craft.handlers.parameters import parameter_problems, pipeline_fail_options
 from etl_craft.handlers.registry import TaskContext
-from etl_craft.handlers.resources import LocalLocker
 from etl_craft.handlers.sql import task_dialect
 from etl_craft.handlers.sql.creation import contract_problem, writer_action
 from etl_craft.handlers.sql.spec import MERGES, WRITERS, SqlTask, lifecycle_conflict, read_sql_task
@@ -86,7 +84,6 @@ from etl_craft.handlers.sql.watermarks import source_pipelines
 from etl_craft.services.calendar_checks import schedule_findings
 from etl_craft.services.condition_safety import PipelineVisibility, broken_conditions
 from etl_craft.services.doctor import Status
-from etl_craft.services.erasure import problems_on
 from etl_craft.services.lineage import (
     dialect_and_catalog,
     extract,
@@ -94,20 +91,21 @@ from etl_craft.services.lineage import (
     table_name,
 )
 from etl_craft.services.placement import Placement, placement
-from etl_craft.services.seeds import Seed, cast_problems, discover
+from etl_craft.services.seeds import Seed, discover
 from etl_craft.services.source_columns import (
     definition_problem,
-    drift,
-    engine_written_tables,
-    seed_columns,
-    warehouse_columns,
 )
 from etl_craft.services.stewardship_checks import graph_problems, sql_problems, validation_problems
 from etl_craft.services.trigger_validation import trigger_definition, trigger_graph_problems
+from etl_craft.services.warehouse_image import (
+    WarehouseImage,
+    declared_tables,
+    drift_problems,
+    read_image,
+)
 from etl_craft.warehouse.connection import (
     build_warehouse_engine,
     open_warehouse,
-    warehouse_dialect,
 )
 
 ROWS_REPORTED = frozenset(WRITERS)
@@ -193,46 +191,40 @@ def validate_snapshot(
 
 
 def environment_findings(
-    conn: Connection, engine: Engine, config: ConnectorConfig, loading: tuple[Seed, ...] = ()
+    conn: Connection,
+    engine: Engine,
+    config: ConnectorConfig,
+    loading: tuple[Seed, ...] = (),
+    image: WarehouseImage | None = None,
 ) -> list[Finding]:
-    """Check objects that need the warehouse; ``loading`` seeds are compared as they will load."""
+    """Check objects that need the warehouse; ``loading`` seeds are compared as they will load.
+
+    ``image`` is the warehouse as the caller read it before its transaction; without one, the
+    warehouse is read now.
+    """
     report, seeds = Report(), tuple[Seed, ...]()
     try:
         seeds = discover(config)
     except (EtlCraftError, OSError) as error:
         report.fail("seeds", str(error))
-    definitions = fetch_source_columns(conn)
-    dialect, catalog = dialect_and_catalog(config)
-    grouped: dict[str, list[SourceColumn]] = {}
-    for column in definitions:
-        if definition_problem(column, dialect) is None:
-            grouped.setdefault(table_name(column.table_name.split("."), catalog), []).append(column)
+    grouped = declared_tables(conn, config)
+    if image is None:
+        image = read_image(conn, engine, config, grouped, seeds, loading)
     if config.warehouse is not None and grouped:
-        try:
-            with (
-                open_warehouse(config, LocalLocker(engine, config)) as warehouse,
-                warehouse.connect() as warehouse_conn,
-            ):
-                written = engine_written_tables(conn, catalog, seeds)
-                stored = warehouse_dialect(config).evolution_column_type
-                seeded = seed_columns(loading, catalog, stored)
-                for table, declared in grouped.items():
-                    # Compare with the type the warehouse stores for the declared one.
-                    columns = [replace(c, data_type=stored(c.data_type)) for c in declared]
-                    found = seeded.get(table) or warehouse_columns(warehouse_conn, config, table)
-                    for message in drift(columns, found, dialect, engine_written=table in written):
-                        report.fail(f"source {table}", f"schema drift: {message}")
-        except (EtlCraftError, SQLAlchemyError) as error:
+        if image.unreachable is None:
+            for where, message in drift_problems(conn, config, grouped, image, seeds, loading):
+                report.fail(where, message)
+        else:
             report.fail(
                 "source definitions",
-                f"could not compare source definitions with the warehouse: {error}; restore "
-                f"the warehouse connection and run validate again",
+                f"could not compare source definitions with the warehouse: {image.unreachable}; "
+                f"restore the warehouse connection and run validate again",
             )
-    for where, message in cast_problems(engine, config, seeds):
+    for where, message in image.casts:
         report.fail(where, message)
     for message in privacy_problems(conn, config):
         report.fail("privacy", message)
-    for message in problems_on(conn, engine, config, check_coverage=False):
+    for message in image.erasure:
         report.fail("erasure", message)
     return report.findings
 

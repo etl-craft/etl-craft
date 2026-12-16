@@ -38,6 +38,7 @@ from etl_craft.services.reparse_changes import differences
 from etl_craft.services.reparse_models import PipelineReparse, ReparseFinding
 from etl_craft.services.reparse_models import ReparseResults as ReparseResults
 from etl_craft.services.seeds import Seed
+from etl_craft.services.warehouse_image import WarehouseImage
 
 Checked = tuple[ConnectorConfig, str | None, ReparseFinding | None, list[validate.Finding]]
 """The pinned config, its bundle, any problem pinning it, and the warehouse findings."""
@@ -204,15 +205,21 @@ def reparse_on(
 
 
 def project_checks(
-    conn: Connection, ctx: OperationContext, bundle: str | None, seeds: tuple[Seed, ...] = ()
+    conn: Connection,
+    ctx: OperationContext,
+    bundle: str | None,
+    seeds: tuple[Seed, ...] = (),
+    image: WarehouseImage | None = None,
 ) -> Checked:
-    """Pin the bundle and check the warehouse once for a whole re-parse.
+    """Pin the bundle and check it against ``image``, the warehouse read before the transaction.
+
+    Without an image the warehouse is read now, inside the caller's transaction.
 
     ``seeds`` are the seed tables the caller loads after committing: their declared columns stand
     in for the warehouse's.
     """
     config, bundle_id, bundle_problem = _project_bundle(ctx, conn, bundle)
-    environment = validate.environment_findings(conn, ctx.engine, config, seeds)
+    environment = validate.environment_findings(conn, ctx.engine, config, seeds, image)
     return config, bundle_id, bundle_problem, environment
 
 

@@ -16,8 +16,7 @@ publishes, re-parses and loads nothing.
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import ClassVar
@@ -30,9 +29,10 @@ from etl_craft.core.enums import ActionName, ApiRole, RunStatus, Transport
 from etl_craft.core.enums_uploads import SeedStatus
 from etl_craft.core.errors import UsageError
 from etl_craft.engine import locks, standing_pauses
+from etl_craft.engine.connection import read_snapshot
 from etl_craft.engine.project_files import decode_files
+from etl_craft.engine.repository.config_rows import SOURCE_COLUMNS
 from etl_craft.engine.repository.pipelines import selected_project
-from etl_craft.handlers.resources import LocalLocker
 from etl_craft.services import config_files
 from etl_craft.services.config_files import ConfigSync, Publish
 from etl_craft.services.operations import bundles
@@ -47,8 +47,13 @@ from etl_craft.services.operations.pipeline_reparse import (
 from etl_craft.services.operations.requests import Request
 from etl_craft.services.operations.seeds import SeedLoad, apply_seeds, loading
 from etl_craft.services.reparse_models import PipelineReparse
-from etl_craft.services.seeds import discover
-from etl_craft.warehouse.connection import single_writer_lock
+from etl_craft.services.seeds import Seed, discover
+from etl_craft.services.warehouse_image import (
+    WarehouseImage,
+    declared_tables,
+    file_tables,
+    read_image,
+)
 
 CONNECTOR = "craft-connector.yml"
 
@@ -118,32 +123,24 @@ class _Publication:
 
     ctx: OperationContext
     config: ConnectorConfig
-    files: dict[str, str]
+    staged: bundles.Staged | None
+    image: WarehouseImage
     bundle_id: str | None = None
     reparses: tuple[PipelineReparse, ...] = ()
 
     def commit(self, conn: Connection) -> bool:
         """Publish and re-parse; whether every pipeline passed, so the transaction may commit."""
         seeds = loading(conn, replace(self.ctx, config=self.config), discover(self.config))
-        if self.files:
-            published = bundles.publish(
-                self.ctx, bundles.PublishBundle(files=self.files), connection=conn
-            )
-            self.bundle_id = published.bundle_id
-        pinned = project_checks(conn, self.ctx, self.bundle_id, seeds)
+        if self.staged is not None:
+            self.bundle_id = bundles.record(self.ctx, self.staged, conn).bundle_id
+        pinned = project_checks(conn, self.ctx, self.bundle_id, seeds, self.image)
         checked = reparse_on(conn, self.ctx, ReparseInput(), checked=pinned)
         self.reparses = checked.reparses
         return not checked.failed
 
-    @contextmanager
-    def holding(self) -> Iterator[None]:
-        """Hold the bundle lock, then the warehouse writer the re-parse's comparisons need."""
-        engine = self.ctx.engine
-        with (
-            locks.BUNDLES.hold(engine),
-            single_writer_lock(self.config, LocalLocker(engine, self.config)),
-        ):
-            yield
+    def holding(self) -> AbstractContextManager[None]:
+        """Hold the bundle lock; the warehouse was read before, so nothing here waits on it."""
+        return locks.BUNDLES.hold(self.ctx.engine)
 
     def alone(self) -> bool:
         """Commit for a project without ``config/``, holding admission as the config apply does."""
@@ -197,25 +194,26 @@ def _unpack(files: dict[str, str], root: Path) -> Path:
 def _steps(ctx: OperationContext, request: DeployInput, config: ConnectorConfig) -> Deployment:
     folder = config_files.config_directory(config)
     seeds = discover(config)
-    publication = _Publication(ctx, config, request.files)
+    if request.plan:
+        synced = sync_folder(ctx, folder, config, None, apply=False) if folder.is_dir() else None
+        return Deployment(True, None, synced, seeds=tuple(seed.target for seed in seeds))
+    # Store writes and warehouse reads come first, so no lock or transaction waits on them.
+    staged = None
+    if request.files:
+        staged = bundles.stage(ctx, bundles.PublishBundle(files=request.files))
+    publication = _Publication(ctx, config, staged, _image(ctx, config, folder, seeds))
     synced = None
     if folder.is_dir():
-        synced = sync_folder(
-            ctx,
-            folder,
-            config,
-            None,
-            apply=not request.plan,
-            publish=None if request.plan else Publish(publication.commit, publication.holding),
-        )
+        publish = Publish(publication.commit, publication.holding)
+        synced = sync_folder(ctx, folder, config, None, apply=True, publish=publish)
         committed = synced.applied
     else:
-        committed = not request.plan and publication.alone()
-    bundle_id = publication.bundle_id if committed and request.files else None
+        committed = publication.alone()
+    bundle_id = publication.bundle_id if committed and staged else None
     if synced is not None and bundle_id is not None:
         synced = replace(synced, directory=f"bundle {bundle_id}")
     done = Deployment(
-        request.plan,
+        False,
         bundle_id,
         synced,
         seeds=tuple(seed.target for seed in seeds),
@@ -227,6 +225,23 @@ def _steps(ctx: OperationContext, request: DeployInput, config: ConnectorConfig)
     if done.failed:
         return done
     return replace(done, catalog=_catalog(ctx))
+
+
+def _image(
+    ctx: OperationContext, config: ConnectorConfig, folder: Path, seeds: tuple[Seed, ...]
+) -> WarehouseImage:
+    """Read the tables the committed and the candidate definitions declare, and the seed checks.
+
+    A table declared by neither before the transaction opens is refused there, not read.
+    """
+    assert ctx.project_id is not None
+    with selected_project(ctx.project_id), read_snapshot(ctx.engine) as snapshot:
+        tables = set(declared_tables(snapshot, config))
+        if folder.is_dir():
+            candidate = config_files.read_config_files(folder).rows.get(SOURCE_COLUMNS.file, {})
+            tables |= file_tables(config, candidate)
+        pending = loading(snapshot, replace(ctx, config=config), seeds)
+        return read_image(snapshot, ctx.engine, config, tables, seeds, pending)
 
 
 def _catalog(ctx: OperationContext) -> DocsBuild:

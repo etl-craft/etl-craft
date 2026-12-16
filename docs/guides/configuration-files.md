@@ -223,7 +223,9 @@ etl-craft deploy --plan
 etl-craft deploy
 ```
 
-`deploy` checks everything before anything takes effect. In one Engine DB transaction it:
+`deploy` checks everything before anything takes effect. It first writes the uploaded files to
+the artifact store and reads, from the warehouse, the tables that the stored and the new
+definitions declare. Then, in one Engine DB transaction, it:
 
 1. applies `config/renames.csv` and `config/`, refusing when `validate` fails the result. A
    project kept in [migrations](configuration-migrations.md) has no `config/`, and this step
@@ -231,11 +233,13 @@ etl-craft deploy
 2. publishes the project's files as a bundle (see
    [Pinned project bundles](../deploying/project-bundles.md)). With `Artifacts.Store` set, these
    are the uploaded files; without one, the project folder on the controller's host;
-3. re-parses every pipeline, pinned to that bundle.
+3. re-parses every pipeline, pinned to that bundle, comparing source definitions with the
+   warehouse as it was read. A table declared after that read is refused: deploy again.
 
 A refusal, a failed check or a failed publication rolls all three back: the Engine DB and the
 published bundles stay as they were. While the transaction is open, new runs in the project wait
-to be admitted, so no run starts with half a deployment. After it commits, `deploy` loads the
+to be admitted, so no run starts with half a deployment; a slow warehouse or store holds no
+one up, because neither is used inside it. After it commits, `deploy` loads the
 [seed tables](seeds.md) and rebuilds the catalog.
 
 `--plan` runs the same steps without writing: it checks the files, validates the config

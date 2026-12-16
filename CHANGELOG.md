@@ -12,7 +12,8 @@ All notable changes are recorded here. The format follows
   re-parses every pipeline in one Engine DB transaction, then loads seeds. A refused config,
   a failed re-parse or a failed publication now changes nothing; before, a failed re-parse left
   the config applied, the bundle published and the seeds loaded. Run admission in the project
-  waits while that transaction is open. A failed re-parse is reported by `deploy` but no longer
+  waits while that transaction is open; the warehouse is read and the artifact store written
+  before it opens, so neither holds admission or the Engine DB. A failed re-parse is reported by `deploy` but no longer
   recorded in the re-parse history, since it is rolled back with the rest. The re-parse
   compares a seed table about to load with the seed's own columns, so a seed column change
   deploys in one step.
