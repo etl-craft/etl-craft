@@ -252,7 +252,7 @@ item's text, or work done early under another item.
 | S7.BZ Commit source positions with the run's success | Done | #620, #621; support-insights #90-#93 | `COMMIT_POSITIONS=RUN` holds offsets, consumed events and watermarks until the run succeeds; a failed run leaves them for the next run |
 | S7.CA Warehouse outages fail loudly | Done | #582 | Warehouse read failures, event probe failures, agent timeout diagnostics and bounded window release |
 | S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
-| S7.CC Declare code renames in config | In progress | #619, #624 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
+| S7.CC Declare code renames in config | In progress | #619, #624, #625 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -471,7 +471,11 @@ item's text, or work done early under another item.
   rename service's `rename_on`, and runs the config and rename plan on the upload before a
   store deploy publishes, so config and rename refusals publish nothing. Slice 2 (#624) puts
   the config apply, the bundle insert and the re-parse in one transaction, with the deploy,
-  bundle and warehouse-writer locks taken first, as rename takes them. It locks every active
+  bundle locks taken first. #625 writes the store objects and reads the warehouse (the tables
+  the stored and the candidate definitions declare, seed casts, erasure columns) before any
+  lock, so neither holds admission or the Engine DB; a table declared after that read is
+  refused with "deploy again". `etl-craft rename` still reads the warehouse inside its
+  transaction. It locks every active
   pipeline's admission at the start, so the admission guard is held from the checks through
   commit; "in-progress runs" is the rename's existing idle check, since deploy refuses nothing
   else for a running pipeline. Atomicity is how a failed publication rolls config back. Seeds

@@ -3,7 +3,6 @@
 import base64
 import json
 import tempfile
-from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -81,60 +80,78 @@ def required_role(ctx: OperationContext, request: object) -> ApiRole:
     return ApiRole.DEVELOPER if approved == digest else ApiRole.ADMIN
 
 
+@dataclass(frozen=True)
+class Staged:
+    """A checked upload whose objects are already in the store, ready to record."""
+
+    manifest: dict[str, str]
+    content: dict[str, bytes]
+    connections: str
+    location: str
+
+
+def stage(ctx: OperationContext, request: PublishBundle) -> Staged:
+    """Check an upload and write its objects; unrecorded content-addressed objects are inert."""
+    location = for_engine(ctx.engine).artifact_location(ctx.config)
+    manifest, content, connections = check_upload(ctx, request)
+    store = ArtifactStore(ctx.config, location, ctx.config.artifacts.profile)
+    for name, digest in manifest.items():
+        store.write(digest, content[name])
+    return Staged(manifest, content, connections, location)
+
+
 def publish(
     ctx: OperationContext, request: PublishBundle, *, connection: Connection | None = None
 ) -> BundleView:
     """Publish checked bytes; a supplied transaction already holds the BUNDLES lock."""
+    if connection is not None:
+        return record(ctx, stage(ctx, request), connection)
+    with locks.BUNDLES.hold(ctx.engine):
+        staged = stage(ctx, request)
+        with ctx.engine.begin() as conn:
+            return record(ctx, staged, conn)
+
+
+def record(ctx: OperationContext, staged: Staged, conn: Connection) -> BundleView:
+    """Record a staged bundle in the caller's transaction, which holds the BUNDLES lock."""
     project_id = ctx.project_id if ctx.project_id is not None else current_project_id("publish")
-    location = for_engine(ctx.engine).artifact_location(ctx.config)
-    manifest, content, connections = check_upload(ctx, request)
     bundle_id = sha256_hex(uuid4().bytes)
-    store = ArtifactStore(ctx.config, location, ctx.config.artifacts.profile)
     recorded = json.dumps(
         {
             "schema": "etl-craft/bundle-manifest/1",
-            "files": manifest,
-            "store": location,
+            "files": staged.manifest,
+            "store": staged.location,
             "profile": ctx.config.artifacts.profile,
         },
         sort_keys=True,
     )
-    warehouse_limit = project_config_from_content(ctx, content).max_warehouse_queries
-    with locks.BUNDLES.hold(ctx.engine) if connection is None else nullcontext():
-        for name, digest in manifest.items():
-            store.write(digest, content[name])
-        with (
-            selected_project(project_id),
-            ctx.engine.begin() if connection is None else nullcontext(connection) as conn,
-        ):
-            approved = conn.execute(
-                statement(conn, "bundle_approved_connection"),
-                {"project_id": project_id},
-            ).scalar_one_or_none()
-            if ctx.role != ApiRole.ADMIN and approved != connections:
-                raise PermissionDeniedError(
-                    f"project {ctx.project!r}: connection contract changed since admission; "
-                    "expected the latest admin-approved definitions; ask an admin to publish "
-                    "this connection contract before retrying"
-                )
-            conn.execute(
-                statement(conn, "bundle_insert"),
-                {
-                    "bundle_id": bundle_id,
-                    "project_id": project_id,
-                    "manifest": recorded,
-                    "connections": connections,
-                    "approved": YesNo.YES,
-                    "warehouse_limit": warehouse_limit,
-                    "actor": current_actor().name,
-                    "now": datetime.now(UTC),
-                },
+    warehouse_limit = project_config_from_content(ctx, staged.content).max_warehouse_queries
+    with selected_project(project_id):
+        approved = conn.execute(
+            statement(conn, "bundle_approved_connection"),
+            {"project_id": project_id},
+        ).scalar_one_or_none()
+        if ctx.role != ApiRole.ADMIN and approved != staged.connections:
+            raise PermissionDeniedError(
+                f"project {ctx.project!r}: connection contract changed since admission; "
+                "expected the latest admin-approved definitions; ask an admin to publish "
+                "this connection contract before retrying"
             )
-    if connection is None:
-        _enable_bundles(ctx.engine)
-    else:
-        event.listen(connection, "commit", lambda conn: _enable_bundles(conn.engine), once=True)
-    return BundleView(bundle_id, manifest)
+        conn.execute(
+            statement(conn, "bundle_insert"),
+            {
+                "bundle_id": bundle_id,
+                "project_id": project_id,
+                "manifest": recorded,
+                "connections": staged.connections,
+                "approved": YesNo.YES,
+                "warehouse_limit": warehouse_limit,
+                "actor": current_actor().name,
+                "now": datetime.now(UTC),
+            },
+        )
+    event.listen(conn, "commit", lambda done: _enable_bundles(done.engine), once=True)
+    return BundleView(bundle_id, staged.manifest)
 
 
 def _enable_bundles(engine: Engine) -> None:
