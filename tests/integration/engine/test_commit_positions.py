@@ -15,7 +15,7 @@ from etl_craft.services.operations.actions import invoke
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.requests import RunId
 from etl_craft.services.validate import validate_on
-from fixtures.metadata import add_pipeline, add_task, finish_run, start_run
+from fixtures.metadata import add_dependency, add_pipeline, add_task, finish_run, start_run
 
 
 @pytest.fixture
@@ -184,6 +184,49 @@ def test_validate_warns_about_an_append_in_a_run_pipeline(scene):
         "APPEND_TABLE in a COMMIT_POSITIONS=RUN pipeline" in w and "appends its rows again" in w
         for w in warnings
     ), report.findings
+
+
+@pytest.mark.parametrize(
+    ("kind", "deleted", "via", "warned"),
+    [
+        ("SUCCESS", "main.landed", False, False),
+        ("SUCCESS", "main.landed", True, False),
+        ("ALWAYS", "main.landed", False, True),
+        ("SUCCESS", "main.other", False, True),
+    ],
+    ids=["delete-then-append", "through-another-task", "delete-may-fail", "other-target"],
+)
+def test_validate_accepts_an_append_after_its_delete(scene, kind, deleted, via, warned):
+    engine_db, pipeline, _, _ = scene
+    with acting_as(SYSTEM_ACTOR), engine_db.engine.begin() as conn:
+        delete = add_task(
+            conn,
+            pipeline,
+            "delete_rows",
+            "SQL",
+            SQL_ACTION="DELETE_ROWS",
+            SELECT_QUERY="SELECT 1 AS id",
+            TARGET_OBJECT=deleted,
+        )
+        append = add_task(
+            conn,
+            pipeline,
+            "append_rows",
+            "SQL",
+            SQL_ACTION="APPEND_TABLE",
+            SELECT_QUERY="SELECT 1 AS id",
+            TARGET_OBJECT="main.landed",
+        )
+        if via:
+            middle = add_task(conn, pipeline, "between", "PYTHON")
+            add_dependency(conn, pipeline, middle, delete, kind)
+            add_dependency(conn, pipeline, append, middle, kind)
+        else:
+            add_dependency(conn, pipeline, append, delete, kind)
+        with selected_project(1):
+            report = validate_on(conn, engine_db.config, "INGEST")
+    warnings = [f.message for f in report.findings if f.where == "INGEST.append_rows"]
+    assert any("appends its rows again" in w for w in warnings) is warned, report.findings
 
 
 def test_validate_refuses_an_unknown_commit_positions_value(scene):

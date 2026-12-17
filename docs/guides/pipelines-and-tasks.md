@@ -90,7 +90,10 @@ same transaction as the run's status and SLA:
   run: its rows reached the target through that run;
 - a source is read at least once. `SCD1_MERGE` and `SCD2_MERGE` absorb a row read twice.
   An `APPEND_TABLE` task appends it again, so `validate` warns about an `APPEND_TABLE` task in
-  a `RUN` pipeline.
+  a `RUN` pipeline, unless it is a delete-and-load: a `DELETE_ROWS` task on the same target runs
+  first, reached through plain `.SUCCESS` conditions within the pipeline, so the next run
+  deletes the failed run's rows before it appends them again. A condition such as `.FINISHED`
+  may run the append without the delete, and the warning stays.
 
 Held positions are kept in `AUD_HELD_POSITIONS`, one row per offset, event key or file, with the
 run and task run that reached them. The run page lists them, with their task, kind and value,

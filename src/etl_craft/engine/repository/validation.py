@@ -9,6 +9,7 @@ from sqlalchemy.engine import Connection
 
 from etl_craft.core.conditions import Scope, edge_kind, parse, pipeline_edge_kind
 from etl_craft.core.enums import EdgeKind
+from etl_craft.core.errors import ConditionError
 from etl_craft.engine.queries import statement
 
 
@@ -86,6 +87,36 @@ class DependencyEdge:
             if full[-len(ref.parts) :] == ref.parts and (len(ref.parts) > 1 or same):
                 return edge_kind(condition, ref.parts)
         return EdgeKind.CONDITION
+
+
+def always_before(edges: list[DependencyEdge]) -> dict[str, list[int]]:
+    """Map each task label to the ids of its pipeline's tasks that always succeed before it.
+
+    Only plain ``.SUCCESS`` conditions on a task of the same pipeline chain; any other
+    condition may run the task without the upstream. ``validate`` reports bad conditions.
+    """
+    direct: dict[str, list[tuple[int, str]]] = {}
+    for edge in edges:
+        try:
+            success = edge.kind == EdgeKind.SUCCESS
+        except ConditionError:
+            success = False
+        same = edge.depends_on_pipeline_code == edge.pipeline_code
+        if success and same and edge.depends_on_task_active:
+            direct.setdefault(edge.label, []).append(
+                (edge.depends_on_task_id, edge.depends_on_label)
+            )
+    found: dict[str, list[int]] = {}
+    for label in direct:
+        seen: set[int] = set()
+        pending = [label]
+        while pending:
+            for task_id, upstream in direct.get(pending.pop(), []):
+                if task_id not in seen:
+                    seen.add(task_id)
+                    pending.append(upstream)
+        found[label] = sorted(seen)
+    return found
 
 
 def fetch_task_dependency_edges(conn: Connection) -> list[DependencyEdge]:

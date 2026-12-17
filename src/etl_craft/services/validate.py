@@ -58,6 +58,7 @@ from etl_craft.engine.repository.tasks import fetch_target_tasks, fetch_tasks_pa
 from etl_craft.engine.repository.validation import (
     ActiveTask,
     DependencyEdge,
+    always_before,
     fetch_active_tasks,
     fetch_commit_positions,
     fetch_pipeline_parameters,
@@ -158,6 +159,7 @@ class _Metadata:
     pipeline_codes: list[str]
     placement: Placement
     commit_positions: dict[int, str | None]
+    always_before: dict[str, list[int]]
 
 
 @configured_project
@@ -236,15 +238,17 @@ def validate_on(
     if pipeline_code is not None:
         resolve_pipeline_id(conn, pipeline_code)
     tasks = fetch_active_tasks(conn)
+    edges = fetch_task_dependency_edges(conn)
     pipeline_parameters = fetch_pipeline_parameters(conn)
     data = _Metadata(
         tasks=tasks,
         placement=placement(conn, config) if tasks else Placement({}, {}, None),
         params=fetch_tasks_parameters(conn, [task.task_id for task in tasks]),
-        edges=fetch_task_dependency_edges(conn),
+        edges=edges,
         pipeline_parameters=pipeline_parameters,
         pipeline_codes=[code for code, _ in pipeline_parameters],
         commit_positions=fetch_commit_positions(conn),
+        always_before=always_before(edges),
     )
     report = Report()
     project = conn.execute(
@@ -418,7 +422,9 @@ def _task(
         _script_overlap(context, data, report)
     for warning in _unread_sql(conn, context):
         report.warn(where, warning)
-    for failed, finding in position_findings(data.commit_positions.get(task.pipeline_id), params):
+    before = [data.params[i] for i in data.always_before.get(task.label, [])]
+    mode = data.commit_positions.get(task.pipeline_id)
+    for failed, finding in position_findings(mode, params, before):
         (report.fail if failed else report.warn)(where, finding)
 
 

@@ -8,7 +8,7 @@ ending commits none, so the next run reads the same range again.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 
 from sqlalchemy.engine import Connection
@@ -23,9 +23,16 @@ from etl_craft.engine.transition_guards import actor_parameters
 
 
 def position_findings(
-    commit_positions: str | None, params: Mapping[str, str]
+    commit_positions: str | None,
+    params: Mapping[str, str],
+    before: Iterable[Mapping[str, str]] = (),
 ) -> list[tuple[bool, str]]:
-    """``validate`` findings for a task's pipeline commit mode, each marked failing or warning."""
+    """``validate`` findings for a task's pipeline commit mode, each marked failing or warning.
+
+    ``before`` holds the parameters of the tasks of the same pipeline that always succeed
+    before this one. An append whose target one of them first clears with ``DELETE_ROWS`` is
+    a delete-and-load: a failed run's rows are deleted again before the next run appends.
+    """
     if commit_positions not in {None, *CommitPositions}:
         return [
             (
@@ -36,16 +43,28 @@ def position_findings(
         ]
     if commit_positions != CommitPositions.RUN:
         return []
-    if (params.get("SQL_ACTION") or "").strip().upper() != SqlAction.APPEND_TABLE:
+    if _action(params) != SqlAction.APPEND_TABLE or any(
+        _action(task) == SqlAction.DELETE_ROWS and _target(task) == _target(params)
+        for task in before
+    ):
         return []
     return [
         (
             False,
             "SQL_ACTION APPEND_TABLE in a COMMIT_POSITIONS=RUN pipeline: when the run fails, the "
             "next run reads the same source range and appends its rows again; use a merge "
-            "action, or set COMMIT_POSITIONS=TASK",
+            "action, delete the rows first with a DELETE_ROWS task on the same target that "
+            "this task depends on with .SUCCESS, or set COMMIT_POSITIONS=TASK",
         )
     ]
+
+
+def _action(params: Mapping[str, str]) -> str:
+    return (params.get("SQL_ACTION") or "").strip().upper()
+
+
+def _target(params: Mapping[str, str]) -> str:
+    return (params.get("TARGET_OBJECT") or "").strip().lower()
 
 
 def holds_positions(conn: Connection, task_run_id: int) -> bool:
