@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0a9] - 2026-12-17
+
 ### Changed
 
 - `deploy` applies the config files and `config/renames.csv`, publishes the bundle and
@@ -2623,7 +2625,8 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 - Added a remote CLI guide for laptop and CI deployment and run control, with a local-server
   Quick Start example.
 
-[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a8...HEAD
+[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a9...HEAD
+[0.9.0a9]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a9
 [0.9.0a8]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a8
 [0.9.0a7]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a7
 [0.9.0a6]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a6
