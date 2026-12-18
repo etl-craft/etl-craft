@@ -191,7 +191,7 @@ def _key_row(guard: Protection, key: Mapping[str, object]) -> dict[str, object] 
     )
     rows = (
         guard.session.run(
-            f"SELECT t.* FROM ({guard.sql.current()}) t WHERE {predicate}",
+            f"SELECT t.* FROM ({guard.sql.current(predicate)}) t",
             params,
             step="select the business key",
         )

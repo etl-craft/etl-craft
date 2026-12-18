@@ -166,7 +166,7 @@ class Protection:
         rows = s.run(
             f"SELECT {self.sql.key_hash} AS key_hash,t.ETL_PROTECTION "
             f"AS protection,t.ETL_PROTECTION_REQUEST_ID AS request_id{cells} "
-            f"FROM ({self.sql.current()}) t WHERE {predicate}",
+            f"FROM ({self.sql.current(predicate)}) t",
             params,
             step="read current locks and writers",
         )
@@ -391,7 +391,8 @@ class Protection:
         key = self.sql.key_hash.replace("t.", "v.")
         source = (
             f"(SELECT t.ROW_ID AS ROW_ID,v.ETL_PROTECTION,v.ETL_ROW_FINGERPRINT,"
-            f"v.ETL_PROTECTION_REQUEST_ID FROM {stage} v JOIN ({self.sql.current()}) t "
+            f"v.ETL_PROTECTION_REQUEST_ID FROM {stage} v "
+            f"JOIN ({self.sql.current(self.sql.keys_in(stage, 'v'))}) t "
             f"ON {self.sql.key_hash}={key})"
         )
         assignments = {
@@ -449,7 +450,8 @@ class Protection:
             stage,
             f"SELECT t.*,m.protection AS new_protection,{fp} "
             "AS new_fingerprint,m.request_id AS new_request_id "
-            f"FROM ({self.sql.current()}) t JOIN {table} m ON "
+            f"FROM ({self.sql.current(self.sql.keys_in(table, 'm', 'm.key_hash'))}) t "
+            f"JOIN {table} m ON "
             f"{self.sql.key_hash}=m.key_hash",
             step="stage unlocked state",
         )

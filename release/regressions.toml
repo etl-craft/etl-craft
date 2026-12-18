@@ -589,3 +589,7 @@ agent-api-stall = [
 seed-declared-audit-columns = [
     "tests/integration/engine/test_seeds.py::test_a_seed_whose_source_columns_declare_its_audit_columns_deploys",
 ]
+
+protection-ranks-selected-keys = [
+    "tests/unit/test_protection_messages.py::test_lock_reads_rank_only_the_keys_being_changed",
+]

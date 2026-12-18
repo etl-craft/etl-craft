@@ -24,19 +24,26 @@ class ProtectionSql:
             f"ETL_ROW_FINGERPRINT IS DISTINCT FROM {self.row_hash}"
         )
 
-    def current(self) -> str:
+    def current(self, where: str) -> str:
         """Use the latest physical version, including a deleted key awaiting revival.
 
         A key has at most one active version; without one, its latest is the version a soft
         delete closed. ROW_ID names the writing task run, not when it wrote, so it only breaks
-        a tie after the time of the last change.
+        a tie after the time of the last change. ``where`` selects keys over the target alias
+        ``t`` before ranking, so the window covers only the keys being changed; it must read
+        key columns alone, so every version of a key is kept or dropped together.
         """
         return (
             f"SELECT * FROM (SELECT t.*, ROW_NUMBER() OVER (PARTITION BY {self.key_hash} "
             "ORDER BY CASE WHEN t.ACTIVE_FLAG = 'Y' THEN 0 WHEN t.DELETE_FLAG = 'Y' THEN 1 "
             "ELSE 2 END, t.UPDATE_DATE DESC, t.ROW_ID DESC) AS etl_rank "
-            f"FROM {self.target} t) v WHERE etl_rank = 1"
+            f"FROM {self.target} t WHERE {where}) v WHERE etl_rank = 1"
         )
+
+    def keys_in(self, table: str, alias: str = "s", column: str = "") -> str:
+        """Select target rows whose key is in ``table``, by its key hash ``column`` if named."""
+        hashed = column or self.key_hash.replace("t.", f"{alias}.")
+        return f"{self.key_hash} IN (SELECT {hashed} FROM {table} {alias})"
 
     def incoming(
         self,
@@ -78,7 +85,11 @@ class ProtectionSql:
                 + f" END AS {column}"
                 for column in columns
             )
-        join = "" if delete else f" LEFT JOIN ({self.current()}) t ON {self.key_hash} = {key}"
+        join = (
+            ""
+            if delete
+            else f" LEFT JOIN ({self.current(self.keys_in(stage))}) t ON {self.key_hash} = {key}"
+        )
         row_lock = lock + (")" if delete else " AND p.column_name = '*')")
         return f"SELECT {selection} FROM {stage} s{join} WHERE NOT {row_lock}"
 
@@ -87,7 +98,8 @@ class ProtectionSql:
     ) -> str:
         """Count attempted changes to locked business ``columns``, apart from unchanged input."""
         key = self.key_hash.replace("t.", "s.")
-        join = f"FROM {stage} s JOIN ({self.current()}) t ON {self.key_hash} = {key} "
+        current = self.current(self.keys_in(stage))
+        join = f"FROM {stage} s JOIN ({current}) t ON {self.key_hash} = {key} "
         state = self.state()
         if delete:
             return (
