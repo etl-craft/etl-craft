@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0a11] - 2026-12-18
+
 ### Fixed
 
 - A protected merge or delete (a stewardable target, a lock or unlock, a value lookup) ranks
@@ -2641,7 +2643,8 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 - Added a remote CLI guide for laptop and CI deployment and run control, with a local-server
   Quick Start example.
 
-[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a10...HEAD
+[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a11...HEAD
+[0.9.0a11]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a11
 [0.9.0a10]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a10
 [0.9.0a9]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a9
 [0.9.0a8]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a8
