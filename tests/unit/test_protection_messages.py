@@ -151,3 +151,17 @@ def test_protection_requests_omit_private_input_from_refusal_audits(kind):
     assert value not in json.dumps(arguments(request))
     assert value not in repr(request)
     assert arguments(request)["pipeline_code"] == "P"
+
+
+def test_lock_reads_rank_only_the_keys_being_changed():
+    """The latest-version window reads the staged keys, not the whole target."""
+    from etl_craft.dialects.warehouse.protection import ProtectionSql
+
+    sql = ProtectionSql("people", "locks", "t.ID", {}, "fingerprint")
+    statements = (
+        sql.protect_stage("incoming", ("ID", "NAME"), delete=False),
+        sql.prevented("incoming", ("ID", "NAME"), delete=False),
+    )
+    for statement in statements:
+        window = statement.split("ROW_NUMBER() OVER", 1)[1].split(") v WHERE etl_rank = 1", 1)[0]
+        assert "FROM people t WHERE t.ID IN (SELECT s.ID FROM incoming s)" in window

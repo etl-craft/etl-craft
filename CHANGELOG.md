@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A protected merge or delete (a stewardable target, a lock or unlock, a value lookup) ranks
+  the versions of only the keys it changes. Before, it ranked every row of the target to find
+  each key's latest version, so a three-row steward upload into a 1.5-million-row table failed
+  on Trino's per-node memory limit while reading current locks and writers.
+
 ## [0.9.0a10] - 2026-12-18
 
 ### Fixed
