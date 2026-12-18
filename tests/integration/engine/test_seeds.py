@@ -592,6 +592,23 @@ def test_a_seed_column_change_deploys_with_its_declared_source_columns(seed_proj
     assert replayed.seed_loads[0].status == SeedStatus.UNCHANGED
 
 
+def test_a_seed_whose_source_columns_declare_its_audit_columns_deploys(seed_project):
+    ctx, folder, deploy = seed_project
+    audit = [
+        (name, "BIGINT") for name in ("pipeline_run_id", "pipeline_id", "task_run_id", "row_id")
+    ]
+    declare_sources(ctx, ("id", "INTEGER"), ("name", "VARCHAR"), *audit)
+    first = deploy()
+    assert not failed_findings(first), failed_findings(first)
+    (folder / "data.csv").write_text("id|name\n1|Ada\n2|Grace\n")
+    changed = deploy()
+    assert not failed_findings(changed), failed_findings(changed)
+    assert changed.seed_loads[0].status == SeedStatus.LOADED
+    replayed = deploy()
+    assert not failed_findings(replayed), failed_findings(replayed)
+    assert replayed.seed_loads[0].status == SeedStatus.UNCHANGED
+
+
 def test_a_seed_that_disagrees_with_its_source_columns_refuses_before_loading(seed_project):
     ctx, folder, deploy = seed_project
     declare_sources(ctx, ("id", "INTEGER"), ("name", "VARCHAR"))

@@ -139,17 +139,19 @@ def drift(
 ) -> list[str]:
     """Name every added, missing or differently typed column; missing tables are ignored.
 
-    On a table etl-craft writes (``engine_written``) the columns it adds itself are not drift:
-    the contract holds business columns only.
+    On a table etl-craft writes (``engine_written``) the columns it adds itself are not drift,
+    whether or not columns.csv declares them.
     """
     from etl_craft.handlers.sql.tables import ENGINE_COLUMNS
 
-    expected = {column.column_name.lower(): column for column in definitions}
-    found = {
-        column.column_name.lower(): column
-        for column in actual
-        if not (engine_written and column.column_name.lower() in ENGINE_COLUMNS)
-    }
+    def business(columns: Iterable[SourceColumn]) -> dict[str, SourceColumn]:
+        return {
+            column.column_name.lower(): column
+            for column in columns
+            if not (engine_written and column.column_name.lower() in ENGINE_COLUMNS)
+        }
+
+    expected, found = business(definitions), business(actual)
     if not found:
         return []
     messages = [

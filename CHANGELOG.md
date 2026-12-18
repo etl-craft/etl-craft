@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A seed table whose `columns.csv` rows declare the audit columns its seed load adds
+  (`PIPELINE_RUN_ID`, `PIPELINE_ID`, `TASK_RUN_ID`, `ROW_ID`), as 0.9.0a8 required, deploys
+  again. 0.9.0a9 stopped expecting those columns in the warehouse but still read them from
+  `columns.csv`, so `deploy` refused every pipeline's re-parse with "warehouse lacks column".
+
 ## [0.9.0a9] - 2026-12-17
 
 ### Changed

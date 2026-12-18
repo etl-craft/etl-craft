@@ -585,3 +585,7 @@ agent-api-stall = [
     "tests/integration/api/test_agent_api.py::test_lost_claim_response_replays_one_attempt_and_rejects_changed_request",
     "tests/integration/api/test_agent_api.py::test_a_trigger_start_sent_twice_admits_one_child",
 ]
+
+seed-declared-audit-columns = [
+    "tests/integration/engine/test_seeds.py::test_a_seed_whose_source_columns_declare_its_audit_columns_deploys",
+]
