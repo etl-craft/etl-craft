@@ -6,6 +6,16 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A source writer that failed while its warehouse was unreachable no longer holds every
+  timestamp reader's window back for good. Before admitting a window, a reader confirms with the
+  warehouse that the attempt's tagged queries are gone and records it. An agent now reports the
+  exit of a child whose claim was fenced (a new `EXITED` agent report) once the attempt is
+  reconciled as `LOST`; before, only `reconcile --attest-ended` recorded it, after the agent
+  was replaced. While an ended attempt still holds the bound, the reader's task log warns with
+  its attempt ID instead of loading empty windows silently. Agents and the API upgrade together.
+
 ## [0.9.0a11] - 2026-12-18
 
 ### Fixed

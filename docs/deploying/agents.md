@@ -272,7 +272,10 @@ the downward API); a native host process uses its birth and a fresh process inst
 Each claim retains the registration identity, so replacing a pod cannot impersonate its exit.
 
 An old failed, timed-out, cancelled or lost attempt without ending evidence can hold a
-timestamp reader's high mark. Successful commits retain their existing window semantics.
+timestamp reader's high mark; the reader's task log names it. Readers confirm query absence
+for ended attempts whose process exit is recorded, and an agent reports the exit of a process
+whose claim was fenced, so these settle without an operator while the agent and warehouse
+are reachable. Successful commits retain their existing window semantics.
 Use `reconcile --pipeline-code P --task-code T --reason 'Verified recovery'` first. It verifies
 local PID/birth exit and warehouse query absence where possible. If the original pod is gone,
 an operator may explicitly attest only its process ending:

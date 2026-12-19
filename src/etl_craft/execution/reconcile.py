@@ -134,6 +134,7 @@ def settle_sources(engine: Engine, config: ConnectorConfig, source_codes: tuple[
     """Reconcile expired source attempts before a reader calculates its timestamp fence."""
     from etl_craft.engine.timestamp_windows import source_pipeline_ids
     from etl_craft.execution.control_flow import reconcile_endings
+    from etl_craft.execution.ending_recovery import confirm_source_queries
 
     with engine.connect() as conn:
         sources = source_pipeline_ids(conn, source_codes)
@@ -141,3 +142,5 @@ def settle_sources(engine: Engine, config: ConnectorConfig, source_codes: tuple[
         lost = reconcile(engine, pipeline_id=pipeline_id).lost
         if lost:
             reconcile_endings(engine, config, tuple(lost), pipeline_id=pipeline_id)
+    if sources:
+        confirm_source_queries(engine, config, tuple(sources))

@@ -7,7 +7,7 @@ from sqlalchemy import bindparam
 from sqlalchemy.engine import Connection
 
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
-from etl_craft.core.enums import InterventionAction
+from etl_craft.core.enums import AttemptStatus, InterventionAction
 from etl_craft.core.errors import MetadataError, RunRefusedError
 from etl_craft.core.time import as_utc
 from etl_craft.engine.queries import statement
@@ -23,6 +23,8 @@ class TimestampWindow:
 
     low: datetime
     high: datetime
+    held_by: int | None = None
+    """The ended source attempt, not yet confirmed stopped, that holds ``high`` back."""
 
 
 @dataclass(frozen=True)
@@ -90,14 +92,16 @@ def admit_window(
             as_utc(previous.watermark_from or before.offset_value), before.pending_upper_bound
         )
     low = as_utc((initial if definition.full_refresh else before or initial).offset_value)
-    high = min(started_at, now)
+    high, held_by = min(started_at, now), None
     if source_codes:
         ids = source_pipeline_ids(conn, source_codes)
         query = statement(conn, "window_sources").bindparams(
             bindparam("pipeline_ids", expanding=True)
         )
         for row in conn.execute(query, {"pipeline_ids": ids}):
-            high = min(high, as_utc(row.started_at))
+            if as_utc(row.started_at) < high:
+                high = as_utc(row.started_at)
+                held_by = None if row.status == AttemptStatus.RUNNING else int(row.attempt_id)
     if high < low:
         raise RunRefusedError(
             f"task_id={task_id}: Engine DB window high {high.isoformat()} is below committed "
@@ -117,9 +121,9 @@ def admit_window(
                 f"{frozen_high.isoformat()}); "
                 "resume the cursor's current owner or explicitly reset before reopening this run"
             )
-        low, high = frozen_low, frozen_high
+        low, high, held_by = frozen_low, frozen_high, None
     if definition.backfill:
-        return TimestampWindow(low, high)
+        return TimestampWindow(low, high, held_by)
     if before is None:
         save_task_offset(conn, task_id, initial)
     conn.execute(
@@ -130,7 +134,7 @@ def admit_window(
             "high": high,
         },
     )
-    return TimestampWindow(low, high)
+    return TimestampWindow(low, high, held_by)
 
 
 @acting_as(SYSTEM_ACTOR)

@@ -1,9 +1,17 @@
 """Explicit, attributed recovery of missing terminal attempt evidence."""
 
+import logging
+
+from sqlalchemy import bindparam
 from sqlalchemy.engine import Engine, Row
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.core.enums import AgentStatus, AttemptStatus, EndingEvidenceKind
+from etl_craft.core.enums import (
+    AgentStatus,
+    AttemptStatus,
+    ControlAcknowledgement,
+    EndingEvidenceKind,
+)
 from etl_craft.core.errors import LockTimeoutError, RunRefusedError, UsageError
 from etl_craft.core.ownership import attempt_holder
 from etl_craft.core.time import as_utc
@@ -12,6 +20,8 @@ from etl_craft.engine.queries import statement
 from etl_craft.engine.resource_locks import holder_tag
 from etl_craft.execution.control_flow import process_ended, process_local_queries
 from etl_craft.warehouse.fencing import require_absent
+
+logger = logging.getLogger(__name__)
 
 
 def recover_endings(
@@ -84,6 +94,44 @@ def recover_endings(
             )
             recovered.append(attempt_id)
     return tuple(recovered)
+
+
+def confirm_source_queries(
+    engine: Engine, config: ConnectorConfig, pipeline_ids: tuple[int, ...]
+) -> tuple[int, ...]:
+    """Record verified query endings for ended source attempts whose process exit is known.
+
+    An attempt that ended while its warehouse was unreachable keeps the timestamp fence of
+    every reader of its pipeline until its tagged queries are confirmed absent. A check that
+    still cannot verify absence leaves the attempt as it was for the next reader.
+    """
+    with engine.connect() as conn:
+        query = statement(conn, "window_unconfirmed_sources").bindparams(
+            bindparam("pipeline_ids", expanding=True)
+        )
+        attempts = conn.execute(query, {"pipeline_ids": pipeline_ids}).scalars().all()
+    confirmed = []
+    for attempt_id in attempts:
+        with engine.begin() as conn:
+            row = conn.execute(
+                statement(conn, "reconcile_ending_identity"), {"attempt_id": attempt_id}
+            ).one()
+            try:
+                checks = _query_checks(config, row, observed=True)
+            except LockTimeoutError as error:
+                logger.warning(
+                    "attempt_id=%s: queries not confirmed stopped: %s", attempt_id, error
+                )
+                continue
+            controls.acknowledge(
+                conn,
+                attempt_id,
+                ControlAcknowledgement.QUERIES,
+                reason="reader confirmed the ended source attempt's tagged queries absent",
+                checks=checks,
+            )
+            confirmed.append(attempt_id)
+    return tuple(confirmed)
 
 
 def _query_checks(

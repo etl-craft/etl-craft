@@ -3822,3 +3822,42 @@ def test_a_cancel_report_sent_twice_is_accepted_both_times(agent_scene):
     for _ in range(2):
         response = client.post("/api/v1/agent/report", headers=headers, json=body)
         assert response.status_code == 200, response.text
+
+
+def test_a_fenced_process_exit_is_recorded_once_its_claim_is_lost(agent_scene):
+    """The agent reports its fenced child's exit; it waits for the loss, then is recorded once."""
+    db, _, _, _, owner, _ = agent_scene
+    attempt = claim(agent_scene)
+    started = post(
+        agent_scene, "report", attempt_id=attempt, operation="START", pid=123, process_start="b"
+    )
+    assert started.status_code == 200, started.text
+    exited = {"attempt_id": attempt, "operation": "EXITED", "pid": 123, "process_start": "b"}
+
+    def acknowledgements():
+        with db.engine.connect() as conn:
+            return set(
+                conn.execute(
+                    text(
+                        "SELECT KIND AS kind FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS WHERE ATTEMPT_ID=:id"
+                    ),
+                    {"id": attempt},
+                ).scalars()
+            )
+
+    pending = post(agent_scene, "report", **exited, queries_ended=True)
+    assert pending.status_code == 200 and pending.json()["data"] == {"pending": True}
+    assert acknowledgements() == set()
+    with db.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE AUD_TASK_ATTEMPTS SET LEASE_EXPIRES_AT=:past WHERE ATTEMPT_ID=:id"),
+            {"past": datetime.now(UTC) - timedelta(seconds=1), "id": attempt},
+        )
+        transitions.lose_attempt(conn, attempt, SYSTEM_ACTOR, owner=str(owner))
+    other = post(agent_scene, "report", **(exited | {"pid": 456}), queries_ended=True)
+    assert other.status_code == 403 and "recorded PID/birth" in other.text
+    assert acknowledgements() == set()
+    for _ in range(2):
+        recorded = post(agent_scene, "report", **exited, queries_ended=True)
+        assert recorded.status_code == 200, recorded.text
+    assert acknowledgements() == {"PROCESS", "QUERIES"}

@@ -593,3 +593,8 @@ seed-declared-audit-columns = [
 protection-ranks-selected-keys = [
     "tests/unit/test_protection_messages.py::test_lock_reads_rank_only_the_keys_being_changed",
 ]
+
+ended-writer-releases-window = [
+    "tests/integration/engine/test_timestamp_windows.py::test_an_ended_writer_holds_the_window_until_its_queries_are_confirmed_absent",
+    "tests/integration/api/test_agent_api.py::test_a_fenced_process_exit_is_recorded_once_its_claim_is_lost",
+]
