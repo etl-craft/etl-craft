@@ -31,12 +31,13 @@ from etl_craft.services.operations.serialization import encode, from_json
 
 logger = logging.getLogger(__name__)
 # Reads, plus reports the server recognises when repeated: LOCK (a live attempt gets its
-# own lock again) and CANCEL. START keeps one exchange: the child waits only briefly for it.
+# own lock again), CANCEL and EXITED. START keeps one exchange: the child waits only briefly for it.
 _READ_REPORTS = frozenset(
     {
         AgentReport.BUNDLE,
         AgentReport.CANCEL,
         AgentReport.EVENT_FILES,
+        AgentReport.EXITED,
         AgentReport.ITEMS,
         AgentReport.LOCK,
         AgentReport.PROTECTION_READ,

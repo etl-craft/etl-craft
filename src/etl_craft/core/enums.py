@@ -765,6 +765,7 @@ class AgentReport(StrEnum):
     START = "START"
     END = "END"
     CANCEL = InterventionAction.CANCEL
+    EXITED = "EXITED"
     ERASURE = "ERASURE"
     STATE = "STATE"
     TARGET = "TARGET"

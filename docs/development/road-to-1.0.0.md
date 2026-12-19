@@ -253,7 +253,7 @@ item's text, or work done early under another item.
 | S7.CA Warehouse outages fail loudly | Done | #582 | Warehouse read failures, event probe failures, agent timeout diagnostics and bounded window release |
 | S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
 | S7.CC Declare code renames in config | In progress | #619, #624, #625 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
-| S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
+| S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
 | S8.K Production-shaped environments | In progress | | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
@@ -397,6 +397,16 @@ item's text, or work done early under another item.
   `AUD_AGENT_REQUEST_RECEIPTS` table in both Engine DB dialects. It stores request and
   credential digests with replay-safe results. The a6 ending receipt remains available for
   unkeyed agents during a rolling upgrade.
+- **S8.H ended writers and timestamp windows (#632).** The live steward test found SI_DM
+  loading empty windows for five days: 44 source attempts had failed while Trino was down, so
+  their process exit was recorded but their queries were never confirmed stopped, and 11 lost
+  attempts' exits went unreported because a fenced agent task was forgotten. Owner,
+  2026-12-19: readers re-confirm query absence before admission, agents report a fenced
+  child's exit (`EXITED`), and a held reader warns rather than fails, since its window is
+  late but correct. Choices that differ: no alert for repeated held windows. The warning in
+  the task log names the attempt; an alert would need an event the alert model does not have.
+  Acceptance availability: SQLite and PostgreSQL ran locally; Trino and DuckDB Iceberg ran in
+  CI only. Cloud suites did not run (no warehouse SQL changed).
 - **S8.H generators.** The client generators wrapped IDs inside a fixed 10,000-key space, so
   every load after saturation was update-only. They now issue IDs from a growing sequence
   (support-insights#54); scenario keys stay outside it.

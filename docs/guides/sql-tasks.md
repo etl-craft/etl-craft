@@ -188,6 +188,12 @@ List every source pipeline that writes the tables, including correction pipeline
 A lost, failed, timed-out or cancelled source attempt with unconfirmed process/query endings
 continues to hold its start fence. Its successful retry or confirmed physical endings settle
 that fence; an outcome label or an expired lease alone does not prove writes have stopped.
+Before admitting a window, a reader asks the warehouse again about source attempts whose
+process exit is recorded but whose queries are not yet confirmed stopped, for example
+because the warehouse was unreachable when they failed, and records the confirmation once
+no tagged query remains. An agent whose claim was fenced reports its process exit once the
+attempt is reconciled. While an ended attempt still holds the bound, the reader's task log
+warns with that attempt's ID.
 
 Admission records both bounds in `AUD_TASK_RUN_LOG` before executing SQL. Every attempt of
 that task run reuses them, including an explicit rerun. Success advances to the admitted

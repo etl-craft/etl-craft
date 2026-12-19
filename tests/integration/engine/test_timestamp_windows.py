@@ -501,3 +501,57 @@ def test_window_release_serializes_with_admission(bounded):
             admitted = windows.admit_window(conn, task, successor, clock[0], definition)
         assert admitted.low == first.low
         assert fetch_task_offset(conn, task).pending_task_run_id == successor
+
+
+def test_an_ended_writer_holds_the_window_until_its_queries_are_confirmed_absent(
+    bounded, monkeypatch
+):
+    """A writer that failed while its warehouse was unreachable stops holding readers back."""
+    import json
+
+    from etl_craft.core.errors import LockTimeoutError
+    from etl_craft.engine import controls
+    from etl_craft.engine.repository.pipelines import selected_project
+    from etl_craft.execution import ending_recovery
+    from etl_craft.execution.reconcile import settle_sources
+
+    engine, clock, source, summary, task, _, definition, start, store = bounded
+    config = store(None).config
+    source_start = clock[0]
+    source_attempt = start(source)
+    with engine.begin() as conn:
+        tr.finish_attempt(
+            conn, source_attempt, AttemptStatus.FAILED, current_actor(), owner="owner"
+        )
+        controls.observe_exit(conn, source_attempt, queries_ended=False)
+    clock[0] += timedelta(seconds=1)
+    monkeypatch.setattr(ending_recovery, "process_local_queries", lambda config: False)
+
+    def admitted():
+        with engine.begin() as conn, selected_project(1):
+            return windows.admit_window(
+                conn, task, summary, clock[0], replace(definition, backfill=True)
+            )
+
+    def unreachable(config, tag):
+        raise LockTimeoutError(f"cannot confirm that statements tagged {tag} stopped")
+
+    monkeypatch.setattr(ending_recovery, "require_absent", unreachable)
+    with selected_project(1):
+        settle_sources(engine, config, ("SOURCE",))
+    held = admitted()
+    assert (held.high, held.held_by) == (source_start, source_attempt)
+    monkeypatch.setattr(ending_recovery, "require_absent", lambda config, tag: None)
+    with selected_project(1):
+        settle_sources(engine, config, ("SOURCE",))
+    with engine.connect() as conn:
+        checks = conn.execute(
+            text(
+                "SELECT VERIFIED_CHECKS AS checks FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS "
+                "WHERE ATTEMPT_ID=:id AND KIND='QUERIES'"
+            ),
+            {"id": source_attempt},
+        ).scalar_one()
+    assert "tagged_queries_absent" in json.loads(checks)
+    released = admitted()
+    assert (released.high, released.held_by) == (clock[0], None)

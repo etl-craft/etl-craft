@@ -106,6 +106,7 @@ class RunningTask:
     start_failure: Failure | None = None
     forced_message: str | None = None
     fenced: bool = False
+    exit_retry_at: float = 0.0
     trigger: bool = False
     decoded: bool = False
     started_reported: bool = False
@@ -519,7 +520,7 @@ class AgentLoop:
             return
         if task.fenced:
             task.cancel.set()
-            if future.done():
+            if future.done() and self._report_exit(task, future.result()):
                 self._forget(task)
             return
         if task.trigger:
@@ -543,6 +544,31 @@ class AgentLoop:
             if task.pending:
                 return
         self._complete(task, future.result())
+
+    def _report_exit(self, task: RunningTask, outcome: ChildResult) -> bool:
+        """Report a fenced process's exit so its ending stops holding readers' windows."""
+        if not task.started_reported or outcome.pid is None or outcome.process_start is None:
+            return True
+        if time.monotonic() < task.exit_retry_at:
+            return False
+        assert self.client.token is not None
+        tag = holder_tag(attempt_holder(task.attempt_id, sha256_hex(self.client.token.encode())))
+        queries_ended = process_local_queries(self.config) or confirm(self.config, tag) is None
+        reply = self.client.call(
+            ActionName.AGENT_REPORT,
+            AgentTask(
+                version=__version__,
+                attempt_id=task.attempt_id,
+                operation=AgentReport.EXITED,
+                pid=outcome.pid,
+                process_start=outcome.process_start,
+                queries_ended=queries_ended,
+            ),
+        )
+        if isinstance(reply.data, dict) and reply.data.get("pending"):
+            task.exit_retry_at = time.monotonic() + 15
+            return False
+        return True
 
     def _upload_log(self, task: RunningTask) -> None:
         try:

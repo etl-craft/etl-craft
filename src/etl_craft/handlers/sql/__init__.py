@@ -456,6 +456,14 @@ def _watermarked_task(
                     context.full_refresh,
                 )
             )
+            if window.held_by is not None:
+                logger.warning(
+                    "window high %s is held back by ended source attempt %s, whose warehouse "
+                    "queries are not confirmed stopped; once the warehouse answers, the next "
+                    "run confirms them, or run etl-craft reconcile for its pipeline",
+                    window.high.isoformat(),
+                    window.held_by,
+                )
             stored = StoredOffset(
                 mark.datatype, window.low.isoformat(), context.task_run_id, window.high
             )

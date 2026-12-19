@@ -302,6 +302,7 @@ def report(ctx: OperationContext, request: AgentTask) -> AgentReply | Awaitable[
     ] = {
         AgentReport.END: _end,
         AgentReport.CANCEL: _cancel,
+        AgentReport.EXITED: _exited,
         AgentReport.LOCK: _wait_lock,
         AgentReport.PROTECTION_READ: _protection_report,
         AgentReport.PROTECTION_EVENT: _protection_report,
@@ -655,6 +656,40 @@ def _cancel(ctx: OperationContext, request: AgentTask) -> AgentReply:
         reason=request.error_message,
         config=ctx.config,
     )
+    return AgentReply()
+
+
+def _exited(ctx: OperationContext, request: AgentTask) -> AgentReply:
+    """Record the observed exit of this agent's own process after its claim was fenced.
+
+    A claim not yet reconciled answers pending, so the agent reports again after its loss.
+    """
+    owner = str(ctx.credential_token_id)
+    with ctx.engine.begin() as conn:
+        row = conn.execute(
+            statement(conn, "agent_exit_owner"),
+            {"attempt_id": request.attempt_id, "owner": owner},
+        ).one_or_none()
+        if row is None or ctx.credential_attempt_id is not None:
+            raise PermissionDeniedError(
+                f"attempt {request.attempt_id}: not an attempt claimed by agent {owner}; "
+                "expected this agent token's own attempt; report only processes it started"
+            )
+        if row.status in {AttemptStatus.CLAIMED, AttemptStatus.RUNNING}:
+            return AgentReply({"pending": True})
+        if row.process_observed:
+            return AgentReply()
+        if not _ending_identity(row, request):
+            raise PermissionDeniedError(
+                f"attempt {request.attempt_id}: exit report carries no process identity; "
+                "expected the recorded PID and birth; report the process this agent observed"
+            )
+        controls.observe_exit(
+            conn,
+            request.attempt_id,
+            queries_ended=request.queries_ended,
+            reason="agent observed its fenced process exit",
+        )
     return AgentReply()
 
 

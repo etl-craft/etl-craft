@@ -228,6 +228,7 @@ EXPECTED = {
         "PROTECTION_READ",
         "PROTECTION_EVENT",
         "CANCEL",
+        "EXITED",
         "START",
         "END",
         "STATE",
