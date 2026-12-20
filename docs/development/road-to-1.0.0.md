@@ -253,7 +253,7 @@ item's text, or work done early under another item.
 | S7.CA Warehouse outages fail loudly | Done | #582 | Warehouse read failures, event probe failures, agent timeout diagnostics and bounded window release |
 | S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
 | S7.CC Declare code renames in config | In progress | #619, #624, #625 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
-| S7.CD Warehouse variants of project scripts | Planned | | One project runs on several warehouses: a script resolves to its warehouse's variant file, or deploy refuses |
+| S7.CD Warehouse variants of project scripts | Done | #635 | One project runs on several warehouses: a script resolves to its warehouse's variant file, or deploy refuses |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -399,6 +399,19 @@ item's text, or work done early under another item.
   `AUD_AGENT_REQUEST_RECEIPTS` table in both Engine DB dialects. It stores request and
   credential digests with replay-safe results. The a6 ending receipt remains available for
   unkeyed agents during a rolling upgrade.
+- **S7.CD Choices that differ from the item text.**
+  - Validation scripts are Python files, so variants apply to `.sql` files only: `SCRIPT_FILE`
+    for managed SQL and `SQL_SCRIPT` tasks.
+  - The bundle does not record the resolved file. The choice follows from the pinned bundle's
+    files and its `Warehouse` profile, so the run view resolves it from the bundle the run
+    pinned. `explain` shows no SQL file at all, so the task log, the run view and the catalog
+    name the file instead.
+  - Variants follow the project's `Warehouse` profile and its default table format, not a
+    task's own table format.
+  - An unknown key is refused only when it is close to a warehouse key (`maintenance.trino.sql`).
+    A name such as `orders.v2.sql` stays an ordinary file.
+  - Acceptance availability: SQLite, PostgreSQL and DuckDB ran locally. Trino and DuckDB
+    Iceberg run in CI only. The cloud suites did not run, because no warehouse SQL changed.
 - **S8.H ended writers and timestamp windows (#632).** The live steward test found SI_DM
   loading empty windows for five days: 44 source attempts had failed while Trino was down, so
   their process exit was recorded but their queries were never confirmed stopped, and 11 lost

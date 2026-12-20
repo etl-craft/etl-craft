@@ -873,3 +873,25 @@ def test_setup_table_builds_the_contract_and_refuses_what_cannot_build_it(sql_wo
     assert w.columns("built")[:3] == ["order_id", "amount", "pipeline_run_id"]
     with pytest.raises(Exception, match=r"(?i)null"):
         w.execute(f"INSERT INTO {w.name('built')} (order_id, amount) VALUES (NULL, 1.5)")
+
+
+def test_a_sql_file_runs_its_variant_for_this_warehouse(sql_world, caplog):
+    from etl_craft.config.targets import active_warehouse
+
+    w = sql_world
+    key = active_warehouse(w.config).key
+    other = "postgres" if key != "postgres" else "duckdb"
+    folder = w.project / "sql_scripts" / "loads"
+    folder.mkdir(parents=True)
+    (folder / "pick.sql").write_text("SELECT 1 AS picked", encoding="utf-8")
+    (folder / f"pick.{key}.sql").write_text("SELECT 2 AS picked", encoding="utf-8")
+    (folder / f"pick.{other}.sql").write_text("SELECT 3 AS picked", encoding="utf-8")
+    caplog.set_level("INFO", logger="etl_craft.handlers.sql")
+    w.run(
+        "pick",
+        SQL_ACTION="CREATE_TABLE",
+        TARGET_OBJECT="picked",
+        SCRIPT_FILE="sql_scripts/loads/pick.sql",
+    )
+    assert w.rows(f"SELECT picked FROM {w.name('picked')}") == [(2,)]
+    assert f"SCRIPT_FILE='sql_scripts/loads/pick.sql' as pick.{key}.sql" in caplog.text

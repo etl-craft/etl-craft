@@ -264,3 +264,22 @@ def test_empty_sql_scriptname_keeps_its_read_error_visible_and_does_not_break_re
     page = (folder / "tasks/BETA.load.html").read_text()
     assert "The file cannot be read" in page
     assert (folder / "pipelines/ALPHA.html").stat().st_mtime_ns == STAMP
+
+
+def test_a_task_page_shows_the_variant_its_warehouse_runs(scene):
+    catalog, config, folder = scene
+    warehouse = parse_config(
+        {
+            "Secrets": {"Source_type": "ENVIRONMENT"},
+            "Orchestration": {},
+            "Engine": {"dev": {"Jdbc_url": "jdbc:sqlite:engine.db", "Schema": "main"}},
+            "Warehouse": {"dev": {"Jdbc_url": "jdbc:duckdb:w.db", "Schema": "main"}},
+        },
+        config.config_path,
+    )
+    (config.project_dir / "sql_scripts/BETA.duckdb.sql").write_text("SELECT 3 AS id")
+    write_site(catalog, warehouse, folder)
+    page = (folder / "tasks/BETA.load.html").read_text()
+    assert "This warehouse runs sql_scripts/BETA.duckdb.sql." in page
+    assert "SELECT 3 AS id" in page
+    assert "runs sql_scripts" not in (folder / "tasks/ALPHA.load.html").read_text()

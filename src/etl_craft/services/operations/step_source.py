@@ -11,7 +11,9 @@ from etl_craft.config.model import (
     SQL_SCRIPTS_DIRNAME,
     VALIDATION_SCRIPTS_DIRNAME,
 )
+from etl_craft.config.project import script_variant
 from etl_craft.config.resolve import profile_secret
+from etl_craft.config.targets import active_warehouse
 from etl_craft.core.definitions import Definition, using
 from etl_craft.core.enums import Handler
 from etl_craft.core.errors import EtlCraftError, ResourceNotFoundError, RunStateError
@@ -88,10 +90,21 @@ def _file_source(
             f"{label}: SCRIPT_FILE={name!r}; expected a {suffix} file in {folder}/; "
             "inspect the admitted definition"
         )
+    missing = ResourceNotFoundError(
+        f"{label}: expected deployed file {name!r} in pinned bundle {source.bundle_id!r}; "
+        "restore that bundle and file from backup"
+    )
     try:
         if source.bundle_id is None:
-            raise ResourceNotFoundError("missing pinned bundle")
+            raise missing
         bundle = Bundle.load(conn, source.bundle_id)
+    except (OSError, EtlCraftError):
+        raise missing from None
+    if handler in {Handler.SQL, Handler.SQL_SCRIPT}:
+        name = script_variant(
+            name, bundle.files, lambda: active_warehouse(bundle.config(ctx.config)).key
+        )
+    try:
         data = bundle.read(ctx.config, name)
     except (OSError, EtlCraftError):
         raise ResourceNotFoundError(

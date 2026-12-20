@@ -1382,6 +1382,50 @@ def test_steps_source_reads_exact_bundle_bytes(api, tmp_path, contents, expected
     assert source["truncated_at_bytes"] == (256 * 1024 - 1 if len(contents) > 256 * 1024 else None)
 
 
+def test_steps_source_shows_the_variant_this_warehouse_ran(api, tmp_path):
+    from base64 import b64encode
+
+    from etl_craft.config.object_models import Artifacts
+    from etl_craft.services.operations.bundles import PublishBundle, publish
+
+    ctx, _, creds, _, _ = api
+    ctx = replace(
+        ctx, config=replace(ctx.config, artifacts=Artifacts((tmp_path / "store").as_uri()))
+    )
+    ctx = replace(ctx, project="default", project_id=1)
+    config = (
+        b"Secrets:\n  Source_type: ENVIRONMENT\nEngine:\n"
+        b"  dev:\n    Jdbc_url: jdbc:sqlite:engine.db\n    Schema: main\n"
+        b"Warehouse:\n  dev:\n    Jdbc_url: jdbc:duckdb:warehouse.db\n    Schema: main\n"
+    )
+    files = {
+        "craft-connector.yml": config,
+        "sql_scripts/load.sql": b"SELECT 1 AS base",
+        "sql_scripts/load.duckdb.sql": b"SELECT 2 AS duckdb",
+        "sql_scripts/load.postgres.sql": b"SELECT 3 AS postgres",
+    }
+    publish(
+        ctx,
+        PublishBundle(
+            files={name: b64encode(data).decode("ascii") for name, data in files.items()}
+        ),
+    )
+    ctx.engine.update_execution_options(bundles_enabled=True)
+    with ctx.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "PINNED")
+        add_task(conn, pipeline, "LOAD", SCRIPT_FILE="sql_scripts/load.sql")
+        run = start_run(conn, pipeline)
+    with TestClient(create_app(ctx)) as client:
+        response = client.get(
+            "/api/v1/projects/default/steps",
+            headers=headers(creds[ApiRole.VIEWER]),
+            params={"pipeline_code": "PINNED", "run_id": run, "source_task": "LOAD"},
+        )
+    assert response.status_code == 200, response.text
+    source = response.json()["source"]
+    assert (source["file"], source["text"]) == ("sql_scripts/load.duckdb.sql", "SELECT 2 AS duckdb")
+
+
 @pytest.mark.parametrize("action", ["RECOVER", "RESTART"])
 def test_recovery_preview_has_the_same_http_refusal_as_submission(api, action):
     _ctx, client, creds, run, _ = api
