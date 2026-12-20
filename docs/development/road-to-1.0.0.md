@@ -253,10 +253,12 @@ item's text, or work done early under another item.
 | S7.CA Warehouse outages fail loudly | Done | #582 | Warehouse read failures, event probe failures, agent timeout diagnostics and bounded window release |
 | S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
 | S7.CC Declare code renames in config | In progress | #619, #624, #625 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
+| S7.CD Warehouse variants of project scripts | Planned | | One project runs on several warehouses: a script resolves to its warehouse's variant file, or deploy refuses |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
 | S8.K Production-shaped environments | In progress | | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
+| S8.L Support Insights on every warehouse | Planned | | The demo project runs on PostgreSQL and DuckDB each alpha, and on Snowflake and Databricks for 0.9.0 evidence; a warehouse outage drill |
 
 ### Handover notes
 
@@ -12141,6 +12143,41 @@ run is not enough on its own.
         that run admission cannot slip between the checks and config commit.
   - [ ] The changelog, config reference, rename guide and demo document the new workflow.
 
+### S7.CD Warehouse variants of project scripts
+
+Owner, 2026-12-20.
+- *Problem.* Teams keep one project and run it on more than one warehouse, for example DuckDB
+  in development and Snowflake in production, or the Support Insights demo on every supported
+  warehouse (S8.L). Config files are shared by every project they deploy to, so a task's
+  `SCRIPT_FILE` names one file everywhere. Statements with no portable form, such as Iceberg
+  table maintenance on Trino, cannot be written once. Jinja and conditional SQL stay refused.
+- *Change.*
+  - A `.sql` project file may have variants beside it, named with a warehouse dialect key
+    before the suffix: `sql_scripts/maintenance.trino_iceberg.sql`,
+    `sql_scripts/maintenance.postgres.sql`. The keys are the registry's (`duckdb`,
+    `duckdb_iceberg`, `postgres`, `trino_iceberg`, `snowflake`, `snowflake_iceberg`,
+    `databricks`, `databricks_iceberg`).
+  - A task still names the base file (`sql_scripts/maintenance.sql`). Re-parse, validate,
+    deploy and the run read the variant for the project's warehouse when it exists, otherwise
+    the base file. When neither exists, refuse, naming the task, the base file, the
+    warehouse key and the variants found.
+  - A task's `SCRIPT_FILE` cannot name a variant directly, and a variant file whose key is
+    not a registry key is refused with the list of keys. Both are typos that would otherwise
+    run the wrong SQL silently.
+  - The bundle records which file each task resolved to. The catalog, `explain` and the
+    attempt log show it, so a reader knows which SQL ran.
+  - This applies to every `.sql` file a task names: `SCRIPT_FILE` for managed and
+    `SQL_SCRIPT` tasks, and validation scripts. Seeds, Python scripts and config files have
+    no variants.
+- *Done when.*
+  - [ ] On SQLite and PostgreSQL Engine DBs, a project with a base file and a
+        `trino_iceberg` variant runs the variant on Trino and the base file on DuckDB. The
+        bundle, catalog, `explain` and attempt log name the file that ran.
+  - [ ] A missing variant and base, a `SCRIPT_FILE` naming a variant, and an unknown key
+        each refuse at validate and deploy, naming the task, file, key and remedy.
+  - [ ] The SQL task guide, project layout page and changelog describe variants. The
+        package demo is unchanged; Support Insights shows variants in S8.L.
+
 ## Release candidate: the Support Insights example
 
 **Goal.** Prove 1.0.0 on a real project before it is released. The
@@ -12500,6 +12537,11 @@ In the Support Insights repository's `.github/workflows/`:
    failed partitions. Gamma: each new object produces one signal row, its key is consumed once through
    `task.event_keys` with matching ETag/size, and a no-object timeout has no failure status or
    Mailpit error.
+10. Warehouse outage (owner, 2026-12-20): stop the warehouse while a client writer and SI_DM
+    are running, and keep it down past the writer's lease. Bring it back. With no operator
+    action, the writer's attempt ends with its process and queries confirmed stopped, the next
+    SI_DM window admits the writer's rows exactly once, and while it waits, SI_DM's task log
+    names the attempt that holds the window (#632).
 
 ### S8.H Messy sources
 
@@ -12679,6 +12721,8 @@ package bug or missing feature demonstration remains hidden behind a project wor
 3. `release_gate.py` refuses 1.0.0 unless the manifest matches the release wheel's SHA-256 and
    the one demo commit pinned in `release/example.toml`, and lists every
    expected check and scenario as passed (S7.O item 3).
+4. The gate also requires an S8.L acceptance manifest for each of PostgreSQL, DuckDB,
+   Snowflake and Databricks, against the same wheel and demo commit (owner, 2026-12-20).
 
 **Gate.** The example's three workflows pass against the final release candidate, S8.F
 reference queries and UI checks pass, every S8.H feature/scenario and README walkthrough is verified,
@@ -12770,6 +12814,35 @@ rollback and the README. Package defects found go into one etl-craft pull reques
 - Environment-specific alert recipients use the existing audited project channel operation.
   No package alert setting is needed. Slice 2 supplies the four concurrent isolated deployments.
 
+### S8.L Support Insights on every warehouse
+
+Owner, 2026-12-20. The demo has run only on Trino and Iceberg. The cloud suites test the
+package's SQL on every warehouse, but never the whole flow (agents, windows, stewardship,
+maintenance, recovery), and a defect such as the Trino-only protection OOM (#630) is found only
+by running a real project.
+
+**Change.**
+
+- One Support Insights project for every warehouse (owner). Shared SQL becomes portable. The
+  remaining warehouse-specific statements (Iceberg maintenance, `from_iso8601_timestamp`,
+  `TRY_CAST`) move into S7.CD variants: a maintenance script per warehouse, each listing its
+  tables explicitly as S8.B requires.
+- A short acceptance profile per warehouse: deploy, two generator batches per client, a
+  steward upload, two SI_DM windows, maintenance, and the S8.F checks that need no cluster
+  fault (1, 2, 3, 5, 6, 7 and 9). Results go into the S7.O manifest with the warehouse key.
+- The long-running Trino demo stays as it is. PostgreSQL and DuckDB acceptance runs on every
+  alpha, when the k3d demo is stopped (the workstation cannot hold both). Snowflake and
+  Databricks run once on the 0.9.0 candidate as release evidence, within the remaining cloud
+  budget (Snowflake about $35).
+- A defect found is fixed in the package, never worked around in the demo.
+
+**Done when.**
+
+- [ ] No Trino-only syntax remains outside S7.CD variant files; a demo test enforces it.
+- [ ] The acceptance profile passes on PostgreSQL and DuckDB against one alpha, and on
+      Snowflake and Databricks against the 0.9.0 candidate, each with its manifest.
+- [ ] The README says which warehouses the demo runs on and how to run the profile.
+
 ## Path to 0.9.0
 
 Owner, 2026-12-06. The release waits for evidence, not features: the checklist below is the
@@ -12784,10 +12857,11 @@ defect.
    loop running, and fix what it finds as S8 defects (one package PR per batch). The stage ends
    after three consecutive days with no new confirmed defect.
 3. **Close the open package items that the checklist names.** S7.CA (warehouse outages), S7.BZ (commit positions, owner
-   2026-12-09), S7.BO (no shortcuts), S7.P's remaining catalog rows, S7.R.2's coverage audit, S8.K's environments and S7.BR's condition alerts.
+   2026-12-09), S7.BO (no shortcuts), S7.P's remaining catalog rows, S7.R.2's coverage audit, S8.K's environments, S7.BR's condition alerts and S7.CD's warehouse variants.
 4. **Produce the evidence.** S7.G's rolling-compatibility certification, the S7.I one-week
    endurance run with its fix-and-rerun cycle, S7.H cloud evidence (Snowflake within its
-   remaining budget), and S8.G's release gate over the candidate wheel and the pinned demo.
+   remaining budget), S8.L's acceptance on every warehouse, and S8.G's release gate over the
+   candidate wheel and the pinned demo.
 5. **Audit as a product.** The `product-audit` skill and context-free agents on the candidate,
    then the docs cleanup, `docs/reference/decisions.md` and the architecture diagrams, the home
    page and its video.
@@ -12839,6 +12913,8 @@ Moved after 0.9.0, because no checklist line needs them and users never see them
       data-quality/stewardship scenario has passing coverage and runnable instructions in that
       repository's root README (S8.H). The package gate has validated its results manifest
       against the release wheel and the one pinned demo commit (S8.G).
+- [ ] The Support Insights acceptance profile passed on PostgreSQL, DuckDB, Snowflake and
+      Databricks against the candidate (S8.L).
 - [ ] S7.N's complete required PR checks meet the owner-approved ten-minute target with measured
       cold- and warm-cache evidence, without omitted tests, weaker coverage or removed matrix
       contracts.
