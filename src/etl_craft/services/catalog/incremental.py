@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from importlib import resources
 from pathlib import Path
 
@@ -25,7 +25,17 @@ from etl_craft.services.catalog.html import (
 )
 
 MANIFEST = ".etl-craft-manifest.json"
-SqlFiles = dict[str, str | EtlCraftError | OSError]
+
+
+@dataclass(frozen=True)
+class ScriptText:
+    """A task's SQL file as its project's warehouse runs it: the variant's path and text."""
+
+    path: str
+    text: str
+
+
+SqlFiles = dict[str, ScriptText | EtlCraftError | OSError]
 
 
 def fingerprint(value: object) -> str:
@@ -48,7 +58,11 @@ def read_sql_scripts(catalog: Catalog, config: ConnectorConfig) -> SqlFiles:
     }
     for name in sorted(names):
         try:
-            files[name] = sql_script(config, name).read_text(encoding="utf-8")
+            path = sql_script(config, name)
+            files[name] = ScriptText(
+                path.relative_to(config.sql_scripts_dir.parent).as_posix(),
+                path.read_text(encoding="utf-8"),
+            )
         except (OSError, EtlCraftError) as error:
             files[name] = error
     return files

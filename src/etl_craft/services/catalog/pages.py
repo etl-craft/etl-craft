@@ -33,6 +33,7 @@ from etl_craft.services.catalog.html import table_url as table_url
 from etl_craft.services.catalog.html import tag_chips
 from etl_craft.services.catalog.html import task_url as task_url
 from etl_craft.services.catalog.incremental import (
+    ScriptText,
     SqlFiles,
 )
 from etl_craft.services.catalog.live import code_problem, definition_problem
@@ -594,8 +595,13 @@ class Pages:
 
     def _sql_script(self, name: str) -> str:
         value = self.sql_scripts[name]
-        if isinstance(value, str):
-            return f"<pre>{_e(value)}</pre>"
+        if isinstance(value, ScriptText):
+            ran = (
+                f'<p class="note">This warehouse runs {_e(value.path)}.</p>'
+                if value.path != name.strip()
+                else ""
+            )
+            return f"{ran}<pre>{_e(value.text)}</pre>"
         return f'<p class="note">The file cannot be read: {_e(value)}</p>'
 
     # Tables

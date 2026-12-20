@@ -16,7 +16,7 @@ Write the SELECT inline, or keep it in a file under the project's `sql_scripts/`
 | Parameter | Value |
 |---|---|
 | `SELECT_QUERY` | the SELECT itself |
-| `SCRIPT_FILE` | the file's path from the project directory, inside `sql_scripts/`, such as `sql_scripts/sales/orders.sql` |
+| `SCRIPT_FILE` | the file's path from the project directory, inside `sql_scripts/`, such as `sql_scripts/sales/orders.sql`; a [warehouse variant](../deploying/project-layout.md#warehouse-variants-of-sql-files) of the file runs where one exists |
 
 Name every table in the SELECT at least as `schema.table`; a bare table name has no schema. The
 connection is already in the database of the active `Warehouse` profile, which changes per

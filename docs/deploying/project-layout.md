@@ -49,6 +49,35 @@ message that names the parameter, the value and the folder, and suggests close m
 SCRIPT_FILE='sql_scripts/sales/order.sql': no such file /srv/etl/etl-craft/sql_scripts/sales/order.sql — did you mean: sql_scripts/sales/orders.sql
 ```
 
+### Warehouse variants of SQL files
+
+One project can run on more than one warehouse, for example DuckDB in development and
+Snowflake in production. When a statement has no form every warehouse accepts, keep a variant
+of the `.sql` file beside it, named with the warehouse key before `.sql`:
+
+```text
+sql_scripts/ops/maintenance.sql                 # every other warehouse
+sql_scripts/ops/maintenance.trino_iceberg.sql   # Trino with Iceberg tables
+sql_scripts/ops/maintenance.postgres.sql        # PostgreSQL
+```
+
+The keys are `duckdb`, `duckdb_iceberg`, `postgres`, `trino_iceberg`, `snowflake`,
+`snowflake_iceberg`, `databricks` and `databricks_iceberg`, chosen by the active `Warehouse`
+profile and its table format. The task still names the base file
+(`SCRIPT_FILE=sql_scripts/ops/maintenance.sql`). Validate, deploy, the catalog, the run and
+the run view use the variant for the project's warehouse when it exists, and the base file
+otherwise. The base file may be left out when every warehouse the project runs on has a
+variant. A task's log line and the run view name the file that ran.
+
+These are refused before anything runs, each naming the file and the remedy:
+
+- a `SCRIPT_FILE` that names a variant instead of the base file;
+- a variant whose key is close to, but not, a warehouse key (`maintenance.trino.sql`);
+- variants with none for this warehouse, and no base file.
+
+Variants apply to `.sql` files only. Write SQL every warehouse accepts wherever you can, and
+keep variants for what truly differs, such as table maintenance.
+
 ## Configuration files
 
 `etl-craft deploy` merges the CSV files in `config/` into the Engine DB's `CFG_` tables.

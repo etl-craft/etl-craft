@@ -10,15 +10,20 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
+from etl_craft.config.auth import WAREHOUSES
 from etl_craft.config.loader import parse_config, read_config
 from etl_craft.config.managed_engine import managed_cloning_problem
 from etl_craft.config.model import ConnectorConfig
 from etl_craft.core.enums import Handler
 from etl_craft.core.errors import ConfigurationError, MetadataError
 from etl_craft.core.text import sha256_hex, suggest
+
+WAREHOUSE_KEYS = frozenset(spec.key for spec in WAREHOUSES)
+"""The keys a SQL file's warehouse variant may carry, as in ``orders.trino_iceberg.sql``."""
 
 
 def connection_sha256(path: Path) -> str:
@@ -60,8 +65,74 @@ def connection_sha256(path: Path) -> str:
 
 
 def sql_script(config: ConnectorConfig, name: str, *, setting: str = "SCRIPT_FILE") -> Path:
-    """Return the ``.sql`` file ``name``, a project path inside ``sql_scripts/``."""
-    return project_file(config.sql_scripts_dir, name, setting=setting, suffix=".sql")
+    """Return the ``.sql`` file ``name`` runs on this project's warehouse.
+
+    That is its variant for the warehouse (``orders.trino_iceberg.sql`` beside
+    ``orders.sql``) when one exists, otherwise ``name`` itself.
+    """
+    from etl_craft.config.targets import active_warehouse
+
+    directory = config.sql_scripts_dir
+    written = PurePosixPath(name.strip())
+    folder = directory.parent.joinpath(*written.parent.parts)
+    if written.parts[:1] == (directory.name,) and ".." not in written.parts and folder.is_dir():
+        siblings = (
+            (PurePosixPath(*written.parent.parts) / path.name).as_posix()
+            for path in folder.iterdir()
+            if path.is_file()
+        )
+        name = script_variant(name, siblings, lambda: active_warehouse(config).key, setting=setting)
+    return project_file(directory, name, setting=setting, suffix=".sql")
+
+
+def script_variant(
+    name: str, files: Iterable[str], warehouse: Callable[[], str], *, setting: str = "SCRIPT_FILE"
+) -> str:
+    """Choose the project file a task's ``.sql`` ``name`` runs on its warehouse.
+
+    ``files`` are project-relative file names; ``warehouse`` returns the project's warehouse
+    key and is asked only when ``name`` has variants. A task names the base file; naming a
+    variant, a misspelled variant key, or variants without one for this warehouse and no base
+    file is a ``MetadataError``.
+    """
+    written = PurePosixPath(name.strip())
+    where = f"{setting}={name!r}"
+    marker = PurePosixPath(written.stem).suffix.removeprefix(".")
+    if marker in WAREHOUSE_KEYS:
+        base = written.with_name(written.stem.removesuffix(f".{marker}") + written.suffix)
+        raise MetadataError(
+            f"{where} names the {marker} variant of {base.as_posix()}; expected the base file "
+            f"name; set {setting}={base.as_posix()!r} and each warehouse runs its own variant"
+        )
+    names = set(files)
+    variants = {
+        path.stem[len(written.stem) + 1 :]: path.as_posix()
+        for path in map(PurePosixPath, names)
+        if path.parent == written.parent
+        and path.suffix == written.suffix
+        and path.stem.startswith(f"{written.stem}.")
+        and "." not in path.stem[len(written.stem) + 1 :]
+    }
+    keys = sorted(WAREHOUSE_KEYS)
+    for key, path in sorted(variants.items()):
+        if key not in WAREHOUSE_KEYS and (close := suggest(key, keys)):
+            raise MetadataError(
+                f"{where}: variant {path} names warehouse {key!r}; expected one of "
+                f"{', '.join(keys)} (did you mean {close[0]}?); rename the file"
+            )
+    found = {key: path for key, path in variants.items() if key in WAREHOUSE_KEYS}
+    if not found:
+        return name
+    key = warehouse()
+    if key in found:
+        return found[key]
+    if written.as_posix() in names:
+        return name
+    wanted = written.with_name(f"{written.stem}.{key}{written.suffix}").as_posix()
+    raise MetadataError(
+        f"{where}: no SQL for warehouse {key}; found {', '.join(sorted(found.values()))} "
+        f"and no base file; add {wanted} or {written.as_posix()}"
+    )
 
 
 def python_script(config: ConnectorConfig, name: str, *, setting: str = "SCRIPT_FILE") -> Path:

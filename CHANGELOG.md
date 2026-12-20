@@ -6,6 +6,15 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A `.sql` file a task names can have warehouse variants beside it, such as
+  `sql_scripts/ops/maintenance.trino_iceberg.sql` and `sql_scripts/ops/maintenance.postgres.sql`,
+  so one project runs on several warehouses. The task names the base file. Each warehouse runs its
+  own variant, or the base file when it has none. Validate and deploy refuse a `SCRIPT_FILE`
+  that names a variant, a misspelled warehouse key, and variants with no file for the project's
+  warehouse. The task log, the run view and the catalog name the file that ran.
+
 ## [0.9.0a12] - 2026-12-20
 
 ### Fixed

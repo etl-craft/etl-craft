@@ -43,6 +43,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
+from pathlib import PurePosixPath
 
 from sqlglot import exp
 
@@ -533,6 +534,8 @@ def read_select(config: ConnectorConfig, params: Mapping[str, str]) -> tuple[str
                 f"SCRIPT_FILE={file_name!r}: cannot read {path}: {error}"
             ) from error
         source = f"SCRIPT_FILE={file_name!r}"
+        if path.name != PurePosixPath(file_name.strip()).name:
+            source += f" as {path.name}"
     elif inline:
         raw, source = inline, "SELECT_QUERY"
     else:

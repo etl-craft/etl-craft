@@ -74,7 +74,8 @@ def read_script(context: TaskContext) -> Script:
                 f"SCRIPT_FILE={name!r}, statement {index}: missing binds "
                 f"{', '.join(sorted(missing))}; supply them in INPUT_PARAMS"
             )
-    return Script(name, statements, inputs)
+    ran = path.relative_to(context.config.sql_scripts_dir.parent).as_posix()
+    return Script(ran, statements, inputs)
 
 
 def bindable_sql(sql: str) -> str:
