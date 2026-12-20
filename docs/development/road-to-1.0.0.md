@@ -258,7 +258,7 @@ item's text, or work done early under another item.
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
 | S8.K Production-shaped environments | In progress | | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
-| S8.L Support Insights on every warehouse | Planned | | The demo project runs on PostgreSQL and DuckDB each alpha, and on Snowflake and Databricks for 0.9.0 evidence; a warehouse outage drill |
+| S8.L Support Insights on every warehouse | Planned | | One sequential run of every demo check per warehouse, then teardown: PostgreSQL and DuckDB each alpha; Snowflake and Databricks for 0.9.0 on managed PostgreSQL with cloning off |
 
 ### Handover notes
 
@@ -12827,20 +12827,27 @@ by running a real project.
   remaining warehouse-specific statements (Iceberg maintenance, `from_iso8601_timestamp`,
   `TRY_CAST`) move into S7.CD variants: a maintenance script per warehouse, each listing its
   tables explicitly as S8.B requires.
-- A short acceptance profile per warehouse: deploy, two generator batches per client, a
-  steward upload, two SI_DM windows, maintenance, and the S8.F checks that need no cluster
-  fault (1, 2, 3, 5, 6, 7 and 9). Results go into the S7.O manifest with the warehouse key.
-- The long-running Trino demo stays as it is. PostgreSQL and DuckDB acceptance runs on every
+- One acceptance run per warehouse (owner): bring the stack up, deploy, run every S8.F check
+  and S8.H scenario once, in sequence, write the S7.O manifest with the warehouse key, and
+  tear everything down. Nothing stays running. Fault drills that stop the warehouse (S8.F
+  10) block the warehouse's network for cloud warehouses instead of stopping the service.
+- The long-running Trino demo stays as it is. PostgreSQL and DuckDB runs happen on every
   alpha, when the k3d demo is stopped (the workstation cannot hold both). Snowflake and
   Databricks run once on the 0.9.0 candidate as release evidence, within the remaining cloud
   budget (Snowflake about $35).
+- Cloud runs keep the Engine DB on that platform's managed PostgreSQL (Snowflake Postgres,
+  Databricks Lakebase), created for the run and deleted after it, and set cloning
+  `Enabled: false` in their profiles, so no warehouse compute runs between checks.
 - A defect found is fixed in the package, never worked around in the demo.
 
 **Done when.**
 
 - [ ] No Trino-only syntax remains outside S7.CD variant files; a demo test enforces it.
-- [ ] The acceptance profile passes on PostgreSQL and DuckDB against one alpha, and on
-      Snowflake and Databricks against the 0.9.0 candidate, each with its manifest.
+- [ ] One sequential run of every S8.F check and S8.H scenario passes on PostgreSQL and
+      DuckDB against one alpha, and on Snowflake and Databricks against the 0.9.0 candidate,
+      each with its manifest and with the stack torn down afterwards.
+- [ ] The cloud runs use the platform's managed PostgreSQL as the Engine DB, with cloning
+      off, and record their warehouse and Engine DB cost in the manifest.
 - [ ] The README says which warehouses the demo runs on and how to run the profile.
 
 ## Path to 0.9.0
@@ -12913,8 +12920,8 @@ Moved after 0.9.0, because no checklist line needs them and users never see them
       data-quality/stewardship scenario has passing coverage and runnable instructions in that
       repository's root README (S8.H). The package gate has validated its results manifest
       against the release wheel and the one pinned demo commit (S8.G).
-- [ ] The Support Insights acceptance profile passed on PostgreSQL, DuckDB, Snowflake and
-      Databricks against the candidate (S8.L).
+- [ ] Every Support Insights check passed in one run on each of PostgreSQL, DuckDB,
+      Snowflake and Databricks against the candidate (S8.L).
 - [ ] S7.N's complete required PR checks meet the owner-approved ten-minute target with measured
       cold- and warm-cache evidence, without omitted tests, weaker coverage or removed matrix
       contracts.
