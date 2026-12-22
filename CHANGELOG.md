@@ -8,6 +8,15 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- Run-state checks no longer guess on Engine DB errors or lost admission races (S7.BO.1):
+  - Cancellation checks (`run_cancelled`) now raise Engine DB errors so callers keep their
+    outage handling instead of continuing a task as "not cancelled".
+  - Exclusive run admission carries the winning `pipeline_run_id` read under the same pipeline
+    admission lock instead of re-reading after a lost race.
+  - Business-rule failure cleanup no longer suppresses Engine DB errors when ending a failed
+    rule run; the write failure is recorded in the attempt log and audit tables, and
+    `reconcile` ends orphaned `IN-PROGRESS` rule runs whose attempt has ended (additive
+    migration `0007_rule_runs_in_progress_index.sql`).
 - Seed validation reports warehouse connection, authentication and other cast execution
   failures once, with the affected seed and recovery action. Deploy reports the same cause and
   leaves the target unchanged when a cast cannot run. Invalid seed values still name the file,

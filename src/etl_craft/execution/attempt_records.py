@@ -156,12 +156,13 @@ class CancelWatch:
                     aborted = self.task_id is not None and control_flow.abort_requested(
                         self.engine, self.pipeline_run_id, self.task_id
                     )
+                    cancelled = run_cancelled(self.engine, self.pipeline_run_id)
                 except SQLAlchemyError:
                     logger.exception(
                         "could not inspect controls for run_id=%d", self.pipeline_run_id
                     )
                     continue
-                if aborted or run_cancelled(self.engine, self.pipeline_run_id):
+                if aborted or cancelled:
                     logger.warning(
                         "stop requested for pipeline_run_id=%d, task_id=%s; "
                         "stopping this task process",
@@ -175,13 +176,9 @@ class CancelWatch:
 
 
 def run_cancelled(engine: Engine, pipeline_run_id: int) -> bool:
-    """Whether an operator cancelled ``pipeline_run_id``; a failed look counts as no."""
-    try:
-        with engine.connect() as conn:
-            status = runlog.fetch_pipeline_run_status(conn, pipeline_run_id)
-    except Exception:
-        logger.warning("could not read the status of pipeline_run_id=%d", pipeline_run_id)
-        return False
+    """Whether an operator cancelled ``pipeline_run_id``."""
+    with engine.connect() as conn:
+        status = runlog.fetch_pipeline_run_status(conn, pipeline_run_id)
     return status == RunStatus.CANCELLED
 
 
