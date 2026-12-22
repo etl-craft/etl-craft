@@ -15,6 +15,15 @@ All notable changes are recorded here. The format follows
   that names a variant, a misspelled warehouse key, and variants with no file for the project's
   warehouse. The task log, the run view and the catalog name the file that ran.
 
+### Fixed
+
+- PostgreSQL Cloning waits for in-flight source writers before a full copy so the first
+  baseline includes rows written before mirror registration. Migration 0006 adds a nullable
+  `BASELINE_VERSION` to `AUD_CLONE_STATE` in both Engine DBs. The first upgraded Cloning cycle
+  copies each existing audit mirror in full once. Expect a longer first cycle on large
+  installs. The Support Insights demo has about 2.4 million rows across its mirrors, including
+  about 1 million business-rule results and 470,000 protection events.
+
 ## [0.9.0a12] - 2026-12-20
 
 ### Fixed

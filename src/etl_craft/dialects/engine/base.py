@@ -290,6 +290,10 @@ class EngineDialect(ABC):
         """Return a recorded change key's value as its source column compares it."""
         return value
 
+    @abstractmethod
+    def wait_for_clone_writers(self, engine: Engine, table: str) -> None:
+        """Drain writers that could have missed mirror registration before the baseline."""
+
     def clone_statement(self, table: str, columns: list[str]) -> TextClause:
         """Select project-owned rows through their closest retained ownership key."""
         fields = {name.upper() for name in columns}

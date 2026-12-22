@@ -81,6 +81,10 @@ class SqliteEngineDialect(EngineDialect):
         path = Path(database)
         return path if path.stat().st_mode & 0o022 else None
 
+    def wait_for_clone_writers(self, engine: Engine, table: str) -> None:
+        """Registration already waits for other writers because SQLite allows only one."""
+        return None
+
     def refresh_metadata_triggers(self, conn: Connection) -> None:
         """Install this database's metadata capture and write guards."""
         refresh_metadata_triggers(conn)
