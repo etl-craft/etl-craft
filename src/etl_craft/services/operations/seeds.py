@@ -97,12 +97,15 @@ def _apply_table(ctx: OperationContext, seed: Seed) -> SeedLoad:
             _record(ctx, seed, SeedLoad(seed.target, identity, status, message), merge)
     except (EtlCraftError, SQLAlchemyError, OSError) as error:
         detail = (str(error) or type(error).__name__).splitlines()[0]
-        failure = HandlerError(
-            f"{seed.target}, seed load {identity}: value=load failed ({detail}); "
-            "expected valid seed files and a writable warehouse target; correct the files "
-            "or restore the warehouse connection, then deploy again"
-        )
-        message = str(mask_arguments({"message": str(failure)})["message"])
+        if isinstance(error, HandlerError) and error.failure_evidence is not None:
+            message = f"{seed.target}, seed load {identity}: {detail}"
+        else:
+            message = (
+                f"{seed.target}, seed load {identity}: value=load failed ({detail}); "
+                "expected valid seed files and a writable warehouse target; correct the files "
+                "or restore the warehouse connection, then deploy again"
+            )
+        message = str(mask_arguments({"message": message})["message"])
         profiles = (ctx.config.engine, ctx.config.warehouse, ctx.config.email)
         references = {profile.secret_var for profile in profiles if profile is not None}
         for name, secret in source_values(ctx.config.source).items():
@@ -229,14 +232,15 @@ def _merge(ctx: OperationContext, seed: Seed) -> tuple[SqlAction, tuple[str, ...
 def _load(ctx: OperationContext, seed: Seed) -> bool:
     config = ctx.config
     merge = _merge(ctx, seed)
+    dialect = warehouse_dialect(config)
     locker = LocalLocker(ctx.engine, config)
     with open_warehouse(config, locker) as warehouse:
         with warehouse.connect() as conn:
-            rows = cast_rows(conn, seed)
+            rows = cast_rows(conn, seed, dialect)
         with warehouse.connect() as conn:
             session = Session(
                 conn,
-                warehouse_dialect(config),
+                dialect,
                 catalog=active_catalog(config),
                 action=SqlAction.CREATE_TABLE,
                 target_object=seed.target,

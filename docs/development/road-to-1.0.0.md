@@ -414,6 +414,9 @@ item's text, or work done early under another item.
     Iceberg run in CI only. The cloud suites did not run, because no warehouse SQL changed.
 - **S8.H Cloning choices that differ from the item text.** The re-copy is driven by an additive
   `BASELINE_VERSION` column instead of a data reset, to keep the S7.G additive-only scan.
+- **S8.H seed warehouse error acceptance availability.** Local DuckDB and PostgreSQL covered
+  invalid seed values and injected cast failures. The local Iceberg service stack was unavailable
+  for a live Trino cast. Cloud suites were unnecessary because their classifiers were unchanged.
 - **S8.H Cloning acceptance availability.** The PostgreSQL first-copy race, lock timeout,
   published-schema upgrades, actor guards, query plans and local cloning suites ran. The
   Trino case passed after recreating the local Iceberg REST and Trino services. Cloud suites

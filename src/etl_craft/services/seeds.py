@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy.engine import Connection, Engine
-from sqlalchemy.exc import SQLAlchemyError
 from sqlglot import Dialect, exp
 from sqlglot.errors import SqlglotError
 
@@ -16,11 +15,14 @@ from etl_craft.config.project import project_file
 from etl_craft.config.targets import active_catalog
 from etl_craft.core.enums import YesNo
 from etl_craft.core.enums_uploads import UploadFormat
-from etl_craft.core.errors import EtlCraftError, MetadataError
+from etl_craft.core.errors import EtlCraftError, HandlerError, MetadataError
+from etl_craft.core.redaction import mask_text
 from etl_craft.core.text import is_safe_identifier
 from etl_craft.core.upload_reader import UploadReader
 from etl_craft.core.uploads import UploadFile
-from etl_craft.dialects.warehouse.seeds import cast_value
+from etl_craft.dialects.failure_evidence import driver_error
+from etl_craft.dialects.warehouse import WarehouseDialect
+from etl_craft.dialects.warehouse.seeds import cast_value, is_cast_value_failure
 from etl_craft.engine.repository.normalization import ObjectIdentity, object_identity
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.handlers.sql.tables import ENGINE_COLUMNS
@@ -183,7 +185,7 @@ def _columns(
     return tuple(columns), tuple(keys)
 
 
-def cast_rows(conn: Connection, seed: Seed) -> list[dict[str, object]]:
+def cast_rows(conn: Connection, seed: Seed, dialect: WarehouseDialect) -> list[dict[str, object]]:
     """Let the destination enforce its declared types; locate every bad value precisely."""
     result = []
     for number, row in enumerate(seed.rows(), 2):
@@ -191,12 +193,25 @@ def cast_rows(conn: Connection, seed: Seed) -> list[dict[str, object]]:
         for (name, kind), value in zip(seed.columns, row, strict=True):
             try:
                 values[name] = cast_value(conn, kind, value)
-            except SQLAlchemyError as error:
-                conn.rollback()
-                raise MetadataError(
-                    f"{seed.directory / 'data.csv'}, row {number}, column {name}: "
-                    f"value={value!r}; expected {kind}; correct this seed value and rerun validate"
-                ) from error
+            except Exception as error:
+                # The driver can raise transport errors outside SQLAlchemy's hierarchy.
+                evidence = dialect.classify_failure(error)
+                if is_cast_value_failure(error, evidence):
+                    conn.rollback()
+                    raise MetadataError(
+                        f"{seed.directory / 'data.csv'}, row {number}, column {name}: "
+                        f"value={value!r}; expected {kind}; correct this seed value "
+                        "and rerun validate"
+                    ) from error
+                cause = driver_error(error)
+                detail = (mask_text(str(cause)).strip() or evidence.source).splitlines()[0]
+                failure = HandlerError(
+                    f"{dialect.spec.display_name}: could not cast seed {seed.target}: {detail}; "
+                    "expected the warehouse to accept the cast query; check that the warehouse "
+                    "is reachable and credentials are valid, then rerun validate or deploy"
+                )
+                failure.failure_evidence = evidence
+                raise failure from (error if mask_text(str(error)) == str(error) else None)
         result.append(values)
     return result
 
@@ -208,6 +223,7 @@ def cast_problems(
     if not seeds:
         return []
     problems = []
+    dialect = warehouse_dialect(config)
     try:
         with (
             open_warehouse(config, LocalLocker(engine, config)) as warehouse,
@@ -215,8 +231,8 @@ def cast_problems(
         ):
             for seed in seeds:
                 try:
-                    cast_rows(conn, seed)
-                except EtlCraftError as error:
+                    cast_rows(conn, seed, dialect)
+                except MetadataError as error:
                     problems.append((f"seed {seed.target}", str(error)))
     except (EtlCraftError, OSError) as error:
         problems.append(("seeds", str(error)))
