@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0a13] - 2026-12-22
+
 ### Added
 
 - A `.sql` file a task names can have warehouse variants beside it, such as
@@ -2680,7 +2682,8 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 - Added a remote CLI guide for laptop and CI deployment and run control, with a local-server
   Quick Start example.
 
-[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a12...HEAD
+[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a13...HEAD
+[0.9.0a13]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a13
 [0.9.0a12]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a12
 [0.9.0a11]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a11
 [0.9.0a10]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a10
