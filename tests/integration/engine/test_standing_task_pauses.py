@@ -643,8 +643,10 @@ def test_non_tty_scheduled_resume_requires_then_without_closing_pause(cli_projec
         )
     assert project.run("deploy")[0] == 0
     assert project.run("pause", "--pipeline-code", "P", "--reason", "maintenance")[0] == 0
+    from etl_craft.core.errors import ResumeChoiceRequiredError
+
     code, output = project.run("resume", "--pipeline-code", "P", "--reason", "maintenance over")
-    assert code == UsageError.exit_code, output
+    assert code == ResumeChoiceRequiredError.exit_code, output
     assert "--then run-now|catch-up|wait" in output
     assert "catch-up would create" in output
     with project.engine.connect() as conn:

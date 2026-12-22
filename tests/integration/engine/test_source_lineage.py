@@ -206,10 +206,17 @@ def test_catalog_reports_unavailable_warehouse_without_losing_definitions(engine
             "WAREHOUSE", "test", "jdbc:duckdb:warehouse.duckdb", "", "NONE", schema="main"
         ),
     )
+    from etl_craft.core.enums_catalog import WarehouseFindingKind
+    from etl_craft.services.catalog.gaps import WarehouseFinding
+
     table = build_catalog(engine_db.engine, config, with_warehouse=True).tables["raw.orders"]
     assert not table.warehouse_checked
     assert table.columns["id"].declared_type == "INT"
-    assert table.warehouse_findings == ["comparison unavailable: warehouse unavailable"]
+    assert table.warehouse_findings == [
+        WarehouseFinding(
+            WarehouseFindingKind.UNAVAILABLE, "comparison unavailable: warehouse unavailable"
+        )
+    ]
 
 
 def test_columns_the_engine_adds_to_a_written_table_trace_for_its_readers(engine_db):
