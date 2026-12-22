@@ -30,7 +30,10 @@ reports `UNCHANGED`.
 
 Values are cast by the destination warehouse to their declared types. `validate` checks the selected deployment files and refuses a
 missing declaration, a different catalog or an invalid value, naming the file, row, column,
-value and remedy. Types are never inferred. Keys must match the merge keys when a pipeline
+value and remedy. If the warehouse cannot execute a cast, validation reports the warehouse,
+seed and driver error once. Check that the warehouse is reachable and credentials are valid,
+then rerun validation. A failed cast during deploy leaves the target untouched. Types are
+never inferred. Keys must match the merge keys when a pipeline
 merges into the table. The seed then receives that merge's audit columns and version-2 hashes.
 
 `deploy` loads them once the config, the publication and the re-parse have committed. The

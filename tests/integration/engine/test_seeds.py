@@ -1,8 +1,10 @@
 """Seed loads through deploy, validation refusals and immutable stewardship decisions."""
 
 from dataclasses import replace
+from shutil import copytree
 
 import pytest
+from psycopg.errors import ConnectionFailure, InvalidPassword
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
@@ -13,6 +15,7 @@ from etl_craft.core.errors import PermissionDeniedError
 from etl_craft.engine import transitions
 from etl_craft.engine.project_files import collect
 from etl_craft.engine.repository.pipelines import selected_project
+from etl_craft.services import seeds as seed_service
 from etl_craft.services.operations import bundles
 from fixtures.actions import act
 from fixtures.metadata import add_pipeline, add_task
@@ -75,6 +78,69 @@ def test_validate_refuses_bad_seed_with_file_row_column_value_and_remedy(seed_pr
         assert part.lower() in messages.lower()
     with ctx.engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_SEED_LOADS")).scalar_one() == 0
+
+
+@pytest.fixture
+def fail_seed_cast(monkeypatch):
+    def fail(cause, *, wrapped=True):
+        def cast(*args):
+            if not wrapped:
+                raise cause
+            raise DBAPIError(None, None, cause)
+
+        monkeypatch.setattr(seed_service, "cast_value", cast)
+
+    return fail
+
+
+@pytest.mark.parametrize("failure", ["connection", "authentication", "http"])
+def test_validate_reports_a_seed_warehouse_failure_once(seed_project, fail_seed_cast, failure):
+    ctx, folder, _ = seed_project
+    copytree(folder, folder.with_name("sources"))
+    with acting_as(ctx.actor):
+        bundles.publish(ctx, bundles.PublishBundle(files=collect(ctx.config.project_dir)))
+    if failure == "http":
+        trino_errors = pytest.importorskip("trino.exceptions")
+        cause = trino_errors.Http503Error("warehouse HTTP 503")
+    elif failure == "authentication":
+        cause = InvalidPassword("login refused")
+    else:
+        cause = ConnectionFailure("connection lost")
+    fail_seed_cast(cause, wrapped=failure != "http")
+
+    report = act(replace(ctx, role=ApiRole.DEVELOPER), ActionName.VALIDATE)
+    assert report.failed
+    problems = [finding.message for finding in report.findings]
+    assert sum(str(cause) in message for message in problems) == 1
+    message = next(message for message in problems if str(cause) in message)
+    for part in ("DuckDB", "warehouse.ds.agents", "reachable", "rerun validate"):
+        assert part in message
+    assert all("correct this seed value" not in message for message in problems)
+    with ctx.engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_SEED_LOADS")).scalar_one() == 0
+
+
+def test_deploy_reports_a_seed_warehouse_failure_and_preserves_rows(seed_project, fail_seed_cast):
+    ctx, folder, deploy = seed_project
+    assert deploy().seed_loads[0].status == SeedStatus.LOADED
+    original = rows(ctx)
+    (folder / "data.csv").write_text("id|name\n3|Cy\n")
+    fail_seed_cast(ConnectionFailure("connection lost"))
+
+    result = deploy().seed_loads[0]
+    assert result.status == SeedStatus.FAILED
+    for part in ("DuckDB", "warehouse.ds.agents", "connection lost", "reachable", "deploy"):
+        assert part in result.message
+    assert "correct" not in result.message
+    assert rows(ctx) == original
+    with ctx.engine.connect() as conn:
+        assert (
+            conn.execute(
+                text("SELECT ERROR_MESSAGE AS error FROM AUD_SEED_LOADS WHERE SEED_LOAD_ID=:id"),
+                {"id": result.seed_load_id},
+            ).scalar_one()
+            == result.message
+        )
 
 
 def test_failed_load_records_the_reported_masked_message(seed_project, monkeypatch):

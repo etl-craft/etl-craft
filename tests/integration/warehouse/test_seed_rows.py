@@ -8,6 +8,7 @@ from etl_craft.core.enums import SqlAction
 from etl_craft.engine.repository.pipelines import selected_project
 from etl_craft.handlers.sql.seed import replace_seed
 from fixtures.seed_columns import seed_session
+from fixtures.sql_warehouse import warehouses
 
 
 @pytest.mark.parametrize("merge", [None, SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE])
@@ -87,3 +88,31 @@ def test_seed_omitted_columns_are_typed_null(sql_world, tmp_path):
     from fixtures.seed_columns import check_omitted_seed_columns
 
     check_omitted_seed_columns(sql_world, tmp_path / "seed")
+
+
+@warehouses("duckdb", "postgres", "trino_iceberg")
+def test_bad_bigint_seed_names_the_value_and_remedy(sql_world, tmp_path):
+    from etl_craft.core.errors import MetadataError
+    from etl_craft.services.seeds import Seed, cast_rows
+
+    world = sql_world
+    seed = Seed(
+        tmp_path, (world.catalog, world.schema, "reference"), (("id", "BIGINT"),), ("id",), "test"
+    )
+    (tmp_path / "data.csv").write_text("id\nx\n")
+    with (
+        seed_session(world, f"{world.schema}.reference") as session,
+        pytest.raises(MetadataError) as refused,
+    ):
+        cast_rows(session.conn, seed, session.dialect)
+    message = str(refused.value)
+    for part in (
+        str(tmp_path / "data.csv"),
+        "row 2",
+        "column id",
+        "value='x'",
+        "expected BIGINT",
+        "correct this seed value",
+    ):
+        assert part in message
+    assert "reference" not in world.tables()

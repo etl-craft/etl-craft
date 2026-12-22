@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Seed validation reports warehouse connection, authentication and other cast execution
+  failures once, with the affected seed and recovery action. Deploy reports the same cause and
+  leaves the target unchanged when a cast cannot run. Invalid seed values still name the file,
+  row and column.
+
 ## [0.9.0a13] - 2026-12-22
 
 ### Added

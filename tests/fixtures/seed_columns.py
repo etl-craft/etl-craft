@@ -69,7 +69,7 @@ def check_omitted_seed_columns(w, folder):
     )
     try:
         with seed_session(w, f"{w.schema}.{name}") as session:
-            values = cast_rows(session.conn, seed)
+            values = cast_rows(session.conn, seed, session.dialect)
             assert [{key.lower(): value for key, value in row.items()} for row in values] == [
                 {"id": 1, "name": "", "upload_id": None},
                 {"id": 2, "name": "Ada", "upload_id": None},

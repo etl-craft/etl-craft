@@ -602,3 +602,8 @@ ended-writer-releases-window = [
 cloning-in-flight-writer = [
     "tests/integration/warehouse/test_incremental_cloning.py::test_first_clone_includes_rows_from_a_writer_already_in_flight",
 ]
+
+seed-warehouse-cast-failure = [
+    "tests/integration/engine/test_seeds.py::test_validate_reports_a_seed_warehouse_failure_once",
+    "tests/integration/engine/test_seeds.py::test_deploy_reports_a_seed_warehouse_failure_and_preserves_rows",
+]
