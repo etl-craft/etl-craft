@@ -47,6 +47,15 @@ database: it would empty the tables it copies. `doctor` reports that as a failed
 
 ## Storage on Iceberg warehouses
 
+!!! tip "Prefer not to clone the Engine DB into an Iceberg warehouse"
+    Cloning writes each table's changed rows as they arrive, and on Iceberg every write is a
+    commit with its own small data file. Audit tables change all day, so their copies fragment
+    quickly: on Trino one copy held 8,250 files for 457,465 rows, a 7,247-row refresh took
+    45 minutes, and nightly compaction could not finish. Query the Engine DB directly (a read-only
+    PostgreSQL user, or a federated catalog) instead. If reports need the copies in the warehouse,
+    clone once a day (`Every_minutes: 1440`, or `etl-craft clone` from a scheduled job) and compact
+    the copies after each clone.
+
 !!! warning "Expire the snapshots of Iceberg copies"
     Every clone commit adds a snapshot, and Iceberg writes a new metadata file listing every
     snapshot the table still keeps. Without expiry, a copy refreshed every few minutes keeps
