@@ -15,6 +15,7 @@ from sqlalchemy.engine import Engine
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as, current_actor
+from etl_craft.core.enums import RunStatus
 from etl_craft.core.errors import RunStateError, StaleTransitionError
 from etl_craft.core.time import as_utc
 from etl_craft.dialects.engine import for_engine
@@ -27,10 +28,11 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class Reconciliation:
-    """Attempts lost and supervisors released by this reconciliation call."""
+    """Attempts lost, orphaned rule runs ended and supervisors released by reconciliation."""
 
     lost: list[int] = field(default_factory=list)
     released: list[int] = field(default_factory=list)
+    rule_runs: list[int] = field(default_factory=list)
 
 
 def stop_process(pid: int, birth: str, *, grace_seconds: float = 10) -> None:
@@ -118,6 +120,20 @@ def reconcile(
         report.lost.append(row.attempt_id)
         logger.warning("attempt_id=%s: %s", row.attempt_id, message)
     with engine.begin() as conn:
+        orphaned = conn.execute(
+            statement(conn, "reconcile_rule_runs"),
+            {"pipeline_id": pipeline_id, "task_id": task_id},
+        ).all()
+        for row in orphaned:
+            rule_run_id = int(row.business_rule_run_id)
+            transitions.finish_rule_run(conn, rule_run_id, RunStatus.FAILED, now)
+            report.rule_runs.append(rule_run_id)
+            logger.warning(
+                "business_rule_run_id=%s (task_run_id=%s): ended orphaned IN-PROGRESS rule run as "
+                "FAILED after its attempt ended",
+                rule_run_id,
+                row.task_run_id,
+            )
         runs = conn.execute(statement(conn, "reconcile_runs"), {"pipeline_id": pipeline_id}).all()
         for row in runs:
             if row.lease_expires_at is not None and as_utc(row.lease_expires_at) > now:

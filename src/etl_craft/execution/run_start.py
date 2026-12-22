@@ -14,6 +14,7 @@ from etl_craft.core.actor import SYSTEM_ACTOR, acting_as, current_actor
 from etl_craft.core.enums import (
     InterventionAction,
     RunStatus,
+    TriggerKind,
 )
 from etl_craft.core.errors import RunStateError, StaleTransitionError
 from etl_craft.core.faults import fault_point
@@ -398,7 +399,7 @@ def _admit_run(
         try:
             transitions.admit_run(conn, queued, current_actor())
         except StaleTransitionError as error:
-            other = runlog.fetch_exclusive_run_id(conn, pipeline_id)
+            other = error.winner_run_id
             if options.initialize_only and other == queued:
                 return None
             raise RunStateError(
@@ -413,19 +414,26 @@ def _admit_run(
             current_actor(),
             run_date=logical_date,
             run_key=options.selector.run_key,
-            trigger_kind="MANUAL",
+            trigger_kind=TriggerKind.MANUAL,
         )
     else:
-        created = transitions.create_active_run(
-            conn, pipeline_id, run_date=logical_date, backfill=options.backfill is not None
-        )
-    if created is None:
-        other = runlog.fetch_exclusive_run_id(conn, pipeline_id)
-        raise RunStateError(
-            f"{pipeline_code}: another process started pipeline_run_id={other} while this "
-            "one was checking the pipeline's dependencies; that run is left as it is. See "
-            f"`etl-craft history --pipeline-code {pipeline_code}`"
-        )
+        try:
+            created = transitions.create_run(
+                conn,
+                pipeline_id,
+                current_actor(),
+                run_date=logical_date,
+                trigger_kind=(
+                    TriggerKind.BACKFILL if options.backfill is not None else TriggerKind.MANUAL
+                ),
+            )
+        except StaleTransitionError as error:
+            other = error.winner_run_id
+            raise RunStateError(
+                f"{pipeline_code}: another process started pipeline_run_id={other} while this "
+                "one was checking the pipeline's dependencies; that run is left as it is. See "
+                f"`etl-craft history --pipeline-code {pipeline_code}`"
+            ) from error
     return created
 
 

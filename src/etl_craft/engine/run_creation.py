@@ -19,6 +19,40 @@ from etl_craft.engine.queries import statement
 from etl_craft.engine.reparses import admitted
 
 
+def admit_run(conn: Connection, pipeline_run_id: int, actor: Actor) -> None:
+    """Admit one queued run only while its pipeline has no active run."""
+    from etl_craft.engine.transitions import actor_parameters, guard
+
+    row = conn.execute(
+        statement(conn, "transition_row_run"), {"row_id": pipeline_run_id}
+    ).one_or_none()
+    pipeline_id = None if row is None else int(row.pipeline_id)
+    if pipeline_id is not None:
+        standing_pauses.lock(conn, pipeline_id)
+    try:
+        with conn.begin_nested():
+            guard(
+                conn,
+                "admit_run",
+                "run",
+                pipeline_run_id,
+                "QUEUED; no active sibling",
+                None,
+                actor_parameters(actor),
+            )
+    except (IntegrityError, StaleTransitionError) as error:
+        winner = None if pipeline_id is None else runlog.fetch_exclusive_run_id(conn, pipeline_id)
+        message = (
+            str(error)
+            if isinstance(error, StaleTransitionError)
+            else (
+                f"pipeline_run_id={pipeline_run_id}: another run became active; "
+                "leave this run queued"
+            )
+        )
+        raise StaleTransitionError(message, winner_run_id=winner) from error
+
+
 @dataclass(frozen=True)
 class RunCreation:
     """The caller's immutable logical run identity and initial state."""
@@ -105,9 +139,11 @@ def create(conn: Connection, pipeline_id: int, actor: Actor, options: RunCreatio
             .one_or_none()
         )
         state = "invalid parent" if found is None else repr(dict(found))
+        winner = None if found is None else int(found["pipeline_run_id"])
         raise StaleTransitionError(
             f"pipeline_id={pipeline_id}, run_key={key!r}: expected no active run and a new key, "
-            f"owner=None; found {state}. Check run history before retrying."
+            f"owner=None; found {state}. Check run history before retrying.",
+            winner_run_id=winner,
         ) from error
 
 

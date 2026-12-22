@@ -41,6 +41,7 @@ from etl_craft.engine.repository.offsets import StoredOffset, commit_task_offset
 from etl_craft.engine.rule_runs import finish_rule_run as finish_rule_run
 from etl_craft.engine.rule_runs import restart_rule_run as restart_rule_run
 from etl_craft.engine.run_creation import RunCreation
+from etl_craft.engine.run_creation import admit_run as admit_run
 from etl_craft.engine.run_creation import create as create_new_run
 from etl_craft.engine.timestamp_windows import record_watermark_range as record_watermark_range
 from etl_craft.engine.transition_guards import actor_parameters as actor_parameters
@@ -289,35 +290,16 @@ def delete_skipped_task_run(conn: Connection, task_run_id: int) -> None:
     conn.execute(statement(conn, "delete_task_run"), {"task_run_id": task_run_id})
 
 
-def admit_run(conn: Connection, pipeline_run_id: int, actor: Actor) -> None:
-    """Admit one queued run only while its pipeline has no active run."""
-    try:
-        with conn.begin_nested():
-            _guard(
-                conn,
-                "admit_run",
-                "run",
-                pipeline_run_id,
-                "QUEUED; no active sibling",
-                None,
-                actor_parameters(actor),
-            )
-    except IntegrityError as error:
-        raise StaleTransitionError(
-            f"pipeline_run_id={pipeline_run_id}: another run became active; leave this run queued"
-        ) from error
-
-
 def lock_active_run(conn: Connection, pipeline_run_id: int) -> None:
     """Serialize an event check's commit with cancellation, requiring an active run."""
-    _guard(conn, "lock_active_run", "run", pipeline_run_id, RunStatus.IN_PROGRESS, None, {})
+    guard(conn, "lock_active_run", "run", pipeline_run_id, RunStatus.IN_PROGRESS, None, {})
 
 
 def start_run(
     conn: Connection, pipeline_run_id: int, actor: Actor, *, owner: str, lease_expires_at: datetime
 ) -> None:
     """Attach the controller to an active run that has no owner."""
-    _guard(
+    guard(
         conn,
         "start_run",
         "run",
@@ -341,7 +323,7 @@ def finish_run(
     if status not in FINISHED_RUN_STATUSES:
         raise _stale(conn, "run", pipeline_run_id, "terminal outcome", owner)
     query = "cancel_run" if status == RunStatus.CANCELLED else "finish_run"
-    _guard(
+    guard(
         conn,
         query,
         "run",
@@ -366,7 +348,7 @@ def reopen_run(
         check_recovery(conn, pipeline_run_id)
     try:
         with conn.begin_nested():
-            _guard(
+            guard(
                 conn,
                 "reopen_run",
                 "run",
@@ -400,7 +382,7 @@ def mark_run(
     """Record an operator's outcome only when no claimed or running attempt remains."""
     if status not in {RunStatus.SUCCESS, RunStatus.FAILED, RunStatus.SKIPPED}:
         raise _stale(conn, "run", pipeline_run_id, "SUCCESS, FAILED or SKIPPED outcome", owner)
-    _guard(
+    guard(
         conn,
         "mark_run",
         "run",
@@ -431,7 +413,7 @@ def queue_attempt(
                 "not_before": not_before,
                 "previous_attempt_id": previous_attempt_id,
             }
-            _guard(
+            guard(
                 conn,
                 "reserve_attempt",
                 "task",
@@ -453,7 +435,7 @@ def queue_attempt(
 
 def sync_attempt_summary(conn: Connection, attempt_id: int) -> None:
     """Apply the current attempt outcome to its task summary under lifecycle guards."""
-    _guard(conn, "sync_attempt_summary", "attempt", attempt_id, "latest attempt", None, {})
+    guard(conn, "sync_attempt_summary", "attempt", attempt_id, "latest attempt", None, {})
 
 
 def claim_attempt(
@@ -488,7 +470,7 @@ def start_attempt(
 
     with conn.begin_nested():
         now = checked_clock(conn)
-        _guard(
+        guard(
             conn,
             "start_attempt",
             "attempt",
@@ -666,7 +648,7 @@ def renew_lease(
     conn: Connection, attempt_id: int, actor: Actor, *, owner: str, lease_expires_at: datetime
 ) -> None:
     """Renew an owned live lease; an expired lease cannot be revived."""
-    _guard(
+    guard(
         conn,
         "renew_lease",
         "attempt",
@@ -703,7 +685,7 @@ def set_task_log(
     conn: Connection, task_run_id: int, attempt_id: int, owner: str, task_log: str | None
 ) -> None:
     """Append captured process output to the summary of this exact attempt."""
-    _guard(
+    guard(
         conn,
         "set_task_log",
         "attempt",
@@ -733,7 +715,7 @@ def renew_run_lease(
     conn: Connection, run_id: int, actor: Actor, *, owner: str, lease_expires_at: datetime
 ) -> None:
     """Renew a supervisor's run lease only while its existing lease is live."""
-    _guard(
+    guard(
         conn,
         "renew_run_lease",
         "run",
@@ -774,7 +756,7 @@ def create_run(
     )
 
 
-def _guard(
+def guard(
     conn: Connection,
     query: str,
     kind: str,

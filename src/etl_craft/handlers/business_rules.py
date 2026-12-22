@@ -6,7 +6,6 @@ also clear flags for corrected rows outside the run.
 
 from __future__ import annotations
 
-import contextlib
 import contextvars
 import itertools
 import logging
@@ -30,7 +29,7 @@ from etl_craft.core.business_rules import (
     table_result,
 )
 from etl_craft.core.enums import BusinessRuleLevel, RunStatus
-from etl_craft.core.errors import ConfigurationError, HandlerError, SqlGuardError
+from etl_craft.core.errors import ConfigurationError, EtlCraftError, HandlerError, SqlGuardError
 from etl_craft.core.text import (
     as_subquery,
     is_safe_identifier,
@@ -341,26 +340,20 @@ class _RuleRunner:
                 )
             )
         except Exception as error:
-            with contextlib.suppress(Exception):
-                self.store.end_rule(
-                    RuleEnding(
-                        rule.business_rule_id,
-                        binding.business_rule_run_id,
-                        RunStatus.FAILED,
-                    )
-                )
+            end_failure = self._record_failed_rule(checked, binding.business_rule_run_id)
             cause = getattr(error, "orig", None) or error
             detail = str(cause).strip().splitlines()[0] if str(cause).strip() else repr(cause)
             logger.error(
-                "rule %s on %s: %s failed: %s",
+                "rule %s on %s: %s failed: %s%s",
                 rule.business_rule_name,
                 checked.table,
                 step,
                 detail,
+                end_failure,
             )
             raise _RuleFailedError(
                 f"{rule.business_rule_name} on {checked.table}: {step} failed: "
-                f"{type(cause).__name__}: {detail}"
+                f"{type(cause).__name__}: {detail}{end_failure}"
             ) from error
         logger.info(
             "rule %s on %s: %d returned, %d flagged, %d cleared, %d gone, %d dropped (%.2fs)",
@@ -420,10 +413,8 @@ class _RuleRunner:
                     "see the full attempt log, correct BUSINESS_RULE_SQL and retry"
                 )
             )
-            self.store.end_rule(
-                RuleEnding(rule.business_rule_id, run_id, RunStatus.FAILED, detail=recorded)
-            )
-            raise _RuleFailedError(message) from error
+            end_failure = self._record_failed_rule(checked, run_id, detail=recorded)
+            raise _RuleFailedError(f"{message}{end_failure}") from error
         logger.info(
             "%s: PASSED=%s OBSERVED=%s DETAIL=%s",
             label,
@@ -437,6 +428,36 @@ class _RuleRunner:
                 f"DETAIL={result.detail!r}; correct the failing data and retry"
             )
         return RuleOutcome(rule_id=rule.business_rule_id, result=result)
+
+    def _record_failed_rule(
+        self, checked: _Rule, rule_run_id: int, *, detail: str | None = None
+    ) -> str:
+        """Record a failed rule run, returning failure text if the Engine DB write fails."""
+        try:
+            self.store.end_rule(
+                RuleEnding(
+                    checked.rule.business_rule_id,
+                    rule_run_id,
+                    RunStatus.FAILED,
+                    detail=detail,
+                )
+            )
+        except (SQLAlchemyError, EtlCraftError) as error:
+            # The rule already failed; log and attach the audit-write failure so reconcile ends it.
+            cause = getattr(error, "orig", None) or error
+            summary = str(cause).strip().splitlines()[0] if str(cause).strip() else repr(cause)
+            logger.error(
+                "rule %s (business_rule_run_id=%d) on %s: failed to record FAILED rule run: %s",
+                checked.rule.business_rule_name,
+                rule_run_id,
+                checked.table,
+                summary,
+            )
+            return (
+                f"; failed to record FAILED rule run business_rule_run_id={rule_run_id}: "
+                f"{type(cause).__name__}: {summary}"
+            )
+        return ""
 
     def _scopes(self, checked: _Rule) -> tuple[str, str]:
         """Predicates for this run and for key existence across runs, both on active versions."""

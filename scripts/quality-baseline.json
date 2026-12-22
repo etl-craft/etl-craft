@@ -50,7 +50,6 @@
     "broad-except": {
       "src/etl_craft/api/serve.py": 1,
       "src/etl_craft/cli/__init__.py": 1,
-      "src/etl_craft/execution/attempt_records.py": 1,
       "src/etl_craft/execution/child.py": 1,
       "src/etl_craft/execution/event_probe.py": 1,
       "src/etl_craft/execution/leases.py": 1,

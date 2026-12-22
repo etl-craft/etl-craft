@@ -226,7 +226,7 @@ item's text, or work done early under another item.
 | S7.BL Inactive writers and the contract comparison | Done | #506 | Only active writers shape a table in the catalog; a table without one is compared as a plain source, as `validate` does |
 | S7.BM Quality baseline to zero | Moved after 0.9.0 | | Refactors that bring every quality score to zero, apart from named process boundaries; see Path to 0.9.0 |
 | S7.BN Readable query catalog | Done | #514, support-insights#41 | Every SQL file in both repositories fits 100 columns, proven layout-only, and `make sql-layout` keeps it |
-| S7.BO No shortcuts | In progress | #539, #543, #546 | DRAIN dispatch refusal, environment selector naming and the script credential boundary are covered |
+| S7.BO No shortcuts | In progress | #539, #543, #546, #640 | DRAIN dispatch refusal, environment selector naming, script credential boundary, and run-state guesses (findings 2–4) are covered |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -336,6 +336,16 @@ item's text, or work done early under another item.
 - **S7.BO finding 16.** The owner chose process environment credentials for scripts.
   Local tasks share host trust, including Engine DB and privacy credentials. API-only
   agents are the credential boundary and receive only their own deployment credentials.
+- **S7.BO.1 Choices that differ from the item text.** `reconcile` ends orphaned `IN-PROGRESS`
+  business-rule runs using an additive partial index migration
+  (`0007_rule_runs_in_progress_index.sql` in both PostgreSQL and SQLite) so
+  `reconcile_rule_runs.sql` stays bounded under `test_query_plans.py`. `StaleTransitionError`
+  carries an optional `winner_run_id` read under the pipeline admission lock instead of adding
+  a new error class and exit code.
+- **S7.BO.1 Acceptance availability.** `make static docs`, `test_query_plans.py`,
+  `test_upgrade.py`, `tests/unit`, the touched execution/warehouse suites, and 20 rounds of
+  `test_run_state_guesses.py` + `test_admission.py` ran locally on both SQLite and PostgreSQL.
+  Cloud suites were not needed (no warehouse SQL changed).
 
 - **S8.H slice 4 (owner, 2026-12-06).** Slices 1 to 3 shipped. Slice 4's coverage audit
   found about 113 matrix rows without live evidence, closed in this order:
