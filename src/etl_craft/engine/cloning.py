@@ -9,6 +9,8 @@ from etl_craft.core.time import as_utc
 from etl_craft.engine import locks, resource_locks
 from etl_craft.engine.queries import statement
 
+BASELINE_VERSION = 2
+
 
 @dataclass(frozen=True)
 class CloneState:
@@ -36,8 +38,11 @@ class CloneState:
                 statement(conn, "clone_register"),
                 {**self.parameters(), "signature": self.signature},
             )
+            row = conn.execute(statement(conn, "clone_state"), self.parameters()).one()
             return bool(
-                conn.execute(statement(conn, "clone_state"), self.parameters()).one().initialized
+                row.initialized
+                and row.baseline_version is not None
+                and row.baseline_version >= BASELINE_VERSION
             )
 
     def finished_since(self, engine: Engine, requested: datetime) -> bool:
@@ -71,10 +76,15 @@ class CloneState:
                 ],
             )
 
-    def complete(self, engine: Engine) -> None:
-        """Publish the baseline only after its warehouse commit."""
+    def complete(self, engine: Engine, *, full_copy: bool = False) -> None:
+        """Record completion and publish a full baseline only after its warehouse commit."""
         with engine.begin() as conn:
             self.fence(conn)
-            conn.execute(
-                statement(conn, "clone_complete"), {**self.parameters(), "now": datetime.now(UTC)}
-            )
+            params = {**self.parameters(), "now": datetime.now(UTC)}
+            if full_copy:
+                conn.execute(
+                    statement(conn, "clone_complete"),
+                    {**params, "baseline_version": BASELINE_VERSION},
+                )
+            else:
+                conn.execute(statement(conn, "clone_touch"), params)

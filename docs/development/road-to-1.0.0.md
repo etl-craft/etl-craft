@@ -412,6 +412,12 @@ item's text, or work done early under another item.
     A name such as `orders.v2.sql` stays an ordinary file.
   - Acceptance availability: SQLite, PostgreSQL and DuckDB ran locally. Trino and DuckDB
     Iceberg run in CI only. The cloud suites did not run, because no warehouse SQL changed.
+- **S8.H Cloning choices that differ from the item text.** The re-copy is driven by an additive
+  `BASELINE_VERSION` column instead of a data reset, to keep the S7.G additive-only scan.
+- **S8.H Cloning acceptance availability.** The PostgreSQL first-copy race, lock timeout,
+  published-schema upgrades, actor guards, query plans and local cloning suites ran. The
+  Trino case passed after recreating the local Iceberg REST and Trino services. Cloud suites
+  were unnecessary because the fix changes only Engine DB behaviour.
 - **S8.H ended writers and timestamp windows (#632).** The live steward test found SI_DM
   loading empty windows for five days: 44 source attempts had failed while Trino was down, so
   their process exit was recorded but their queries were never confirmed stopped, and 11 lost

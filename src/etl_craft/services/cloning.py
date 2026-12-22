@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
@@ -244,9 +244,17 @@ def _clone_table(
             f"cloning {table} cannot track incremental changes: found no primary key; expected "
             "a package audit-table primary key; add it through an Engine DB migration and retry"
         )
+
+    def wait_before_full_copy(mirror_changed: bool) -> None:
+        if not initialized or mirror_changed:
+            for_engine(engine).wait_for_clone_writers(engine, table)
+
     try:
-        created, added = _prepare_mirror(warehouse, dialect, config, mirror, columns)
-        if not initialized or created or added:
+        created, added = _prepare_mirror(
+            warehouse, dialect, config, mirror, columns, wait_before_full_copy
+        )
+        full_copy = not initialized or created or bool(added)
+        if full_copy:
             with warehouse.begin() as conn:
                 conn.execute(text(f"TRUNCATE TABLE {mirror}"))
                 rows = 0
@@ -263,7 +271,7 @@ def _clone_table(
                 config.sensitive_patterns,
             )
         if table.startswith("AUD_"):
-            state.complete(engine)
+            state.complete(engine, full_copy=full_copy)
     except SQLAlchemyError as error:
         raise CloningError(
             f"cloning {table} into {mirror} failed: {error}; expected a committed mirror "
@@ -281,6 +289,7 @@ def _prepare_mirror(
     config: ConnectorConfig,
     mirror: str,
     columns: list[tuple[str, TypeEngine[Any]]],
+    before_write: Callable[[bool], None],
 ) -> tuple[bool, tuple[str, ...]]:
     names = [name for name, _ in columns]
     types = {name: mirror_type(kind, dialect) for name, kind in columns}
@@ -293,6 +302,8 @@ def _prepare_mirror(
             )
         created = not existing
         added = () if created else tuple(n for n in names if n not in existing)
+        # A timeout must leave missing tables or columns detectable by the retry.
+        before_write(created or bool(added))
         if created:
             column_ddl = ", ".join(f"{name} {types[name]}" for name in names)
             ddl = dialect.mirror_table_ddl(mirror, column_ddl, config.cloning)

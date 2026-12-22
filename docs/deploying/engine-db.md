@@ -477,14 +477,18 @@ cycle skips, logging the lock, configured wait and next-cycle remedy, and record
 manual clone failures name the source table, mirror and recovery action.
 
 The first clone after upgrading does a full copy of each selected table, preserving existing
-mirror objects and views. Config tables continue to refresh in full. Subsequent audit copies
-read and upsert only changed primary keys, in bounded batches. Mutable audit rows gain
+mirror objects and views. Before a full copy, PostgreSQL waits up to 15 seconds for in-flight
+writers on the source table, then releases the lock before reading rows. Config tables
+continue to refresh in full. Subsequent audit copies read and upsert only changed primary keys,
+in bounded batches. Mutable audit rows gain
 `UPDATED_AT`: transitions and other engine writes are stamped by database triggers. Existing
 SQLite rows backfill to the UTC epoch; PostgreSQL backfills to upgrade transaction time. Both
 are covered by the mandatory first full copy. Append-only rows need no update timestamp.
 
 `AUD_CLONE_STATE` stores the destination/table baseline checkpoint; `AUD_CLONE_CHANGES` stores
-pending primary keys with opaque versions. Both are internal and excluded from mirrors.
+pending primary keys with opaque versions. A full copy records its baseline version, so an
+upgraded mirror with an older checkpoint is copied in full once. Both tables are internal and
+excluded from mirrors.
 Gate waits use their existing unique run/task/kind identity, including a NULL task for a
 pipeline-level wait. Clone timestamps are excluded from metadata-history JSON.
 Changes are recorded in the source transaction, including insertions and retention deletions.

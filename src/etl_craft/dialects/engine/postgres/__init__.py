@@ -23,7 +23,7 @@ from etl_craft.config.managed_engine import validate_managed_engine
 from etl_craft.core.actor import Actor
 from etl_craft.core.definitions import Definition
 from etl_craft.core.enums import AuthMode, ManagedProvider
-from etl_craft.core.errors import ConfigurationError, EngineDbError, LockTimeoutError
+from etl_craft.core.errors import CloningError, ConfigurationError, EngineDbError, LockTimeoutError
 from etl_craft.core.outage import OutageBudget
 from etl_craft.core.text import JdbcUrl, parse_jdbc_url, public_url_query
 from etl_craft.core.time import as_utc
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from etl_craft.config import ConnectionProfile, ConnectorConfig
 
 DEFAULT_PORT = 5432
+CLONE_WRITER_WAIT_MS = 15_000
 C = TypeVar("C")
 
 
@@ -74,6 +75,22 @@ class PostgresEngineDialect(EngineDialect):
     def stored_name(self, table: str) -> str:
         """Return ``table`` in lower case, as PostgreSQL folds unquoted names."""
         return table.lower()
+
+    def wait_for_clone_writers(self, engine: Engine, table: str) -> None:
+        """Wait out pre-registration writes and release the lock before reading the baseline."""
+        with engine.begin() as conn:
+            source = conn.dialect.identifier_preparer.quote_identifier(self.stored_name(table))
+            conn.exec_driver_sql(f"SET LOCAL lock_timeout = {CLONE_WRITER_WAIT_MS}")
+            try:
+                conn.exec_driver_sql(f"LOCK TABLE {source} IN SHARE MODE")
+            except OperationalError as error:
+                if getattr(error.orig, "sqlstate", None) != "55P03":
+                    raise
+                raise CloningError(
+                    f"cloning {table}: timed out after {CLONE_WRITER_WAIT_MS / 1000:g} s "
+                    "waiting for the source table SHARE lock; finish or cancel the blocking "
+                    "transaction and retry clone"
+                ) from error
 
     def snapshot(self, conn: Connection) -> Connection:
         """Read at REPEATABLE READ, so concurrent writes stay out of the snapshot."""
