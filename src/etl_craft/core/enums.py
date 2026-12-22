@@ -19,7 +19,16 @@ from etl_craft.core.enums_agents import (
     AgentStatus as AgentStatus,
 )
 from etl_craft.core.enums_agents import (
+    ScratchEventKind as ScratchEventKind,
+)
+from etl_craft.core.enums_agents import (
     SlotKind as SlotKind,
+)
+from etl_craft.core.enums_catalog import (
+    GapAttribute as GapAttribute,
+)
+from etl_craft.core.enums_catalog import (
+    GapState as GapState,
 )
 from etl_craft.core.errors import EtlCraftError
 
@@ -55,32 +64,36 @@ class ScriptKind(StrEnum):
     UTILITY = "UTILITY"
 
 
-class GapState(StrEnum):
-    """Comparison outcomes displayed in project documentation."""
+class AgentReport(StrEnum):
+    """Fenced task progress sent through the agent report action."""
 
-    DEPLOYED_ONLY = "Deployed only"
-    CONFIG_ONLY = "Config only"
-    TYPE_MISMATCH = "Type mismatch"
-    NULLABILITY_MISMATCH = "Nullability mismatch"
-    KIND_MISMATCH = "Object kind mismatch"
-    LINEAGE_GAP = "Lineage gap"
-    MATCH = "Matched"
-    UNCHECKED = "Unchecked"
-    UNAVAILABLE = "Unavailable"
-    STALE = "Stale"
-    NOT_DECLARED = "Not declared"
-    EXPECTED = "Expected before first deployment"
-
-
-class GapAttribute(StrEnum):
-    """Attributes with independent schema or lineage coverage."""
-
-    OBJECT = "object"
-    KIND = "object kind"
-    COLUMN = "column"
-    TYPE = "type"
-    NULLABILITY = "nullability"
-    LINEAGE = "lineage"
+    START = "START"
+    END = "END"
+    CANCEL = "CANCEL"
+    EXITED = "EXITED"
+    ERASURE = "ERASURE"
+    STATE = "STATE"
+    TARGET = "TARGET"
+    PUBLISH = "PUBLISH"
+    PROTECTION_READ = "PROTECTION_READ"
+    PROTECTION_EVENT = "PROTECTION_EVENT"
+    SCRATCH_LEFTOVERS = "SCRATCH_LEFTOVERS"
+    SCRATCH_EVENT = "SCRATCH_EVENT"
+    WATERMARK = "WATERMARK"
+    ITEMS = "ITEMS"
+    ITEM_EVENT = "ITEM_EVENT"
+    ITEM_PREPARE = "ITEM_PREPARE"
+    BUNDLE = "BUNDLE"
+    UPLOADS = "UPLOADS"
+    UPLOAD_VALIDATION = "UPLOAD_VALIDATION"
+    EVENT_FILES = "EVENT_FILES"
+    EVENT_FILE_RESULT = "EVENT_FILE_RESULT"
+    RULE_BEGIN = "RULE_BEGIN"
+    RULE_KEYS = "RULE_KEYS"
+    RULE_END = "RULE_END"
+    ALERT = "ALERT"
+    LOCK = "LOCK"
+    UNLOCK = "UNLOCK"
 
 
 def enum_value(enum: type[E], value: str, error: EtlCraftError) -> E:
@@ -144,6 +157,11 @@ class AttemptStatus(StrEnum):
     CANCELLED = "CANCELLED"
     LOST = "LOST"
     HANDED_OFF = "HANDED_OFF"
+
+
+FAILED_ATTEMPT_STATUSES = frozenset(
+    {AttemptStatus.FAILED, AttemptStatus.LOST, AttemptStatus.TIMED_OUT}
+)
 
 
 class ControlAction(StrEnum):
@@ -757,36 +775,6 @@ class InterventionAction(StrEnum):
     PAUSE_APPLIED = "PAUSE_APPLIED"
     RERUN = "RERUN"
     WINDOW_RELEASED = "WINDOW_RELEASED"
-
-
-class AgentReport(StrEnum):
-    """Fenced task progress sent through the agent report action."""
-
-    START = "START"
-    END = "END"
-    CANCEL = InterventionAction.CANCEL
-    EXITED = "EXITED"
-    ERASURE = "ERASURE"
-    STATE = "STATE"
-    TARGET = "TARGET"
-    PUBLISH = "PUBLISH"
-    PROTECTION_READ = "PROTECTION_READ"
-    PROTECTION_EVENT = "PROTECTION_EVENT"
-    WATERMARK = "WATERMARK"
-    ITEMS = "ITEMS"
-    ITEM_EVENT = "ITEM_EVENT"
-    ITEM_PREPARE = "ITEM_PREPARE"
-    BUNDLE = "BUNDLE"
-    UPLOADS = "UPLOADS"
-    UPLOAD_VALIDATION = "UPLOAD_VALIDATION"
-    EVENT_FILES = "EVENT_FILES"
-    EVENT_FILE_RESULT = "EVENT_FILE_RESULT"
-    RULE_BEGIN = "RULE_BEGIN"
-    RULE_KEYS = "RULE_KEYS"
-    RULE_END = "RULE_END"
-    ALERT = "ALERT"
-    LOCK = "LOCK"
-    UNLOCK = "UNLOCK"
 
 
 class InputKind(StrEnum):

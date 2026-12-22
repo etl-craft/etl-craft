@@ -72,6 +72,77 @@ def test_cleanup_failure_cannot_undo_nontransactional_publication(sql_world, mon
 
 
 @warehouses("trino_iceberg", "duckdb_iceberg")
+def test_scratch_leftover_recorded_and_dropped_on_next_attempt(sql_world, monkeypatch, caplog):
+    import logging
+
+    from sqlalchemy import text
+    from sqlalchemy.engine import Connection
+    from sqlalchemy.exc import OperationalError
+
+    from etl_craft.core.enums import ScratchEventKind
+    from etl_craft.core.errors import HandlerError
+
+    w = sql_world
+    params = {"SQL_ACTION": "CREATE_TABLE", "TARGET_OBJECT": "daily"}
+    w.run("daily", SELECT_QUERY="SELECT 1 AS id", **params)
+
+    original_execute = Connection.execute
+    fail_drops = True
+
+    def failing_drop(conn, statement, *args, **kwargs):
+        sql_text = str(statement)
+        if (
+            fail_drops
+            and "DROP TABLE IF EXISTS" in sql_text
+            and ("etl_stage_" in sql_text or "__etl_keep_" in sql_text)
+        ):
+            raise OperationalError(sql_text, {}, Exception("catalog drop failed"))
+        return original_execute(conn, statement, *args, **kwargs)
+
+    with (
+        caplog.at_level(logging.ERROR, logger="etl_craft.handlers.sql.session"),
+        monkeypatch.context() as patch,
+    ):
+        patch.setattr(Connection, "execute", failing_drop)
+        w.run("daily", SELECT_QUERY="SELECT 2 AS id", **params)
+
+    with w.engine_db.connect() as conn:
+        left = conn.execute(
+            text(
+                "SELECT SCRATCH_OBJECT AS scratch_object, EVENT_KIND AS event_kind, "
+                "ERROR_MESSAGE AS error_message FROM AUD_SCRATCH_LEFTOVERS ORDER BY EVENT_ID"
+            )
+        ).all()
+    assert len(left) >= 1
+    assert all(row.event_kind == ScratchEventKind.LEFT_BEHIND for row in left)
+    assert any("catalog drop failed" in (row.error_message or "") for row in left)
+    leftover_names = [row.scratch_object for row in left]
+    assert any(name in rec.getMessage() for name in leftover_names for rec in caplog.records)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Connection, "execute", failing_drop)
+        with pytest.raises(HandlerError, match=r"could not drop leftover scratch table.*retry"):
+            w.run("daily", SELECT_QUERY="SELECT 3 AS id", **params)
+    assert w.rows(f"SELECT id FROM {w.name('daily')}") == [(2,)]
+
+    fail_drops = False
+    w.run("daily", SELECT_QUERY="SELECT 4 AS id", **params)
+    assert w.rows(f"SELECT id FROM {w.name('daily')}") == [(4,)]
+    tables_after = set(w.tables())
+    for name in leftover_names:
+        assert name.rsplit(".", 1)[-1].lower() not in tables_after
+    with w.engine_db.connect() as conn:
+        events = conn.execute(
+            text(
+                "SELECT SCRATCH_OBJECT AS scratch_object, EVENT_KIND AS event_kind "
+                "FROM AUD_SCRATCH_LEFTOVERS ORDER BY EVENT_ID"
+            )
+        ).all()
+    dropped = {row.scratch_object for row in events if row.event_kind == ScratchEventKind.DROPPED}
+    assert set(leftover_names).issubset(dropped)
+
+
+@warehouses("trino_iceberg", "duckdb_iceberg")
 @pytest.mark.parametrize("action", ["CREATE_TABLE", "OVERWRITE_TABLE"])
 def test_partitioned_iceberg_replacement_preserves_or_refuses(sql_world, action):
     from sqlalchemy import create_engine, text

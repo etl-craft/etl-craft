@@ -197,7 +197,7 @@ export interface AttemptView {
   watermark_from: string | null;
   watermark_to: string | null;
   error_message: string | null;
-  failure_class: string;
+  failure_class: string | null;
   failure_source: string | null;
   failure_code: string | null;
   first_error?: AttemptError | null;

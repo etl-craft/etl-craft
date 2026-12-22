@@ -111,8 +111,11 @@ are supplied explicitly by the engine.
 `AUD_TASK_ATTEMPTS` stores attempt identities, lifecycle timestamps, ownership, process details,
 counts and logs. `FAILURE_CLASS`, `FAILURE_SOURCE`, `FAILURE_CODE` and `RETRY_ON` hold the
 attempt's original failure evidence and effective retry policy; they are written with the
-outcome and remain immutable afterwards. Skipped tasks have summaries without an execution
-attempt.
+outcome and remain immutable afterwards. `FAILURE_CLASS` is meaningful only for failed outcomes
+(`FAILED`, `LOST`, `TIMED_OUT`): the column keeps `NOT NULL DEFAULT 'UNKNOWN'` in storage for
+additive schema compatibility, and API, CLI, catalog and condition readers treat non-failed
+attempts as having no failure class (`null` in JSON). Skipped tasks have summaries without an
+execution attempt.
 There can be only one queued, claimed or running attempt per task run.
 
 `AUD_GATE_DECISIONS` holds a downstream run or attempt's admission decision, exactly one dependency,

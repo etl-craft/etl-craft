@@ -4,7 +4,9 @@ import contextlib
 import logging
 from collections.abc import Iterator
 
-from etl_craft.core.errors import SqlGuardError
+from sqlalchemy.exc import SQLAlchemyError
+
+from etl_craft.core.errors import HandlerError, SqlGuardError
 from etl_craft.core.faults import fault_point
 from etl_craft.handlers.sql.session import Session
 
@@ -12,14 +14,14 @@ logger = logging.getLogger(__name__)
 
 
 def cleanup(session: Session, name: str) -> None:
-    """Cleanup cannot turn a committed replacement into a failed action."""
+    """Cleanup cannot turn a committed replacement into a failed action; record failed drops."""
     if session.dialect.replace_strategy == "transactional":
         session.drop(name)
         return
     try:
         session.drop(name)
-    except Exception:
-        logger.warning("replacement succeeded but cleanup failed; remove %s manually", name)
+    except (HandlerError, SQLAlchemyError) as error:
+        session.record_leftover(name, error)
 
 
 def promote(

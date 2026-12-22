@@ -181,7 +181,7 @@ class AttemptView:
     requested_by_kind: str | None
     not_before: datetime | None
     retryable: bool
-    failure_class: FailureClass = FailureClass.UNKNOWN
+    failure_class: FailureClass | None = None
     failure_source: str | None = None
     failure_code: str | None = None
     peak_rss_bytes: int | None = None

@@ -91,6 +91,7 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
             )
             session.protection_store = store
             session.uploads, session.bindings = context.uploads, writer_parameters(context.uploads)
+            _drop_scratch_leftovers(session, store)
             task, erased = _erasure_filtered(task, session, store, config)
             _recover_protection(session, store)
             action = ActionContext(
@@ -116,6 +117,37 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
             raise outcome
         _publish(session, store)
     return replace(outcome, offset=session.watermark_to) if task.watermark is not None else outcome
+
+
+def _drop_scratch_leftovers(session: Session, store: TaskStore) -> None:
+    """Drop recorded scratch leftovers under the target lock before starting new work."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from etl_craft.core.errors import HandlerError
+    from etl_craft.core.redaction import mask_text
+
+    for scratch_object in store.scratch_leftovers(session.target):
+        logger.info(
+            "%s %s: dropping leftover scratch table %s",
+            session.action,
+            session.target,
+            scratch_object,
+        )
+        try:
+            session.conn.execute(text(f"DROP TABLE IF EXISTS {scratch_object}"))
+            session.conn.commit()
+        except SQLAlchemyError as error:
+            cause = getattr(error, "orig", None) or error
+            detail = mask_text(
+                str(cause).strip().splitlines()[0] if str(cause).strip() else repr(cause)
+            )
+            raise HandlerError(
+                f"{session.action} {session.target}: could not drop leftover scratch table "
+                f"{scratch_object}: {type(cause).__name__}: {detail}; "
+                f"restore warehouse access or drop {scratch_object} on the warehouse, then retry"
+            ) from error
+        store.record_scratch_leftover(session.target, scratch_object, dropped=True)
 
 
 def _erasure_filtered(

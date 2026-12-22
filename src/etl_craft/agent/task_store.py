@@ -101,6 +101,35 @@ class RemoteTaskStore:
             )
         return result
 
+    def scratch_leftovers(self, target: str) -> tuple[str, ...]:
+        """List recorded scratch leftovers for this locked target."""
+        result = self.call(replace(self.request(AgentReport.SCRATCH_LEFTOVERS), target=target))
+        if not isinstance(result, list) or not all(isinstance(item, str) for item in result):
+            raise ServerError(
+                f"attempt {self.attempt_id}, target {target}: invalid scratch leftovers reply; "
+                "upgrade agent and server together"
+            )
+        return tuple(result)
+
+    def record_scratch_leftover(
+        self,
+        target: str,
+        scratch_object: str,
+        *,
+        dropped: bool = False,
+        error_message: str | None = None,
+    ) -> None:
+        """Record a failed scratch drop or its later cleanup on this locked target."""
+        self.call(
+            replace(
+                self.request(AgentReport.SCRATCH_EVENT),
+                target=target,
+                scratch_object=scratch_object,
+                scratch_dropped=dropped,
+                error_message=error_message,
+            )
+        )
+
     def locked_erasure_inputs(self, key: int) -> tuple[ErasureFilter, ...]:
         """Read the registered filters accompanying the current target lock."""
         if key not in self.erasure_inputs:

@@ -6,7 +6,6 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Protocol
 
 from sqlalchemy.engine import Connection, Engine
 
@@ -17,9 +16,9 @@ from etl_craft.core.business_rules import RULE_TEXT_LIMIT, table_result
 from etl_craft.core.definitions import Definition, using
 from etl_craft.core.enums import BusinessRuleLevel, Handler, RunStatus, SqlAction, YesNo
 from etl_craft.core.errors import HandlerError, PermissionDeniedError, StaleTransitionError
-from etl_craft.core.items import ItemRecord, ItemState, ItemStore
+from etl_craft.core.items import ItemRecord, ItemState
 from etl_craft.core.landing import GENERATED_COLUMNS, DeclaredColumn, LandingContract
-from etl_craft.core.ownership import ResourceLocker, attempt_holder
+from etl_craft.core.ownership import ResourceLocker
 from etl_craft.core.protection import (
     ProtectionCandidates,
     ProtectionMatches,
@@ -63,146 +62,30 @@ from etl_craft.engine.repository.tasks import (
     fetch_task_parameters,
 )
 from etl_craft.engine.resource_locks import currently_holds, holder_tag
+from etl_craft.engine.task_store_types import (
+    RuleEnding as RuleEnding,
+)
+from etl_craft.engine.task_store_types import (
+    TargetPublication as TargetPublication,
+)
+from etl_craft.engine.task_store_types import (
+    TargetState as TargetState,
+)
+from etl_craft.engine.task_store_types import (
+    TaskIdentity as TaskIdentity,
+)
+from etl_craft.engine.task_store_types import (
+    TaskState as TaskState,
+)
+from etl_craft.engine.task_store_types import (
+    TaskStore as TaskStore,
+)
 from etl_craft.engine.timestamp_windows import (
     TimestampWindow,
     WindowDefinition,
     admit_window,
     recorded_start,
 )
-
-
-@dataclass(frozen=True)
-class TaskIdentity:
-    """The exact run and attempt a caller may read and change."""
-
-    pipeline_id: int
-    task_id: int
-    pipeline_run_id: int
-    task_run_id: int
-    attempt_id: int | None
-    owner: str | None
-    credential_digest: str | None = None
-
-    @property
-    def holder_id(self) -> str:
-        """Use the credential namespace for agents and the process owner for local attempts."""
-        assert self.attempt_id is not None
-        return attempt_holder(self.attempt_id, self.credential_digest or self.owner or "")
-
-
-@dataclass(frozen=True)
-class TaskState:
-    """A task's metadata, checkpoint and related writers at the time of the read."""
-
-    offset: StoredOffset | None
-    rules: tuple[BusinessRule, ...]
-    peers: tuple[TargetTask, ...]
-    peer_statuses: dict[str, str | None]
-    merge_conflict: str | None
-    target: str | None = None
-    contract: TargetState | None = None
-    rule_flags: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    landing: LandingContract | None = None
-    declared: tuple[DeclaredColumn, ...] = ()
-    """For ``SETUP_TABLE``: the target's active contract columns (name, type, nullable)."""
-
-
-@dataclass(frozen=True)
-class TargetState:
-    """Published state is read under the same lock as the warehouse mutation."""
-
-    hash_version: int | None
-    view_statement: str | None
-
-
-@dataclass(frozen=True)
-class TargetPublication:
-    """State to publish only after the corresponding warehouse transaction committed."""
-
-    target: str
-    hash_version: int | None = None
-    clear_hash: bool = False
-    view_statement: str | None = None
-
-
-@dataclass(frozen=True)
-class RuleEnding:
-    """One rule's keys and ending commit together under its task attempt."""
-
-    rule_id: int
-    rule_run_id: int
-    status: RunStatus
-    new_keys: tuple[str, ...] = ()
-    passing_keys: tuple[str, ...] = ()
-    passed: YesNo | None = None
-    observed: str | None = None
-    detail: str | None = None
-
-
-class TaskStore(ResourceLocker, ItemStore, Protocol):
-    """The local and HTTP task backends expose the same bounded operations."""
-
-    def protection_match(self, target: str, candidates: ProtectionCandidates) -> ProtectionMatches:
-        """Compare bounded candidates only for this target's pending deletion recovery."""
-        ...
-
-    def protection_read(self, target: str, cursor: int = 0) -> ProtectionPage:
-        """Read a bounded page under the same admitted-target ownership fence."""
-        ...
-
-    def protection_event(self, target: str, report: ProtectionReport) -> str:
-        """Append an intent or idempotent outcome through the common event service."""
-        ...
-
-    def upload_files(self) -> tuple[UploadFile, ...]:
-        """Read and verify the admitted files before exposing them to a script."""
-        ...
-
-    def validation_result(self, upload_id: int, reason: str | None) -> None:
-        """Record this validator's decision for one admitted file."""
-        ...
-
-    def event_file_candidates(self, wait_code: str) -> tuple[AdmittedFile, ...]:
-        """List the files the named wait admitted in this run, with any recorded identity."""
-        ...
-
-    def event_file_result(
-        self, wait_code: str, path: str, digest: tuple[str, int], reason: str | None
-    ) -> None:
-        """Record this validator's decision on one file its wait admitted in this run."""
-        ...
-
-    def state(self, sql_action: str | None = None) -> TaskState:
-        """Read this task's metadata and recorded checkpoints."""
-        ...
-
-    def target(self, target: str) -> TargetState:
-        """Read a target's published state under its resource ownership."""
-        ...
-
-    def publish(self, publication: TargetPublication) -> None:
-        """Publish the warehouse commit's hash or view contract."""
-        ...
-
-    def watermark(self, start: str, end: str) -> None:
-        """Record a staged range without advancing its checkpoint."""
-        ...
-
-    def window(self, definition: WindowDefinition) -> TimestampWindow:
-        """Admit one retry-stable timestamp window before executing SQL."""
-        ...
-
-    def begin_rule(self, rule_id: int) -> RuleRunBinding:
-        """Bind a rule to this task run, retaining a successful result on retry."""
-        ...
-
-    def rule_keys(self, rule_id: int) -> set[str]:
-        """Read a rule's currently active flagged keys."""
-        ...
-
-    def end_rule(self, ending: RuleEnding) -> None:
-        """Record a rule's flags and ending together."""
-        ...
 
 
 @dataclass(frozen=True)
@@ -267,6 +150,25 @@ class LocalTaskStore:
             return append(
                 conn, canonical, report, self.identity.attempt_id, physical, privacy_key=key
             )
+
+    def scratch_leftovers(self, target: str) -> tuple[str, ...]:
+        """List pending scratch leftovers for ``target``."""
+        from etl_craft.engine.scratch_leftovers import load_for_store
+
+        return load_for_store(self, target)
+
+    def record_scratch_leftover(
+        self,
+        target: str,
+        scratch_object: str,
+        *,
+        dropped: bool = False,
+        error_message: str | None = None,
+    ) -> None:
+        """Record a scratch leftover or its later drop for ``target``."""
+        from etl_craft.engine.scratch_leftovers import record_for_store
+
+        record_for_store(self, target, scratch_object, dropped=dropped, error_message=error_message)
 
     def _protection_scope(self, conn: Connection, target: str) -> tuple[str, dict[str, object]]:
 

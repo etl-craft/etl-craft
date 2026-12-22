@@ -8,6 +8,10 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Non-failed task attempts now return `failure_class: null` (and `retry_reason: null`) in
+  API and CLI JSON, run logs, run-condition facts, and catalog failure summaries instead of
+  exposing the storage default `'UNKNOWN'`. `AUD_TASK_ATTEMPTS.FAILURE_CLASS` keeps
+  `NOT NULL DEFAULT 'UNKNOWN'` in storage for additive schema compatibility (S7.BO.3).
 - Scheduled pipeline `resume` without `--then` now raises `ResumeChoiceRequiredError`
   (exit code `38`, HTTP `400` with `pipeline_code` and `missed_ticks` in the JSON body)
   instead of generic `UsageError` (exit code `2`), so the CLI prompts from the typed error
@@ -15,6 +19,17 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- Failed warehouse scratch-table drops during `Session.sweep` or replacement cleanup are no
+  longer ignored or left as manual-cleanup warnings (S7.BO.3):
+  - Each failed drop is logged in the attempt log and recorded as `LEFT_BEHIND` in the new
+    append-only `AUD_SCRATCH_LEFTOVERS` audit table (additive migration
+    `0008_scratch_leftovers.sql` in both Engine DB dialects, covered by retention and
+    append-only guards).
+  - The next attempt on the same target drops recorded leftovers under the target lock before
+    starting its own work and appends a `DROPPED` event; if a leftover still cannot be
+    dropped, the attempt fails naming the leftover object, target, driver error, and remedy.
+  - `Session.drop` removes dropped scratch tables from the session's sweep list, avoiding
+    redundant duplicate `DROP TABLE IF EXISTS` statements on Trino and Databricks.
 - Removed remaining internal message-text decisions in favour of typed errors and findings
   (S7.BO.2):
   - `ConditionError` carries `column` and `object_name`, used by pipeline re-parse and config

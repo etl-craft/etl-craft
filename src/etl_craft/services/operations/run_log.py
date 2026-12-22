@@ -11,7 +11,7 @@ from datetime import datetime
 
 from sqlalchemy.engine import Connection, Row
 
-from etl_craft.core.enums import AttemptStatus, SlaStatus
+from etl_craft.core.enums import FAILED_ATTEMPT_STATUSES, AttemptStatus, SlaStatus
 from etl_craft.core.enums_logs import RunLogCode
 from etl_craft.core.time import as_utc
 from etl_craft.engine.connection import read_snapshot
@@ -215,7 +215,7 @@ def _ending(row: AuditRow) -> dict[str, object]:
         "rejects": row.reject_count or None,
         "duplicates": row.duplicate_count,
         "seconds": seconds,
-        "failure": None if row.error_message is None else row.failure_class,
+        "failure": row.failure_class if row.status in FAILED_ATTEMPT_STATUSES else None,
         "error": row.error_message,
     }
 

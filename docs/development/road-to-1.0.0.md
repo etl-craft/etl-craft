@@ -226,7 +226,7 @@ item's text, or work done early under another item.
 | S7.BL Inactive writers and the contract comparison | Done | #506 | Only active writers shape a table in the catalog; a table without one is compared as a plain source, as `validate` does |
 | S7.BM Quality baseline to zero | Moved after 0.9.0 | | Refactors that bring every quality score to zero, apart from named process boundaries; see Path to 0.9.0 |
 | S7.BN Readable query catalog | Done | #514, support-insights#41 | Every SQL file in both repositories fits 100 columns, proven layout-only, and `make sql-layout` keeps it |
-| S7.BO No shortcuts | In progress | #539, #543, #546, #640, #641 | DRAIN dispatch refusal, environment selector naming, script credential boundary, run-state guesses (findings 2–4), and errors as types (findings 6–9, 18) are covered |
+| S7.BO No shortcuts | In progress | #539, #543, #546, #640, #641, #642 | DRAIN dispatch refusal, environment selector naming, script credential boundary, run-state guesses (findings 2–4), errors as types (findings 6–9, 18), scratch leftovers (finding 5), and `failure_class` reader gating (finding 17) are covered |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -358,6 +358,21 @@ item's text, or work done early under another item.
   `tests/integration/api`, and touched pause/reparse/bundle/rule-flag integration tests ran
   locally (SQLite; Docker services stayed down). Cloud suites were not needed (no warehouse SQL
   changed).
+- **S7.BO.3 Choices that differ from the item text.** Finding 17 (`AUD_TASK_ATTEMPTS.FAILURE_CLASS`)
+  is met by readers (option 1, owner, 2026-12-22): the column keeps `NOT NULL DEFAULT 'UNKNOWN'`
+  in storage because the S7.G additive-only rule forbids dropping `NOT NULL`, while API, CLI,
+  catalog, run-log and run-condition readers gate `failure_class` on failed attempt statuses
+  (`FAILED`, `LOST`, `TIMED_OUT`). Finding 5 adds an append-only `AUD_SCRATCH_LEFTOVERS` audit
+  table (`0008_scratch_leftovers.sql`, pre-approved by the owner's architect) with `LEFT_BEHIND`
+  and `DROPPED` events covered by retention, and removes already-dropped scratch tables in
+  `Session.drop` (eliminating redundant duplicate drops in golden SQL on Trino and Databricks).
+- **S7.BO.3 Acceptance availability.** `make static docs`, `test_actor_audit.py`,
+  `test_upgrade.py`, `test_query_plans.py`, `test_catalog.py`, `test_scratch_leftovers.py`,
+  `test_sql_replacement.py` (including Trino Iceberg and DuckDB Iceberg via local Docker
+  services), `tests/unit`, `tests/integration/api`, and `ui/` typecheck + Vitest tests passed
+  locally. Cloud acceptance suites (Snowflake and Databricks) could not run: no cloud
+  credentials are configured in this environment (`SNOWFLAKE_ACCOUNT` / `DATABRICKS_HOST` unset;
+  `.env.acceptance` absent).
 
 - **S8.H slice 4 (owner, 2026-12-06).** Slices 1 to 3 shipped. Slice 4's coverage audit
   found about 113 matrix rows without live evidence, closed in this order:
