@@ -15,6 +15,13 @@ All notable changes are recorded here. The format follows
   that names a variant, a misspelled warehouse key, and variants with no file for the project's
   warehouse. The task log, the run view and the catalog name the file that ran.
 
+### Changed
+
+- The Cloning docs recommend against cloning the Engine DB into an Iceberg warehouse
+  (Trino, DuckDB with Iceberg, or Snowflake Iceberg tables): every write is a commit and a
+  small file, so frequently changing audit tables fragment. Query the Engine DB directly, or
+  clone once a day and compact the copies.
+
 ### Fixed
 
 - PostgreSQL Cloning waits for in-flight source writers before a full copy so the first
