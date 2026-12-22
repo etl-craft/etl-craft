@@ -23,6 +23,7 @@ from etl_craft.core.errors import (
     MetadataError,
     PermissionDeniedError,
     ResourceNotFoundError,
+    ResumeChoiceRequiredError,
     UsageError,
 )
 from etl_craft.services.operations import OperationContext, to_json
@@ -103,6 +104,9 @@ def _add_error_handlers(app: FastAPI) -> None:
         }
         if isinstance(error, ConfirmationRequiredError):
             body["targets"] = list(error.targets)
+        elif isinstance(error, ResumeChoiceRequiredError):
+            body["pipeline_code"] = error.pipeline_code
+            body["missed_ticks"] = list(error.missed_ticks)
         return JSONResponse(body, status_code=status)
 
     @app.exception_handler(SQLAlchemyError)

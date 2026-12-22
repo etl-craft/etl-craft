@@ -22,6 +22,7 @@ from etl_craft.handlers.lineage_mapping import TraceContext
 from etl_craft.handlers.mapping_logic import MappingLogic, rule_predicates
 from etl_craft.handlers.sql.spec import read_action
 from etl_craft.handlers.sql.tables import AUDIT_COLUMNS
+from etl_craft.services.catalog.gaps import WarehouseFinding
 from etl_craft.services.operations.serialization import encode
 from etl_craft.warehouse.connection import warehouse_dialect
 
@@ -229,7 +230,9 @@ def comparison_identity(catalog: Catalog, config: ConnectorConfig, requested: bo
         if config.warehouse is None:
             for table in catalog.tables.values():
                 table.warehouse_findings.append(
-                    "comparison unavailable: no warehouse connection configured"
+                    WarehouseFinding.unavailable(
+                        "comparison unavailable: no warehouse connection configured"
+                    )
                 )
 
 

@@ -24,6 +24,7 @@ from etl_craft.core.enums import (
 from etl_craft.core.errors import (
     EtlCraftError,
     LockTimeoutError,
+    ResumeChoiceRequiredError,
     RunRefusedError,
     RunStateError,
     UsageError,
@@ -457,6 +458,8 @@ class BulkOutcome:
     action: ControlAction
     control: ControlView | OperationResult | None
     error: str | None
+    resume_choice_required: bool = False
+    missed_ticks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -475,12 +478,17 @@ def request_bulk_controls(ctx: OperationContext, request: BulkControlRequest) ->
     outcomes = []
     for selected in request.requests:
         control, error = None, None
+        needs_choice = False
+        missed_ticks: tuple[str, ...] = ()
         try:
             done = invoke(ctx, ActionName.CONTROL, selected)
             assert isinstance(done, (ControlView, OperationResult))
             control = done
         except EtlCraftError as refused:
             error = str(refused)
+            if isinstance(refused, ResumeChoiceRequiredError):
+                needs_choice = True
+                missed_ticks = refused.missed_ticks
         outcomes.append(
             BulkOutcome(
                 selected.pipeline_code,
@@ -489,6 +497,8 @@ def request_bulk_controls(ctx: OperationContext, request: BulkControlRequest) ->
                 selected.action,
                 control,
                 error,
+                resume_choice_required=needs_choice,
+                missed_ticks=missed_ticks,
             )
         )
     failures = sum(o.error is not None for o in outcomes)

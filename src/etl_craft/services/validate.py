@@ -290,7 +290,7 @@ def validate_on(
         from etl_craft.services.config_files import condition_location, config_directory
 
         where = condition_location(config_directory(config), issue)
-        column = "START_CONDITION" if "START_CONDITION" in issue else "RUN_CONDITION"
+        column = issue.column or "RUN_CONDITION"
         report.fail(where, f"column {column}: {issue}")
     report.pipelines = sum(1 for code in data.pipeline_codes if mine(code))
     report.tasks = sum(1 for task in data.tasks if mine(task.label))
@@ -302,10 +302,14 @@ def _pipelines(
     config: ConnectorConfig,
     data: _Metadata,
     report: Report,
-    scope: tuple[str | None, set[str]],
+    scope: tuple[ConditionError | None, set[str]],
 ) -> None:
     condition_issue, relevant = scope
-    invalid_pipeline = (condition_issue or "").partition(" RUN_CONDITION ")[0].rpartition(".")[0]
+    invalid_pipeline = (
+        (condition_issue.object_name or "").rpartition(".")[0]
+        if condition_issue is not None and condition_issue.column == "RUN_CONDITION"
+        else ""
+    )
     for code, stored in data.pipeline_parameters:
         if not is_metadata_code(code):
             report.fail(code, code_problem("PIPELINE_CODE", code))

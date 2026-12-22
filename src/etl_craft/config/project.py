@@ -17,10 +17,12 @@ from pathlib import Path, PurePosixPath
 from etl_craft.config.auth import WAREHOUSES
 from etl_craft.config.loader import parse_config, read_config
 from etl_craft.config.managed_engine import managed_cloning_problem
-from etl_craft.config.model import ConnectorConfig
+from etl_craft.config.model import ConnectorConfig, SourceConfig
+from etl_craft.config.resolve import source_values
 from etl_craft.core.enums import Handler
 from etl_craft.core.errors import ConfigurationError, MetadataError
-from etl_craft.core.text import sha256_hex, suggest
+from etl_craft.core.redaction import mask_text
+from etl_craft.core.text import is_env_name, sha256_hex, suggest
 
 WAREHOUSE_KEYS = frozenset(spec.key for spec in WAREHOUSES)
 """The keys a SQL file's warehouse variant may carry, as in ``orders.trino_iceberg.sql``."""
@@ -242,10 +244,10 @@ def project_config(host: ConnectorConfig, path: Path) -> ConnectorConfig:
     try:
         pinned = parse_config(raw, bootstrap or path, agent=True)
     except ConfigurationError as error:
+        detail = _safe_bundle_detail(error, raw, host.source, bootstrap or path)
         raise ConfigurationError(
-            f"bundle config {path}: rejected project settings ({type(error).__name__}); "
-            "expected valid execution settings; validate the source config locally and "
-            "republish it (resolved host values are withheld)"
+            f"bundle config {path}: {detail} "
+            "(validate the source config locally and republish; resolved host values are withheld)"
         ) from None
     scoped = replace(
         pinned,
@@ -281,3 +283,40 @@ def project_config(host: ConnectorConfig, path: Path) -> ConnectorConfig:
     if problem := managed_cloning_problem(scoped.engine, scoped.cloning):
         raise ConfigurationError(f"bundle config {path}: {problem}")
     return scoped
+
+
+def _safe_bundle_detail(
+    error: ConfigurationError, raw: dict[str, object], source: SourceConfig, parsed_path: Path
+) -> str:
+    """Keep the setting key path and expectation while withholding resolved host values."""
+    detail = mask_text(str(error))
+    prefix = f"{parsed_path}: "
+    if detail.startswith(prefix):
+        detail = detail[len(prefix) :]
+    referenced = _referenced_variables(raw)
+    try:
+        resolved = source_values(source)
+    except ConfigurationError:
+        resolved = {}
+    withheld = sorted(
+        {value for name in referenced if (value := resolved.get(name))},
+        key=len,
+        reverse=True,
+    )
+    for value in withheld:
+        detail = detail.replace(value, "[withheld]")
+    return detail
+
+
+def _referenced_variables(node: object) -> set[str]:
+    """Return every variable name referenced in ``raw`` config values."""
+    names: set[str] = set()
+    if isinstance(node, dict):
+        for value in node.values():
+            names.update(_referenced_variables(value))
+    elif isinstance(node, list):
+        for item in node:
+            names.update(_referenced_variables(item))
+    elif isinstance(node, str) and is_env_name(node.strip()):
+        names.add(node.strip())
+    return names

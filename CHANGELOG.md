@@ -6,8 +6,25 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Scheduled pipeline `resume` without `--then` now raises `ResumeChoiceRequiredError`
+  (exit code `38`, HTTP `400` with `pipeline_code` and `missed_ticks` in the JSON body)
+  instead of generic `UsageError` (exit code `2`), so the CLI prompts from the typed error
+  and its missed-tick plan rather than matching error message text (S7.BO.2).
+
 ### Fixed
 
+- Removed remaining internal message-text decisions in favour of typed errors and findings
+  (S7.BO.2):
+  - `ConditionError` carries `column` and `object_name`, used by pipeline re-parse and config
+    sync instead of inspecting `"START_CONDITION"` in `str(error)`.
+  - `$$rule_flags(...)` errors include the owning `PIPELINE.task` where they are raised in
+    `core.rule_flags.replace_scopes`, removing the post-hoc text check in `handlers/sql/spec.py`.
+  - Catalog warehouse comparison records typed `WarehouseFinding` values (`WarehouseFindingKind`)
+    instead of checking `"comparison unavailable:"` string prefixes in `gaps.py` and `live.py`.
+  - Rejected bundle project configs now name the failing setting's key path and what was
+    expected while withholding resolved host/secret values.
 - Run-state checks no longer guess on Engine DB errors or lost admission races (S7.BO.1):
   - Cancellation checks (`run_cancelled`) now raise Engine DB errors so callers keep their
     outage handling instead of continuing a task as "not cancelled".

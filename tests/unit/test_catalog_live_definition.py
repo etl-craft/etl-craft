@@ -7,6 +7,7 @@ from sqlalchemy.exc import ProgrammingError
 
 from etl_craft.dialects.warehouse import for_key
 from etl_craft.services.catalog.collect import TableAsset
+from etl_craft.services.catalog.gaps import WarehouseFinding
 from etl_craft.services.catalog.live import definition_problem, read_definition
 
 pytestmark = pytest.mark.unit
@@ -55,8 +56,10 @@ def test_a_refused_definition_read_names_the_table_the_error_and_the_remedy():
 def test_an_unreadable_name_keeps_the_comparison_reason_and_its_remedy():
     table = TableAsset("orders")
     table.warehouse_findings.append(
-        "comparison unavailable: 'orders' needs schema.table or catalog.schema.table; "
-        "qualify the source SQL or table contract"
+        WarehouseFinding.unavailable(
+            "comparison unavailable: 'orders' needs schema.table or catalog.schema.table; "
+            "qualify the source SQL or table contract"
+        )
     )
     assert definition_problem(table) == (
         "orders: comparison unavailable: 'orders' needs schema.table or catalog.schema.table; "

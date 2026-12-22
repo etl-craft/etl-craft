@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
+from etl_craft.core.enums_catalog import WarehouseFindingKind
 from etl_craft.core.errors import EtlCraftError
 from etl_craft.dialects.warehouse import WarehouseDialect
 
@@ -114,7 +115,9 @@ def definition_problem(table: TableAsset) -> str | None:
             f"{table.label} is not deployed in the warehouse; run the task that creates it "
             f"(SETUP_TABLE or CREATE_TABLE), then run {REBUILD}"
         )
-    unavailable = [f for f in table.warehouse_findings if f.startswith("comparison unavailable")]
+    unavailable = [
+        f.message for f in table.warehouse_findings if f.kind == WarehouseFindingKind.UNAVAILABLE
+    ]
     if unavailable:
         return f"{table.label}: {unavailable[0]}"
     return f"{table.label}: this catalog was built without reading the warehouse; run {REBUILD}"

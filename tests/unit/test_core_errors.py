@@ -20,6 +20,7 @@ EXIT_CODES = {
     errors.PermissionDeniedError: ExitCode.PERMISSION_DENIED,
     errors.ServerError: ExitCode.SERVER,
     errors.UsageError: ExitCode.USAGE,
+    errors.ResumeChoiceRequiredError: ExitCode.RESUME_CHOICE_REQUIRED,
     errors.MetadataError: ExitCode.METADATA,
     errors.GraphError: ExitCode.GRAPH,
     errors.ConditionError: ExitCode.CONDITION,

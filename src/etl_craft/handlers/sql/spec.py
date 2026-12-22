@@ -182,14 +182,9 @@ class SqlTask:
 
 
 def read_sql_task(context: TaskContext, stored: StoredOffset | None = None) -> SqlTask:
-    """Name the exact consumer when a rule scope cannot be interpreted safely."""
+    """Read and check a SQL task's parameters, naming the task where rule scopes fail."""
     require_event_files_unchanged(context)
-    try:
-        return _read_sql_task(context, stored)
-    except SqlGuardError as error:
-        if "$$rule_flags" in str(error):
-            raise SqlGuardError(f"{context.pipeline_code}.{context.task_code}: {error}") from error
-        raise
+    return _read_sql_task(context, stored)
 
 
 def _refuse_select(params: Mapping[str, str], action: str) -> None:
@@ -229,21 +224,7 @@ def _read_sql_task(context: TaskContext, stored: StoredOffset | None = None) -> 
     if action in WITHOUT_SELECT:
         _refuse_select(params, action)
     else:
-        select_sql, source = resolve_select(
-            context.config,
-            context.task_params,
-            pipeline_run_id=context.pipeline_run_id,
-            pipeline_id=context.pipeline_id,
-            task_run_id=context.task_run_id,
-            refresh_type=context.refresh_type,
-            run_date=context.run_date,
-            stored=stored,
-            event_values={
-                "event_files": context.event_files,
-                "event_keys": context.event_keys,
-                "upload_ids": tuple(str(upload.upload_id) for upload in context.uploads),
-            },
-        )
+        select_sql, source = _resolve_task_select(context, stored)
 
     merge_key = _columns(params, "MERGE_KEY", action, context) if action in KEYED else ()
     compare: tuple[str, ...] = ()
@@ -351,6 +332,45 @@ def _refuse_view_storage(params: Mapping[str, str]) -> None:
         )
 
 
+@dataclass(frozen=True)
+class _SelectRuntime:
+    """Execution values used to expand tokens in a task's SELECT."""
+
+    pipeline_run_id: int
+    refresh_type: str
+    run_date: date = LINEAGE_RUN_DATE
+    pipeline_id: int = 0
+    task_run_id: int = 0
+    stored: StoredOffset | None = None
+    event_values: Mapping[str, tuple[str, ...]] | None = None
+
+
+def _resolve_task_select(context: TaskContext, stored: StoredOffset | None) -> tuple[str, str]:
+    raw, source = read_select(context.config, context.task_params)
+    from etl_craft.core.rule_flags import placeholder, replace_scopes
+
+    raw = replace_scopes(raw, placeholder, owner=f"{context.pipeline_code}.{context.task_code}")
+    return _substitute_select(
+        context.config,
+        context.task_params,
+        raw,
+        source,
+        _SelectRuntime(
+            pipeline_run_id=context.pipeline_run_id,
+            refresh_type=context.refresh_type,
+            run_date=context.run_date,
+            pipeline_id=context.pipeline_id,
+            task_run_id=context.task_run_id,
+            stored=stored,
+            event_values={
+                "event_files": context.event_files,
+                "event_keys": context.event_keys,
+                "upload_ids": tuple(str(upload.upload_id) for upload in context.uploads),
+            },
+        ),
+    )
+
+
 def resolve_select(
     config: ConnectorConfig,
     params: Mapping[str, str],
@@ -369,36 +389,62 @@ def resolve_select(
     the task has no usable single read-only SELECT.
     """
     raw, source = read_select(config, params)
-    from etl_craft.dialects.warehouse.uploads import upload_select
-
-    raw = upload_select(
-        raw, len((event_values or {}).get("upload_ids", ())), validating=pipeline_run_id == 0
-    )
     from etl_craft.core.rule_flags import placeholder, replace_scopes
 
     raw = replace_scopes(raw, placeholder)
+    return _substitute_select(
+        config,
+        params,
+        raw,
+        source,
+        _SelectRuntime(
+            pipeline_run_id=pipeline_run_id,
+            refresh_type=refresh_type,
+            run_date=run_date,
+            pipeline_id=pipeline_id,
+            task_run_id=task_run_id,
+            stored=stored,
+            event_values=event_values,
+        ),
+    )
+
+
+def _substitute_select(
+    config: ConnectorConfig,
+    params: Mapping[str, str],
+    raw: str,
+    source: str,
+    runtime: _SelectRuntime,
+) -> tuple[str, str]:
+    from etl_craft.dialects.warehouse.uploads import upload_select
+
+    raw = upload_select(
+        raw,
+        len((runtime.event_values or {}).get("upload_ids", ())),
+        validating=runtime.pipeline_run_id == 0,
+    )
     # Tokens first: a ``$$`` would otherwise read as a dollar-quoted string when splitting.
-    watermark = read_watermark(params, stored)
+    watermark = read_watermark(params, runtime.stored)
     bounded = bounded_definition(config, params)
     substituted = substitute_task_tokens(
         raw,
-        pipeline_run_id=pipeline_run_id,
-        refresh_type=refresh_type,
+        pipeline_run_id=runtime.pipeline_run_id,
+        refresh_type=runtime.refresh_type,
         pipeline_run_id_substitution=parse_flag(params, "PIPELINE_RUN_ID_SUBSTITUTION"),
         pipeline_id_substitution=parse_flag(params, "PIPELINE_ID_SUBSTITUTION"),
         task_run_id_substitution=parse_flag(params, "TASK_RUN_ID_SUBSTITUTION"),
-        pipeline_id=pipeline_id,
-        task_run_id=task_run_id,
+        pipeline_id=runtime.pipeline_id,
+        task_run_id=runtime.task_run_id,
         filter_enabled=parse_flag(params, "PIPELINE_RUN_ID_FILTER"),
         source=source,
-        run_date=run_date,
+        run_date=runtime.run_date,
         run_date_substitution=parse_flag(params, "RUN_DATE_SUBSTITUTION"),
         watermark_literals=watermark.literals(config, bounded) if watermark is not None else None,
         event_literals={
-            name: event_literals(config, (event_values or {}).get(name, ()))
+            name: event_literals(config, (runtime.event_values or {}).get(name, ()))
             for name in ("event_files", "event_keys")
         }
-        if pipeline_run_id
+        if runtime.pipeline_run_id
         else None,
     )
     dialect = warehouse_dialect(config).sqlglot_dialect if config.warehouse is not None else None

@@ -9,12 +9,42 @@ from typing import TYPE_CHECKING, ClassVar
 from sqlglot.errors import SqlglotError
 
 from etl_craft.core.enums import WITHOUT_SELECT, GapAttribute, GapState, Handler, SqlAction, YesNo
+from etl_craft.core.enums_catalog import WarehouseFindingKind
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.handlers.sql.spec import read_action
 from etl_craft.services.source_columns import same_type
 
 if TYPE_CHECKING:
     from etl_craft.services.catalog.collect import Catalog, Column, TableAsset, TaskAsset
+
+
+@dataclass(frozen=True)
+class WarehouseFinding:
+    """One typed observation from comparing a table against the live warehouse."""
+
+    kind: WarehouseFindingKind
+    message: str
+
+    def __str__(self) -> str:
+        """Render the finding as text for catalog pages and CLI output."""
+        return self.message
+
+    @classmethod
+    def unavailable(cls, detail: str) -> WarehouseFinding:
+        """Record that warehouse comparison could not run for this table."""
+        prefix = "comparison unavailable: "
+        text = detail if detail.startswith(prefix) else f"{prefix}{detail}"
+        return cls(WarehouseFindingKind.UNAVAILABLE, text)
+
+    @classmethod
+    def not_deployed(cls, message: str) -> WarehouseFinding:
+        """Record that the table is absent from the warehouse."""
+        return cls(WarehouseFindingKind.NOT_DEPLOYED, message)
+
+    @classmethod
+    def schema_drift(cls, message: str) -> WarehouseFinding:
+        """Record a difference between the declared contract and the deployed table."""
+        return cls(WarehouseFindingKind.SCHEMA_DRIFT, message)
 
 
 @dataclass(frozen=True)
@@ -130,9 +160,9 @@ def _table_records(catalog: Catalog, table: TableAsset) -> list[GapRecord]:
 
 def _availability(catalog: Catalog, table: TableAsset) -> list[GapRecord]:
     unavailable = [
-        message
-        for message in table.warehouse_findings
-        if message.startswith("comparison unavailable:")
+        finding.message
+        for finding in table.warehouse_findings
+        if finding.kind == WarehouseFindingKind.UNAVAILABLE
     ]
     if unavailable or not table.warehouse_checked:
         state = GapState.UNAVAILABLE if unavailable else GapState.UNCHECKED
