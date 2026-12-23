@@ -1,5 +1,6 @@
 """Accepted built-in task parameters, shared by validation and execution."""
 
+import importlib
 from collections.abc import Mapping
 
 from etl_craft.core.compatibility import input_refusal
@@ -12,7 +13,7 @@ from etl_craft.core.task_parameter_specs import (
     handler_parameter_names,
 )
 from etl_craft.core.task_parameters import read_yes_no
-from etl_craft.handlers.registry import COMMON_PARAMETERS
+from etl_craft.handlers.registry import COMMON_PARAMETERS, HANDLERS
 
 
 def known_parameters(handler: str) -> frozenset[str] | None:
@@ -20,6 +21,10 @@ def known_parameters(handler: str) -> frozenset[str] | None:
     resolved = Handler(handler)
     if resolved == Handler.PYTHON:
         return None
+    target = HANDLERS.get(resolved)
+    if target is not None and not target.startswith("etl_craft.handlers."):
+        module = target.split(":", 1)[0]
+        return frozenset(getattr(importlib.import_module(module), "PARAMETERS", ()))
     return handler_parameter_names(resolved)
 
 
