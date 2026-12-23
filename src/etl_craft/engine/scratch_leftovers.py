@@ -39,7 +39,7 @@ def record_event(conn: Connection, event: ScratchEvent) -> None:
         {
             "project_id": event.project_id,
             "target_key": target_key(event.target_object),
-            "target_object": event.target_object,
+            "target_id": event.target_object,
             "scratch_object": event.scratch_object,
             "event_kind": str(event.event_kind),
             "attempt_id": event.attempt_id,

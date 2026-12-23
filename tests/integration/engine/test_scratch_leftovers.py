@@ -138,7 +138,7 @@ def test_scratch_leftover_recorded_dropped_and_refused_when_undroppable(
     with engine_db.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT TARGET_OBJECT AS target_object, SCRATCH_OBJECT AS scratch_object, "
+                "SELECT TARGET_ID AS target_object, SCRATCH_OBJECT AS scratch_object, "
                 "EVENT_KIND AS event_kind, ATTEMPT_ID AS attempt_id, TASK_RUN_ID AS task_run_id, "
                 "ERROR_MESSAGE AS error_message FROM AUD_SCRATCH_LEFTOVERS ORDER BY EVENT_ID"
             )

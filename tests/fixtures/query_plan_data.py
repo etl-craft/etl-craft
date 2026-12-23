@@ -447,7 +447,7 @@ SEEDS = [
     ),
     (
         "AUD_SCRATCH_LEFTOVERS",
-        "PROJECT_ID,TARGET_KEY,TARGET_OBJECT,SCRATCH_OBJECT,EVENT_KIND,"
+        "PROJECT_ID,TARGET_KEY,TARGET_ID,SCRATCH_OBJECT,EVENT_KIND,"
         "ATTEMPT_ID,TASK_RUN_ID,ERROR_MESSAGE,CREATED_BY,CREATED_BY_KIND,CREATED_AT",
         f"1,'wh.dm.t'||p,'wh.dm.t'||p,'wh.dm.etl_stage_'||{RUN_ID},'DROPPED',"
         f"({RUN_ID}-1)*:tasks+1,({RUN_ID}-1)*:tasks+1,NULL,'plan','SYSTEM',{STAMP}",

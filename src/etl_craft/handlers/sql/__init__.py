@@ -91,7 +91,8 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
             )
             session.protection_store = store
             session.uploads, session.bindings = context.uploads, writer_parameters(context.uploads)
-            _drop_scratch_leftovers(session, store)
+            if not dialect.temporary_tables or dialect.replace_strategy != "transactional":
+                _drop_scratch_leftovers(session, store)
             task, erased = _erasure_filtered(task, session, store, config)
             _recover_protection(session, store)
             action = ActionContext(
