@@ -19,6 +19,10 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- Erasure on protected targets now reads the business key from the target's published SCD
+  merge contract (`MERGE_KEY`) instead of scanning `ETL_PROTECTION` rows and falling back to
+  the erased column; a missing or ambiguous contract now fails before any row is deleted,
+  naming the table, what was found, what was expected, and the remedy (S7.BO.4).
 - Failed warehouse scratch-table drops during `Session.sweep` or replacement cleanup are no
   longer ignored or left as manual-cleanup warnings (S7.BO.3):
   - Each failed drop is logged in the attempt log and recorded as `LEFT_BEHIND` in the new
