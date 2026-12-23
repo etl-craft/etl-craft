@@ -268,6 +268,10 @@ item's text, or work done early under another item.
 - **S7.BS Decisions.** Agents receive registrations with the fenced target lock so the
   active entries are read before the write and under the same lock as erasure.
 
+- **S7.R.2 run-state audit.** Every checklist row in `.agents/skills/test-run-state/SKILL.md`
+  is mapped to dual-Engine-DB tests in `.agents/skills/test-run-state/COVERAGE.md`; core race
+  tests (`test_concurrent_queue_has_one_winner`, `test_simultaneous_initializers_leave_one_active_run`)
+  passed 20 consecutive rounds locally on SQLite and PostgreSQL.
 - **S7.R service-shard fixtures.** Actions uses Docker's published PostgreSQL endpoint for each
   shard. Worker databases remain separately named. The lost-agent DuckDB test waits for the
   pinned writer process to exit before forcing expiry and testing takeover.
