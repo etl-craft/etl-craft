@@ -47,6 +47,40 @@ def test_null_empty_and_separator_values_have_distinct_hashes(sql_world):
     assert len(set(hashes)) == len(hashes)
 
 
+def test_unicode_composed_and_decomposed_have_distinct_hashes_and_update_on_merge(sql_world):
+    """Composed vs decomposed Unicode forms hash distinctly and trigger an SCD1 update."""
+    w = sql_world
+    dialect = warehouse_dialect(w.config)
+    composed = "\u00e9"
+    decomposed = "e\u0301"
+    expected_composed = hashlib.md5(f"V{len(composed)}:{composed}".encode()).hexdigest()
+    expected_decomposed = hashlib.md5(f"V{len(decomposed)}:{decomposed}".encode()).hexdigest()
+    assert expected_composed != expected_decomposed
+
+    got_composed = w.rows(f"SELECT {dialect.hash_expression([repr(composed)])}")[0][0]
+    got_decomposed = w.rows(f"SELECT {dialect.hash_expression([repr(decomposed)])}")[0][0]
+    assert (got_composed, got_decomposed) == (expected_composed, expected_decomposed)
+
+    first_sql = f"SELECT 1 AS id, CAST('{composed}' AS VARCHAR(20)) AS name"
+    w.setup("unicode_people", first_sql, SqlAction.SCD1_MERGE)
+    base = {
+        "SQL_ACTION": SqlAction.SCD1_MERGE,
+        "TARGET_OBJECT": "unicode_people",
+        "MERGE_KEY": "id",
+        "MERGE_COMPARE_COLUMNS": "name",
+    }
+    first = w.run("merge_unicode", SELECT_QUERY=first_sql, **base)
+    assert first.insert_count == 1
+    second = w.run(
+        "merge_unicode",
+        SELECT_QUERY=f"SELECT 1 AS id, CAST('{decomposed}' AS VARCHAR(20)) AS name",
+        **base,
+    )
+    assert second.update_count == 1
+    row = w.rows(f"SELECT id, name, HASH_KEY FROM {w.name('unicode_people')}")[0]
+    assert (row[0], row[1], row[2]) == (1, decomposed, expected_decomposed)
+
+
 @pytest.mark.parametrize("kind", ["SCD1_MERGE", "SCD2_MERGE"])
 def test_rehash_upgrades_every_row_then_unchanged_merge_does_nothing(sql_world, kind):
     w = sql_world
