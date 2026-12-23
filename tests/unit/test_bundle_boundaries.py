@@ -214,7 +214,7 @@ def test_resolved_host_values_never_escape_bundle_validation(tmp_path, monkeypat
     with pytest.raises(ConfigurationError) as caught:
         project_config(config(tmp_path), path)
     assert "confidential-host-value-for-test" not in str(caught.value)
-    for part in (str(path), "rejected project settings", "expected", "validate", "republish"):
+    for part in (str(path), "Task_timeout_seconds", "validate", "republish"):
         assert part in str(caught.value)
 
 

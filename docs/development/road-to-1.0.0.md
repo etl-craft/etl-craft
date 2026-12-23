@@ -226,7 +226,7 @@ item's text, or work done early under another item.
 | S7.BL Inactive writers and the contract comparison | Done | #506 | Only active writers shape a table in the catalog; a table without one is compared as a plain source, as `validate` does |
 | S7.BM Quality baseline to zero | Moved after 0.9.0 | | Refactors that bring every quality score to zero, apart from named process boundaries; see Path to 0.9.0 |
 | S7.BN Readable query catalog | Done | #514, support-insights#41 | Every SQL file in both repositories fits 100 columns, proven layout-only, and `make sql-layout` keeps it |
-| S7.BO No shortcuts | In progress | #539, #543, #546, #640 | DRAIN dispatch refusal, environment selector naming, script credential boundary, and run-state guesses (findings 2–4) are covered |
+| S7.BO No shortcuts | In progress | #539, #543, #546, #640, #641 | DRAIN dispatch refusal, environment selector naming, script credential boundary, run-state guesses (findings 2–4), and errors as types (findings 6–9, 18) are covered |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -346,6 +346,18 @@ item's text, or work done early under another item.
   `test_upgrade.py`, `tests/unit`, the touched execution/warehouse suites, and 20 rounds of
   `test_run_state_guesses.py` + `test_admission.py` ran locally on both SQLite and PostgreSQL.
   Cloud suites were not needed (no warehouse SQL changed).
+- **S7.BO.2 Choices that differ from the item text.** Finding 17 (`AUD_TASK_ATTEMPTS.FAILURE_CLASS`
+  `NOT NULL DEFAULT 'UNKNOWN'`) is deferred out of this PR with a design note because dropping
+  `NOT NULL` is refused by the S7.G additive-only migration scan (`NOT_ADDITIVE` is frozen to
+  0001/0002). Added `ExitCode.RESUME_CHOICE_REQUIRED` (`38`) on `ResumeChoiceRequiredError`
+  (subclass of `UsageError`, HTTP `400` with `pipeline_code` and `missed_ticks`), `column` and
+  `object_name` fields on `ConditionError` (also removing `_condition_context` in
+  `services/config_files.py`), and `WarehouseFindingKind` in `core/enums_catalog.py` (also
+  removing the prefix check in `services/catalog/live.py`).
+- **S7.BO.2 Acceptance availability.** `make static docs`, `tests/unit`, `test_catalog.py`,
+  `tests/integration/api`, and touched pause/reparse/bundle/rule-flag integration tests ran
+  locally (SQLite; Docker services stayed down). Cloud suites were not needed (no warehouse SQL
+  changed).
 
 - **S8.H slice 4 (owner, 2026-12-06).** Slices 1 to 3 shipped. Slice 4's coverage audit
   found about 113 matrix rows without live evidence, closed in this order:

@@ -88,7 +88,7 @@ from etl_craft.handlers.sql.spec import read_action, read_setup_for
 from etl_craft.handlers.sql.tables import AUDIT_COLUMNS
 from etl_craft.handlers.sql.upload_controls import is_upload_control
 from etl_craft.services.catalog import mapping
-from etl_craft.services.catalog.gaps import infers_output_columns, table_records
+from etl_craft.services.catalog.gaps import WarehouseFinding, infers_output_columns, table_records
 from etl_craft.services.catalog.live import read_definition, warehouse_comment
 from etl_craft.services.catalog.lookups import CatalogLookups
 from etl_craft.services.catalog.metrics import RunKpis as RunKpis
@@ -131,7 +131,7 @@ class TableAsset:
     rules: list[int] = field(default_factory=list)
     in_warehouse: bool = False
     warehouse_checked: bool = False
-    warehouse_findings: list[str] = field(default_factory=list)
+    warehouse_findings: list[WarehouseFinding] = field(default_factory=list)
     declared_kind: str | None = None
     warehouse_kind: str | None = None
     lineage_history: list[tuple[LineageVersion, list[Edge], list[Edge]]] = field(
@@ -466,7 +466,7 @@ def _compare_catalog(
         except (SQLAlchemyError, EtlCraftError) as error:
             for table in catalog.tables.values():
                 if not table.external:
-                    table.warehouse_findings.append(f"comparison unavailable: {error}")
+                    table.warehouse_findings.append(WarehouseFinding.unavailable(f"{error}"))
     mapping.check_sources(catalog)
     for task in catalog.tasks.values():
         task.lineage = mapping.lineage(task)
@@ -479,11 +479,11 @@ def _compare_catalog(
                 GapState.NULLABILITY_MISMATCH,
                 GapState.KIND_MISMATCH,
             ):
-                table.warehouse_findings.append(
+                msg = (
                     f"schema drift: {record.column or table.name} {record.attribute}: "
-                    f"{record.reason} "
-                    f"declared={record.declared}; deployed={record.deployed}"
+                    f"{record.reason} declared={record.declared}; deployed={record.deployed}"
                 )
+                table.warehouse_findings.append(WarehouseFinding.schema_drift(msg))
 
 
 def _table(catalog: Catalog, name: str) -> TableAsset:
@@ -627,18 +627,20 @@ def _add_warehouse_columns(catalog: Catalog, engine: Engine, config: ConnectorCo
             if len(parts) == 2:
                 parts = [default_catalog, *parts]
             if len(parts) != 3:
-                table.warehouse_findings.append(
+                msg = (
                     f"comparison unavailable: {table.name!r} needs schema.table or "
                     "catalog.schema.table; qualify the source SQL or table contract"
                 )
+                table.warehouse_findings.append(WarehouseFinding.unavailable(msg))
                 continue
             database, schema, name = parts
             if not all(is_safe_identifier(part) for part in parts):
-                table.warehouse_findings.append(
-                    f"comparison unavailable: object components {tuple(parts)!r} require quoted "
-                    "identifiers, unsupported by the current catalog; use plain identifiers "
-                    "or retain an offline snapshot"
+                msg = (
+                    f"comparison unavailable: object components {tuple(parts)!r} require "
+                    "quoted identifiers, unsupported by the current catalog; use plain "
+                    "identifiers or retain an offline snapshot"
                 )
+                table.warehouse_findings.append(WarehouseFinding.unavailable(msg))
                 continue
             known = table.columns
             try:
@@ -656,13 +658,12 @@ def _add_warehouse_columns(catalog: Catalog, engine: Engine, config: ConnectorCo
                 kind = warehouse_kind(conn, config, table.name) if found else None
             except (SQLAlchemyError, EtlCraftError) as error:
                 logger.warning("could not read the columns of %s: %s", table.name, error)
-                table.warehouse_findings.append(f"comparison unavailable: {error}")
+                table.warehouse_findings.append(WarehouseFinding.unavailable(f"{error}"))
                 continue
             table.warehouse_checked = True
             if not found:
-                table.warehouse_findings.append(
-                    "table is not deployed; metadata columns are retained"
-                )
+                note = "table is not deployed; metadata columns are retained"
+                table.warehouse_findings.append(WarehouseFinding.not_deployed(note))
                 continue
             table.in_warehouse = True
             table.columns = {}
@@ -698,9 +699,8 @@ def _engine_columns(catalog: Catalog, table: TableAsset, config: ConnectorConfig
             if action == SqlAction.SETUP_TABLE:
                 action = _setup_writer(catalog, table, task)
         except EtlCraftError as error:
-            table.warehouse_findings.append(
-                f"comparison unavailable: {task.label}: {error}; correct the task parameters"
-            )
+            msg = f"comparison unavailable: {task.label}: {error}; correct the task parameters"
+            table.warehouse_findings.append(WarehouseFinding.unavailable(msg))
             continue
         if action not in AUDIT_COLUMNS:
             continue

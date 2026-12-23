@@ -227,9 +227,8 @@ def _derive_conditions(conn: Connection, project_id: int) -> ReparseFinding | No
     try:
         derive_edges(conn, project_id)
     except ConditionError as error:
-        pipeline = "START_CONDITION" in str(error)
-        column = "START_CONDITION" if pipeline else "RUN_CONDITION"
-        filename = "pipelines.csv" if pipeline else "tasks.csv"
+        column = error.column or "RUN_CONDITION"
+        filename = "pipelines.csv" if column == "START_CONDITION" else "tasks.csv"
         return ReparseFinding(
             f"Engine DB ({filename})",
             None,

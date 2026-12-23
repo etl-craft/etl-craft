@@ -57,6 +57,7 @@ class ExitCode(IntEnum):
     DRAIN_REFUSED = 35
     AGENT_RECEIPT_CONFLICT = 36
     AGENT_API_RETRY_EXHAUSTED = 37
+    RESUME_CHOICE_REQUIRED = 38
 
 
 class EtlCraftError(Exception):
@@ -90,6 +91,24 @@ class UsageError(EtlCraftError):
     exit_code = ExitCode.USAGE
 
 
+class ResumeChoiceRequiredError(UsageError):
+    """A scheduled pipeline resume needs ``--then``, carrying its missed-tick plan."""
+
+    exit_code = ExitCode.RESUME_CHOICE_REQUIRED
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        pipeline_code: str = "",
+        missed_ticks: tuple[str, ...] = (),
+    ) -> None:
+        """Keep the pipeline and retained missed-tick instants beside the message."""
+        super().__init__(message)
+        self.pipeline_code = pipeline_code
+        self.missed_ticks = missed_ticks
+
+
 class PermissionDeniedError(EtlCraftError):
     """A proven account lacks the role needed for the requested operation."""
 
@@ -115,6 +134,18 @@ class ConditionError(GraphError):
     """A run condition does not parse, names something unknown, or mixes types."""
 
     exit_code = ExitCode.CONDITION
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        column: str | None = None,
+        object_name: str | None = None,
+    ) -> None:
+        """Keep the condition column and object beside the message when known."""
+        super().__init__(message)
+        self.column = column
+        self.object_name = object_name
 
 
 class RunStateError(EtlCraftError):

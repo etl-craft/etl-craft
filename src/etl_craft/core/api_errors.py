@@ -3,7 +3,13 @@
 import json
 from collections.abc import Iterator
 
-from etl_craft.core.errors import ConfirmationRequiredError, EtlCraftError, ServerError, UsageError
+from etl_craft.core.errors import (
+    ConfirmationRequiredError,
+    EtlCraftError,
+    ResumeChoiceRequiredError,
+    ServerError,
+    UsageError,
+)
 
 # Statuses a proxy answers when no API copy could take the request.
 GATEWAY_STATUSES = frozenset({502, 503, 504})
@@ -25,6 +31,19 @@ def response_error(status: int, body: bytes, url: str) -> EtlCraftError:
                 tuple(t for t in targets if isinstance(t, str)) if isinstance(targets, list) else ()
             )
             return ConfirmationRequiredError(document["message"], listed)
+        if cls is ResumeChoiceRequiredError:
+            raw_ticks = document.get("missed_ticks")
+            ticks = (
+                tuple(t for t in raw_ticks if isinstance(t, str))
+                if isinstance(raw_ticks, list)
+                else ()
+            )
+            pipeline = document.get("pipeline_code")
+            return ResumeChoiceRequiredError(
+                document["message"],
+                pipeline_code=pipeline if isinstance(pipeline, str) else "",
+                missed_ticks=ticks,
+            )
         return cls(document["message"])
     if isinstance(document, dict) and "detail" in document:
         return UsageError(f"{url} refused the request (HTTP {status}): {document['detail']}")

@@ -25,7 +25,7 @@ from etl_craft.core.enums import (
     ResumeChoice,
     enum_value,
 )
-from etl_craft.core.errors import ExitCode, UsageError
+from etl_craft.core.errors import ExitCode, ResumeChoiceRequiredError, UsageError
 from etl_craft.engine.controls import ControlView
 from etl_craft.services.operations.controls import BulkControlView, BulkOutcome
 from etl_craft.services.operations.models import OperationResult, PipelineListView
@@ -97,13 +97,14 @@ def _run(args: argparse.Namespace, out: Output, *, action: ControlAction) -> int
             )
             assert isinstance(batch, BulkControlView)
             for request, outcome in zip(requests[start : start + 100], batch.outcomes, strict=True):
-                if (
-                    outcome.error
-                    and "scheduled resume requires" in outcome.error
-                    and request.then is None
-                    and can_prompt()
-                ):
-                    outcome = replace(outcome, control=_single(args, out, request), error=None)
+                if outcome.resume_choice_required and request.then is None and can_prompt():
+                    outcome = replace(
+                        outcome,
+                        control=_single(args, out, request),
+                        error=None,
+                        resume_choice_required=False,
+                        missed_ticks=(),
+                    )
                 outcomes.append(outcome)
         failures = sum(outcome.error is not None for outcome in outcomes)
         batch_result = BulkControlView(
@@ -124,17 +125,21 @@ def _single(
     """Ask only after the shared operation has refused and supplied the missed-tick plan."""
     try:
         done = call(args, ActionName.CONTROL, request)
-    except UsageError as error:
+    except ResumeChoiceRequiredError as error:
         if not (
             request.action == ControlAction.RESUME
             and request.then is None
             and request.task_code is None
             and can_prompt()
-            and "scheduled resume requires" in str(error)
         ):
             raise
         preview = Output(stdout=out.stderr) if args.output_format == "json" else out
-        preview.line(str(error))
+        pipeline = error.pipeline_code or request.pipeline_code
+        ticks = ", ".join(error.missed_ticks) or "(none)"
+        preview.line(
+            f"{pipeline}: missed ticks retained: {ticks}; "
+            f"catch-up would create {len(error.missed_ticks)} run(s)"
+        )
         preview.line("Resume then (run-now/catch-up/wait):")
         answer = input().strip()
         done = call(

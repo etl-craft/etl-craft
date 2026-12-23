@@ -236,9 +236,12 @@ def _labelled(revision: str) -> Iterator[None]:
         current_migration.reset(token)
 
 
-def condition_location(directory: Path, issue: str) -> str:
+def condition_location(directory: Path, error: ConditionError) -> str:
     """Locate the pipeline or task in its config file when it has a row there."""
-    filename, _, key = _condition_context(issue)
+    column = error.column or "RUN_CONDITION"
+    filename = "pipelines.csv" if column == "START_CONDITION" else "tasks.csv"
+    obj = error.object_name or ""
+    key = (obj,) if column == "START_CONDITION" else tuple(obj.split(".", 1))
     path = directory / filename
     try:
         with path.open(encoding="utf-8-sig", newline="") as stream:
@@ -252,21 +255,22 @@ def condition_location(directory: Path, issue: str) -> str:
     return str(path)
 
 
-def _condition_context(issue: str) -> tuple[str, str, tuple[str, ...]]:
-    if " START_CONDITION " in issue or issue.startswith("START_CONDITION:"):
-        return "pipelines.csv", "START_CONDITION", (issue.partition(" START_CONDITION ")[0],)
-    return "tasks.csv", "RUN_CONDITION", tuple(issue.partition(" RUN_CONDITION ")[0].split(".", 1))
-
-
 def _derive_config_edges(conn: Connection, files: ConfigFiles, project_id: int) -> None:
     try:
         derive_edges(conn, project_id)
     except ConditionError as error:
-        filename, column, key = _condition_context(str(error))
+        column = error.column or "RUN_CONDITION"
+        filename = "pipelines.csv" if column == "START_CONDITION" else "tasks.csv"
+        obj = error.object_name or ""
+        key = (obj,) if column == "START_CONDITION" else tuple(obj.split(".", 1))
         row = files.rows.get(filename, {}).get(key)
         where = files.directory / filename
         location = str(where) if row is None else f"{where} line {row.line}"
-        raise ConditionError(f"{location}, column {column}: {error}") from error
+        raise ConditionError(
+            f"{location}, column {column}: {error}",
+            column=column,
+            object_name=error.object_name,
+        ) from error
 
 
 @dataclass(frozen=True)

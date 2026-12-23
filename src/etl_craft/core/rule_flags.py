@@ -26,8 +26,11 @@ class RuleScope:
         return f"$$rule_flags({self.task}, {', '.join(self.types)})"
 
 
-def replace_scopes(sql: str, render: Callable[[RuleScope], str]) -> str:
+def replace_scopes(
+    sql: str, render: Callable[[RuleScope], str], *, owner: str | None = None
+) -> str:
     """Replace scopes without interpreting quoted text or comments as instructions."""
+    prefix = f"{owner}: " if owner else ""
 
     def part(value: str) -> str:
         def found(match: re.Match[str]) -> str:
@@ -39,15 +42,15 @@ def replace_scopes(sql: str, render: Callable[[RuleScope], str]) -> str:
                 or len(set(pieces[1:])) != len(pieces[1:])
             ):
                 raise SqlGuardError(
-                    f"{match[0]}: expected task code and explicit unique REJECT, INCOMPLETE "
-                    "or REPORT types; remedy: correct the rule_flags scope"
+                    f"{prefix}{match[0]}: expected task code and explicit unique REJECT, "
+                    "INCOMPLETE or REPORT types; remedy: correct the rule_flags scope"
                 )
             return render(RuleScope(pieces[0], tuple(pieces[1:])))
 
         remaining = _PATTERN.sub("", value)
         if "$$rule_flags" in remaining:
             raise SqlGuardError(
-                f"{value}: expected $$rule_flags(task, TYPE[, TYPE]); "
+                f"{prefix}{value}: expected $$rule_flags(task, TYPE[, TYPE]); "
                 "remedy: close the scope and name explicit rule types"
             )
         return _PATTERN.sub(found, value)

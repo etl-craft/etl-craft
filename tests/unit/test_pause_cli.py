@@ -9,7 +9,7 @@ import pytest
 from etl_craft.cli.commands import pause
 from etl_craft.cli.output import Output
 from etl_craft.core.enums import ControlAction, ResumeChoice, RunStatus
-from etl_craft.core.errors import UsageError
+from etl_craft.core.errors import ResumeChoiceRequiredError
 from etl_craft.services.operations.models import OperationResult
 
 pytestmark = pytest.mark.unit
@@ -32,7 +32,11 @@ def test_interactive_scheduled_resume_prompt_preserves_json(monkeypatch):
     def call(_args, _action, request):
         requests.append(request)
         if request.then is None:
-            raise UsageError("P: scheduled resume requires --then; catch-up would create 2 run(s)")
+            raise ResumeChoiceRequiredError(
+                "P: scheduled resume requires --then; catch-up would create 2 run(s)",
+                pipeline_code="P",
+                missed_ticks=("2026-12-22T09:00:00+00:00", "2026-12-22T10:00:00+00:00"),
+            )
         return OperationResult(RunStatus.SUCCESS, "P: resumed", 1, "P")
 
     monkeypatch.setattr(pause, "call", call)

@@ -45,6 +45,7 @@ error class has its own status; every error etl-craft raises on purpose belongs 
 | `35` | `DRAIN_REFUSED` | A DRAIN pause holds dispatch. Resume the pipeline or replace the pause with FINISH. |
 | `36` | `AGENT_RECEIPT_CONFLICT` | An agent reused a request key with a different request (`AgentReceiptConflictError`). The message names the key, the action and both digests; report it as an etl-craft defect. |
 | `37` | `AGENT_API_RETRY_EXHAUSTED` | The agent kept retrying an unavailable API until the attempt's lease budget ran out (`AgentApiRetryExhaustedError`). The message gives how long and how many calls; restore the API or network, then recover the run. |
+| `38` | `RESUME_CHOICE_REQUIRED` | A scheduled pipeline resume needs `--then` (`ResumeChoiceRequiredError`), carrying its missed-tick plan. Choose `run-now`, `catch-up` or `wait`. |
 
 Task pause without `--outcome SUCCESS|SKIPPED|FAILED`, or task pause with `--active-runs`, is
 `UsageError` (exit 2). A DRAIN dispatch refusal is `DrainRefusedError` (exit 35).

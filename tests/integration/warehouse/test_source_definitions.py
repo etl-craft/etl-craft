@@ -127,8 +127,12 @@ def test_catalog_finds_sql_target_gaps_without_flagging_audit_columns(sql_world)
         f"{world.schema}.documented"
     ]
     assert len(table.warehouse_findings) == 2
-    assert any("lacks documented column removed" in message for message in table.warehouse_findings)
-    assert any("adds undocumented column extra" in message for message in table.warehouse_findings)
+    assert any(
+        "lacks documented column removed" in finding.message for finding in table.warehouse_findings
+    )
+    assert any(
+        "adds undocumented column extra" in finding.message for finding in table.warehouse_findings
+    )
 
 
 def test_declared_nullability_and_kind_are_compared_with_deployed_structure(sql_world, tmp_path):

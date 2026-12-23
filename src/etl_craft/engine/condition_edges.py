@@ -50,7 +50,9 @@ def project_tasks(conn: Connection, project_id: int) -> list[ConditionTask]:
             condition = parse(text, Scope.TASK) if text else None
         except ConditionError as error:
             raise ConditionError(
-                f"{label} RUN_CONDITION {error}; correct the condition and deploy"
+                f"{label} RUN_CONDITION {error}; correct the condition and deploy",
+                column="RUN_CONDITION",
+                object_name=label,
             ) from error
         tasks.append(
             ConditionTask(
@@ -79,7 +81,9 @@ def resolve(
         if found is None or found.task_id is None:
             raise ConditionError(
                 f"{where}: value {ref.name!r}; expected an active task of an active pipeline and "
-                "project; apply that project's definitions first or correct the name"
+                "project; apply that project's definitions first or correct the name",
+                column="RUN_CONDITION",
+                object_name=task.label,
             )
         _refuse_self(task, ref, int(found.task_id))
         return int(found.pipeline_id), int(found.task_id)
@@ -91,7 +95,9 @@ def resolve(
         did = f"; did you mean {hint[0]}?" if hint else ""
         raise ConditionError(
             f"{where}: value {ref.name!r}; expected an active task of pipeline {key[0]}{did}; "
-            "correct the task or pipeline name and deploy"
+            "correct the task or pipeline name and deploy",
+            column="RUN_CONDITION",
+            object_name=task.label,
         )
     _refuse_self(task, ref, upstream.task_id)
     return upstream.pipeline_id, upstream.task_id
@@ -101,7 +107,9 @@ def _refuse_self(task: ConditionTask, ref: Ref, upstream_id: int) -> None:
     if upstream_id == task.task_id:
         raise ConditionError(
             f"{task.label} RUN_CONDITION position {ref.position}: value {ref.name!r} names "
-            "this task; expected another task; remove the self-reference and deploy"
+            "this task; expected another task; remove the self-reference and deploy",
+            column="RUN_CONDITION",
+            object_name=task.label,
         )
 
 
@@ -159,18 +167,22 @@ def _check_graph(
         column = "RUN_CONDITION" if scope == Scope.TASK else "START_CONDITION"
         noun = scope.value.lower()
         where = column
+        owner: str | None = None
         for source, upstream in pairwise(loop):
             condition = local.get(source)
             if condition is None:
                 continue
             target = tuple(upstream.split("."))
             ref = next(ref for ref in condition.refs if target[-len(ref.parts) :] == ref.parts)
-            where = f"{source.split('.', 1)[1]} {column} position {ref.position}"
+            owner = source.split(".", 1)[1]
+            where = f"{owner} {column} position {ref.position}"
             break
         raise ConditionError(
             f"{where}: names form a cycle: value {' -> '.join(loop)}; expected each "
             f"{noun} to wait only on {noun}s that do not wait on it; "
-            "remove one of these names"
+            "remove one of these names",
+            column=column,
+            object_name=owner,
         ) from error
 
 
@@ -192,7 +204,9 @@ def _wanted_pipelines(conn: Connection, project_id: int) -> set[tuple[int, int]]
             condition = parse(text, Scope.PIPELINE)
         except ConditionError as error:
             raise ConditionError(
-                f"{row.pipeline_code} START_CONDITION {error}; correct the condition and deploy"
+                f"{row.pipeline_code} START_CONDITION {error}; correct the condition and deploy",
+                column="START_CONDITION",
+                object_name=row.pipeline_code,
             ) from error
         local[labels[row.pipeline_id]] = condition
         for ref in condition.refs:
@@ -217,7 +231,9 @@ def _pipeline_target(
     where = f"{pipeline_code} START_CONDITION position {ref.position}: value {ref.name!r}"
     if (project, pipeline) == (project_code, pipeline_code):
         raise ConditionError(
-            f"{where} names this pipeline; expected another pipeline; remove the self-reference"
+            f"{where} names this pipeline; expected another pipeline; remove the self-reference",
+            column="START_CONDITION",
+            object_name=pipeline_code,
         )
     target = active.get((project, pipeline))
     if target is None:
@@ -230,7 +246,9 @@ def _pipeline_target(
         hint = f"; did you mean {hints[0]}?" if hints else ""
         raise ConditionError(
             f"{where}; expected an active project and pipeline{hint}; "
-            "correct the name or deploy the upstream definitions first"
+            "correct the name or deploy the upstream definitions first",
+            column="START_CONDITION",
+            object_name=pipeline_code,
         )
     return target
 
@@ -261,13 +279,13 @@ def _derive_pipeline_edges(conn: Connection, project_id: int, wanted: set[tuple[
     return changed
 
 
-def problem(conn: Connection, project_id: int) -> str | None:
+def problem(conn: Connection, project_id: int) -> ConditionError | None:
     """Return the first condition that does not parse or names an unknown task, without writing."""
     try:
         _wanted(conn, project_id)
         _wanted_pipelines(conn, project_id)
     except ConditionError as error:
-        return str(error)
+        return error
     return None
 
 

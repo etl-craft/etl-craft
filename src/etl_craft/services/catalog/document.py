@@ -123,7 +123,7 @@ def _table(catalog: Catalog, name: str, asset: TableAsset) -> dict[str, Any]:
         "warehouse_kind": asset.warehouse_kind,
         "in_warehouse": asset.in_warehouse,
         "warehouse_checked": asset.warehouse_checked,
-        "findings": list(asset.warehouse_findings),
+        "findings": [finding.message for finding in asset.warehouse_findings],
         "writers": list(asset.writers),
         "readers": list(asset.readers),
         "rules": list(asset.rules),

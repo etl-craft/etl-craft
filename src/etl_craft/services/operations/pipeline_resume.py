@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.engine import Connection
 
 from etl_craft.core.enums import InterventionAction, ResumeChoice, RunStatus, TriggerKind, YesNo
-from etl_craft.core.errors import RunStateError, UsageError
+from etl_craft.core.errors import ResumeChoiceRequiredError, RunStateError, UsageError
 from etl_craft.engine import runlog, standing_pauses
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository import pauses
@@ -116,12 +116,15 @@ def _plan(
             tick = plan.next_tick(tick.instant)
         ticks = list(retained)
         if request.then is None:
-            raise UsageError(
+            missed = tuple(t.isoformat() for t in ticks)
+            raise ResumeChoiceRequiredError(
                 f"{request.pipeline_code}: scheduled resume requires "
                 "--then run-now|catch-up|wait; "
                 f"missed ticks retained by CATCHUP/MAX_CATCHUP_RUNS: "
-                f"{', '.join(t.isoformat() for t in ticks) or '(none)'}; "
-                f"catch-up would create {len(ticks)} run(s); choose --then"
+                f"{', '.join(missed) or '(none)'}; "
+                f"catch-up would create {len(missed)} run(s); choose --then",
+                pipeline_code=request.pipeline_code,
+                missed_ticks=missed,
             )
     elif request.then is not None:
         raise UsageError(

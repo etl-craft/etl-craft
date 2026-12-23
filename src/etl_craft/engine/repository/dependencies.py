@@ -76,7 +76,9 @@ def _node(row: Row[Any], edges: list[Row[Any]], pipeline_id: int) -> TaskNode:
     try:
         condition = parse(text, Scope.TASK) if text else None
     except ConditionError as error:
-        raise ConditionError(f"{label} RUN_CONDITION {error}") from error
+        raise ConditionError(
+            f"{label} RUN_CONDITION {error}", column="RUN_CONDITION", object_name=label
+        ) from error
     names: dict[tuple[str, ...], tuple[bool, int]] = {}
     for edge in edges:
         same = edge.depends_on_pipeline_id == pipeline_id
