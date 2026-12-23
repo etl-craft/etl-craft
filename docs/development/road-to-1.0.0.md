@@ -268,6 +268,12 @@ item's text, or work done early under another item.
 - **S7.BS Decisions.** Agents receive registrations with the fenced target lock so the
   active entries are read before the write and under the same lock as erasure.
 
+- **S7.R.2 security Choices that differ from the item text.** Refresh tokens are not rotated
+  until they expire: a stolen refresh token remains usable until expiry
+  or explicit session sign-out (`etl-craft logout` / revocation). Documented in
+  `docs/deploying/security.md` with guidance to use short `Auth.Refresh_days` lifetimes and sign
+  out lost devices. Every checklist row in `.agents/skills/test-security/SKILL.md` is mapped in
+  `.agents/skills/test-security/COVERAGE.md`.
 - **S7.R service-shard fixtures.** Actions uses Docker's published PostgreSQL endpoint for each
   shard. Worker databases remain separately named. The lost-agent DuckDB test waits for the
   pinned writer process to exit before forcing expiry and testing takeover.

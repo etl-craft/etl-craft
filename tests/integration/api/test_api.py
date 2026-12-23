@@ -1620,3 +1620,66 @@ def test_successful_attempt_reports_no_failure_class(api):
     assert catalog[ok_task_id][0].failure_reasons == ()
     assert len(catalog[failed_task][0].failure_reasons) == 1
     assert "PERMANENT" in catalog[failed_task][0].failure_reasons[0]
+
+
+def test_no_cors_header_admits_foreign_origin_and_token_refusal_shapes_match(api):
+    """Foreign Origins get no CORS grant; expired/revoked/disabled/unknown/refresh tokens match."""
+    from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
+    from etl_craft.services.operations.accounts import AccountAdd, AccountName
+    from etl_craft.services.operations.sessions import SignIn
+    from etl_craft.services.operations.tokens import TokenCreate, TokenRevoke
+
+    ctx, client, creds, _, _ = api
+    foreign = {"Origin": "https://evil.example"}
+    for method in ("GET", "OPTIONS"):
+        response = client.request(
+            method,
+            "/api/v1/projects/default/pipelines",
+            headers={**headers(creds[ApiRole.VIEWER]), **foreign},
+        )
+        assert "access-control-allow-origin" not in {k.lower() for k in response.headers}
+        assert creds[ApiRole.VIEWER].token not in "\n".join(response.headers.values())
+
+    revoked = invoke(
+        ctx, ActionName.TOKEN_CREATE, TokenCreate(name="revoked-tok", role=ApiRole.VIEWER)
+    )
+    invoke(ctx, ActionName.TOKEN_REVOKE, TokenRevoke(token_id=revoked.metadata.token_id))
+    expired = invoke(
+        ctx,
+        ActionName.TOKEN_CREATE,
+        TokenCreate(name="expired-tok", role=ApiRole.VIEWER, expires="1d"),
+    )
+    with acting_as(SYSTEM_ACTOR), ctx.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE CFG_API_TOKENS SET EXPIRES_AT=:past WHERE TOKEN_ID=:id"),
+            {"past": datetime.now(UTC) - timedelta(seconds=10), "id": expired.metadata.token_id},
+        )
+    invoke(
+        ctx,
+        ActionName.ACCOUNT_ADD,
+        AccountAdd(name="disabled-user", role=ApiRole.VIEWER, password="StrongPassword123!"),
+    )
+    session = invoke(
+        ctx, ActionName.LOGIN, SignIn(name="disabled-user", password="StrongPassword123!")
+    )
+    invoke(ctx, ActionName.ACCOUNT_DISABLE, AccountName(name="disabled-user"))
+
+    shapes = []
+    for bad_token in (
+        "unknown-token-value",
+        revoked.token,
+        expired.token,
+        session.access_token,
+        session.refresh_token,
+    ):
+        reply = client.get(
+            "/api/v1/projects/default/pipelines",
+            headers={"Authorization": f"Bearer {bad_token}"},
+        )
+        shapes.append((reply.status_code, reply.json()))
+    assert all(status == 401 for status, _ in shapes)
+    assert len({json.dumps(body, sort_keys=True) for _, body in shapes}) == 1
+
+    # Access token cannot be used as a refresh token.
+    wrong_kind = client.post("/api/v1/login/refresh", json={"token": creds[ApiRole.VIEWER].token})
+    assert wrong_kind.status_code in {400, 401}
