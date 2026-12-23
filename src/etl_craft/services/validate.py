@@ -88,7 +88,6 @@ from etl_craft.services.doctor import Status
 from etl_craft.services.lineage import (
     dialect_and_catalog,
     extract,
-    script_lineage,
     table_name,
 )
 from etl_craft.services.placement import Placement, placement
@@ -743,18 +742,14 @@ def _script_overlap(context: TaskContext, data: _Metadata, report: Report) -> No
         script = sql_script.read_script(context)
     except EtlCraftError:
         return
-    lineage = script_lineage(";\n".join(script.statements), context.task_code, context.config)
-    _, catalog = dialect_and_catalog(context.config)
-    for task in data.tasks:
-        if task.handler != Handler.SQL:
-            continue
-        target = table_name(data.params[task.task_id].get("TARGET_OBJECT", "").split("."), catalog)
-        if target in lineage.targets:
-            report.warn(
-                f"{context.pipeline_code}.{context.task_code}",
-                f"unmanaged SQL_SCRIPT writes {target}, also targeted by managed task "
-                f"{task.label}; it bypasses managed hashes, ROW_ID and target locks",
-            )
+    managed = [
+        (target, task.label, data.params[task.task_id].get("SQL_ACTION", str(Handler.SQL)))
+        for task in data.tasks
+        if task.handler == Handler.SQL
+        and (target := data.params[task.task_id].get("TARGET_OBJECT", ""))
+    ]
+    for problem in sql_script.check_managed_targets(script, context.config, managed):
+        report.fail(f"{context.pipeline_code}.{context.task_code}", problem)
 
 
 def _timestamp_definitions(conn: Connection, context: TaskContext, spec: SqlTask) -> list[str]:

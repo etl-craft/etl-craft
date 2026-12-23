@@ -9,7 +9,7 @@ parameters on other handlers. Run it with the existing `etl-craft run` command.
 |---|---|
 | `SCRIPT_FILE` | required `.sql` file's path from the project directory, inside `sql_scripts/`, such as `sql_scripts/maintenance.sql`; traversal and escaping symlinks are refused |
 | `INPUT_PARAMS` | optional JSON object; each key is a bound `:name`, never SQL substitution |
-| `RETRY_ON` | ordinary retry policy; **recommend `NONE`**, since repeating arbitrary SQL is rarely safe |
+| `RETRY_ON` | ordinary retry policy; defaults to `NONE`, since repeating arbitrary SQL is rarely safe |
 
 Every statement also receives `:pipeline_id`, `:pipeline_run_id`, `:task_run_id` and `:run_date`.
 These engine-provided keys cannot be overridden. Bind values, including dates, go through the
@@ -41,6 +41,12 @@ exactly-once promise. A process loss after a commit can leave work committed bef
 completion; reconcile the target before explicitly retrying non-idempotent work.
 
 ## Audit and managed targets
+
+Managed targets change only through managed SQL actions: an unmanaged `SQL_SCRIPT` that writes
+rows to or alters/drops a table owned by a managed `SQL` task is refused at `validate`,
+`deploy`, and `run` (before any statement executes). Non-row-writing maintenance and privilege
+statements (`VACUUM`, `OPTIMIZE`, `ANALYZE`, `GRANT`, and warehouse equivalents such as
+Iceberg `ALTER TABLE ... EXECUTE`) stay allowed on managed targets.
 
 Each statement records its 1-based index, short SQL text, rows affected and elapsed seconds
 in the **full attempt log**, regardless of the selected log level,, available through the existing log command/API. Drivers that do

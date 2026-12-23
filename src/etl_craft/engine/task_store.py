@@ -348,7 +348,16 @@ class LocalTaskStore:
                     statement(conn, "pipeline_project_id"), {"pipeline_id": identity.pipeline_id}
                 ).scalar_one()
             with using(self.definition), selected_project(int(project_id)):
-                if sql_action is not None:
+                if sql_action == Handler.SQL_SCRIPT:
+                    return TaskState(
+                        None,
+                        (),
+                        (),
+                        {},
+                        None,
+                        managed_targets=self._managed_targets(conn),
+                    )
+                if sql_action in frozenset(SqlAction):
                     state = self._sql_state(conn, sql_action)
                     if sql_action == SqlAction.SETUP_TABLE:
                         state = replace(state, declared=self._declared(conn, state.target))
@@ -365,6 +374,22 @@ class LocalTaskStore:
                     None,
                     landing=self._landing_contract(conn),
                 )
+
+    def _managed_targets(self, conn: Connection) -> tuple[tuple[str, str, str], ...]:
+        """List active managed SQL targets across the project so SQL_SCRIPT refuses writes."""
+        from etl_craft.engine.repository.tasks import fetch_all_task_parameters
+        from etl_craft.engine.repository.validation import fetch_active_tasks
+
+        with using(None):
+            params = fetch_all_task_parameters(conn, Handler.SQL)
+            tasks = fetch_active_tasks(conn)
+        return tuple(
+            (target, task.label, task_params.get("SQL_ACTION", str(Handler.SQL)))
+            for task in tasks
+            if task.handler == Handler.SQL
+            and (task_params := params.get(task.task_id))
+            and (target := task_params.get("TARGET_OBJECT"))
+        )
 
     def _declared(self, conn: Connection, target: str | None) -> tuple[DeclaredColumn, ...]:
         """Return the target's active contract columns in position order, from this snapshot."""

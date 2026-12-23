@@ -665,6 +665,41 @@ def _sqlglot_quiet() -> Iterator[None]:
         logger.setLevel(kept)
 
 
+def script_write_targets(
+    statements: Iterable[str], config: ConnectorConfig
+) -> list[tuple[int, str, str]]:
+    """Return ``(1-based index, sql, table_name)`` for each statement that mutates a table.
+
+    Non-row-writing maintenance and privilege commands (``VACUUM``, ``OPTIMIZE``, ``ANALYZE``,
+    ``GRANT``, ``REVOKE``, ``ALTER TABLE ... EXECUTE ...``) are excluded.
+    """
+    dialect, catalog = dialect_and_catalog(config)
+    writes: list[tuple[int, str, str]] = []
+    for index, statement_sql in enumerate(statements, 1):
+        try:
+            with _sqlglot_quiet():
+                tree = sqlglot.parse_one(statement_sql, read=dialect, error_message_context=0)
+            if config.warehouse is not None:
+                tree = qualify_tables(tree, db=config.warehouse.schema or None, catalog=catalog)
+        except SqlglotError:
+            continue
+        target = (
+            tree.this
+            if isinstance(tree, (exp.DDL, exp.DML, exp.Drop, exp.Alter, exp.Copy))
+            else None
+        )
+        target = target.this if isinstance(target, exp.Schema) else target
+        if isinstance(target, exp.Table):
+            written = table_name((p.name for p in target.parts), catalog)
+            writes.append((index, statement_sql, written))
+        elif isinstance(tree, (exp.TruncateTable, exp.Drop)):
+            for table in tree.expressions or tree.args.get("tables") or []:
+                if isinstance(table, exp.Table):
+                    written = table_name((p.name for p in table.parts), catalog)
+                    writes.append((index, statement_sql, written))
+    return writes
+
+
 def script_lineage(sql: str, name: str, config: ConnectorConfig) -> TaskLineage:
     """Best-effort unmanaged lineage; procedure effects cannot be inferred."""
     dialect, catalog = dialect_and_catalog(config)

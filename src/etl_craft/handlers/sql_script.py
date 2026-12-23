@@ -4,20 +4,23 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.engine.interfaces import DBAPICursor
 
+from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import sql_script
+from etl_craft.core.enums import Handler, SqlAction
 from etl_craft.core.error_anchors import error_fields
 from etl_craft.core.errors import HandlerError, SqlGuardError
 from etl_craft.core.faults import fault_point
 from etl_craft.core.text import mask_arguments, split_statements, sql_parts
 from etl_craft.dialects.failure_evidence import classify
 from etl_craft.engine.task_store import TaskStore
+from etl_craft.handlers.lineage import dialect_and_catalog, script_write_targets, table_name
 from etl_craft.handlers.python_scripts import parse_input_params
 from etl_craft.handlers.registry import HandlerResult, TaskContext, task_store
 from etl_craft.warehouse.connection import open_warehouse, warehouse_dialect
@@ -94,11 +97,45 @@ def statement_text(sql: str) -> str:
     return " ".join(safe.split())[:240]
 
 
+def check_managed_targets(
+    script: Script,
+    config: ConnectorConfig,
+    managed_targets: Iterable[tuple[str, str, str]],
+) -> list[str]:
+    """Refuse unmanaged SQL_SCRIPT writes to any table owned by a managed SQL task."""
+    _, catalog = dialect_and_catalog(config)
+    owners: dict[str, tuple[str, str]] = {}
+    for target_ref, task_label, action in managed_targets:
+        key = table_name(target_ref.split("."), catalog)
+        existing = owners.get(key)
+        if existing is None or existing[1] in {SqlAction.SETUP_TABLE, SqlAction.DROP_TABLE}:
+            owners[key] = (task_label, action)
+    refusals: list[str] = []
+    for index, sql, written in script_write_targets(script.statements, config):
+        owner = owners.get(written)
+        if owner is None:
+            continue
+        task_label, action = owner
+        refusals.append(
+            f"SQL_SCRIPT {script.name} statement {index} ({statement_text(sql)}) writes managed "
+            f"target {written}, owned by managed task {task_label} (SQL_ACTION={action}); "
+            "expected managed targets to change only through managed SQL actions; "
+            f"use managed SQL_ACTION={action} on {task_label} instead of SQL_SCRIPT "
+            "(non-row-writing maintenance like VACUUM, OPTIMIZE, ANALYZE and GRANT stays allowed)"
+        )
+    return refusals
+
+
 def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
     """Execute statements on one native session; failure stops the file immediately."""
     script = read_script(context)
+    store = task_store(context, engine_db)
+    if refusals := check_managed_targets(
+        script, context.config, store.state(Handler.SQL_SCRIPT).managed_targets
+    ):
+        raise SqlGuardError("; ".join(refusals))
     dialect = warehouse_dialect(context.config)
-    with open_warehouse(context.config, task_store(context, engine_db)) as warehouse:
+    with open_warehouse(context.config, store) as warehouse:
         connection = warehouse.raw_connection()
         try:
             driver = connection.driver_connection

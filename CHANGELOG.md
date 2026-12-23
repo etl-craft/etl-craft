@@ -8,6 +8,12 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Unmanaged `SQL_SCRIPT` statements that write to, alter, truncate, or drop a table owned by
+  a managed `SQL` task are now **refused** (previously a warning) at `validate`, `deploy`, and
+  `run` before any statement executes. The refusal names the script, statement, managed target,
+  owning managed task, and managed action to use instead. Non-row-writing maintenance and
+  privilege statements (`VACUUM`, `OPTIMIZE`, `ANALYZE`, `GRANT`, `REVOKE`, and Iceberg
+  `ALTER TABLE ... EXECUTE`) remain allowed on managed targets (S7.BO.5).
 - Non-failed task attempts now return `failure_class: null` (and `retry_reason: null`) in
   API and CLI JSON, run logs, run-condition facts, and catalog failure summaries instead of
   exposing the storage default `'UNKNOWN'`. `AUD_TASK_ATTEMPTS.FAILURE_CLASS` keeps
@@ -19,6 +25,8 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- `docs/guides/sql-scripts.md` now states that `RETRY_ON` defaults to `NONE` for `SQL_SCRIPT`
+  tasks instead of recommending `NONE` as a workaround (S7.BO.5).
 - Erasure on protected targets now reads the business key from the target's published SCD
   merge contract (`MERGE_KEY`) instead of scanning `ETL_PROTECTION` rows and falling back to
   the erased column; a missing or ambiguous contract now fails before any row is deleted,
