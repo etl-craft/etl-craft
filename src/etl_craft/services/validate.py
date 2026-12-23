@@ -405,9 +405,9 @@ def _task(
             ResourceRequest(0, 0) if task.handler == Handler.EVENT_WAIT else request,
             params.get("POOL", data.placement.default_pool),
         )
-        pipeline_fail_options(params)
-        task_timeout_seconds(params, config)
-        task_retry_policy(params, config, task.handler)
+        pipeline_fail_options(params, task=where)
+        task_timeout_seconds(params, config, task=where)
+        task_retry_policy(params, config, task.handler, task=where)
     except EtlCraftError as error:
         report.fail(where, str(error))
     for problem in parameter_problems(task.handler, params):

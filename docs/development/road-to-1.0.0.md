@@ -226,7 +226,7 @@ item's text, or work done early under another item.
 | S7.BL Inactive writers and the contract comparison | Done | #506 | Only active writers shape a table in the catalog; a table without one is compared as a plain source, as `validate` does |
 | S7.BM Quality baseline to zero | Moved after 0.9.0 | | Refactors that bring every quality score to zero, apart from named process boundaries; see Path to 0.9.0 |
 | S7.BN Readable query catalog | Done | #514, support-insights#41 | Every SQL file in both repositories fits 100 columns, proven layout-only, and `make sql-layout` keeps it |
-| S7.BO No shortcuts | In progress | #539, #543, #546, #640, #641, #642, #643, #644 | DRAIN dispatch refusal, environment selector naming, script credential boundary, run-state guesses (findings 2–4), errors as types (findings 6–9, 18), scratch leftovers (finding 5), `failure_class` reader gating (finding 17), erasure contract keys (finding 10), and managed target scripts (findings 12, 14) are covered |
+| S7.BO No shortcuts | In progress | #539, #543, #546, #640, #641, #642, #643, #644, #645 | DRAIN dispatch refusal, environment selector naming, script credential boundary, run-state guesses (findings 2–4), errors as types (findings 6–9, 18), scratch leftovers (finding 5), `failure_class` reader gating (finding 17), erasure contract keys (finding 10), managed target scripts (findings 12, 14), and task-parameter registry slice 1 (finding 11) are covered |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -386,6 +386,17 @@ item's text, or work done early under another item.
   `sql_scripts/s8h_recovery_repair.sql`) is now refused because it `UPDATE`s managed target
   `lnd.transactions` owned by `SI_S8H_TRANSACTIONS.load_transactions` (`OVERWRITE_TABLE`); all
   SI maintenance scripts pass. Cloud suites were not run (no cloud credentials configured).
+- **S7.BO.7 slice 1 Choices that differ from the item text.** Shipped as slice 1 of the
+  owner-approved 3-slice plan (`core/task_parameters.py` + `execution/retries.py`,
+  `execution/limits.py`, `handlers/parameters.py`, `handlers/registry.py`, and common checks in
+  `services/validate.py`). Unknown parameter refusal from the registry stays deferred to slice 3
+  until every handler is registered; `handlers.sql.spec.parse_flag` stays until its last caller
+  moves in slice 2. Behaviour differences: `read_bool` refuses blank/whitespace values rather
+  than defaulting to `False`, and common parameter errors at `validate` and `run` now consistently
+  name the task, parameter, value found, expected constraint, and `task_parameters.csv` remedy.
+- **S7.BO.7 slice 1 Acceptance availability.** `make static docs`, `tests/unit`,
+  `test_task_parameter_validation.py`, `test_failure_classes.py`, and `test_pipeline.py` passed
+  locally on SQLite and PostgreSQL. Cloud suites were not needed (no warehouse SQL changed).
 
 - **S8.H slice 4 (owner, 2026-12-06).** Slices 1 to 3 shipped. Slice 4's coverage audit
   found about 113 matrix rows without live evidence, closed in this order:

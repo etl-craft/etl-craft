@@ -24,6 +24,7 @@ from etl_craft.core.counts import Counts
 from etl_craft.core.definitions import Definition
 from etl_craft.core.errors import HandlerError
 from etl_craft.core.redaction import mask_log
+from etl_craft.core.task_parameters import COMMON_PARAMETER_NAMES
 from etl_craft.core.uploads import UploadInfo, UploadWriter
 from etl_craft.engine.project_scope import task_run_project_id
 from etl_craft.engine.repository.offsets import StoredOffset
@@ -123,21 +124,7 @@ HANDLERS: dict[str, str] = {
 }
 """Each ``HANDLER`` value and the ``module:function`` that runs it."""
 
-COMMON_PARAMETERS = frozenset(
-    {
-        "POOL",
-        "CPU_REQUEST",
-        "MEMORY_REQUEST_MB",
-        "TASK_TIMEOUT_SECONDS",
-        "DOCUMENTATION",
-        "FAIL_PIPELINE_IF_FAILED",
-        "FAIL_PIPELINE_IF_NOT_RUN",
-        "RETRIES",
-        "RETRY_DELAY_SECONDS",
-        "RETRY_BACKOFF",
-        "RETRY_ON",
-    }
-)
+COMMON_PARAMETERS = COMMON_PARAMETER_NAMES
 """The task parameters every handler's tasks may set."""
 
 
