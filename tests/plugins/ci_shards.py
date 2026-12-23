@@ -93,7 +93,7 @@ class Shard:
         self.expected = sorted(item.nodeid for item in items)
         family = self.profile.split("-", 1)[0]
         if family == "coverage":
-            family += "-macos" if self.profile.endswith("macos-latest") else "-linux"
+            family = "coverage-linux"
         models = json.loads(TIMINGS.read_text(encoding="utf-8"))
         model = models["warehouse"] if family == "warehouse" else models[family]
         timings = {
