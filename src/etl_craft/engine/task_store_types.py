@@ -57,6 +57,8 @@ class TaskState:
     landing: LandingContract | None = None
     declared: tuple[DeclaredColumn, ...] = ()
     """For ``SETUP_TABLE``: the target's active contract columns (name, type, nullable)."""
+    managed_targets: tuple[tuple[str, str, str], ...] = ()
+    """For ``SQL_SCRIPT``: active managed SQL ``(target_object, task_label, sql_action)``."""
 
 
 @dataclass(frozen=True)

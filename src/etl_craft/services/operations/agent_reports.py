@@ -382,7 +382,7 @@ def _store_report(
             request.error_message,
         ),
         AgentReport.BUNDLE: lambda: bundle_report(ctx, task, request),
-        AgentReport.STATE: lambda: store.state(task.task_params.get("SQL_ACTION")),
+        AgentReport.STATE: lambda: store.state(task.task_params.get("SQL_ACTION") or task.handler),
         AgentReport.WATERMARK: lambda: _watermark(store, task, request),
         AgentReport.ITEMS: store.items,
         AgentReport.ITEM_PREPARE: lambda: store.prepare_items(request.item_keys),

@@ -190,12 +190,13 @@ def test_validate_overlap_and_unmanaged_catalog_and_lineage(project):
         )
         add_task(conn, pipeline, "custom", Handler.SQL_SCRIPT, SCRIPT_FILE="sql_scripts/custom.sql")
     report = validate(engine, config)
-    assert not report.failed, report.findings
+    assert report.failed, report.findings
     assert any(
-        f.status == Status.WARN
+        f.status == Status.FAIL
         and f.where == "P.custom"
         and "P.managed" in f.message
         and "main.target" in f.message
+        and "SQL_ACTION=CREATE_TABLE" in f.message
         for f in report.findings
     )
     lineage = next(
