@@ -33,8 +33,7 @@ SHARDS = {
     "warehouse-iceberg": 3,
     "e2e": 1,
 }
-VALIDATIONS = {"package-ubuntu-latest", "package-macos-latest"}
-MACOS = "macos-latest"
+VALIDATIONS = {"package-ubuntu-latest"}
 
 
 def combinations() -> dict[str, list[dict[str, str]]]:
@@ -51,9 +50,6 @@ def combinations() -> dict[str, list[dict[str, str]]]:
     return {
         "coverage": coverage,
         "browser": [{"profile": "browser"}],
-        "macos": [
-            {"profile": "coverage-3.13-macos-latest", "python": "3.13", "os": "macos-latest"}
-        ],
         "service": service,
         "e2e": e2e,
     }
@@ -71,8 +67,6 @@ def matrix(serial: bool = False) -> dict[str, list[dict[str, str | int]]]:
                 else SHARDS[
                     "measured-coverage"
                     if row["profile"] == "coverage-3.11-ubuntu-latest"
-                    else "coverage"
-                    if family == "macos"
                     else family
                     if family != "service"
                     else row["profile"]
@@ -260,9 +254,8 @@ def check_profile(profile: str, reports: list[dict[str, Any]], count: int) -> li
         commits.add(report.get("commit"))
         if profile.startswith("coverage-"):
             version = profile.split("-", 2)[1]
-            expected_platform = "darwin" if profile.endswith("macos-latest") else "linux"
             if not str(report.get("python", "")).startswith(version + ".") or (
-                report.get("platform_key") != expected_platform
+                report.get("platform_key") != "linux"
             ):
                 problems.append(f"{profile}: wrong Python/platform combination")
     if seen != expected:
@@ -277,11 +270,8 @@ def check_profile(profile: str, reports: list[dict[str, Any]], count: int) -> li
     return problems
 
 
-def verify(directory: Path, wheel: Path, serial: bool = False, macos: bool = True) -> list[str]:
-    """Fail closed when a profile, artifact, shard or coverage result is missing.
-
-    Without ``macos`` (GitHub gave the macOS job no runner), the macOS results are not required.
-    """
+def verify(directory: Path, wheel: Path, serial: bool = False) -> list[str]:
+    """Fail closed when a profile, artifact, shard or coverage result is missing."""
     groups: dict[str, list[dict[str, Any]]] = {}
     paths: dict[str, list[Path]] = {}
     problems = []
@@ -297,10 +287,7 @@ def verify(directory: Path, wheel: Path, serial: bool = False, macos: bool = Tru
         if str(profile).startswith("e2e-") and report.get("wheel_sha256") != wheel_hash:
             problems.append(f"{path}: wrong installed-wheel hash")
     expected = {
-        str(row["profile"]): int(row["count"])
-        for rows in matrix(serial).values()
-        for row in rows
-        if macos or not str(row["profile"]).endswith(MACOS)
+        str(row["profile"]): int(row["count"]) for rows in matrix(serial).values() for row in rows
     }
     if set(groups) != set(expected):
         missing = sorted(set(groups) ^ set(expected), key=str)
@@ -315,7 +302,7 @@ def verify(directory: Path, wheel: Path, serial: bool = False, macos: bool = Tru
         if name in validations or report.get("commit") != head:
             problems.append(f"{path}: duplicate or wrong-source validation")
         validations[name] = report
-    if set(validations) != {name for name in VALIDATIONS if macos or not name.endswith(MACOS)}:
+    if set(validations) != VALIDATIONS:
         problems.append("package matrix results are missing or unexpected")
     if not problems:
         problems.extend(check_collections(groups))
@@ -442,18 +429,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     jobs = json.loads(os.environ.get("ETL_CRAFT_CI_JOBS", "{}"))
     required_jobs = {"prepare", "static", "ui", "test", "service", "e2e", "package", "browser"}
-    # A macOS job GitHub never gave a runner is skipped; one that ran must pass. The package
-    # matrix's Linux half is still required through its validation record.
-    macos = os.environ.get("ETL_CRAFT_MACOS_RUNNER") != "unavailable"
-    if not macos:
-        print("macOS: no runner was available; its results are not required", file=sys.stderr)
-    if set(jobs) != required_jobs or any(
-        job.get("result") != "success" and (macos or name != "package")
-        for name, job in jobs.items()
-    ):
+    if set(jobs) != required_jobs or any(job.get("result") != "success" for job in jobs.values()):
         print("CI jobs are missing, failed, cancelled or skipped", file=sys.stderr)
         return 1
-    problems = verify(args.directory, args.wheel, args.serial, macos)
+    problems = verify(args.directory, args.wheel, args.serial)
     for problem in problems:
         print(problem, file=sys.stderr)
     return 1 if problems else 0

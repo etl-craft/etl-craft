@@ -299,8 +299,8 @@ make services-up          # local PostgreSQL, MinIO, Iceberg REST, Trino, Mailpi
 ```
 
 - **Tests:** locally, run touched tests. CI runs the complete suite on Linux 3.11, units and
-  SQLite transitions on other supported Python/Linux and newest Python on macOS (skipped if no
-  runner), and the wheel demos on every PR in under ten minutes. `make test` and `make check`
+  SQLite transitions on other supported Python/Linux versions, and the wheel demos on every PR
+  in under ten minutes. `make test` and `make check`
   run in parallel (four service workers). For rc/final, `make release-gate` requires
   `cloud-databricks`, `cloud-snowflake` and the Support Insights manifest
   (`release/example.toml`, S8.G). Alphas need no evidence.

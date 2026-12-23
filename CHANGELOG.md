@@ -8,6 +8,9 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Removed the `macos-latest` runner from PR CI (GitHub consistently left it unplaced with no
+  runner); PR CI now runs Linux across Python 3.11, 3.12, and 3.13 without the macOS
+  availability workaround.
 - Unmanaged `SQL_SCRIPT` statements that write to, alter, truncate, or drop a table owned by
   a managed `SQL` task are now **refused** (previously a warning) at `validate`, `deploy`, and
   `run` before any statement executes. The refusal names the script, statement, managed target,

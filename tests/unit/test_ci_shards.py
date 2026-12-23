@@ -2,7 +2,6 @@
 
 import copy
 import json
-import shutil
 import subprocess
 import threading
 from pathlib import Path
@@ -130,7 +129,7 @@ def test_approved_pull_request_python_platform_and_warehouse_matrix_is_planned()
         assert any(
             row["python"] == version and row["os"] == "ubuntu-latest" for row in groups["coverage"]
         )
-    assert {row["python"] for row in groups["macos"] if row["os"] == "macos-latest"} == {"3.13"}
+    assert "macos" not in groups
     assert {"duckdb", "postgres", "duckdb_iceberg", "trino_iceberg"} <= {
         row["warehouse"] for row in groups["e2e"]
     }
@@ -204,7 +203,7 @@ def test_complete_matrix_verifies_and_a_missing_shard_or_wrong_wheel_fails(tmp_p
         if profile.startswith("coverage-"):
             report.update(
                 python=profile.split("-", 2)[1] + ".1",
-                platform_key="darwin" if profile.endswith("macos-latest") else "linux",
+                platform_key="linux",
                 marker=ci.selection(profile),
             )
         if profile.startswith("e2e-"):
@@ -273,32 +272,16 @@ def test_complete_matrix_verifies_and_a_missing_shard_or_wrong_wheel_fails(tmp_p
     installed.write_text(json.dumps(wrong))
     assert any("wrong installed-wheel hash" in problem for problem in ci.verify(tmp_path, wheel))
     installed.write_text(original)
-    # A macOS job GitHub gave no runner leaves no results: required only when it ran.
-    for name in ("coverage-3.13-macos-latest-0", "package-macos-latest"):
-        shutil.rmtree(tmp_path / name)
-    assert ci.verify(tmp_path, wheel) != []
-    assert ci.verify(tmp_path, wheel, macos=False) == []
     next(path for path in paths if path.parent.name.startswith("engine-")).unlink()
     assert any("expected exactly shards" in problem for problem in ci.verify(tmp_path, wheel))
 
 
-@pytest.mark.parametrize("runner", ["", "unavailable"])
-def test_a_cancelled_package_job_passes_only_when_macos_got_no_runner(
-    tmp_path, monkeypatch, capsys, runner
-):
+def test_a_cancelled_package_job_fails_verification(tmp_path, monkeypatch, capsys):
     names = ("prepare", "static", "ui", "test", "service", "e2e", "package", "browser")
     jobs = {name: {"result": "cancelled" if name == "package" else "success"} for name in names}
     monkeypatch.setenv("ETL_CRAFT_CI_JOBS", json.dumps(jobs))
-    monkeypatch.setenv("ETL_CRAFT_MACOS_RUNNER", runner)
-    seen = {}
-    monkeypatch.setattr(ci, "verify", lambda *args: seen.update(macos=args[-1]) or [])
-    code = ci.main(["verify", str(tmp_path), str(tmp_path / "not-read.whl")])
-    if runner:
-        assert code == 0 and seen == {"macos": False}
-        assert "no runner was available" in capsys.readouterr().err
-    else:
-        assert code == 1 and not seen
-        assert "jobs are missing" in capsys.readouterr().err
+    assert ci.main(["verify", str(tmp_path), str(tmp_path / "not-read.whl")]) == 1
+    assert "jobs are missing" in capsys.readouterr().err
 
 
 def test_job_failure_or_omission_fails_before_artifact_accounting(tmp_path, monkeypatch, capsys):
@@ -457,8 +440,6 @@ def test_pull_request_matrix_fits_runner_concurrency_limits():
     ordinary += min(len(plan["e2e"]), demo_limit)
     peak = ordinary + max(len(ci.VALIDATIONS), len(plan["browser"]), 1)
     assert peak <= 20
-    mac = sum(row.get("os") == "macos-latest" for rows in plan.values() for row in rows)
-    assert mac + 1 <= 5
 
 
 def test_verify_rejects_a_result_lost_from_an_xdist_worker(pytester, monkeypatch):
@@ -543,7 +524,7 @@ def test_platform_jobs_run_units_and_sqlite_transitions_without_complete_engine_
         "run",
         lambda command, **_: commands.append(command) or SimpleNamespace(returncode=0, stdout=""),
     )
-    ci.run("coverage-3.13-macos-latest", 0, 1, tmp_path)
+    ci.run("coverage-3.13-ubuntu-latest", 0, 1, tmp_path)
     assert "tests/unit" not in commands[0]
     assert commands[0][commands[0].index("-m", 3) + 1] == "unit or engine_sqlite"
     assert "engine_postgres" in ci.selection("engine")
@@ -556,7 +537,7 @@ def test_every_collected_marker_has_a_complete_pr_or_existing_cloud_owner():
         assert ci.assigned_profile("test_case", [marker]) != "unassigned", marker
 
 
-@pytest.mark.parametrize("profile", ["coverage-3.11-ubuntu-latest", "coverage-3.13-macos-latest"])
+@pytest.mark.parametrize("profile", ["coverage-3.11-ubuntu-latest", "coverage-3.13-ubuntu-latest"])
 def test_unfiltered_catalog_survives_marker_selection_and_xdist(pytester, monkeypatch, profile):
     from pathlib import Path
 
