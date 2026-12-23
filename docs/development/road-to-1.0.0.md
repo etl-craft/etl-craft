@@ -386,6 +386,15 @@ item's text, or work done early under another item.
   `sql_scripts/s8h_recovery_repair.sql`) is now refused because it `UPDATE`s managed target
   `lnd.transactions` owned by `SI_S8H_TRANSACTIONS.load_transactions` (`OVERWRITE_TABLE`); all
   SI maintenance scripts pass. Cloud suites were not run (no cloud credentials configured).
+- **S7.BO.6 Choices that differ from the item text.** No setting declares the CPU or memory
+  allocation (owner, 2026-12-23), because unknown CPU/memory occurs only when the OS reports no
+  CPU count or memory total, which no supported platform does; a setting would have no real
+  user. Both fallbacks in `core/resources.py` (`size()` and `size_agent()`) were removed along
+  with `Sizing.fallbacks`: unknown CPU or memory raises `ConfigurationError` at startup naming
+  the OS calls and cgroup files tried, and `doctor` reports it as `FAIL`.
+- **S7.BO.6 Acceptance availability.** `make static docs`, `tests/unit`,
+  `test_doctor_setup.py`, `test_server.py`, and `test_agent_api.py` passed locally. Cloud
+  suites were not needed (no warehouse SQL changed).
 - **S7.BO.7 slice 1 Choices that differ from the item text.** Shipped as slice 1 of the
   owner-approved 3-slice plan (`core/task_parameters.py` + `execution/retries.py`,
   `execution/limits.py`, `handlers/parameters.py`, `handlers/registry.py`, and common checks in
