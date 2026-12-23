@@ -230,7 +230,7 @@ item's text, or work done early under another item.
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | 97 of 99 obvious-failure rows in `release/regressions.toml` map to passing collected tests (including `engine-db-growth` and `last-unlocked-admin-guard`); only the two non-reproduced DuckDB Iceberg demo rows (`duckdb-iceberg-demo-hang`, `duckdb-iceberg-demo-wrong-rows`, owned by S7.AA) remain open |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
-| S7.R Complete the test suite | In progress | #228 | Slice 1: recursive secret masking, merge crash windows and full-column/catalog upgrade guards; service-shard PostgreSQL endpoints and DuckDB writer exit isolated; six-skill coverage audit remains after S7.A |
+| S7.R Complete the test suite | In progress | #228 | Slice 1 (#228) and all six S7.R.2 skill `COVERAGE.md` audits (107/107 rows) complete; remains In progress only until S7.P's two non-reproduced DuckDB Iceberg demo rows (`duckdb-iceberg-demo-hang`, `duckdb-iceberg-demo-wrong-rows`, S7.AA) are closed or retired |
 | S7.N Faster complete pull-request CI | Done | #170 | Fail-closed collection/shard accounting, isolated schema templates and shared demo workers; complete checks in 6m33s-8m15s (owner-approved ten-minute target) |
 | S8.A The project layout | In progress | #319, #320 | Small-agent Python slots, compiled role images and singleton rollout; demo acceptance in progress |
 | S8.B Pipelines | Done | #322, #324, #325, #326, #327 | Demo source/ODS, bounded DM, all steward uploads and explicit drained maintenance validated in separate slices |
@@ -278,6 +278,15 @@ item's text, or work done early under another item.
   The two non-reproduced DuckDB Iceberg demo rows (`duckdb-iceberg-demo-hang`,
   `duckdb-iceberg-demo-wrong-rows`) are tracked as `open: S7.AA` rather than relabelled as passing,
   so S7.P remains `In progress` until S7.AA closes or retires them.
+- **S7.R.2 six-skill coverage audit.** All six test skills (`test-security`, `test-run-state`,
+  `test-etl-correctness`, `test-chaos-recovery`, `test-upgrades`, `test-failure-messages`) now
+  map 107/107 checklist rows to passing collected tests in each skill's `COVERAGE.md`, with two
+  new tests (`test_no_cors_header_admits_foreign_origin_and_token_refusal_shapes_match` and
+  `test_unicode_composed_and_decomposed_have_distinct_hashes_and_update_on_merge`).
+  - *Choices that differ from the item text:* Refresh tokens stay unrotated until they expire
+    (`Auth.Refresh_days`) or session sign-out (`etl-craft logout`), documented in
+    `docs/deploying/security.md`. Consolidated into one PR per owner request. S7.R stays
+    `In progress` only for S7.P's two non-reproduced DuckDB Iceberg demo rows (`S7.AA`).
 - **S7.R service-shard fixtures.** Actions uses Docker's published PostgreSQL endpoint for each
   shard. Worker databases remain separately named. The lost-agent DuckDB test waits for the
   pinned writer process to exit before forcing expiry and testing takeover.

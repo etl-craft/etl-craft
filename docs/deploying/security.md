@@ -113,6 +113,11 @@ it does not revoke the independent service token supplied by the environment. Ea
 uses their own OS home/config directory. The Engine DB stores only SHA-256 token digests,
 never raw credentials. Sessions and service token values never enter warehouse clones.
 
+Refresh tokens are not rotated until they expire (`Auth.Refresh_days`): a stolen refresh token
+continues to issue access tokens until it expires or the session is signed out. Keep
+`Auth.Refresh_days` short for sensitive deployments, and run `etl-craft logout` (or revoke the
+session / disable the account) immediately for a lost device.
+
 Admins manage identities through `account add`, `list`, `set-role`, `disable` and
 `reset-password`; see the [account example](../examples/accounts/README.md).
 For unattended USER provisioning, `account add --password-stdin` reads one line from a local

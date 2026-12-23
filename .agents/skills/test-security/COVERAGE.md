@@ -1,0 +1,63 @@
+# Security Test Coverage (`test-security`)
+
+Mapping from every checklist row in `.agents/skills/test-security/SKILL.md` to collected tests
+that assert the refusal, audit record, and absence of effect.
+
+## Roles and grants
+
+| Row | Tests | Why it proves the property |
+|---|---|---|
+| 1. Every action at every role below its own: refused, never run, refusal recorded | `tests/integration/engine/test_permissions.py::test_role_inheritance_and_refusal_records`, `tests/integration/api/test_api.py::test_every_write_route_enforces_role_and_passes_actor_to_service`, `tests/unit/test_action_routes.py::test_an_audited_change_is_recorded_once_and_a_refusal_never_runs` | Iterates `ACTIONS` across roles below minimum, asserting `PermissionDeniedError`/403, `AUD_ACTIONS.OUTCOME='REFUSED'`, and zero side effects. |
+| 2. Pipeline-scoped action on restricted pipeline without grant: refused; list/counts omit it | `tests/integration/engine/test_pipeline_permissions.py::test_grid_and_capability_batch_hide_inaccessible_pipeline`, `tests/integration/engine/test_pipeline_permissions.py::test_direct_and_tag_grants_filter_lists_and_elevate_only_members` | Asserts restricted pipelines are excluded from lists, grids, counts, and capability batches and refused on direct operations. |
+| 3. Indirect disclosure across runs, attempts, logs, lineage, dependencies, catalog | `tests/integration/engine/test_pipeline_permissions.py::test_dependency_views_keep_only_the_restricted_pipeline_name`, `tests/integration/engine/test_pipeline_permissions.py::test_shared_catalog_gap_reasons_do_not_name_restricted_writer_tasks`, `tests/integration/engine/test_pipeline_permissions.py::test_lineage_paths_hide_restricted_task_labels_and_transformations` | Asserts dependency, catalog gap, and lineage responses hide restricted neighbour runs, task labels, and transformations. |
+| 4. Request by exact id (run, attempt, control) for restricted pipeline refused | `tests/integration/engine/test_pipeline_permissions.py::test_ids_cannot_bypass_restrictions_for_attempts_logs_or_controls`, `tests/integration/api/test_api.py::test_an_exact_run_id_cannot_cross_the_route_project_even_for_admin`, `tests/integration/engine/test_pipeline_permissions.py::test_run_label_refusal_does_not_disclose_hidden_pipeline_labels` | Requests restricted runs, attempts, logs, and controls by exact numeric id and run label, asserting refusal without leaking labels. |
+| 5. `RUN_PIPELINE` child started only when starter may operate it, with retained SSO groups | `tests/integration/engine/test_pipeline_permissions.py::test_run_admission_persists_sso_ids_after_session_revocation`, `tests/integration/execution/test_pipeline_triggers.py::test_scheduler_retries_failed_child_without_admitting_another` | Verifies retained SSO group IDs are persisted at admission and re-checked when starting child runs. |
+| 6. Project config cannot change admin/permissions; bulk changes require admin; delegated requires `CAN_MANAGE` | `tests/integration/engine/test_project_isolation.py::test_project_edit_and_dependency_permissions`, `tests/integration/engine/test_project_migration_scope.py::test_project_migrations_are_scoped`, `tests/integration/engine/test_account_login.py::test_account_controls_require_a_proven_admin` | Proves project config/migrations cannot mutate admin or access tables, and delegated management is bounded to `CAN_MANAGE` on the exact securable. |
+
+## Tokens and sessions
+
+| Row | Tests | Why it proves the property |
+|---|---|---|
+| 1. Expired, revoked, disabled-account and unknown tokens refused with same response shape | `tests/integration/api/test_api.py::test_no_cors_header_admits_foreign_origin_and_token_refusal_shapes_match`, `tests/integration/engine/test_login_boundary.py::test_a_supplied_unknown_token_cannot_claim_an_identity` | Sends unknown, revoked, expired, disabled-account, and refresh tokens as Bearer credentials and asserts identical HTTP 401 status and JSON body. |
+| 2. Refresh tokens unrotated while live; sign-out revokes issued access tokens; access never outlives refresh | `tests/integration/api/test_remote_cli.py::test_an_expired_access_token_is_renewed_and_an_expired_refresh_needs_sign_in`, `tests/integration/api/test_ui_role.py::test_two_ui_processes_share_sessions_runs_refresh_and_revocation`, `tests/integration/engine/test_account_login.py::test_sessions_expire_revoke_and_follow_current_account_roles` | Proves one live refresh token issues new access tokens, revoking it revokes issued access tokens, and expired refresh requires fresh sign-in. |
+| 3. Access token cannot be used as refresh token, and reverse | `tests/integration/api/test_api.py::test_no_cors_header_admits_foreign_origin_and_token_refusal_shapes_match` | Sends a refresh token as a Bearer access token (401) and an access token to `/api/v1/login/refresh` (400/401). |
+| 4. Tokens stored only as SHA-256 digests; no raw value in tables, logs or responses | `tests/integration/api/test_api.py::test_tokens_store_hash_only_expiry_validation_and_audit`, `tests/integration/engine/test_account_login.py::test_user_sessions_and_service_credentials_keep_their_boundaries` | Queries `CFG_ACCESS_TOKENS` and `AUD_ACTIONS` after token creation, asserting only SHA-256 digests are stored and raw tokens never appear. |
+
+## OIDC
+
+| Row | Tests | Why it proves the property |
+|---|---|---|
+| 1. Refused: `alg: none`, HS256, wrong issuer, wrong audience, expired/nbf, missing `sub`, non-HTTPS | `tests/unit/test_oidc_device.py::test_device_sign_in_checks_tls_and_returns_only_a_verified_subject`, `tests/unit/test_oidc_device.py::test_discovery_cannot_substitute_another_issuer_or_redirect`, `tests/unit/test_oidc_device.py::test_oidc_refuses_non_https_token_endpoint_and_does_not_cache_failure`, `tests/unit/test_oidc_device.py::test_a_refused_or_expired_code_fails_and_a_foreign_nonce_is_rejected`, `tests/integration/api/test_browser_sso.py::test_browser_proof_refusals_are_audited_without_sessions` | Uses local TLS issuer fixtures to verify JWT signature/algorithm, issuer, audience, expiry, nonce, and HTTPS enforcement. |
+| 2. Subject with no matching `OIDC_SUBJECT` account gets no access | `tests/integration/engine/test_account_login.py::test_sso_requires_a_registered_active_user`, `tests/integration/engine/test_account_login.py::test_a_subject_held_by_a_disabled_account_is_refused_cleanly_not_as_a_server_error` | Asserts unmatched or disabled OIDC subjects are refused with no session issued. |
+| 3. Group claims: unknown ignored and audited; disabled group stops granting; renamed group uses IDs not names | `tests/integration/engine/test_pipeline_permissions.py::test_disabled_groups_keep_pipelines_restricted_and_changes_are_audited`, `tests/integration/engine/test_pipeline_permissions.py::test_sso_ids_survive_rename_refresh_and_logout_but_current_restrictions_apply`, `tests/unit/test_oidc_device.py::test_configured_group_claim_refuses_missing_or_malformed_values` | Verifies group resolution by immutable `GROUP_ID`, immediate revocation when disabled, and audit of unmatched claims. |
+
+## SQL and identifiers
+
+| Row | Tests | Why it proves the property |
+|---|---|---|
+| 1. Second statement, write, `;` in comment/string, or writing CTE refused before execution (`SqlGuardError`) | `tests/unit/test_handlers_sql_spec.py::test_definition_mistakes_fail_with_the_remedy`, `tests/unit/test_event_wait.py::test_event_query_cannot_write` | Supplies multi-statement SQL, `DELETE`, `WITH ... DELETE RETURNING`, and `SELECT INTO`, asserting `SqlGuardError`/`HandlerError` before warehouse execution. |
+| 2. Identifiers needing quoting or containing quotes/semicolons/comments refused | `tests/integration/warehouse/test_sql_actions.py::test_a_column_name_that_needs_quoting_is_refused`, `tests/unit/test_handlers_sql_spec.py::test_definition_mistakes_fail_with_the_remedy`, `tests/integration/engine/test_metadata_codes.py::test_database_refuses_invalid_metadata_codes` | Refuses `id; drop`, quoted/special column names, and invalid metadata codes before interpolation or DB write. |
+| 3. `$$` parameter values are bound/safely escaped, never spliced raw | `tests/unit/test_handlers_sql_spec.py::test_watermark_tokens_are_typed_and_protected`, `tests/unit/test_event_wait.py::test_file_tokens_escape_paths_and_leave_strings_and_comments_untouched` | Tests single-quote escaping (`O'Reilly`, `a'b.csv`) and verifies strings/comments containing `$$` are untouched. |
+
+## File paths
+
+| Row | Tests | Why it proves the property |
+|---|---|---|
+| 1. `..`, absolute paths, symlinks pointing outside, encoded separators refused | `tests/integration/engine/test_publish_docs.py::test_hidden_and_parent_paths_are_refused`, `tests/integration/engine/test_publish_docs.py::test_links_outside_the_site_are_refused_for_get_and_head`, `tests/integration/api/test_api.py::test_log_streaming_offsets_and_path_boundaries`, `tests/integration/engine/test_retention.py::test_log_symlink_is_refused_without_removing_the_external_file` | Tests `..`, encoded traversal, external symlinks, and non-canonical `LOG_PATH`, asserting refusal and zero reads/deletes. |
+| 2. Downloads stream only files under configured directory after resolving symlinks | `tests/integration/engine/test_publish_docs.py::test_directory_index_links_outside_the_site_are_refused`, `tests/integration/api/test_api.py::test_log_streaming_offsets_and_path_boundaries` | Verifies resolved containment under the configured logs/site directory before streaming bytes. |
+
+## Secrets
+
+| Row | Tests | Why it proves the property |
+|---|---|---|
+| 1. Masking by argument name, nested in lists, URLs, driver errors and log lines | `tests/unit/test_redaction.py::test_value_scope_masks_nested_values_records_errors_and_json`, `tests/unit/test_redaction.py::test_registered_values_are_masked_through_the_complete_exception_chain`, `tests/integration/execution/test_python_scripts.py::test_http_request_logs_do_not_expose_query_keys_in_attempt_log` | Asserts nested list/dict keys, URL credentials, query keys, and chained exception messages are masked to `[REDACTED]`. |
+| 2. `craft-connector.yml` holds variable names only; literal passwords refused | `tests/unit/test_config_strictness.py::test_jdbc_query_credentials_are_refused_without_echoing_value`, `tests/unit/test_config_strictness.py::test_blank_secrets_are_refused_at_load_and_connection`, `tests/unit/test_config_strictness.py::test_iceberg_storage_secret_is_a_name_in_config` | Refuses literal credentials in JDBC URLs and blank/inline secret settings without echoing the value. |
+| 3. No secret in `--json`, API responses, docs site or audit tables | `tests/integration/engine/test_parameter_redaction.py::test_task_definitions_hide_sensitive_team_parameters_and_follow_custom_patterns`, `tests/integration/api/test_api.py::test_alert_delivery_history_is_visible_without_secret_values`, `tests/integration/engine/test_account_login.py::test_account_add_accepts_a_piped_password_without_auditing_it` | Verifies audit tables, catalog/task reads, alert history, and JSON outputs never contain secret values. |
+
+## HTTP surface
+
+| Row | Tests | Why it proves the property |
+|---|---|---|
+| 1. Unknown fields, oversized bodies, malformed values: 400 naming field, no operation run | `tests/unit/test_action_routes.py::test_an_unknown_field_is_refused_by_name_before_the_operation_runs`, `tests/unit/test_action_routes.py::test_a_malformed_value_is_refused_by_name_before_the_operation_runs`, `tests/unit/test_upload_body.py::test_default_body_limit_refuses_the_stream_before_reading_past_it`, `tests/integration/api/test_ui_console.py::test_console_refuses_oversized_json_before_running_the_command` | Covers every routed action for unknown/malformed fields and proves oversized streams are rejected before JSON decode or execution. |
+| 2. No CORS header admitting foreign origin; no secret in headers; CSRF on UI state changes | `tests/integration/api/test_api.py::test_no_cors_header_admits_foreign_origin_and_token_refusal_shapes_match`, `tests/integration/api/test_browser_sessions.py::test_browser_cookie_return_to_csrf_and_shared_tab_revocation` | Asserts foreign `Origin` receives no `Access-Control-Allow-Origin` header, no token appears in headers, and cross-origin/missing-CSRF POSTs are refused. |
+| 3. Every route except sign-in and `/health` requires bearer token | `tests/integration/api/test_api.py::test_read_routes_require_token_and_share_cli_documents`, `tests/integration/api/test_api.py::test_every_write_route_enforces_role_and_passes_actor_to_service` | Calls every read and write API route without a bearer token and asserts HTTP 401 with zero execution. |
