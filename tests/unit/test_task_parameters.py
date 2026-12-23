@@ -71,11 +71,20 @@ def test_registry_uses_handler_enums_and_explicit_per_handler_defaults():
 
 
 def test_known_and_package_parameters_derive_from_registry():
+    from etl_craft.handlers.parameters import parameter_problems
+
     assert known_parameters(Handler.PYTHON) is None
     for handler in Handler:
         if handler != Handler.PYTHON:
             assert known_parameters(handler) == handler_parameter_names(handler)
     assert package_parameters() == frozenset(spec.name for spec in ALL_SPECS)
+
+    problems = parameter_problems(Handler.SQL, {"ALLOW_EMPT": "true", "RETRY_ONN": "NONE"})
+    assert len(problems) == 2
+    assert any(
+        "ALLOW_EMPT" in p and "SQL" in p and "did you mean: ALLOW_EMPTY" in p for p in problems
+    )
+    assert any("RETRY_ONN" in p and "SQL" in p and "did you mean: RETRY_ON" in p for p in problems)
 
 
 def test_read_yes_no_defaults_and_refuses_bad_values():

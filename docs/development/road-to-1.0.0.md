@@ -226,7 +226,7 @@ item's text, or work done early under another item.
 | S7.BL Inactive writers and the contract comparison | Done | #506 | Only active writers shape a table in the catalog; a table without one is compared as a plain source, as `validate` does |
 | S7.BM Quality baseline to zero | Moved after 0.9.0 | | Refactors that bring every quality score to zero, apart from named process boundaries; see Path to 0.9.0 |
 | S7.BN Readable query catalog | Done | #514, support-insights#41 | Every SQL file in both repositories fits 100 columns, proven layout-only, and `make sql-layout` keeps it |
-| S7.BO No shortcuts | In progress | #539, #543, #546, #640, #641, #642, #643, #644, #645 | DRAIN dispatch refusal, environment selector naming, script credential boundary, run-state guesses (findings 2–4), errors as types (findings 6–9, 18), scratch leftovers (finding 5), `failure_class` reader gating (finding 17), erasure contract keys (finding 10), managed target scripts (findings 12, 14), and task-parameter registry slice 1 (finding 11) are covered |
+| S7.BO No shortcuts | Done | #539, #543, #546, #640, #641, #642, #643, #644, #645, #647, #648 | All 18 findings covered: DRAIN dispatch refusal, environment selector naming, script credential boundary, run-state guesses (2–4), errors as types (6–9, 18), scratch leftovers (5), `failure_class` reader gating (17), erasure contract keys (10), managed target scripts (12, 14), unknown CPU/memory allocation refusal (13), and task-parameter registry slices 1–3 (11) |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
@@ -426,6 +426,18 @@ item's text, or work done early under another item.
   (5,265 passed). `validate` against `../support-insights/project` (local SQLite Engine DB;
   warehouse unavailable with demo stopped) produced zero task-parameter refusals. Cloud suites
   were not needed (no warehouse SQL changed).
+- **S7.BO.7 slice 3 Choices that differ from the item text.** Completed S7.BO.7 slice 3:
+  catalog task pages (`services/catalog/pages.py`, `html.py`, `document.py`) and the generated
+  `docs/reference/task-parameters.md` page (`scripts/reference_pages.py`) render type, default
+  (including config-driven defaults as `from Orchestration.X`), allowed values, and description
+  directly from `core/task_parameter_specs.py`; unknown task-parameter refusals name the handler
+  and closest valid parameter (`core.text.suggest`); and `test_guide_defaults_match_the_task_parameter_registry`
+  fails if a guide's stated default disagrees with the registry. S7.BO is closed (all 18 findings
+  covered across #539–#648 and this PR).
+- **S7.BO.7 slice 3 Acceptance availability.** `make static docs`, `tests/unit`, and
+  `tests/integration/engine/test_catalog.py` passed locally on SQLite and PostgreSQL. `validate`
+  against `../support-insights/project` (local SQLite Engine DB; warehouse unavailable with demo
+  stopped) produced zero task-parameter refusals. Cloud suites were not needed.
 
 - **S8.H slice 4 (owner, 2026-12-06).** Slices 1 to 3 shipped. Slice 4's coverage audit
   found about 113 matrix rows without live evidence, closed in this order:

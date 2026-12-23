@@ -42,3 +42,26 @@ def test_names_are_escaped_in_the_drawing():
     catalog.table_edges.append(TableEdge('s.t0"><script>', "s.t1", "P.x"))
     svg = render_svg(lineage_drawing(catalog, "s.t1"), lambda name: f"{name}.html")
     assert "<script>" not in svg and "&lt;script&gt;" in svg
+
+
+def test_catalog_parameter_table_renders_registry_metadata_and_config_defaults():
+    from etl_craft.core.enums import Handler
+    from etl_craft.services.catalog.html import render_parameter_table
+
+    html = render_parameter_table(
+        [
+            ("ALLOW_EMPTY", "<code>false</code>"),
+            ("TASK_TIMEOUT_SECONDS", "<code>120</code>"),
+            ("RETRY_ON", "<code>NONE</code>"),
+        ],
+        Handler.SQL,
+    )
+    assert "<th>Type</th><th>Default</th><th>Allowed</th><th>Description</th>" in html
+    assert "<code>bool</code>" in html
+    assert "true, false" in html
+    assert "from Orchestration.Task_timeout_seconds" in html
+    assert "from Orchestration.Retry_on" in html
+    sql_script_html = render_parameter_table(
+        [("RETRY_ON", "<code>NONE</code>")], Handler.SQL_SCRIPT
+    )
+    assert "<td>NONE</td>" in sql_script_html

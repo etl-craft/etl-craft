@@ -615,3 +615,92 @@ def handler_parameter_names(handler: Handler) -> frozenset[str]:
 def all_parameter_names() -> frozenset[str]:
     """Return every built-in parameter name declared across all handlers."""
     return frozenset(SPEC_BY_NAME)
+
+
+def _format_scalar(value: object, value_type: ParamType) -> str:
+    if isinstance(value, bool):
+        if value_type == ParamType.YES_NO:
+            return "Y" if value else "N"
+        return "true" if value else "false"
+    return str(value)
+
+
+def format_default(
+    spec: ParameterSpec[object],
+    handler: Handler | None = None,
+    *,
+    markdown: bool = False,
+) -> str:
+    """Format a parameter's declared default, including config-driven and per-handler overrides."""
+    if handler is not None and handler in spec.handler_defaults:
+        text = _format_scalar(spec.handler_defaults[handler], spec.value_type)
+        return f"`{text}`" if markdown else text
+    if spec.config_default is not None:
+        base = f"from `{spec.config_default}`" if markdown else f"from {spec.config_default}"
+        notes: list[str] = []
+        if handler is None:
+            for override_handler, override_val in spec.handler_defaults.items():
+                val = _format_scalar(override_val, spec.value_type)
+                notes.append(
+                    f"`{val}` for `{override_handler}`"
+                    if markdown
+                    else f"{val} for {override_handler}"
+                )
+            for (override_handler, kind), override_val in spec.script_kind_defaults.items():
+                val = _format_scalar(override_val, spec.value_type)
+                notes.append(
+                    f"`{val}` for `{override_handler}` `{kind}`"
+                    if markdown
+                    else f"{val} for {override_handler} {kind}"
+                )
+        else:
+            for (override_handler, kind), override_val in spec.script_kind_defaults.items():
+                if override_handler == handler:
+                    val = _format_scalar(override_val, spec.value_type)
+                    notes.append(f"`{val}` for `{kind}`" if markdown else f"{val} for {kind}")
+        return f"{base} ({'; '.join(notes)})" if notes else base
+    if spec.default is not None:
+        text = _format_scalar(spec.default, spec.value_type)
+        return f"`{text}`" if markdown else text
+    return ""
+
+
+def format_allowed(
+    spec: ParameterSpec[object],
+    handler: Handler | None = None,
+    *,
+    markdown: bool = False,
+) -> str:
+    """Format a parameter's allowed values or numeric bounds from the registry."""
+    allowed = spec.allowed_for(handler)
+    if allowed:
+        return ", ".join(f"`{item}`" for item in allowed) if markdown else ", ".join(allowed)
+    if spec.min_value is not None and spec.max_value is not None:
+        text = f"{spec.min_value:g}..{spec.max_value:g}"
+        return f"`{text}`" if markdown else text
+    if spec.min_value is not None:
+        text = f">= {spec.min_value:g}"
+        return f"`{text}`" if markdown else text
+    if spec.max_value is not None:
+        text = f"<= {spec.max_value:g}"
+        return f"`{text}`" if markdown else text
+    return ""
+
+
+def parameter_metadata(
+    name: str,
+    handler: Handler | None = None,
+    *,
+    markdown: bool = False,
+) -> tuple[str, str, str, str]:
+    """Return ``(type, default, allowed, description)`` for ``name`` from the registry."""
+    spec = SPEC_BY_NAME.get(name)
+    if spec is None:
+        return ("", "", "", "")
+    type_label = f"`{spec.value_type}`" if markdown else str(spec.value_type)
+    return (
+        type_label,
+        format_default(spec, handler, markdown=markdown),
+        format_allowed(spec, handler, markdown=markdown),
+        spec.description,
+    )

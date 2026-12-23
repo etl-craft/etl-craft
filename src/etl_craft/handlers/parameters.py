@@ -13,6 +13,7 @@ from etl_craft.core.task_parameter_specs import (
     handler_parameter_names,
 )
 from etl_craft.core.task_parameters import read_yes_no
+from etl_craft.core.text import suggest
 from etl_craft.handlers.registry import COMMON_PARAMETERS, HANDLERS
 
 
@@ -38,10 +39,14 @@ def parameter_problems(handler: str, params: Mapping[str, str]) -> list[str]:
     known = known_parameters(handler)
     if known is None:
         return [input_refusal(InputKind.PARAMETER, "SECRETS")] if "SECRETS" in params else []
-    return [
-        input_refusal(InputKind.PARAMETER, name)
-        for name in sorted(params.keys() - known - COMMON_PARAMETERS)
-    ]
+    valid = sorted(known | COMMON_PARAMETERS)
+    problems = []
+    for name in sorted(params.keys() - known - COMMON_PARAMETERS):
+        base = input_refusal(InputKind.PARAMETER, name)
+        hints = suggest(name.upper(), valid)
+        hint = f"; did you mean: {', '.join(hints)}?" if hints else ""
+        problems.append(f"{base} for {handler}{hint}")
+    return problems
 
 
 def require_task_parameters(handler: str, params: Mapping[str, str]) -> None:

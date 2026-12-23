@@ -11,6 +11,11 @@ from dataclasses import asdict
 from typing import Any
 
 from etl_craft.core.enums_lineage import DefinitionKind, LineageState
+from etl_craft.core.task_parameter_specs import (
+    FAIL_PIPELINE_IF_FAILED_SPEC,
+    FAIL_PIPELINE_IF_NOT_RUN_SPEC,
+    format_default,
+)
 from etl_craft.services.catalog.collect import Catalog, PipelineAsset, TableAsset, TaskAsset
 from etl_craft.services.catalog.gaps import gap_snapshot
 from etl_craft.services.catalog.live import code_problem, definition_problem
@@ -90,8 +95,12 @@ def _task(catalog: Catalog, label: str, asset: TaskAsset) -> dict[str, Any]:
             for key in ("EVENT_TIMEOUT_MINUTES", "EVENT_POLL_SECONDS")
             if key in asset.params
         },
-        "fail_pipeline_if_failed": asset.params.get("FAIL_PIPELINE_IF_FAILED", "Y"),
-        "fail_pipeline_if_not_run": asset.params.get("FAIL_PIPELINE_IF_NOT_RUN", "N"),
+        "fail_pipeline_if_failed": asset.params.get(
+            "FAIL_PIPELINE_IF_FAILED", format_default(FAIL_PIPELINE_IF_FAILED_SPEC)
+        ),
+        "fail_pipeline_if_not_run": asset.params.get(
+            "FAIL_PIPELINE_IF_NOT_RUN", format_default(FAIL_PIPELINE_IF_NOT_RUN_SPEC)
+        ),
         "active_flag": row.active_flag,
         "target_active_flag": row.target_active_flag,
         **asset.execution,

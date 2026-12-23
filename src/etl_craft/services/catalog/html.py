@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import html
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 
 def escape(value: object) -> str:
@@ -78,4 +78,45 @@ def tag_chips(tags: tuple[str, ...], root: str = "") -> str:
         f'<a class="tag-chip" href="{escape(root + "dags.html?" + urlencode({"tag": tag}))}">'
         f"{escape(tag)}</a>"
         for tag in tags
+    )
+
+
+def render_parameter_table(
+    entries: Sequence[tuple[str, str]],
+    handler: str,
+    note: str = "",
+) -> str:
+    """Render a task's parameters table using type, default, allowed and description from specs."""
+    from etl_craft.core.enums import Handler
+    from etl_craft.core.task_parameter_specs import parameter_metadata
+
+    resolved = Handler(handler)
+    rows = []
+    for name, shown in entries:
+        kind, default, allowed, desc = parameter_metadata(name, resolved)
+        rows.append(
+            [
+                f"<code>{escape(name)}</code>",
+                shown,
+                f"<code>{escape(kind)}</code>" if kind else "",
+                escape(default),
+                escape(allowed),
+                escape(desc),
+            ]
+        )
+    headers = ["Parameter", "Value", "Type", "Default", "Allowed", "Description"]
+    return "<h2>Parameters</h2>" + note + render_table(headers, rows, "No parameters.")
+
+
+def default_fail_flags(params: Mapping[str, str]) -> tuple[str, str]:
+    """Return task fail-pipeline flags using the registry defaults when omitted."""
+    from etl_craft.core.task_parameter_specs import (
+        FAIL_PIPELINE_IF_FAILED_SPEC,
+        FAIL_PIPELINE_IF_NOT_RUN_SPEC,
+        format_default,
+    )
+
+    return (
+        params.get("FAIL_PIPELINE_IF_FAILED", format_default(FAIL_PIPELINE_IF_FAILED_SPEC)),
+        params.get("FAIL_PIPELINE_IF_NOT_RUN", format_default(FAIL_PIPELINE_IF_NOT_RUN_SPEC)),
     )

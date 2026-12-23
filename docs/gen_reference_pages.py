@@ -20,7 +20,7 @@ PAGES = {
     ),
     "reference/task-parameters.md": (
         reference_pages.task_parameters_page,
-        "../src/etl_craft/handlers/registry.py",
+        "../src/etl_craft/core/task_parameter_specs.py",
     ),
     "reference/actions.md": (
         reference_pages.actions_page,
