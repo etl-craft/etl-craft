@@ -22,19 +22,18 @@ from typing import ClassVar, Literal, Union, get_args, get_origin, get_type_hint
 import etl_craft
 from etl_craft.cli.commands.migrate import MigrationResult
 from etl_craft.config.loader import settings_by_section
-from etl_craft.core.enums import ActionName
+from etl_craft.core.enums import ActionName, Handler
 from etl_craft.core.errors import ConfigurationError
-from etl_craft.dialects.warehouse.base import STORAGE_PARAMETERS
-from etl_craft.handlers import (
-    alert_message,
-    event_wait,
-    file_validation,
-    python_scripts,
-    run_pipeline,
+from etl_craft.core.task_parameter_specs import (
+    COMMON_PARAMETER_NAMES,
+    SPEC_BY_NAME,
+    format_default,
+    handler_parameter_names,
+    parameter_metadata,
 )
-from etl_craft.handlers.registry import COMMON_PARAMETERS
+from etl_craft.dialects.warehouse.base import STORAGE_PARAMETERS
+from etl_craft.handlers import alert_message
 from etl_craft.handlers.sql.spec import FLAGS, SCREENED
-from etl_craft.handlers.sql.spec import PARAMETERS as SQL_PARAMETERS
 from etl_craft.services.catalog import document as catalog_document
 from etl_craft.services.operations.action_types import Action
 from etl_craft.services.operations.actions import ACTIONS
@@ -105,9 +104,9 @@ def configuration_page() -> str:
 
 
 def handler_parameters() -> dict[str, list[tuple[str, str]]]:
-    """Return each handler's parameters, with what each applies to."""
+    """Return each handler's parameters from the registry, with what each applies to."""
     sql = []
-    for name in sorted(SQL_PARAMETERS):
+    for name in sorted(handler_parameter_names(Handler.SQL)):
         if name in FLAGS:
             applies = ", ".join(f"`{action}`" for action in sorted(FLAGS[name]))
         elif name == "REJECT_LIMIT":
@@ -119,43 +118,77 @@ def handler_parameters() -> dict[str, list[tuple[str, str]]]:
         sql.append((name, applies))
     alert = [
         (name, "EMAIL channels" if name in alert_message.EMAIL_PARAMETERS else "")
-        for name in sorted(alert_message.PARAMETERS)
+        for name in sorted(handler_parameter_names(Handler.ALERT))
     ]
     return {
-        "Every task": [(name, "") for name in sorted(COMMON_PARAMETERS)],
+        "Every task": [(name, "") for name in sorted(COMMON_PARAMETER_NAMES)],
         "SQL": sql,
-        "PYTHON": [(name, "") for name in sorted(python_scripts.PARAMETERS)],
-        "FILE_VALIDATION": [(name, "") for name in sorted(file_validation.PARAMETERS)],
+        "SQL_SCRIPT": [(name, "") for name in sorted(handler_parameter_names(Handler.SQL_SCRIPT))],
+        "PYTHON": [(name, "") for name in sorted(handler_parameter_names(Handler.PYTHON))],
+        "FILE_VALIDATION": [
+            (name, "") for name in sorted(handler_parameter_names(Handler.FILE_VALIDATION))
+        ],
         "ALERT": alert,
-        "EVENT_WAIT": [(name, "local mode") for name in sorted(event_wait.PARAMETERS)],
-        "RUN_PIPELINE": [(name, "") for name in sorted(run_pipeline.PARAMETERS)],
+        "EVENT_WAIT": [
+            (name, "local mode") for name in sorted(handler_parameter_names(Handler.EVENT_WAIT))
+        ],
+        "RUN_PIPELINE": [
+            (name, "") for name in sorted(handler_parameter_names(Handler.RUN_PIPELINE))
+        ],
     }
 
 
 def task_parameters_page() -> str:
-    """Return the task parameter reference: every name each handler reads."""
+    """Return the task parameter reference generated from the typed parameter registry."""
     lines = [
         "# Task parameters",
         "",
         "Every `CFG_TASK_PARAMETERS.PARAMETER_NAME` etl-craft reads, by handler, generated from "
-        "the handlers themselves. Each is explained in its handler's guide. A `BUSINESS_RULES` "
-        "task reads none of its own: its rules are rows of `CFG_BUSINESS_RULES`. A name no "
-        "handler reads is a [`validate`](../guides/validating.md) warning.",
+        "the typed task-parameter registry (`core/task_parameter_specs.py`). Each is explained in "
+        "its handler's guide. A `BUSINESS_RULES` task reads none of its own: its rules are rows "
+        "of `CFG_BUSINESS_RULES`. An unknown parameter name is refused by "
+        "[`validate`](../guides/validating.md) and `deploy` with the closest valid name.",
         "",
     ]
-    for handler, params in handler_parameters().items():
-        title = handler if handler == "Every task" else f"`{handler}`"
+    for handler_key, params in handler_parameters().items():
+        resolved = None if handler_key == "Every task" else Handler(handler_key)
+        title = handler_key if handler_key == "Every task" else f"`{handler_key}`"
         lines += [
             f"## {title}",
             "",
-            f"Explained in [its guide]({HANDLER_GUIDES[handler]}).",
+            f"Explained in [its guide]({HANDLER_GUIDES[handler_key]}).",
             "",
-            "| Parameter | Applies to |",
-            "|---|---|",
+            "| Parameter | Type | Default | Allowed | Applies to | Description |",
+            "|---|---|---|---|---|---|",
         ]
-        lines += [f"| `{name}` | {applies} |" for name, applies in params]
+        for name, applies in params:
+            kind, default, allowed, desc = parameter_metadata(name, resolved, markdown=True)
+            lines.append(f"| `{name}` | {kind} | {default} | {allowed} | {applies} | {desc} |")
         lines.append("")
     return "\n".join(lines)
+
+
+_DEFAULT_CLAIM = re.compile(
+    r"`(?P<name>[A-Z][A-Z0-9_]+)`[^.\n]{0,60}?defaults?\s+to\s+`(?P<value>[^`]+)`",
+    re.IGNORECASE,
+)
+
+
+def guide_drift_problems(guide_text: str, handler: Handler | None = None) -> list[str]:
+    """Return every default claim in ``guide_text`` that disagrees with the parameter registry."""
+    problems: list[str] = []
+    for match in _DEFAULT_CLAIM.finditer(guide_text):
+        name = match.group("name")
+        claimed = match.group("value").strip()
+        spec = SPEC_BY_NAME.get(name)
+        if spec is None:
+            continue
+        expected = format_default(spec, handler)
+        if not expected:
+            continue
+        if claimed.lower() not in expected.lower():
+            problems.append(f"{name}: guide says default `{claimed}`, registry says `{expected}`")
+    return problems
 
 
 @dataclass

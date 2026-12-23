@@ -22,6 +22,7 @@ from etl_craft.services.catalog.graph import (
     render_dag_svg,
     render_svg,
 )
+from etl_craft.services.catalog.html import default_fail_flags, render_parameter_table, tag_chips
 from etl_craft.services.catalog.html import escape as _e
 from etl_craft.services.catalog.html import pipeline_url as pipeline_url
 from etl_craft.services.catalog.html import render_table as _table
@@ -30,12 +31,8 @@ from etl_craft.services.catalog.html import run_url as run_url
 from etl_craft.services.catalog.html import script_url as script_url
 from etl_craft.services.catalog.html import slug as slug
 from etl_craft.services.catalog.html import table_url as table_url
-from etl_craft.services.catalog.html import tag_chips
 from etl_craft.services.catalog.html import task_url as task_url
-from etl_craft.services.catalog.incremental import (
-    ScriptText,
-    SqlFiles,
-)
+from etl_craft.services.catalog.incremental import ScriptText, SqlFiles
 from etl_craft.services.catalog.live import code_problem, definition_problem
 from etl_craft.services.catalog.metrics import bars as _bars
 from etl_craft.services.catalog.metrics import counts as _counts
@@ -509,6 +506,7 @@ class Pages:
                 '<p><span class="badge warn">column lineage unavailable</span> '
                 f"{_e(task.lineage['reason'])}</p>"
             )
+        fail_if, fail_skip = default_fail_flags(task.params)
         facts = _facts(
             [
                 ("Pipeline", self._link(pipeline_url(row.pipeline_code), row.pipeline_code)),
@@ -517,8 +515,8 @@ class Pages:
                 ("Handler", _e(row.handler)),
                 ("Type", _e(row.task_type)),
                 ("Runs when", _e(row.run_condition or "Pipeline is admitted")),
-                ("Fail pipeline if failed", _e(task.params.get("FAIL_PIPELINE_IF_FAILED", "Y"))),
-                ("Fail pipeline if not run", _e(task.params.get("FAIL_PIPELINE_IF_NOT_RUN", "N"))),
+                ("Fail pipeline if failed", _e(fail_if)),
+                ("Fail pipeline if not run", _e(fail_skip)),
                 ("Writes", self._table_link(task.target) if task.target else ""),
                 ("Reads", ", ".join(self._table_link(s) for s in task.sources)),
                 ("Script", self._link(script_url(task.script), task.script) if task.script else ""),
@@ -580,7 +578,7 @@ class Pages:
 
     def _parameters(self, task: TaskAsset) -> str:
         hidden = code_problem(self.catalog, task.label)
-        rows = []
+        entries = []
         for name, value in sorted(task.params.items()):
             if name == "DOCUMENTATION" or (hidden and name in SQL_PARAMETERS):
                 continue
@@ -589,9 +587,9 @@ class Pages:
             )
             if name == "SCRIPT_FILE" and not task.script and not hidden:
                 shown += self._sql_script(value)
-            rows.append([f"<code>{_e(name)}</code>", shown])
+            entries.append((name, shown))
         note = f'<p class="note">{_e(hidden)}</p>' if hidden else ""
-        return "<h2>Parameters</h2>" + note + _table(["Parameter", "Value"], rows, "No parameters.")
+        return render_parameter_table(entries, task.row.handler, note)
 
     def _sql_script(self, name: str) -> str:
         value = self.sql_scripts[name]

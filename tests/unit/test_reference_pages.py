@@ -16,6 +16,7 @@ GUIDES = pages.REPO / "docs" / "guides"
 GUIDE_FILES = {
     "Every task": "pipelines-and-tasks.md",
     "SQL": "sql-tasks.md",
+    "SQL_SCRIPT": "sql-scripts.md",
     "PYTHON": "python-scripts.md",
     "FILE_VALIDATION": "stewardship.md",
     "ALERT": "alerts.md",
@@ -51,11 +52,33 @@ def test_every_task_parameter_is_explained_in_its_handlers_guide():
 
 def test_the_parameter_page_lists_what_each_handler_reads():
     page = pages.task_parameters_page()
-    assert "| `SCHEMA_EVOLUTION` | `OVERWRITE_TABLE`, `SCD1_MERGE`, `SCD2_MERGE` |" in page
-    assert "| `SCRIPT_FILE` |  |" in page
-    assert "| `EMAIL_PIPELINES` | EMAIL channels |" in page
-    assert "| `TASK_TIMEOUT_SECONDS` |  |" in page
-    assert "| `REQUIRE_UPLOADS` |  |" in page
+    assert (
+        "| `SCHEMA_EVOLUTION` | `bool` | `false` | `true`, `false` | "
+        "`OVERWRITE_TABLE`, `SCD1_MERGE`, `SCD2_MERGE` |"
+    ) in page
+    assert "| `SCRIPT_FILE` | `string` |" in page
+    assert "| `EMAIL_PIPELINES` | `list` |  |  | EMAIL channels |" in page
+    assert (
+        "| `TASK_TIMEOUT_SECONDS` | `int` | from `Orchestration.Task_timeout_seconds` | `>= 0` |"
+        in page
+    )
+    assert "| `REQUIRE_UPLOADS` | `yes_no` | `N` | `Y`, `N` |" in page
+    assert "refused by [`validate`](../guides/validating.md)" in page
+
+
+def test_guide_defaults_match_the_task_parameter_registry():
+    from etl_craft.core.enums import Handler
+
+    drift = []
+    for handler_key, filename in GUIDE_FILES.items():
+        resolved = None if handler_key == "Every task" else Handler(handler_key)
+        text = (GUIDES / filename).read_text(encoding="utf-8")
+        for problem in pages.guide_drift_problems(text, resolved):
+            drift.append(f"{filename}: {problem}")
+    assert drift == []
+    # Prove the check catches a guide that disagrees with the registry.
+    bad = pages.guide_drift_problems("`ALLOW_EMPTY` defaults to `false`.", Handler.SQL)
+    assert any("ALLOW_EMPTY" in problem and "true" in problem for problem in bad)
 
 
 @pytest.mark.parametrize("dialect", ["postgres", "sqlite"])

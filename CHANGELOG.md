@@ -8,6 +8,12 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Catalog task pages and the generated `docs/reference/task-parameters.md` reference page now
+  read parameter type, default (including config-driven defaults shown as
+  `from Orchestration.<Key>`), allowed values, and description directly from the typed
+  task-parameter registry (`core/task_parameter_specs.py`, S7.BO.7 slice 3). Unknown task
+  parameter refusals now include the handler name and closest valid parameter suggestion
+  (`did you mean: ...?`).
 - Unknown CPU or memory allocations no longer fall back to sizing as 1 CPU or leaving task
   slots unlimited by memory (S7.BO.6). `size()` and `size_agent()` now raise
   `ConfigurationError` naming the OS calls and cgroup files tried (`os.sched_getaffinity`,
