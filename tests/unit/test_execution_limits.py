@@ -6,7 +6,7 @@ from etl_craft.config import (
     ExecutionLimits,
     SourceConfig,
 )
-from etl_craft.core.errors import HandlerError
+from etl_craft.core.errors import HandlerError, MetadataError
 from etl_craft.execution.limits import task_timeout_seconds
 from etl_craft.handlers import registry
 from etl_craft.handlers.registry import HandlerResult, format_task_log
@@ -25,15 +25,15 @@ CONFIG = ConnectorConfig(
     [({}, 600), ({"TASK_TIMEOUT_SECONDS": "30"}, 30), ({"TASK_TIMEOUT_SECONDS": "0"}, 0)],
 )
 def test_task_timeout(params, expected):
-    assert task_timeout_seconds(params, CONFIG) == expected
+    assert task_timeout_seconds(params, CONFIG, task="P.t") == expected
 
 
 @pytest.mark.parametrize(
     ("value", "message"), [("soon", "not a whole number"), ("-1", "must not be negative")]
 )
 def test_a_bad_task_timeout(value, message):
-    with pytest.raises(HandlerError, match=message):
-        task_timeout_seconds({"TASK_TIMEOUT_SECONDS": value}, CONFIG)
+    with pytest.raises(MetadataError, match=message):
+        task_timeout_seconds({"TASK_TIMEOUT_SECONDS": value}, CONFIG, task="P.t")
 
 
 def test_format_task_log():

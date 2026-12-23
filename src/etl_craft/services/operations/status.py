@@ -758,7 +758,7 @@ def explain_task(ctx: OperationContext, request: TaskSelection) -> Explanation:
         with for_run(conn, snapshot.run.pipeline_run_id):
             params = fetch_task_parameters(conn, snapshot.task_id)
             handler = fetch_task_execution_detail(conn, snapshot.task_id).handler
-            policy = task_retry_policy(params, ctx.config, handler)
+            policy = task_retry_policy(params, ctx.config, Handler(handler), task=task_code)
             alert = None
             if handler == Handler.ALERT:
                 facts = AlertTask(snapshot.run, snapshot.task_id, snapshot.task, params)

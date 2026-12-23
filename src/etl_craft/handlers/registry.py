@@ -24,7 +24,7 @@ from etl_craft.core.counts import Counts
 from etl_craft.core.definitions import Definition
 from etl_craft.core.errors import HandlerError
 from etl_craft.core.redaction import mask_log
-from etl_craft.core.task_parameters import COMMON_PARAMETER_NAMES
+from etl_craft.core.task_parameter_specs import COMMON_PARAMETER_NAMES
 from etl_craft.core.uploads import UploadInfo, UploadWriter
 from etl_craft.engine.project_scope import task_run_project_id
 from etl_craft.engine.repository.offsets import StoredOffset

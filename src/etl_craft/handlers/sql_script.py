@@ -17,6 +17,7 @@ from etl_craft.core.enums import Handler, SqlAction
 from etl_craft.core.error_anchors import error_fields
 from etl_craft.core.errors import HandlerError, SqlGuardError
 from etl_craft.core.faults import fault_point
+from etl_craft.core.task_parameter_specs import handler_parameter_names
 from etl_craft.core.text import mask_arguments, split_statements, sql_parts
 from etl_craft.dialects.failure_evidence import classify
 from etl_craft.engine.task_store import TaskStore
@@ -28,7 +29,7 @@ from etl_craft.warehouse.connection import open_warehouse, warehouse_dialect
 logger = logging.getLogger(__name__)
 # Statement audit must survive the caller's verbosity setting.
 logger.setLevel(logging.INFO)
-PARAMETERS = frozenset({"SCRIPT_FILE", "INPUT_PARAMS"})
+PARAMETERS = handler_parameter_names(Handler.SQL_SCRIPT)
 CONTEXT_INPUTS = frozenset({"pipeline_id", "pipeline_run_id", "task_run_id", "run_date"})
 
 

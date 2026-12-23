@@ -3,16 +3,24 @@
 import codecs
 import logging
 from collections.abc import Callable
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from types import MappingProxyType
 
 from sqlalchemy.engine import Engine
 
 from etl_craft.config.project import validation_script
-from etl_craft.core.enums import YesNo
+from etl_craft.core.enums import Handler
 from etl_craft.core.enums_uploads import UploadFormat
-from etl_craft.core.errors import HandlerError, PermanentError
+from etl_craft.core.errors import HandlerError, MetadataError, PermanentError
+from etl_craft.core.task_parameter_specs import (
+    FILE_FORMAT_SPEC,
+    MAX_FILE_MB_SPEC,
+    REQUIRE_UPLOADS_SPEC,
+    SOURCE_EVENT_SPEC,
+    handler_parameter_names,
+)
+from etl_craft.core.task_parameters import read_enum, read_float, read_str, read_yes_no
 from etl_craft.core.upload_reader import UploadReader, check_file
 from etl_craft.core.uploads import SourceFile
 from etl_craft.engine.event_files import SOURCE_EVENT, digest_of
@@ -23,46 +31,33 @@ from etl_craft.handlers.python_scripts import (
     script_definition_problem,
 )
 from etl_craft.handlers.registry import HandlerResult, TaskContext, task_store
-from etl_craft.handlers.sql.spec import parse_flag
 from etl_craft.scripting import ValidationTask
 
-PARAMETERS = frozenset(
-    {
-        "SCRIPT_FILE",
-        "FILE_FORMAT",
-        "SHEET_NAME",
-        "ENCODING",
-        "MAX_FILE_MB",
-        "INPUT_PARAMS",
-        "REQUIRE_UPLOADS",
-        SOURCE_EVENT,
-    }
-)
+PARAMETERS = handler_parameter_names(Handler.FILE_VALIDATION)
 logger = logging.getLogger(__name__)
 
 
 def require_uploads(context: TaskContext) -> bool:
-    """Normalize the explicit Y/N setting before using the shared boolean parser."""
-    name = "REQUIRE_UPLOADS"
-    written = context.task_params.get(name, YesNo.NO).strip().upper()
-    values: dict[str, str] = {YesNo.YES: "true", YesNo.NO: "false"}
-    if written not in values:
-        raise HandlerError(
-            f"{context.pipeline_code}.{context.task_code}: {name}={written!r}; "
-            "expected Y or N; remedy: set REQUIRE_UPLOADS=Y or omit it for N"
-        )
-    return parse_flag({name: values[written]}, name)
+    """Read the explicit Y/N upload requirement through the task-parameter registry."""
+    return read_yes_no(
+        context.task_params,
+        REQUIRE_UPLOADS_SPEC,
+        task=f"{context.pipeline_code}.{context.task_code}",
+        handler=Handler.FILE_VALIDATION,
+    )
 
 
 def source_event(context: TaskContext) -> str | None:
     """Name the wait whose admitted files this task validates; None means uploaded files."""
-    written = context.task_params.get(SOURCE_EVENT)
-    if written is None:
+    if SOURCE_EVENT not in context.task_params:
         return None
-    name = written.strip()
+    where = f"{context.pipeline_code}.{context.task_code}"
+    name = read_str(
+        context.task_params, SOURCE_EVENT_SPEC, task=where, handler=Handler.FILE_VALIDATION
+    )
     if not name:
-        raise HandlerError(
-            f"{context.pipeline_code}.{context.task_code}: {SOURCE_EVENT}={written!r}; expected "
+        raise MetadataError(
+            f"{where}: {SOURCE_EVENT}={context.task_params[SOURCE_EVENT]!r}; expected "
             "the code of an EVENT_WAIT task in this pipeline; set it, or remove the parameter"
         )
     return name
@@ -73,23 +68,23 @@ def settings(context: TaskContext) -> tuple[str, UploadFormat, int]:
     where = f"{context.pipeline_code}.{context.task_code}"
     params = context.task_params
     require_uploads(context)
-    file_format = params.get("FILE_FORMAT", "").strip().upper()
-    if file_format not in set(UploadFormat):
-        raise HandlerError(
-            f"{where}: FILE_FORMAT={file_format!r}; expected CSV, TXT or XLSX; "
-            "correct the validation task and upload a corrected file"
+    file_format = read_enum(
+        params, FILE_FORMAT_SPEC, UploadFormat, task=where, handler=Handler.FILE_VALIDATION
+    )
+    max_file_mb = read_float(
+        params,
+        MAX_FILE_MB_SPEC,
+        task=where,
+        handler=Handler.FILE_VALIDATION,
+        config_value=float(context.config.uploads.max_file_mb),
+    )
+    if max_file_mb <= 0 or max_file_mb > context.config.uploads.max_file_mb:
+        raise MetadataError(
+            f"{where}: MAX_FILE_MB={params.get('MAX_FILE_MB')!r}; expected a positive value at "
+            f"most {context.config.uploads.max_file_mb}; correct MAX_FILE_MB and upload a "
+            "corrected file"
         )
-    maximum = params.get("MAX_FILE_MB") or str(context.config.uploads.max_file_mb)
-    try:
-        value = Decimal(maximum)
-        valid = value.is_finite() and 0 < value <= context.config.uploads.max_file_mb
-    except InvalidOperation:
-        valid = False
-    if not valid:
-        raise HandlerError(
-            f"{where}: MAX_FILE_MB={maximum!r}; expected a positive value at most "
-            f"{context.config.uploads.max_file_mb}; correct MAX_FILE_MB and upload a corrected file"
-        )
+    value = Decimal(str(max_file_mb))
     name = params.get("SCRIPT_FILE", "")
     path = validation_script(context.config, name)
     if problem := script_definition_problem(path, name, "validate"):

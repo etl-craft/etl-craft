@@ -136,9 +136,9 @@ def _check_event(wait: _EventWait, now: datetime) -> EventCheck:
     message = ""
     status: str | None
     try:
-        task_timeout_seconds(task_params, config)
-        task_retry_policy(task_params, config, Handler.EVENT_WAIT)
-        event = replace(read_event(config, task_params), task_id=task_id)
+        task_timeout_seconds(task_params, config, task=plan.task_code)
+        task_retry_policy(task_params, config, Handler.EVENT_WAIT, task=plan.task_code)
+        event = replace(read_event(config, task_params, task=plan.task_code), task_id=task_id)
         deadline = (
             (as_utc(row.wait_until) if row.wait_until is not None else None)
             if row
@@ -337,7 +337,10 @@ def _complete(
     else:
         attempt = transitions.queue_attempt(conn, task_run_id, current_actor())
         policy = task_retry_policy(
-            fetch_task_parameters(conn, wait.task_id), wait.config, Handler.EVENT_WAIT
+            fetch_task_parameters(conn, wait.task_id),
+            wait.config,
+            Handler.EVENT_WAIT,
+            task=f"task {wait.task_id}",
         )
         transitions.set_attempt_retry_policy(conn, attempt, policy.retry_on)
         owner = f"event:{attempt}"

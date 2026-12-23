@@ -397,6 +397,26 @@ item's text, or work done early under another item.
 - **S7.BO.7 slice 1 Acceptance availability.** `make static docs`, `tests/unit`,
   `test_task_parameter_validation.py`, `test_failure_classes.py`, and `test_pipeline.py` passed
   locally on SQLite and PostgreSQL. Cloud suites were not needed (no warehouse SQL changed).
+- **S7.BO.7 slice 2 Choices that differ from the item text.** Shipped as slice 2 of the
+  owner-approved 3-slice plan: addressed all seven #645 review findings (covariant generic
+  `ParameterSpec[T]`, `RETRY_ON` utility-Python default and source text in the registry,
+  `config_default` for `RETRIES`/`TASK_TIMEOUT_SECONDS`/`RETRY_ON`/`POOL`/`CPU_REQUEST`/
+  `MEMORY_REQUEST_MB`, `Handler` enum callers with no string guessing, required `task` context,
+  single error class `MetadataError` exit 4, and no unused readers) and migrated all seven
+  handlers (`SQL`, `SQL_SCRIPT`, `PYTHON`, `FILE_VALIDATION`, `EVENT_WAIT`, `RUN_PIPELINE`,
+  `ALERT`), deleting `handlers.sql.spec.parse_flag` and deriving `known_parameters` /
+  `package_parameters` from `core/task_parameter_specs.py`. Behaviour differences: malformed
+  handler parameter values now consistently raise `MetadataError` (exit 4) instead of
+  `HandlerError` (15) or `SqlGuardError` (21), and blank/whitespace SQL boolean flags
+  (`ALLOW_EMPTY=""`, `PIPELINE_RUN_ID_FILTER=" "`) are refused rather than defaulted.
+- **S7.BO.7 slice 2 Acceptance availability.** `make static docs`, `tests/unit`, and all nine
+  touched handler integration suites (`test_task_parameter_validation.py`,
+  `test_failure_classes.py`, `test_sql_script_execution.py`, `test_event_waits.py`,
+  `test_event_file_validation.py`, `test_required_uploads.py`, `test_pipeline_triggers.py`,
+  `test_python_scripts.py`, `test_alert_channels.py`) passed locally on SQLite and PostgreSQL
+  (5,265 passed). `validate` against `../support-insights/project` (local SQLite Engine DB;
+  warehouse unavailable with demo stopped) produced zero task-parameter refusals. Cloud suites
+  were not needed (no warehouse SQL changed).
 
 - **S8.H slice 4 (owner, 2026-12-06).** Slices 1 to 3 shipped. Slice 4's coverage audit
   found about 113 matrix rows without live evidence, closed in this order:

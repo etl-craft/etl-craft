@@ -42,8 +42,8 @@ def admit_attempt(
             detail = fetch_task_execution_detail(conn, task.task_id)
             handler = detail.handler
         reason = check_admission(config, detail, params)
-        timeout = task_timeout_seconds(params, config)
-        policy = task_retry_policy(params, config, handler)
+        timeout = task_timeout_seconds(params, config, task=detail.task_code)
+        policy = task_retry_policy(params, config, Handler(handler), task=detail.task_code)
         fault_point("runner.after_timeout")
         with engine.begin() as conn:
             binding = transitions.find_or_create_task_run(conn, task.task_id, task.pipeline_run_id)

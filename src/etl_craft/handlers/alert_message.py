@@ -24,8 +24,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from etl_craft.core.alerts import AlertKind, AlertTrigger
+from etl_craft.core.enums import Handler
 from etl_craft.core.environment import Environment
 from etl_craft.core.errors import HandlerError
+from etl_craft.core.task_parameter_specs import handler_parameter_names
 from etl_craft.core.text import TOKEN
 from etl_craft.core.time import as_utc
 from etl_craft.handlers.mail import safe_subject
@@ -49,9 +51,7 @@ TOKENS = (
     "rows_rejected",
 )
 EMAIL_PARAMETERS = frozenset({"EMAIL_TEMPLATE", "EMAIL_TEMPLATE_TEXT", "EMAIL_PIPELINES"})
-PARAMETERS = frozenset(
-    {"ALERT_CHANNEL", "ALERT_ON", "ALERT_SUBJECT", "ALERT_BODY", *EMAIL_PARAMETERS}
-)
+PARAMETERS = handler_parameter_names(Handler.ALERT)
 """The task parameters an alert task reads."""
 
 DEFAULT_SUBJECT = "$$pipeline_code: $$trigger · run $$pipeline_run_id"

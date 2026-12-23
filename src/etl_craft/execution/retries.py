@@ -11,15 +11,20 @@ from sqlalchemy.engine import Engine
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as, current_actor
-from etl_craft.core.enums import AttemptStatus, Handler, RetryOn, RunStatus, ScriptKind
-from etl_craft.core.errors import MetadataError, StaleTransitionError
+from etl_craft.core.enums import AttemptStatus, Handler, RetryOn, RunStatus
+from etl_craft.core.errors import StaleTransitionError
 from etl_craft.core.script_kinds import script_kind
+from etl_craft.core.task_parameter_specs import (
+    RETRIES_SPEC,
+    RETRY_BACKOFF_SPEC,
+    RETRY_DELAY_SECONDS_SPEC,
+    RETRY_ON_SPEC,
+)
 from etl_craft.core.task_parameters import (
-    COMMON_SPECS,
-    ReadContext,
-    read_enum,
+    read_enum_with_source,
     read_float,
     read_int,
+    resolve_default,
 )
 from etl_craft.core.time import as_utc
 from etl_craft.engine import standing_pauses, transitions
@@ -50,58 +55,24 @@ class RetryPolicy:
 
 
 def task_retry_policy(
-    params: Mapping[str, str], config: ConnectorConfig, handler: str, *, task: str = ""
+    params: Mapping[str, str], config: ConnectorConfig, handler: Handler, *, task: str
 ) -> RetryPolicy:
     """Read and validate common task retry parameters, with orchestration defaults."""
-    resolved_handler = Handler(handler) if handler in Handler._value2member_map_ else None
     retries = read_int(
         params,
-        "RETRIES",
+        RETRIES_SPEC,
         task=task,
-        handler=resolved_handler,
-        default=config.retries or 0,
-        error_type=MetadataError,
+        handler=handler,
+        config_value=config.retries or 0,
     )
-    delay_seconds = read_int(
-        params,
-        "RETRY_DELAY_SECONDS",
-        task=task,
-        handler=resolved_handler,
-        error_type=MetadataError,
+    delay_seconds = read_int(params, RETRY_DELAY_SECONDS_SPEC, task=task, handler=handler)
+    backoff = read_float(params, RETRY_BACKOFF_SPEC, task=task, handler=handler)
+    kind = script_kind(params, task) if handler == Handler.PYTHON else None
+    default = resolve_default(
+        RETRY_ON_SPEC, handler, script_kind=kind, config_value=config.retry_on
     )
-    backoff = read_float(
-        params,
-        "RETRY_BACKOFF",
-        task=task,
-        handler=resolved_handler,
-        error_type=MetadataError,
-    )
-    utility_python = (
-        resolved_handler == Handler.PYTHON
-        and script_kind(params, task or "Python task") == ScriptKind.UTILITY
-    )
-    spec_override = (
-        resolved_handler is not None
-        and resolved_handler in COMMON_SPECS["RETRY_ON"].handler_defaults
-    )
-    if utility_python:
-        effective_default: RetryOn = RetryOn.NONE
-        default_source = f"{handler} default"
-    elif spec_override:
-        raw_default = COMMON_SPECS["RETRY_ON"].default_for(resolved_handler)
-        assert isinstance(raw_default, RetryOn)
-        effective_default = raw_default
-        default_source = f"{handler} default"
-    else:
-        effective_default = config.retry_on
-        default_source = "Orchestration.Retry_on default"
-    source = "CFG_TASK_PARAMETERS.RETRY_ON parameter" if "RETRY_ON" in params else default_source
-    retry_on = read_enum(
-        params,
-        "RETRY_ON",
-        RetryOn,
-        default=effective_default,
-        context=ReadContext(task=task, handler=resolved_handler, error_type=MetadataError),
+    retry_on, source = read_enum_with_source(
+        params, RETRY_ON_SPEC, RetryOn, task=task, handler=handler, default=default
     )
     return RetryPolicy(retries, delay_seconds, backoff, retry_on, source)
 
@@ -139,15 +110,14 @@ def refresh_retries(
                 }:
                     continue
                 params = fetch_task_parameters(conn, row.task_id)
+                detail = fetch_task_execution_detail(conn, row.task_id)
                 policy = task_retry_policy(
-                    params,
-                    config,
-                    fetch_task_execution_detail(conn, row.task_id).handler,
+                    params, config, Handler(detail.handler), task=detail.task_code
                 )
                 # A recovery reopened the run after this failure: the operator asked for the task
                 # to run again, so the retry budget and the failure's class no longer apply.
                 if row.status is None or not policy.retries or row.recovered:
-                    if not pipeline_fail_options(params)[0]:
+                    if not pipeline_fail_options(params, task=detail.task_code)[0]:
                         exhausted.add(row.task_id)
                     continue
                 # Retries bound automatic attempts since the run last started or was recovered.

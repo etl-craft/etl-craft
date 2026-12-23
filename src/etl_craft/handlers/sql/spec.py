@@ -49,15 +49,25 @@ from sqlglot import exp
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import sql_script
-from etl_craft.core.enums import WITHOUT_SELECT, OffsetType, SqlAction
+from etl_craft.core.enums import WITHOUT_SELECT, Handler, OffsetType, SqlAction
 from etl_craft.core.errors import MetadataError, SqlGuardError
+from etl_craft.core.task_parameter_specs import (
+    PIPELINE_ID_SUBSTITUTION_SPEC,
+    PIPELINE_RUN_ID_FILTER_SPEC,
+    PIPELINE_RUN_ID_SUBSTITUTION_SPEC,
+    RUN_DATE_SUBSTITUTION_SPEC,
+    SQL_BOOL_SPECS,
+    SQL_LIST_SPECS,
+    TASK_RUN_ID_SUBSTITUTION_SPEC,
+    handler_parameter_names,
+)
+from etl_craft.core.task_parameters import read_bool, read_list
 from etl_craft.core.text import (
     LINEAGE_RUN_DATE,
     TOKEN,
     is_safe_identifier,
     is_safe_object_ref,
     is_safe_order_term,
-    pipe_list,
     split_statements,
     sql_parts,
     substitute_task_tokens,
@@ -107,34 +117,7 @@ FLAGS: dict[str, frozenset[SqlAction]] = {
     "SKIP_REJECTS_OVER_LIMIT": SCREENED,
 }
 
-DEFAULT_TRUE = frozenset({"ALLOW_EMPTY"})
-"""The yes/no parameters that mean true when absent."""
-
-PARAMETERS = frozenset(
-    {
-        "SQL_ACTION",
-        "TARGET_OBJECT",
-        "SELECT_QUERY",
-        "SCRIPT_FILE",
-        "PIPELINE_RUN_ID_SUBSTITUTION",
-        "PIPELINE_ID_SUBSTITUTION",
-        "TASK_RUN_ID_SUBSTITUTION",
-        "PIPELINE_RUN_ID_FILTER",
-        "RUN_DATE_SUBSTITUTION",
-        "MERGE_KEY",
-        "MERGE_COMPARE_COLUMNS",
-        "MERGE_DEDUPE_ORDER",
-        "SETUP_FOR",
-        "TABLE_FORMAT",
-        "REJECT_LIMIT",
-        "WATERMARK_COLUMN",
-        "WATERMARK_TYPE",
-        "WATERMARK_START",
-        "WATERMARK_SOURCE_PIPELINES",
-        *FLAGS,
-        *STORAGE_PARAMETERS,
-    }
-)
+PARAMETERS = handler_parameter_names(Handler.SQL)
 """The task parameters a SQL task reads."""
 
 
@@ -216,7 +199,11 @@ def _read_sql_task(context: TaskContext, stored: StoredOffset | None = None) -> 
             "letters, digits and underscores only; without a database, the active Warehouse "
             "profile's is used"
         )
-    flags = {name: read_flag(params, name, action, applies) for name, applies in FLAGS.items()}
+    task_label = f"{context.pipeline_code}.{context.task_code}"
+    flags = {
+        name: read_flag(params, name, action, applies, task=task_label)
+        for name, applies in FLAGS.items()
+    }
     if action == SqlAction.CREATE_VIEW:
         _refuse_view_storage(params)
 
@@ -279,47 +266,30 @@ def read_action(params: Mapping[str, str]) -> SqlAction:
     )
 
 
-def parse_flag(
-    params: Mapping[str, str], name: str, *, yes_no: bool = False, default: bool = False
-) -> bool:
-    """Read a boolean parameter in its declared spelling, with an optional Y/N default."""
-    value = params.get(name)
-    if yes_no:
-        if value is None:
-            return default
-        if value.strip().upper() not in {"Y", "N"}:
-            raise SqlGuardError(
-                f"{name}={value!r}; expected Y or N; correct the task parameter in "
-                "task_parameters.csv and deploy"
-            )
-        return value.strip().upper() == "Y"
-    if value is None or not value.strip():
-        return False
-    lowered = value.strip().lower()
-    if lowered not in {"true", "false"}:
-        raise SqlGuardError(f"{name}={value!r} must be true or false")
-    return lowered == "true"
-
-
 def rereads_on_full_refresh(params: Mapping[str, str]) -> bool:
     """Whether a SQL task reads from a stored position, so a full refresh reads every row again.
 
     A task with ``WATERMARK_COLUMN`` or ``PIPELINE_RUN_ID_FILTER`` does; any other task reads
     the same rows in a full refresh as in an ordinary run.
     """
-    return "WATERMARK_COLUMN" in params or parse_flag(params, "PIPELINE_RUN_ID_FILTER")
+    return "WATERMARK_COLUMN" in params or read_bool(
+        params, PIPELINE_RUN_ID_FILTER_SPEC, task="SQL task", handler=Handler.SQL
+    )
 
 
 def read_flag(
-    params: Mapping[str, str], name: str, action: SqlAction, applies: frozenset[SqlAction]
+    params: Mapping[str, str],
+    name: str,
+    action: SqlAction,
+    applies: frozenset[SqlAction],
+    *,
+    task: str = "SQL task",
 ) -> bool:
     """Read a flag with the action applicability and default used by SQL execution."""
-    enabled = parse_flag(params, name)
+    enabled = read_bool(params, SQL_BOOL_SPECS[name], task=task, handler=Handler.SQL)
     if name in params and action not in applies:
         names = ", ".join(sorted(applies))
         raise SqlGuardError(f"{name} applies only to {names}, not SQL_ACTION={action}")
-    if name in DEFAULT_TRUE and not (params.get(name) or "").strip():
-        return True
     return enabled
 
 
@@ -430,15 +400,25 @@ def _substitute_select(
         raw,
         pipeline_run_id=runtime.pipeline_run_id,
         refresh_type=runtime.refresh_type,
-        pipeline_run_id_substitution=parse_flag(params, "PIPELINE_RUN_ID_SUBSTITUTION"),
-        pipeline_id_substitution=parse_flag(params, "PIPELINE_ID_SUBSTITUTION"),
-        task_run_id_substitution=parse_flag(params, "TASK_RUN_ID_SUBSTITUTION"),
+        pipeline_run_id_substitution=read_bool(
+            params, PIPELINE_RUN_ID_SUBSTITUTION_SPEC, task=source, handler=Handler.SQL
+        ),
+        pipeline_id_substitution=read_bool(
+            params, PIPELINE_ID_SUBSTITUTION_SPEC, task=source, handler=Handler.SQL
+        ),
+        task_run_id_substitution=read_bool(
+            params, TASK_RUN_ID_SUBSTITUTION_SPEC, task=source, handler=Handler.SQL
+        ),
         pipeline_id=runtime.pipeline_id,
         task_run_id=runtime.task_run_id,
-        filter_enabled=parse_flag(params, "PIPELINE_RUN_ID_FILTER"),
+        filter_enabled=read_bool(
+            params, PIPELINE_RUN_ID_FILTER_SPEC, task=source, handler=Handler.SQL
+        ),
         source=source,
         run_date=runtime.run_date,
-        run_date_substitution=parse_flag(params, "RUN_DATE_SUBSTITUTION"),
+        run_date_substitution=read_bool(
+            params, RUN_DATE_SUBSTITUTION_SPEC, task=source, handler=Handler.SQL
+        ),
         watermark_literals=watermark.literals(config, bounded) if watermark is not None else None,
         event_literals={
             name: event_literals(config, (runtime.event_values or {}).get(name, ()))
@@ -471,8 +451,11 @@ def _substitute_select(
 def _columns(
     params: Mapping[str, str], name: str, action: SqlAction, context: TaskContext
 ) -> tuple[str, ...]:
-    value = params.get(name) or ""
-    columns = pipe_list(value)
+    if name not in params:
+        raise SqlGuardError(f"{name} is required for SQL_ACTION={action}: '|'-separated columns")
+    task_label = f"{context.pipeline_code}.{context.task_code}"
+    columns = read_list(params, SQL_LIST_SPECS[name], task=task_label, handler=Handler.SQL)
+    value = params[name]
     if not columns:
         raise SqlGuardError(f"{name} is required for SQL_ACTION={action}: '|'-separated columns")
     bad = [column for column in columns if not is_safe_identifier(column)]
@@ -484,7 +467,7 @@ def _columns(
     for column in columns:
         if column.lower() in seen:
             raise SqlGuardError(
-                f"{context.pipeline_code}.{context.task_code}: {name}={value!r} repeats column "
+                f"{task_label}: {name}={value!r} repeats column "
                 f"{column!r}; keep each column once, preserving the intended order"
             )
         seen.add(column.lower())

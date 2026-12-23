@@ -36,6 +36,8 @@ from etl_craft.core.graph import build_graph
 from etl_craft.core.landing import DeclaredColumn
 from etl_craft.core.placement import ResourceRequest, resource_request
 from etl_craft.core.script_kinds import script_kind
+from etl_craft.core.task_parameter_specs import POOL_SPEC
+from etl_craft.core.task_parameters import read_str
 from etl_craft.core.text import code_problem, is_metadata_code, qualify
 from etl_craft.dialects.business_rules import expand_scope, output_key
 from etl_craft.dialects.query_analysis import managed_select_problem, output_columns, read_query
@@ -400,14 +402,15 @@ def _task(
 
         validate_lineage(conn, task.task_id, params, task.handler, where)
         request = resource_request(task.handler, params, where)
+        pool = read_str(params, POOL_SPEC, task=where, config_value=data.placement.default_pool)
         data.placement.check(
             where,
             ResourceRequest(0, 0) if task.handler == Handler.EVENT_WAIT else request,
-            params.get("POOL", data.placement.default_pool),
+            pool or data.placement.default_pool,
         )
         pipeline_fail_options(params, task=where)
         task_timeout_seconds(params, config, task=where)
-        task_retry_policy(params, config, task.handler, task=where)
+        task_retry_policy(params, config, Handler(task.handler), task=where)
     except EtlCraftError as error:
         report.fail(where, str(error))
     for problem in parameter_problems(task.handler, params):
@@ -703,7 +706,9 @@ def _alert(conn: Connection, context: TaskContext, data: _Metadata) -> list[str]
 
 
 def _event_wait(conn: Connection, context: TaskContext, data: _Metadata) -> list[str]:
-    event = event_wait.read_event(context.config, context.task_params)
+    event = event_wait.read_event(
+        context.config, context.task_params, task=f"{context.pipeline_code}.{context.task_code}"
+    )
     if event.key_column:
         probe_sql(context.config, event, 30, None)
     return []

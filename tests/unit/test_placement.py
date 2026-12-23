@@ -19,7 +19,7 @@ pytestmark = pytest.mark.unit
 def test_bad_resource_request_names_task_value_expectation_and_remedy(key, raw):
     with pytest.raises(MetadataError) as caught:
         resource_request(Handler.PYTHON, {key: raw}, "SALES.load")
-    for part in ("SALES.load", key, repr(raw), "positive whole number", "set", "remove"):
+    for part in ("SALES.load", key, repr(raw), "positive whole number", "correct"):
         assert part in str(caught.value)
 
 

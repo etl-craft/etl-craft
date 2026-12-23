@@ -14,7 +14,6 @@ from etl_craft.core.conditions import Facts
 from etl_craft.core.enums import RunStatus
 from etl_craft.core.errors import (
     ConfigurationError,
-    HandlerError,
     MetadataError,
     RunStateError,
 )
@@ -367,7 +366,7 @@ def test_a_bad_time_limit_fails_before_the_task_is_bound(project):
             {"t": ids["ok"]},
         )
         ids["run"] = start_run(conn, ids["pipeline"])
-    with pytest.raises(HandlerError, match="TASK_TIMEOUT_SECONDS='soon' is not a whole number"):
+    with pytest.raises(MetadataError, match="TASK_TIMEOUT_SECONDS='soon' is not a whole number"):
         run(project, "ok")
     assert task_row_status(engine, ids["ok"], ids["run"]) is None
 
