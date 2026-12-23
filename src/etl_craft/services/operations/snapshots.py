@@ -12,6 +12,7 @@ from sqlalchemy import Boolean, bindparam
 from sqlalchemy.engine import Connection, RowMapping
 
 from etl_craft.core.enums import (
+    FAILED_ATTEMPT_STATUSES,
     AttemptStatus,
     EndingEvidenceKind,
     FailureClass,
@@ -298,13 +299,17 @@ def attempt_document(row: RowMapping, *, ctx: OperationContext | None = None) ->
         if captured.get(key) is not None:
             captured[key] = EndingEvidenceKind(captured[key])
     captured["status"] = AttemptStatus(captured["status"])
-    captured["failure_class"] = FailureClass(captured["failure_class"])
-    captured["retry_reason"] = retry_reason(
-        captured["failure_class"],
-        captured["failure_source"],
-        captured["failure_code"],
-        captured["retry_on"],
-    )
+    if captured["status"] in FAILED_ATTEMPT_STATUSES:
+        captured["failure_class"] = FailureClass(captured["failure_class"])
+        captured["retry_reason"] = retry_reason(
+            captured["failure_class"],
+            captured["failure_source"],
+            captured["failure_code"],
+            captured["retry_on"],
+        )
+    else:
+        captured["failure_class"] = None
+        captured["retry_reason"] = None
     lookup = LogAttempt(
         row.attempt_id,
         captured.pop("log_engine_id"),

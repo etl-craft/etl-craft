@@ -24,3 +24,10 @@ class SlotKind(StrEnum):
 
     PYTHON = "python"
     WAREHOUSE = "warehouse"
+
+
+class ScratchEventKind(StrEnum):
+    """Append-only event kinds in ``AUD_SCRATCH_LEFTOVERS``."""
+
+    LEFT_BEHIND = "LEFT_BEHIND"
+    DROPPED = "DROPPED"

@@ -82,6 +82,8 @@ class AgentTask(AgentRequest):
         default=None, repr=False, metadata={"audit": False}
     )
     protection_cursor: int = 0
+    scratch_object: str | None = None
+    scratch_dropped: bool = False
     watermark_from: str | None = None
     watermark_to: str | None = None
     window: WindowDefinition | None = None

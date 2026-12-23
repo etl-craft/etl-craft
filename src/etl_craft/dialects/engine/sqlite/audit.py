@@ -154,6 +154,10 @@ _APPEND_ONLY = {
         "trg_held_position",
         "held positions are append-only; recover the run that holds them",
     ),
+    "AUD_SCRATCH_LEFTOVERS": (
+        "trg_scratch_leftover",
+        "scratch leftovers are append-only; the next attempt on the target drops them",
+    ),
 }
 
 

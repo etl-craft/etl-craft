@@ -11,7 +11,6 @@ the affected snapshot before mutation; a final target count records the table's 
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import secrets
 import time
@@ -363,18 +362,38 @@ class Session:
         if name in self.scratch_tables:
             self.scratch_tables.remove(name)
 
-    def sweep(self) -> None:
-        """Drop every scratch table, ignoring failures.
+    def record_leftover(self, name: str, error: Exception) -> None:
+        """Log a failed scratch drop and record it in the Engine DB for the next attempt."""
+        cause = getattr(error, "orig", None) or error
+        detail = mask_text(
+            str(cause).strip().splitlines()[0] if str(cause).strip() else repr(cause)
+        )
+        summary = f"{type(cause).__name__}: {detail}"
+        logger.error(
+            "%s %s (task_run_id=%d): failed to drop scratch table %s: %s; "
+            "recorded for cleanup on the next attempt on this target",
+            self.action,
+            self.target,
+            self.task_run_id,
+            name,
+            summary,
+        )
+        if self.protection_store is not None:
+            self.protection_store.record_scratch_leftover(
+                self.target, name, dropped=False, error_message=summary
+            )
 
-        It runs while an error may already be on its way out; a cleanup failure must not
-        replace the error worth reading. On a warehouse without rollback (Trino) a scratch table
-        left behind would be a real table in the team's schema.
-        """
-        for name in self.scratch_tables:
+    def sweep(self) -> None:
+        """Drop every persistent scratch table, recording any failed drop for the next attempt."""
+        for name in list(self.scratch_tables):
             if name in self._temporary_scratch:
                 continue
-            with contextlib.suppress(Exception):
+            try:
                 self.conn.execute(text(f"DROP TABLE IF EXISTS {name}"))
+            except SQLAlchemyError as error:
+                self.record_leftover(name, error)
+            else:
+                self.scratch_tables.remove(name)
         event.remove(self.conn, "before_cursor_execute", self._invalidate)
 
     def add_column(self, name: str, column: str, data_type: str) -> None:

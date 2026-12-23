@@ -196,6 +196,11 @@ _APPEND_ONLY = {
         "held_positions",
         "held positions are append-only; recover the run that holds them",
     ),
+    "AUD_SCRATCH_LEFTOVERS": (
+        "trg_zz_scratch_leftover",
+        "scratch_leftovers",
+        "scratch leftovers are append-only; the next attempt on the target drops them",
+    ),
 }
 
 
@@ -232,7 +237,8 @@ def _configure_table(conn: Connection, table: str, table_id: int) -> bool:
                 "WHERE t.tgrelid=:id AND NOT t.tgisinternal AND p.proname IN "
                 "('etl_craft_guard','etl_craft_metadata_change','trg_set_audit_columns',"
                 "'etl_craft_retired_history_guard','etl_craft_alert_deliveries_immutable',"
-                "'etl_craft_agent_request_receipts_immutable','etl_craft_held_positions_immutable')"
+                "'etl_craft_agent_request_receipts_immutable','etl_craft_held_positions_immutable',"
+                "'etl_craft_scratch_leftovers_immutable')"
             ),
             {"id": table_id},
         ).scalars()

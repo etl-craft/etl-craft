@@ -227,6 +227,8 @@ EXPECTED = {
         "ITEM_PREPARE",
         "PROTECTION_READ",
         "PROTECTION_EVENT",
+        "SCRATCH_LEFTOVERS",
+        "SCRATCH_EVENT",
         "CANCEL",
         "EXITED",
         "START",
@@ -242,6 +244,7 @@ EXPECTED = {
         "LOCK",
         "UNLOCK",
     },
+    enums.ScratchEventKind: {"LEFT_BEHIND", "DROPPED"},
 }
 
 

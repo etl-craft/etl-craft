@@ -55,8 +55,6 @@ MERGE INTO lake.sales.orders t USING (SELECT s.*, CASE WHEN __etl_insert_key THE
 
 DROP TABLE IF EXISTS lake.sales.etl_scd1_ids_7_golden_2;
 
-DROP TABLE IF EXISTS lake.sales.etl_scd1_ids_7_golden_2;
-
 -- scd2_merge
 SELECT ETL_PROTECTION AS protection FROM lake.sales.orders WHERE ETL_PROTECTION IS NOT NULL AND ETL_PROTECTION NOT LIKE :baseline LIMIT 1;
 
@@ -73,8 +71,6 @@ SELECT COALESCE(SUM(CASE WHEN __etl_insert_version THEN 0 ELSE 1 END),0) AS clos
 SELECT COALESCE(MAX(ROW_ID), :floor) AS base FROM lake.sales.orders WHERE ROW_ID > :floor AND ROW_ID < :ceiling;
 
 MERGE INTO lake.sales.orders t USING (SELECT numbered.*, CASE WHEN __etl_insert_version THEN 1 + CAST(ROW_NUMBER() OVER (PARTITION BY __etl_insert_version ORDER BY NULL) AS BIGINT) ELSE __etl_match_row_id END AS __etl_new_row_id FROM lake.sales.etl_scd2_ids_7_golden_2 numbered) s ON t.ROW_ID=s.__etl_match_row_id WHEN MATCHED THEN UPDATE SET ACTIVE_FLAG='N', UPDATE_DATE=:now, UPDATED_BY=:updated_by, PIPELINE_RUN_ID=:pipeline_run_id, TASK_RUN_ID=:task_run_id, PIPELINE_ID=:pipeline_id, ETL_PROTECTION_REQUEST_ID=:protection_request_id WHEN NOT MATCHED AND s.__etl_insert_version THEN INSERT (id, name, amount, HASH_KEY, PIPELINE_RUN_ID, PIPELINE_ID, TASK_RUN_ID, CREATE_DATE, CREATED_BY, UPDATE_DATE, UPDATED_BY, DELETE_FLAG, ACTIVE_FLAG, ROW_ID, ETL_PROTECTION, ETL_ROW_FINGERPRINT, ETL_PROTECTION_REQUEST_ID) VALUES (s.id, s.name, s.amount, s.HASH_KEY, :pipeline_run_id, :pipeline_id, :task_run_id, :now, :updated_by, :now, :updated_by, 'N', 'Y', s.__etl_new_row_id, :protection_baseline, MD5(CASE WHEN s.id IS NULL THEN 'N' ELSE 'V' || CAST(LENGTH(CAST(s.id AS STRING)) AS STRING) || ':' || CAST(s.id AS STRING) END || CASE WHEN s.name IS NULL THEN 'N' ELSE 'V' || CAST(LENGTH(CAST(s.name AS STRING)) AS STRING) || ':' || CAST(s.name AS STRING) END || CASE WHEN s.amount IS NULL THEN 'N' ELSE 'V' || CAST(LENGTH(CAST(CAST(s.amount AS DECIMAL(10,2)) AS STRING)) AS STRING) || ':' || CAST(CAST(s.amount AS DECIMAL(10,2)) AS STRING) END || CASE WHEN CAST(:protection_baseline AS STRING) IS NULL THEN 'N' ELSE 'V' || CAST(LENGTH(CAST(CAST(:protection_baseline AS STRING) AS STRING)) AS STRING) || ':' || CAST(CAST(:protection_baseline AS STRING) AS STRING) END), NULL);
-
-DROP TABLE IF EXISTS lake.sales.etl_scd2_ids_7_golden_2;
 
 DROP TABLE IF EXISTS lake.sales.etl_scd2_ids_7_golden_2;
 

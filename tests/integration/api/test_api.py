@@ -1534,3 +1534,89 @@ def test_steps_source_reads_a_pinned_validation_script(api, tmp_path):
     assert response.status_code == 200, response.text
     source = response.json()["source"]
     assert (source["file"], source["text"]) == (path, script.decode())
+
+
+def test_successful_attempt_reports_no_failure_class(api):
+    from etl_craft.core.enums import FailureClass, RunStatus
+    from etl_craft.core.failures import Failure
+    from etl_craft.engine.attempts import record_attempt_failure
+    from etl_craft.engine.repository.catalog import fetch_task_runs
+    from etl_craft.engine.repository.pipelines import selected_project
+
+    ctx, client, creds, run, ok_attempt = api
+    with ctx.engine.begin() as conn:
+        transitions.claim_attempt(
+            conn,
+            ok_attempt,
+            current_actor(),
+            owner="worker",
+            lease_expires_at=datetime.now(UTC) + timedelta(minutes=1),
+        )
+        transitions.start_attempt(conn, ok_attempt, current_actor(), owner="worker")
+        transitions.finish_attempt(
+            conn, ok_attempt, RunStatus.SUCCESS, current_actor(), owner="worker"
+        )
+        failed_pipeline = add_pipeline(conn, "PF")
+        failed_task = add_task(conn, failed_pipeline, "F")
+        failed_run = start_run(conn, failed_pipeline)
+        failed_summary = transitions.find_or_create_task_run(
+            conn, failed_task, failed_run
+        ).task_run_id
+        failed_attempt = transitions.queue_attempt(conn, failed_summary, current_actor())
+        transitions.claim_attempt(
+            conn,
+            failed_attempt,
+            current_actor(),
+            owner="worker",
+            lease_expires_at=datetime.now(UTC) + timedelta(minutes=1),
+        )
+        transitions.start_attempt(conn, failed_attempt, current_actor(), owner="worker")
+        record_attempt_failure(
+            conn,
+            failed_attempt,
+            Failure(FailureClass.PERMANENT, "HandlerError", "42P01"),
+        )
+        transitions.finish_attempt(
+            conn,
+            failed_attempt,
+            RunStatus.FAILED,
+            current_actor(),
+            owner="worker",
+            error_message="relation missing",
+        )
+
+    viewer = headers(creds[ApiRole.VIEWER])
+    ok_api = client.get(f"/api/v1/projects/default/attempts/{ok_attempt}", headers=viewer)
+    assert ok_api.status_code == 200, ok_api.text
+    assert ok_api.json()["failure_class"] is None
+    assert ok_api.json()["retry_reason"] is None
+
+    fail_api = client.get(f"/api/v1/projects/default/attempts/{failed_attempt}", headers=viewer)
+    assert fail_api.status_code == 200, fail_api.text
+    assert fail_api.json()["failure_class"] == FailureClass.PERMANENT
+
+    cli_ok = to_json(
+        invoke(
+            ctx,
+            ActionName.EXPLAIN,
+            TaskSelection(pipeline_code="P", task_code="T", run_id=run),
+        )
+    )
+    assert cli_ok["task"]["attempts"][0]["failure_class"] is None
+    cli_fail = to_json(
+        invoke(
+            ctx,
+            ActionName.EXPLAIN,
+            TaskSelection(pipeline_code="PF", task_code="F", run_id=failed_run),
+        )
+    )
+    assert cli_fail["task"]["attempts"][0]["failure_class"] == FailureClass.PERMANENT
+
+    with ctx.engine.connect() as conn, selected_project(1):
+        ok_task_id = conn.execute(
+            text("SELECT TASK_ID FROM CFG_TASKS WHERE TASK_CODE='T'")
+        ).scalar_one()
+        catalog = fetch_task_runs(conn)
+    assert catalog[ok_task_id][0].failure_reasons == ()
+    assert len(catalog[failed_task][0].failure_reasons) == 1
+    assert "PERMANENT" in catalog[failed_task][0].failure_reasons[0]

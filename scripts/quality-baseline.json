@@ -54,8 +54,7 @@
       "src/etl_craft/execution/event_probe.py": 1,
       "src/etl_craft/execution/leases.py": 1,
       "src/etl_craft/execution/run_types.py": 1,
-      "src/etl_craft/execution/runner.py": 1,
-      "src/etl_craft/handlers/sql/replacement.py": 1
+      "src/etl_craft/execution/runner.py": 1
     },
     "builtin-raise": {
       "src/etl_craft/config/model.py": 1,

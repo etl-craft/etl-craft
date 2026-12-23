@@ -335,6 +335,7 @@ def report(ctx: OperationContext, request: AgentTask) -> AgentReply | Awaitable[
         AgentReport.PUBLISH,
         AgentReport.RULE_BEGIN,
         AgentReport.RULE_END,
+        AgentReport.SCRATCH_EVENT,
     }
     if request.operation in safe:
         return _store_receipt(ctx, request, task, store)
@@ -408,6 +409,19 @@ def _store_report(
             return AgentReply(sorted(store.rule_keys(required(request.rule_id, "rule_id"))))
         case AgentReport.RULE_END:
             store.end_rule(required(request.rule_ending, "rule_ending"))
+        case AgentReport.SCRATCH_LEFTOVERS:
+            target = required(request.target, "target")
+            _target(ctx, task, target)
+            return AgentReply(list(store.scratch_leftovers(target)))
+        case AgentReport.SCRATCH_EVENT:
+            target = required(request.target, "target")
+            _target(ctx, task, target)
+            store.record_scratch_leftover(
+                target,
+                required(request.scratch_object, "scratch_object"),
+                dropped=request.scratch_dropped,
+                error_message=request.error_message,
+            )
     return AgentReply()
 
 

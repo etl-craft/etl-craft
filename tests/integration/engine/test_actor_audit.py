@@ -27,6 +27,7 @@ from etl_craft.core.enums import (
     ControlStatus,
     ProcessRole,
     RunStatus,
+    ScratchEventKind,
 )
 from etl_craft.core.enums_access import Permission
 from etl_craft.core.enums_positions import HeldPositionKind
@@ -417,6 +418,8 @@ def seeded_tables(db):
                     value = AgentStatus.ACTIVE
                 if table.upper() == "AUD_AGENT_COMMANDS" and lower == "command":
                     value = AgentCommand.DRAIN
+                if table.upper() == "AUD_SCRATCH_LEFTOVERS" and lower == "event_kind":
+                    value = ScratchEventKind.LEFT_BEHIND
                 payload[name] = value
             if table.upper() != "CFG_BUSINESS_RULES" and "business_rule_id" in [
                 c["name"].lower() for c in columns
