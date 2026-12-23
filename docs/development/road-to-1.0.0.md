@@ -230,7 +230,7 @@ item's text, or work done early under another item.
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
-| S7.R Complete the test suite | In progress | #228 | Slice 1: recursive secret masking, merge crash windows and full-column/catalog upgrade guards; service-shard PostgreSQL endpoints and DuckDB writer exit isolated; six-skill coverage audit remains after S7.A |
+| S7.R Complete the test suite | In progress | #228, #651, #652, #653, #654, #655 | Slice 1 (#228) and all six S7.R.2 skill `COVERAGE.md` audits (107/107 rows) complete; remains In progress only until S7.P's two non-reproduced DuckDB Iceberg demo rows (`duckdb-iceberg-demo-hang`, `duckdb-iceberg-demo-wrong-rows`, S7.AA) are closed or retired |
 | S7.N Faster complete pull-request CI | Done | #170 | Fail-closed collection/shard accounting, isolated schema templates and shared demo workers; complete checks in 6m33s-8m15s (owner-approved ten-minute target) |
 | S8.A The project layout | In progress | #319, #320 | Small-agent Python slots, compiled role images and singleton rollout; demo acceptance in progress |
 | S8.B Pipelines | Done | #322, #324, #325, #326, #327 | Demo source/ODS, bounded DM, all steward uploads and explicit drained maintenance validated in separate slices |
@@ -268,6 +268,12 @@ item's text, or work done early under another item.
 - **S7.BS Decisions.** Agents receive registrations with the fenced target lock so the
   active entries are read before the write and under the same lock as erasure.
 
+- **S7.R.2 failure-messages audit.** Every checklist row in
+  `.agents/skills/test-failure-messages/SKILL.md` is mapped in
+  `.agents/skills/test-failure-messages/COVERAGE.md` (16/16 rows); `test_core_errors.py`,
+  `test_validate.py`, and `test_config_files.py` passed locally on SQLite and PostgreSQL. All six
+  S7.R.2 skills now have complete `COVERAGE.md` mappings (107/107 rows); S7.R stays `In progress`
+  only for S7.P's two non-reproduced DuckDB Iceberg demo rows (`S7.AA`).
 - **S7.R service-shard fixtures.** Actions uses Docker's published PostgreSQL endpoint for each
   shard. Worker databases remain separately named. The lost-agent DuckDB test waits for the
   pinned writer process to exit before forcing expiry and testing takeover.
