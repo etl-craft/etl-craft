@@ -14,7 +14,6 @@ from etl_craft.core.conditions import Facts
 from etl_craft.core.enums import RunStatus
 from etl_craft.core.errors import (
     ConfigurationError,
-    HandlerError,
     MetadataError,
     RunStateError,
 )
