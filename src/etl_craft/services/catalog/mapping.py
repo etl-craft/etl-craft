@@ -124,11 +124,13 @@ def complete_definitions(catalog: Catalog, config: ConnectorConfig) -> None:
     catalog.gate_wait_minutes = config.limits.gate_wait_minutes
     catalog.show_definition = config.docs_site.show_definition
     for task in catalog.tasks.values():
-        policy = task_retry_policy(task.params, config, task.row.handler)
+        policy = task_retry_policy(
+            task.params, config, Handler(task.row.handler), task=task.row.task_code
+        )
         task.execution = {
             "retries": policy.retries,
             "retry_on": policy.retry_on,
-            "timeout_seconds": task_timeout_seconds(task.params, config),
+            "timeout_seconds": task_timeout_seconds(task.params, config, task=task.row.task_code),
         }
 
 

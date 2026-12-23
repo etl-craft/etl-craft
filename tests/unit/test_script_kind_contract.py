@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from etl_craft.core.enums import RetryOn, ScriptKind
+from etl_craft.core.enums import Handler, RetryOn, ScriptKind
 from etl_craft.core.errors import HandlerError, MetadataError
 from etl_craft.core.script_kinds import reported_count, script_kind
 from etl_craft.execution.retries import task_retry_policy
@@ -48,10 +48,12 @@ def test_ingestion_requires_a_reported_nonnegative_count(count):
 def test_unmanaged_default_retry_policy(handler, kind, expected):
     config = replace(CONFIG, retry_on=RetryOn.TRANSIENT)
     params = {} if kind is None else {"SCRIPT_KIND": kind}
-    policy = task_retry_policy(params, config, handler)
+    policy = task_retry_policy(params, config, Handler(handler), task="P.t")
     assert policy.retry_on == expected
     assert "default" in policy.source
-    overridden = task_retry_policy({**params, "RETRY_ON": RetryOn.ANY}, config, handler)
+    overridden = task_retry_policy(
+        {**params, "RETRY_ON": RetryOn.ANY}, config, Handler(handler), task="P.t"
+    )
     assert overridden.retry_on == RetryOn.ANY
     assert "parameter" in overridden.source
 

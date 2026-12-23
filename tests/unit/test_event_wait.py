@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from etl_craft.config import ConnectionProfile, parse_config
-from etl_craft.core.errors import HandlerError
+from etl_craft.core.errors import HandlerError, MetadataError
 from etl_craft.core.text import substitute_task_tokens
 from etl_craft.handlers.event_wait import read_event
 
@@ -25,25 +25,25 @@ def base_config():
 
 
 @pytest.mark.parametrize(
-    "params,problem",
+    "params,problem,error_type",
     [
-        ({}, "exactly one"),
-        ({"EVENT_FILE": "a", "EVENT_SQL": "SELECT 1"}, "exactly one"),
-        ({"EVENT_FILE": "a\x00"}, "NUL"),
-        ({"EVENT_FILE": "a", "EVENT_SETTLE_SECONDS": "-1"}, "finite number"),
-        ({"EVENT_FILE": "a", "EVENT_TIMEOUT_MINUTES": "nan"}, "finite number"),
-        ({"EVENT_FILE": "a", "EVENT_TIMEOUT_MINUTES": "inf"}, "finite number"),
-        ({"EVENT_FILE": "a", "EVENT_TIMEOUT_MINUTES": "bad"}, "finite number"),
-        ({"EVENT_FILE": "a", "EVENT_TIMEOUT_MINUTES": "1e308"}, "datetime range"),
-        ({"EVENT_FILE": "a", "EVENT_ON_TIMEOUT": "IGNORE"}, "FAIL or SKIP"),
-        ({"EVENT_SQL": "SELECT 1"}, "Warehouse section"),
-        ({"EVENT_FILE": "a", "EVENT_POLL_SECONDS": "0"}, ">= 1"),
-        ({"EVENT_FILE": "a", "EVENT_POLL_SECONDS": "nan"}, "finite number"),
-        ({"EVENT_FILE": "a", "EVENT_POLL_SECONDS": "1e308"}, "datetime range"),
+        ({}, "exactly one", HandlerError),
+        ({"EVENT_FILE": "a", "EVENT_SQL": "SELECT 1"}, "exactly one", HandlerError),
+        ({"EVENT_FILE": "a\x00"}, "NUL", HandlerError),
+        ({"EVENT_FILE": "a", "EVENT_SETTLE_SECONDS": "-1"}, "finite number", MetadataError),
+        ({"EVENT_FILE": "a", "EVENT_TIMEOUT_MINUTES": "nan"}, "finite number", MetadataError),
+        ({"EVENT_FILE": "a", "EVENT_TIMEOUT_MINUTES": "inf"}, "finite number", MetadataError),
+        ({"EVENT_FILE": "a", "EVENT_TIMEOUT_MINUTES": "bad"}, "finite number", MetadataError),
+        ({"EVENT_FILE": "a", "EVENT_TIMEOUT_MINUTES": "1e308"}, "datetime range", HandlerError),
+        ({"EVENT_FILE": "a", "EVENT_ON_TIMEOUT": "IGNORE"}, "FAIL or SKIP", MetadataError),
+        ({"EVENT_SQL": "SELECT 1"}, "Warehouse section", HandlerError),
+        ({"EVENT_FILE": "a", "EVENT_POLL_SECONDS": "0"}, ">= 1", MetadataError),
+        ({"EVENT_FILE": "a", "EVENT_POLL_SECONDS": "nan"}, "finite number", MetadataError),
+        ({"EVENT_FILE": "a", "EVENT_POLL_SECONDS": "1e308"}, "datetime range", HandlerError),
     ],
 )
-def test_invalid_event_definitions(params, problem):
-    with pytest.raises(HandlerError, match=problem):
+def test_invalid_event_definitions(params, problem, error_type):
+    with pytest.raises(error_type, match=problem):
         read_event(base_config(), params)
 
 
@@ -100,7 +100,7 @@ def test_indefinite_wait_and_default_probe_interval():
 
 @pytest.mark.parametrize("maximum", ["0", "-1", "1.5", "nan", "1e2", "", "\u0661"])
 def test_event_max_rows_requires_a_positive_whole_number(maximum):
-    with pytest.raises(HandlerError) as caught:
+    with pytest.raises(MetadataError) as caught:
         read_event(base_config(), {"EVENT_FILE": "inbox/*", "EVENT_MAX_ROWS": maximum})
     for part in ("EVENT_MAX_ROWS", repr(maximum), "positive whole number", "correct"):
         assert part in str(caught.value)

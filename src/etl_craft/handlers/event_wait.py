@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import glob
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -14,24 +13,23 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from etl_craft.config import ConnectorConfig
-from etl_craft.core.errors import HandlerError
+from etl_craft.core.enums import Handler
+from etl_craft.core.errors import HandlerError, MetadataError
+from etl_craft.core.task_parameter_specs import (
+    EVENT_MAX_ROWS_SPEC,
+    EVENT_ON_TIMEOUT_SPEC,
+    EVENT_POLL_SECONDS_SPEC,
+    EVENT_SETTLE_SECONDS_SPEC,
+    EVENT_TIMEOUT_MINUTES_SPEC,
+    handler_parameter_names,
+)
+from etl_craft.core.task_parameters import read_float, read_int, read_str
 from etl_craft.dialects.query_analysis import event_query_problem, read_only_problem
 from etl_craft.engine.repository.events import consumed_keys
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.warehouse.connection import open_warehouse, warehouse_dialect
 
-PARAMETERS = frozenset(
-    {
-        "EVENT_FILE",
-        "EVENT_SQL",
-        "EVENT_KEY_COLUMN",
-        "EVENT_MAX_ROWS",
-        "EVENT_SETTLE_SECONDS",
-        "EVENT_TIMEOUT_MINUTES",
-        "EVENT_ON_TIMEOUT",
-        "EVENT_POLL_SECONDS",
-    }
-)
+PARAMETERS = handler_parameter_names(Handler.EVENT_WAIT)
 
 
 @dataclass(frozen=True)
@@ -50,7 +48,9 @@ class Event:
     session_tag: str | None = None
 
 
-def read_event(config: ConnectorConfig, params: Mapping[str, str]) -> Event:
+def read_event(
+    config: ConnectorConfig, params: Mapping[str, str], *, task: str = "event-wait task"
+) -> Event:
     """Validate a condition without checking the filesystem or connecting to the warehouse."""
     file = (params.get("EVENT_FILE") or "").strip() or None
     sql = (params.get("EVENT_SQL") or "").strip() or None
@@ -64,15 +64,7 @@ def read_event(config: ConnectorConfig, params: Mapping[str, str]) -> Event:
             f"EVENT_KEY_COLUMN={key!r} cannot name a column on EVENT_FILE={file!r}; "
             "keys require an EVENT_SQL result; remove EVENT_KEY_COLUMN or use EVENT_SQL"
         )
-    maximum = params.get("EVENT_MAX_ROWS", "10000")
-    try:
-        max_rows = int(maximum)
-    except ValueError:
-        max_rows = 0
-    if not maximum.isascii() or not maximum.isdecimal() or max_rows < 1:
-        raise HandlerError(
-            f"EVENT_MAX_ROWS={maximum!r}; expected a positive whole number; correct EVENT_MAX_ROWS"
-        )
+    max_rows = read_int(params, EVENT_MAX_ROWS_SPEC, task=task, handler=Handler.EVENT_WAIT)
     if sql:
         if config.warehouse is None:
             raise HandlerError("EVENT_SQL needs a Warehouse section in craft-connector.yml")
@@ -82,14 +74,20 @@ def read_event(config: ConnectorConfig, params: Mapping[str, str]) -> Event:
             raise HandlerError(
                 f"EVENT_SQL must be one read-only SELECT; it {problem}; fix the query"
             )
-    timeout = (params.get("EVENT_ON_TIMEOUT") or "FAIL").strip().upper()
-    if timeout not in {"FAIL", "SKIP"}:
-        raise HandlerError(f"EVENT_ON_TIMEOUT={timeout!r}; expected FAIL or SKIP; set one")
+    raw_timeout = read_str(params, EVENT_ON_TIMEOUT_SPEC, task=task, handler=Handler.EVENT_WAIT)
+    timeout = (raw_timeout or "").upper()
+    if timeout not in EVENT_ON_TIMEOUT_SPEC.allowed:
+        raise MetadataError(
+            f"{task}: CFG_TASK_PARAMETERS.EVENT_ON_TIMEOUT={params.get('EVENT_ON_TIMEOUT')!r}; "
+            "expected FAIL or SKIP; correct EVENT_ON_TIMEOUT in task_parameters.csv and deploy"
+        )
     indefinite = params.get("EVENT_TIMEOUT_MINUTES", "").strip().upper() == "NONE"
-    minutes = None if indefinite else _seconds(params, "EVENT_TIMEOUT_MINUTES", 60)
-    poll = _seconds(params, "EVENT_POLL_SECONDS", 60)
-    if poll < 1:
-        raise HandlerError("EVENT_POLL_SECONDS must be >= 1; increase the check interval")
+    minutes = (
+        None
+        if indefinite
+        else read_float(params, EVENT_TIMEOUT_MINUTES_SPEC, task=task, handler=Handler.EVENT_WAIT)
+    )
+    poll = read_float(params, EVENT_POLL_SECONDS_SPEC, task=task, handler=Handler.EVENT_WAIT)
     try:
         datetime.now(UTC) + timedelta(seconds=max((minutes or 0) * 60, poll))
     except OverflowError as error:
@@ -97,29 +95,17 @@ def read_event(config: ConnectorConfig, params: Mapping[str, str]) -> Event:
             "EVENT_TIMEOUT_MINUTES or EVENT_POLL_SECONDS exceeds the supported datetime range; "
             "set a smaller finite wait budget or NONE for an indefinite timeout"
         ) from error
+    settle = read_float(params, EVENT_SETTLE_SECONDS_SPEC, task=task, handler=Handler.EVENT_WAIT)
     return Event(
         file,
         sql,
-        _seconds(params, "EVENT_SETTLE_SECONDS", 30),
+        settle,
         None if minutes is None else minutes * 60,
         timeout,
         poll,
         key,
         max_rows,
     )
-
-
-def _seconds(params: Mapping[str, str], name: str, default: float) -> float:
-    value = params.get(name, str(default))
-    try:
-        number = float(value)
-    except ValueError:
-        number = math.nan
-    if not math.isfinite(number) or number < 0:
-        raise HandlerError(
-            f"{name}={value!r}; expected a finite number >= 0; correct the parameter"
-        )
-    return number
 
 
 def probe(

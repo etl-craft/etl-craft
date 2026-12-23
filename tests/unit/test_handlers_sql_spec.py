@@ -6,7 +6,7 @@ from etl_craft.config import ConnectionProfile, ConnectorConfig, SourceConfig
 from etl_craft.core.enums import SqlAction
 from etl_craft.core.errors import HandlerError, MetadataError
 from etl_craft.handlers.registry import TaskContext
-from etl_craft.handlers.sql.spec import parse_flag, read_sql_task
+from etl_craft.handlers.sql.spec import read_sql_task
 
 pytestmark = pytest.mark.unit
 
@@ -121,7 +121,6 @@ def test_drop_table_takes_no_select(project):
             {**BASE, "SELECT_QUERY": "DELETE FROM s.t"},
             "SELECT_QUERY must be a read-only SELECT .* is not a query but DELETE",
         ),
-        ({**BASE, "SELECT_QUERY": "SELECT 1", "SCHEMA_EVOLUTION": "yes"}, "must be true or false"),
         (
             {**BASE, "SELECT_QUERY": "SELECT 1", "HARD_DELETE": "true"},
             "HARD_DELETE applies only to DELETE_ROWS, not SQL_ACTION=OVERWRITE_TABLE",
@@ -173,7 +172,6 @@ def test_drop_table_takes_no_select(project):
             "ALLOW_EMPTY applies only to CREATE_TABLE, OVERWRITE_TABLE, not "
             "SQL_ACTION=APPEND_TABLE",
         ),
-        ({**BASE, "SELECT_QUERY": "SELECT 1", "ALLOW_EMPTY": "N"}, "must be true or false"),
         (
             {
                 "SQL_ACTION": "CREATE_VIEW",
@@ -233,11 +231,18 @@ def test_a_missing_or_unreadable_sql_script_is_metadata(project):
         read_sql_task(context(project, SCRIPT_FILE="sql_scripts/latin1.sql", **BASE))
 
 
-def test_flags():
-    assert parse_flag({}, "X") is False
-    assert parse_flag({"X": " "}, "X") is False
-    assert parse_flag({"X": " False "}, "X") is False
-    assert parse_flag({"X": "TRUE"}, "X") is True
+def test_malformed_or_blank_sql_boolean_flags_are_refused(project):
+    for name, value in (
+        ("SCHEMA_EVOLUTION", "yes"),
+        ("ALLOW_EMPTY", "N"),
+        ("ALLOW_EMPTY", ""),
+        ("ALLOW_EMPTY", "   "),
+        ("PIPELINE_RUN_ID_FILTER", ""),
+    ):
+        with pytest.raises(
+            MetadataError, match=rf"CFG_TASK_PARAMETERS\.{name}=.*expected true or false"
+        ):
+            read_sql_task(context(project, **BASE, SELECT_QUERY="SELECT 1", **{name: value}))
 
 
 def test_execution_identity_tokens_have_distinct_named_values(project):
@@ -480,9 +485,7 @@ def test_a_bounded_source_position_is_not_a_business_compare_column(project):
         )
 
 
-@pytest.mark.parametrize(
-    ("written", "allowed"), [(None, True), ("", True), ("true", True), ("FALSE", False)]
-)
+@pytest.mark.parametrize(("written", "allowed"), [(None, True), ("true", True), ("FALSE", False)])
 def test_allow_empty_defaults_to_true(project, written, allowed):
     params = {**BASE, "SELECT_QUERY": "SELECT 1"}
     if written is not None:

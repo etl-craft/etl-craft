@@ -11,7 +11,7 @@ error class has its own status; every error etl-craft raises on purpose belongs 
 | `1` | `FAILURE` | The work ran and did not succeed: a task or pipeline ended `FAILED` or `CANCELLED`, `validate` found problems, or a `doctor` check failed. |
 | `2` | `USAGE` | The command line arguments are invalid (`UsageError`, or `argparse` itself). |
 | `3` | `CONFIGURATION` | `craft-connector.yml` is missing or invalid, a secret variable is unset, a connection target has no matching dialect, or the Engine DB cannot be reached (`ConfigurationError`). |
-| `4` | `METADATA` | A pipeline or task code does not resolve to an active `CFG_` row (`MetadataError`). |
+| `4` | `METADATA` | A pipeline or task code does not resolve to an active `CFG_` row, or a task parameter value violates its declared type, bounds or allowed values (`MetadataError`). |
 | `5` | `GRAPH` | The dependency graph is invalid: a duplicate task, an unknown dependency type or a run condition that cannot hold (`GraphError`). |
 | `6` | `SELF_DEPENDENCY` | A task depends on itself (`SelfDependencyError`). |
 | `7` | `DEPENDENCY_CYCLE` | The dependencies form a cycle (`CycleError`). |

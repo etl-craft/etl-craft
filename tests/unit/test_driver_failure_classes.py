@@ -16,7 +16,7 @@ from trino import exceptions as trino
 
 from etl_craft.config import parse_config
 from etl_craft.core.api_errors import response_error
-from etl_craft.core.enums import FailureClass, RetryOn
+from etl_craft.core.enums import FailureClass, Handler, RetryOn
 from etl_craft.core.errors import (
     ConfigurationError,
     HandlerError,
@@ -157,8 +157,11 @@ def test_handler_wrapper_preserves_script_cause(error, kind):
 )
 def test_policy_classes_and_project_override(policy, allowed):
     config = replace(CONFIG, retry_on=policy)
-    assert task_retry_policy({}, config, "SQL").retry_on == policy
-    assert task_retry_policy({"RETRY_ON": RetryOn.NONE}, config, "SQL").retry_on == RetryOn.NONE
+    assert task_retry_policy({}, config, Handler.SQL, task="P.t").retry_on == policy
+    assert (
+        task_retry_policy({"RETRY_ON": RetryOn.NONE}, config, Handler.SQL, task="P.t").retry_on
+        == RetryOn.NONE
+    )
     assert {kind for kind in FailureClass if policy.permits(kind)} == allowed
 
 

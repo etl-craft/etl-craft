@@ -8,6 +8,19 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- All built-in task parameters across every handler (`SQL`, `SQL_SCRIPT`, `PYTHON`,
+  `FILE_VALIDATION`, `EVENT_WAIT`, `RUN_PIPELINE`, `ALERT`, plus common parameters) are now
+  declared in the typed task-parameter registry (`core/task_parameters.py`,
+  `core/task_parameter_specs.py`, S7.BO.7 slice 2):
+  - Malformed task parameter values across handlers (`TASK_TIMEOUT_SECONDS`,
+    `FAIL_PIPELINE_IF_FAILED`, `FAIL_PIPELINE_IF_NOT_RUN`, SQL boolean flags, `FILE_VALIDATION`,
+    `EVENT_WAIT`, `RUN_PIPELINE`, `SCRIPT_KIND`) now consistently raise `MetadataError` (exit
+    code `4`) instead of a mix of `HandlerError` (`15`) and `SqlGuardError` (`21`).
+  - Blank/whitespace values for SQL boolean flags (such as `ALLOW_EMPTY=""` or
+    `PIPELINE_RUN_ID_FILTER=" "`) are now refused with `MetadataError` instead of silently
+    defaulting.
+  - `handlers.sql.spec.parse_flag` has been removed; all callers use the shared registry
+    readers.
 - Common task parameters (`RETRIES`, `RETRY_DELAY_SECONDS`, `RETRY_BACKOFF`, `RETRY_ON`,
   `TASK_TIMEOUT_SECONDS`, `FAIL_PIPELINE_IF_FAILED`, `FAIL_PIPELINE_IF_NOT_RUN`, `POOL`,
   `CPU_REQUEST`, `MEMORY_REQUEST_MB`, `DOCUMENTATION`) are now declared in a single typed

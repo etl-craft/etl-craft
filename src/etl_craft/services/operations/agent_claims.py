@@ -208,7 +208,9 @@ def _reply(ctx: OperationContext, claim: ClaimedWork) -> AgentReply:
             "credential": claim.credential,
             "holder_id": attempt_holder(claim.attempt_id, ctx.credential_digest or ""),
             "lease_seconds": claim.budget,
-            "timeout_seconds": task_timeout_seconds(context.task_params, ctx.config),
+            "timeout_seconds": task_timeout_seconds(
+                context.task_params, ctx.config, task=context.task_code
+            ),
         }
     )
 

@@ -189,7 +189,7 @@ Each package imports only the packages below it; `lint-imports` enforces the ord
 - `core.time.as_utc` for every timestamp;
 - `core.actor.acting_as` / `current_actor` for attribution;
 - `core.text.parse_jdbc_url` for JDBC URLs;
-- `handlers.sql.spec.parse_flag` for Y/N task parameters;
+- `core.task_parameters` readers and `core.task_parameter_specs` for task parameters;
 - `cli.output.Output.result` for a command's JSON or text output;
 - `core.enums` (and its `core.enums_<concern>` splits) for every closed value set;
 - `core.errors` for every error.

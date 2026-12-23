@@ -2,21 +2,15 @@
 
 from collections.abc import Mapping
 
-from etl_craft.core.enums import ScriptKind, enum_value
-from etl_craft.core.errors import HandlerError, MetadataError
+from etl_craft.core.enums import Handler, ScriptKind
+from etl_craft.core.errors import HandlerError
+from etl_craft.core.task_parameter_specs import SCRIPT_KIND_SPEC
+from etl_craft.core.task_parameters import read_enum
 
 
 def script_kind(params: Mapping[str, str], task: str) -> ScriptKind:
     """Refuse an absent or unsupported kind before running user code."""
-    value = params.get("SCRIPT_KIND")
-    return enum_value(
-        ScriptKind,
-        value or "",
-        MetadataError(
-            f"{task}: SCRIPT_KIND={value!r}; expected INGESTION or UTILITY; "
-            "set SCRIPT_KIND in task_parameters.csv"
-        ),
-    )
+    return read_enum(params, SCRIPT_KIND_SPEC, ScriptKind, task=task, handler=Handler.PYTHON)
 
 
 def reported_count(value: object, kind: ScriptKind, name: str) -> int | None:

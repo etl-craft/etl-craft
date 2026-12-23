@@ -33,12 +33,13 @@ from sqlalchemy.engine import Engine
 
 from etl_craft.config.model import PYTHON_SCRIPTS_DIRNAME
 from etl_craft.config.project import python_script
-from etl_craft.core.enums import FailureClass, OffsetType, ScriptKind
+from etl_craft.core.enums import FailureClass, Handler, OffsetType, ScriptKind
 from etl_craft.core.error_anchors import error_fields
 from etl_craft.core.errors import HandlerError, PermanentError, TransientError
 from etl_craft.core.failures import Failure
 from etl_craft.core.log import capture_all_loggers
 from etl_craft.core.script_kinds import reported_count, script_kind
+from etl_craft.core.task_parameter_specs import handler_parameter_names
 from etl_craft.engine.repository.offsets import StoredOffset
 from etl_craft.engine.task_store import TaskStore
 from etl_craft.handlers.registry import (
@@ -53,9 +54,7 @@ from etl_craft.warehouse.connection import warehouse_task
 
 logger = logging.getLogger(__name__)
 
-PARAMETERS = frozenset(
-    {"SCRIPT_FILE", "INPUT_PARAMS", "SCRIPT_KIND", "LINEAGE_SOURCE", "LINEAGE_COLUMNS"}
-)
+PARAMETERS = handler_parameter_names(Handler.PYTHON)
 """The task parameters a Python-script task reads."""
 
 SCRIPT_LOGGER = "etl_craft_script"

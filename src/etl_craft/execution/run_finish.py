@@ -255,7 +255,7 @@ def _judge_run(conn: Connection, run: PipelineRun) -> _Judgement:
             failures.append(f"{code} ({AttemptStatus.LOST})")
             continue
         params = fetch_admitted_parameters(conn, task_id, run.pipeline_run_id)
-        fail_failed, fail_skipped = pipeline_fail_options(params)
+        fail_failed, fail_skipped = pipeline_fail_options(params, task=code)
         if status == RunStatus.FAILED:
             if fail_failed:
                 failures.append(f"{code} ({RunStatus.FAILED}) [FAIL_PIPELINE_IF_FAILED=Y]")
