@@ -256,7 +256,11 @@ hung-task = [
 sla-breach-write-fails = [
     "tests/integration/execution/test_sla_watch.py::test_a_refused_breach_write_is_retried_and_the_lapse_reported_once",
 ]
-engine-db-growth = "open: S6.A"
+engine-db-growth = [
+    "tests/integration/engine/test_retention.py::test_retention_bounds_engine_db_by_pruning_expired_and_keeping_recent_rows",
+    "tests/integration/engine/test_retention.py::test_log_expiry_keeps_removal_evidence_and_deletes_only_canonical_files",
+    "tests/integration/engine/test_retention_archive.py::test_verified_archive_preserves_complete_rows_before_purge",
+]
 worker-cut-off-or-clock-skew = [
     "tests/integration/api/test_agent_process.py::test_a_lost_agent_stops_its_writer_before_a_second_holder",
     "tests/integration/api/test_agent_api.py::test_expired_lease_cannot_be_renewed_or_report_success",
@@ -607,3 +611,38 @@ seed-warehouse-cast-failure = [
     "tests/integration/engine/test_seeds.py::test_validate_reports_a_seed_warehouse_failure_once",
     "tests/integration/engine/test_seeds.py::test_deploy_reports_a_seed_warehouse_failure_and_preserves_rows",
 ]
+
+partial-config-preserves-metadata = [
+    "tests/integration/engine/test_config_upserts.py::test_partial_files_preserve_all_metadata",
+]
+
+unknown-config-csv-refused = [
+    "tests/integration/engine/test_config_upserts.py::test_unknown_csv_names_the_suggestion",
+]
+
+project-migration-scope = [
+    "tests/integration/engine/test_project_migration_scope.py::test_project_migrations_are_scoped",
+]
+
+team-table-project-ownership = [
+    "tests/integration/engine/test_project_migration_scope.py::test_team_table_project_ownership",
+]
+
+pipeline-manager-project-permissions = [
+    "tests/integration/engine/test_project_isolation.py::test_project_edit_and_dependency_permissions",
+]
+
+project-log-path-isolation = [
+    "tests/integration/engine/test_project_isolation.py::test_project_log_paths",
+]
+
+last-unlocked-admin-guard = [
+    "tests/integration/engine/test_account_login.py::test_account_cli_and_local_recovery",
+]
+
+served-catalog-requires-signin = [
+    "tests/integration/api/test_api.py::test_catalog_gaps_require_viewer_and_do_not_publish_lineage",
+]
+
+duckdb-iceberg-demo-hang = "open: S7.AA"
+duckdb-iceberg-demo-wrong-rows = "open: S7.AA"

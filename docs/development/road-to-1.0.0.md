@@ -228,7 +228,7 @@ item's text, or work done early under another item.
 | S7.BN Readable query catalog | Done | #514, support-insights#41 | Every SQL file in both repositories fits 100 columns, proven layout-only, and `make sql-layout` keeps it |
 | S7.BO No shortcuts | Done | #539, #543, #546, #640, #641, #642, #643, #644, #645, #647, #648 | All 18 findings covered: DRAIN dispatch refusal, environment selector naming, script credential boundary, run-state guesses (2–4), errors as types (6–9, 18), scratch leftovers (5), `failure_class` reader gating (17), erasure contract keys (10), managed target scripts (12, 14), unknown CPU/memory allocation refusal (13), and task-parameter registry slices 1–3 (11) |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
-| S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | Audit done (#173); the log-folder and port checks close their catalog rows (#178); item 4 keeps the catalog current |
+| S7.P Obvious failures do not stop 1.0.0 | In progress | #173, #178 | 97 of 99 obvious-failure rows in `release/regressions.toml` map to passing collected tests (including `engine-db-growth` and `last-unlocked-admin-guard`); only the two non-reproduced DuckDB Iceberg demo rows (`duckdb-iceberg-demo-hang`, `duckdb-iceberg-demo-wrong-rows`, owned by S7.AA) remain open |
 | S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
 | S7.R Complete the test suite | In progress | #228 | Slice 1: recursive secret masking, merge crash windows and full-column/catalog upgrade guards; service-shard PostgreSQL endpoints and DuckDB writer exit isolated; six-skill coverage audit remains after S7.A |
 | S7.N Faster complete pull-request CI | Done | #170 | Fail-closed collection/shard accounting, isolated schema templates and shared demo workers; complete checks in 6m33s-8m15s (owner-approved ten-minute target) |
@@ -268,6 +268,16 @@ item's text, or work done early under another item.
 - **S7.BS Decisions.** Agents receive registrations with the fenced target lock so the
   active entries are read before the write and under the same lock as erasure.
 
+- **S7.P catalog audit.** Closed `engine-db-growth` in `release/regressions.toml`
+  with `test_retention_bounds_engine_db_by_pruning_expired_and_keeping_recent_rows` (added on both
+  SQLite and PostgreSQL), `test_log_expiry_keeps_removal_evidence_and_deletes_only_canonical_files`,
+  and `test_verified_archive_preserves_complete_rows_before_purge`. Audited all 41 S7.P roadmap
+  table rows against `[obvious_failures]`: mapped the 8 previously unmanifested rows (including
+  `last-unlocked-admin-guard` → `test_account_cli_and_local_recovery` and
+  `served-catalog-requires-signin` → `test_catalog_gaps_require_viewer_and_do_not_publish_lineage`).
+  The two non-reproduced DuckDB Iceberg demo rows (`duckdb-iceberg-demo-hang`,
+  `duckdb-iceberg-demo-wrong-rows`) are tracked as `open: S7.AA` rather than relabelled as passing,
+  so S7.P remains `In progress` until S7.AA closes or retires them.
 - **S7.R service-shard fixtures.** Actions uses Docker's published PostgreSQL endpoint for each
   shard. Worker databases remain separately named. The lost-agent DuckDB test waits for the
   pinned writer process to exit before forcing expiry and testing takeover.

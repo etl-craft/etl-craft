@@ -68,6 +68,58 @@ def test_live_and_recent_runs_keep_their_attempts(scene):
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 1
 
 
+def test_retention_bounds_engine_db_by_pruning_expired_and_keeping_recent_rows(scene):
+    """Expired AUD_ run/attempt rows are pruned under configured lifetimes while newer rows stay."""
+    ctx, pipeline, task, expired_run, expired_task_run, expired_attempt = scene
+    with ctx.engine.begin() as conn:
+        recent_run, _ = upstream_run(conn, pipeline, {})
+        recent_task_run = insert(
+            conn,
+            "INSERT INTO AUD_TASK_RUN_LOG (TASK_ID, PIPELINE_RUN_ID, STATUS, START_DATE, END_DATE) "
+            "VALUES (:t, :r, 'SUCCESS', :d, :d)",
+            "TASK_RUN_ID",
+            t=task,
+            r=recent_run,
+            d=FUTURE,
+        )
+        recent_attempt = insert(
+            conn,
+            "INSERT INTO AUD_TASK_ATTEMPTS "
+            "(TASK_RUN_ID, ATTEMPT_NUMBER, STATUS, STARTED_AT, ENDED_AT) "
+            "VALUES (:tr, 1, 'SUCCESS', :d, :d)",
+            "ATTEMPT_ID",
+            tr=recent_task_run,
+            d=FUTURE,
+        )
+    with retaining(), ctx.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE AUD_PIPELINES_RUN_LOG SET END_DATE=:new WHERE PIPELINE_RUN_ID=:run"),
+            {"new": FUTURE, "run": recent_run},
+        )
+    result = invoke(ctx, ActionName.PURGE, PurgeInput())
+    assert result.counts["AUD_PIPELINES_RUN_LOG"] == 1
+    assert result.counts["AUD_TASK_RUN_LOG"] == 1
+    assert result.counts["AUD_TASK_ATTEMPTS"] == 1
+    with ctx.engine.connect() as conn:
+        remaining_runs = [
+            row.pipeline_run_id
+            for row in conn.execute(
+                text("SELECT PIPELINE_RUN_ID AS pipeline_run_id FROM AUD_PIPELINES_RUN_LOG")
+            )
+        ]
+        remaining_tasks = [
+            row.task_run_id
+            for row in conn.execute(text("SELECT TASK_RUN_ID AS task_run_id FROM AUD_TASK_RUN_LOG"))
+        ]
+        remaining_attempts = [
+            row.attempt_id
+            for row in conn.execute(text("SELECT ATTEMPT_ID AS attempt_id FROM AUD_TASK_ATTEMPTS"))
+        ]
+    assert remaining_runs == [recent_run] and expired_run not in remaining_runs
+    assert remaining_tasks == [recent_task_run] and expired_task_run not in remaining_tasks
+    assert remaining_attempts == [recent_attempt] and expired_attempt not in remaining_attempts
+
+
 def test_retained_gate_decision_pins_selected_run_and_task(scene):
     ctx, pipeline, task, run, task_run, _ = scene
     with ctx.engine.begin() as conn:
