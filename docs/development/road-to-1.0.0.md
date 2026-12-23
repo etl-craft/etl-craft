@@ -252,12 +252,12 @@ item's text, or work done early under another item.
 | S7.BZ Commit source positions with the run's success | Done | #620, #621; support-insights #90-#93 | `COMMIT_POSITIONS=RUN` holds offsets, consumed events and watermarks until the run succeeds; a failed run leaves them for the next run |
 | S7.CA Warehouse outages fail loudly | Done | #582 | Warehouse read failures, event probe failures, agent timeout diagnostics and bounded window release |
 | S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
-| S7.CC Declare code renames in config | In progress | #619, #624, #625 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
+| S7.CC Declare code renames in config | In progress | #619, #624, #625, #628 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
 | S7.CD Warehouse variants of project scripts | Done | #635 | One project runs on several warehouses: a script resolves to its warehouse's variant file, or deploy refuses |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
-| S8.K Production-shaped environments | In progress | | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
+| S8.K Production-shaped environments | In progress | #542, #548, #549 | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
 | S8.L Support Insights on every warehouse | Planned | | One sequential run of every demo check per warehouse, then teardown: PostgreSQL and DuckDB each alpha; Snowflake and Databricks for 0.9.0 on managed PostgreSQL with cloning off |
 
 ### Handover notes
@@ -12995,10 +12995,22 @@ defect.
 1. **Finish S8.H on the demo.** Group B slices 2 and 3 (data operations, UI and access), the
    group C failure drills in one approved window, then the group D links.
 2. **Run the demo until it stops finding defects.** Repin Support Insights to main, leave every
-   loop running, and fix what it finds as S8 defects (one package PR per batch). The stage ends
-   after three consecutive days with no new confirmed defect.
-3. **Close the open package items that the checklist names.** S7.CA (warehouse outages), S7.BZ (commit positions, owner
-   2026-12-09), S7.BO (no shortcuts), S7.P's remaining catalog rows, S7.R.2's coverage audit, S8.K's environments, S7.BR's condition alerts and S7.CD's warehouse variants.
+   loop running, and fix what it finds as S8 defects (one package PR per batch). Close the
+   demo-only remainders of already-merged package items here: S7.CB (apply split `/health/live`
+   and `/health/ready` probes in `infra/kubernetes/`), S7.BS (register a Support Insights
+   transactions `ANONYMIZE` erasure entry and run a week of waves with zero "agent API
+   unavailable" attempts), S7.BU (verify in-run end alerts on the demo grid with no separate
+   alert runs), S7.CC (exercise `config/renames.csv` for the `*_failure_alert` to
+   `*_status_alert` rename), and S8.K (slices 2 and 3 in Support Insights: four isolated
+   DEV/SIT/UAT/PROD environments within the memory budget, promotion and SIT rollback workflows,
+   environment-aware acceptance, and the README Environments section; `Show_code`/`Show_ddl`
+   profiles follow S7.BW). The stage ends after three consecutive days with no new confirmed
+   defect.
+3. **Close the open package items that the checklist names.** In order: S7.BX (connector deploys
+   apart from code deploys), S7.BW (`Show_code`/`Show_ddl` settings, bundle `docs_site` copy and
+   `SQL_SCRIPT` unmasking), S7.BT (task panels by handler), S7.BV (active run duration and
+   date+time everywhere), plus S7.P and S7.R.2's remaining two non-reproduced DuckDB Iceberg
+   demo rows under S7.AA. (S7.CA, S7.BZ, S7.BO, S7.BR and S7.CD are done.)
 4. **Produce the evidence.** S7.G's rolling-compatibility certification, the S7.I one-week
    endurance run with its fix-and-rerun cycle, S7.H cloud evidence (Snowflake within its
    remaining budget), S8.L's acceptance on every warehouse, and S8.G's release gate over the
