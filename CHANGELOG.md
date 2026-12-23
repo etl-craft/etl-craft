@@ -8,6 +8,12 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Common task parameters (`RETRIES`, `RETRY_DELAY_SECONDS`, `RETRY_BACKOFF`, `RETRY_ON`,
+  `TASK_TIMEOUT_SECONDS`, `FAIL_PIPELINE_IF_FAILED`, `FAIL_PIPELINE_IF_NOT_RUN`, `POOL`,
+  `CPU_REQUEST`, `MEMORY_REQUEST_MB`, `DOCUMENTATION`) are now declared in a single typed
+  registry (`core/task_parameters.py`, S7.BO.7 slice 1). Invalid common parameter values at
+  `validate` and `run` now consistently name the task, parameter, value found, expected
+  type/bounds/allowed values, and remedy (`task_parameters.csv`).
 - Removed the `macos-latest` runner from PR CI (GitHub consistently left it unplaced with no
   runner); PR CI now runs Linux across Python 3.11, 3.12, and 3.13 without the macOS
   availability workaround.

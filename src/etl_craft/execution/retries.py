@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Set
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -12,9 +11,16 @@ from sqlalchemy.engine import Engine
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as, current_actor
-from etl_craft.core.enums import AttemptStatus, Handler, RetryOn, RunStatus, ScriptKind, enum_value
+from etl_craft.core.enums import AttemptStatus, Handler, RetryOn, RunStatus, ScriptKind
 from etl_craft.core.errors import MetadataError, StaleTransitionError
 from etl_craft.core.script_kinds import script_kind
+from etl_craft.core.task_parameters import (
+    COMMON_SPECS,
+    ReadContext,
+    read_enum,
+    read_float,
+    read_int,
+)
 from etl_craft.core.time import as_utc
 from etl_craft.engine import standing_pauses, transitions
 from etl_craft.engine.queries import statement
@@ -44,53 +50,60 @@ class RetryPolicy:
 
 
 def task_retry_policy(
-    params: Mapping[str, str], config: ConnectorConfig, handler: str
+    params: Mapping[str, str], config: ConnectorConfig, handler: str, *, task: str = ""
 ) -> RetryPolicy:
     """Read and validate common task retry parameters, with orchestration defaults."""
-    values = {}
-    for name, default in (
-        ("RETRIES", config.retries or 0),
-        ("RETRY_DELAY_SECONDS", 60),
-    ):
-        raw = params.get(name, str(default))
-        try:
-            value = int(raw)
-            if value < 0:
-                raise ValueError(raw)
-        except ValueError as error:
-            raise MetadataError(
-                f"CFG_TASK_PARAMETERS.{name}={raw!r} must be a whole number, 0 or more"
-            ) from error
-        values[name] = value
-    raw = params.get("RETRY_BACKOFF", "2.0")
-    try:
-        backoff = float(raw)
-        if not math.isfinite(backoff) or backoff < 1:
-            raise ValueError(raw)
-    except ValueError as error:
-        raise MetadataError(
-            f"CFG_TASK_PARAMETERS.RETRY_BACKOFF={raw!r} must be a finite number, 1 or more"
-        ) from error
-    unmanaged = handler == Handler.SQL_SCRIPT or (
-        handler == Handler.PYTHON and script_kind(params, "Python task") == ScriptKind.UTILITY
+    resolved_handler = Handler(handler) if handler in Handler._value2member_map_ else None
+    retries = read_int(
+        params,
+        "RETRIES",
+        task=task,
+        handler=resolved_handler,
+        default=config.retries or 0,
+        error_type=MetadataError,
     )
-    effective_default = RetryOn.NONE if unmanaged else config.retry_on
-    source = (
-        "CFG_TASK_PARAMETERS.RETRY_ON parameter"
-        if "RETRY_ON" in params
-        else f"{handler} default"
-        if unmanaged
-        else "Orchestration.Retry_on default"
+    delay_seconds = read_int(
+        params,
+        "RETRY_DELAY_SECONDS",
+        task=task,
+        handler=resolved_handler,
+        error_type=MetadataError,
     )
-    retry_on = enum_value(
+    backoff = read_float(
+        params,
+        "RETRY_BACKOFF",
+        task=task,
+        handler=resolved_handler,
+        error_type=MetadataError,
+    )
+    utility_python = (
+        resolved_handler == Handler.PYTHON
+        and script_kind(params, task or "Python task") == ScriptKind.UTILITY
+    )
+    spec_override = (
+        resolved_handler is not None
+        and resolved_handler in COMMON_SPECS["RETRY_ON"].handler_defaults
+    )
+    if utility_python:
+        effective_default: RetryOn = RetryOn.NONE
+        default_source = f"{handler} default"
+    elif spec_override:
+        raw_default = COMMON_SPECS["RETRY_ON"].default_for(resolved_handler)
+        assert isinstance(raw_default, RetryOn)
+        effective_default = raw_default
+        default_source = f"{handler} default"
+    else:
+        effective_default = config.retry_on
+        default_source = "Orchestration.Retry_on default"
+    source = "CFG_TASK_PARAMETERS.RETRY_ON parameter" if "RETRY_ON" in params else default_source
+    retry_on = read_enum(
+        params,
+        "RETRY_ON",
         RetryOn,
-        params.get("RETRY_ON", effective_default),
-        MetadataError(
-            f"CFG_TASK_PARAMETERS.RETRY_ON={params.get('RETRY_ON')!r}; expected "
-            f"{', '.join(RetryOn)}; set RETRY_ON to one of these values"
-        ),
+        default=effective_default,
+        context=ReadContext(task=task, handler=resolved_handler, error_type=MetadataError),
     )
-    return RetryPolicy(values["RETRIES"], values["RETRY_DELAY_SECONDS"], backoff, retry_on, source)
+    return RetryPolicy(retries, delay_seconds, backoff, retry_on, source)
 
 
 @acting_as(SYSTEM_ACTOR)

@@ -63,7 +63,6 @@
       "src/etl_craft/dialects/warehouse/registry.py": 1,
       "src/etl_craft/engine/repository/normalization.py": 2,
       "src/etl_craft/engine/repository/source_contracts.py": 1,
-      "src/etl_craft/execution/retries.py": 2,
       "src/etl_craft/services/docs_publish.py": 1
     },
     "cast": {
