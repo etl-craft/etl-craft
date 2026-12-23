@@ -32,7 +32,7 @@ from etl_craft.core.enums import (
     YesNo,
 )
 from etl_craft.core.enums_access import Governance
-from etl_craft.core.errors import EtlCraftError
+from etl_craft.core.errors import ConfigurationError, EtlCraftError
 from etl_craft.core.resources import (
     MIB,
     Host,
@@ -134,15 +134,12 @@ def run_checks(config: ConnectorConfig, *, engine_state: bool = True) -> list[Ch
 
 
 def resource_checks(config: ConnectorConfig, host: Host | None = None) -> list[Check]:
-    """Report the measured allocation, the topology and every size it implies.
-
-    Without a topology the report shows the recommended LAPTOP sizes.
-    """
+    """Report the measured allocation, the topology and every size it implies."""
     allocation = discover(host)
     checks = [
-        _measured("Resources: CPU", allocation.cpus, "CPUs", "sized as one CPU"),
+        _measured("Resources: CPU", allocation.cpus, "CPUs", "report CPU count or cgroup quota"),
         _measured(
-            "Resources: memory", allocation.memory, "bytes", "no automatic task-memory admission"
+            "Resources: memory", allocation.memory, "bytes", "report memory total or cgroup limit"
         ),
         ok(
             "Resources: host",
@@ -174,33 +171,28 @@ def resource_checks(config: ConnectorConfig, host: Host | None = None) -> list[C
             )
         )
     else:
-        checks.append(
-            ok("Deployment topology", f"{topology}: applied when run and controller start")
-        )
-    sizing = size(allocation, topology, ceilings(config))
-    reserve = f"{sizing.reserve_cpus:g} CPUs" + (
-        "" if sizing.reserve_memory is None else f", {sizing.reserve_memory / MIB:.0f} MB"
+        checks.append(ok("Deployment topology", f"{topology}: applied when run/controller start"))
+    try:
+        sizing = size(allocation, topology, ceilings(config))
+    except ConfigurationError as error:
+        checks.append(fail("Sizing", str(error)))
+        return checks
+    reserve = f"{sizing.reserve_cpus:g} CPUs, {sizing.reserve_memory / MIB:.0f} MB"
+    items = (
+        ("task slots", sizing.task_slots),
+        ("python slots", sizing.python_slots),
+        ("warehouse slots", sizing.warehouse_slots),
+        ("server threads", sizing.server_threads),
+        ("Engine DB pool", engine_pool(config)),
     )
-    checks += [
-        ok("Sizing: reserve", f"{reserve} for the rest of the host ({topology})"),
-        *(
-            ok(f"Sizing: {name}", f"{item.value} ({item.reason})")
-            for name, item in (
-                ("task slots", sizing.task_slots),
-                ("python slots", sizing.python_slots),
-                ("warehouse slots", sizing.warehouse_slots),
-                ("server threads", sizing.server_threads),
-                ("Engine DB pool", engine_pool(config)),
-            )
-        ),
-        *(warn("Sizing: fallback", fallback) for fallback in sizing.fallbacks),
-    ]
+    checks.append(ok("Sizing: reserve", f"{reserve} for the rest of the host ({topology})"))
+    checks.extend(ok(f"Sizing: {name}", f"{item.value} ({item.reason})") for name, item in items)
     return checks
 
 
-def _measured(name: str, measurement: Measurement, unit: str, fallback: str) -> Check:
+def _measured(name: str, measurement: Measurement, unit: str, remedy: str) -> Check:
     if measurement.value is None:
-        return warn(name, f"{describe(measurement, unit)}; {fallback}")
+        return fail(name, f"{describe(measurement, unit)}; run on a host that can {remedy}")
     return ok(name, describe(measurement, unit))
 
 

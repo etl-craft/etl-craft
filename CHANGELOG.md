@@ -8,6 +8,11 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Unknown CPU or memory allocations no longer fall back to sizing as 1 CPU or leaving task
+  slots unlimited by memory (S7.BO.6). `size()` and `size_agent()` now raise
+  `ConfigurationError` naming the OS calls and cgroup files tried (`os.sched_getaffinity`,
+  `os.cpu_count`, `/proc/meminfo`, `sysconf`, and cgroup paths) and the remedy, `doctor`
+  reports unknown CPU or memory as `FAIL`, and `Sizing.fallbacks` has been removed.
 - All built-in task parameters across every handler (`SQL`, `SQL_SCRIPT`, `PYTHON`,
   `FILE_VALIDATION`, `EVENT_WAIT`, `RUN_PIPELINE`, `ALERT`, plus common parameters) are now
   declared in the typed task-parameter registry (`core/task_parameters.py`,

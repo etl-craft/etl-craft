@@ -59,7 +59,7 @@ def start_role(
         _refuse_unaffordable(allocation, sizing, server=server)
     logger.info(
         "%s sizing: %d task slots (%s), %d python (%s), %d warehouse, %d server threads, "
-        "Engine DB pool %d%s",
+        "Engine DB pool %d",
         sizing.topology,
         sizing.task_slots.value,
         sizing.task_slots.reason,
@@ -68,7 +68,6 @@ def start_role(
         sizing.warehouse_slots.value,
         sizing.server_threads.value,
         sizing.engine_pool.value,
-        "".join(f"; {fallback}" for fallback in sizing.fallbacks),
     )
     limits = replace(
         config.limits,

@@ -160,11 +160,10 @@ def _cpus(host: Host, paths: dict[str, str]) -> Measurement:
         files = [f"{CGROUP_ROOT}{d}/cpu.max" for d in _ancestors(paths["v2"])]
         quota = _tightest(host, files, lambda text, _: _v2_quota(text))
     else:
-        quota = _tightest(
-            host,
-            [f"{CGROUP_ROOT}/cpu{d}/cpu.cfs_quota_us" for d in _ancestors(paths.get("cpu", "/"))],
-            lambda text, file: _v1_quota(host, text, file),
-        )
+        files = [
+            f"{CGROUP_ROOT}/cpu{d}/cpu.cfs_quota_us" for d in _ancestors(paths.get("cpu", "/"))
+        ]
+        quota = _tightest(host, files, lambda text, file: _v1_quota(host, text, file))
     if quota is not None:
         candidates.append(Measurement(quota[0], quota[1], f"quota of {quota[0]:g} CPUs"))
     if candidates:
@@ -172,7 +171,13 @@ def _cpus(host: Host, paths: dict[str, str]) -> Measurement:
     if host.host_cpus is not None:
         count = float(host.host_cpus)
         return Measurement(count, "host CPU count", f"{host.host_cpus} CPUs; no tighter limit")
-    return Measurement(None, "unavailable", "no affinity, cgroup quota or host CPU count")
+    tried = ", ".join(files)
+    return Measurement(
+        None,
+        "unavailable",
+        f"no affinity (os.sched_getaffinity), cgroup quota ({tried}) or host CPU count "
+        "(os.cpu_count)",
+    )
 
 
 def _v2_quota(text: str) -> float | None:
@@ -202,7 +207,12 @@ def _memory(host: Host, paths: dict[str, str]) -> Measurement:
     if host.host_memory is not None:
         total = float(host.host_memory)
         return Measurement(total, "host memory", f"{total / MIB:.0f} MB; no tighter limit")
-    return Measurement(None, "unavailable", "no cgroup memory limit or host memory total")
+    tried = ", ".join(files)
+    return Measurement(
+        None,
+        "unavailable",
+        f"no cgroup memory limit ({tried}) or host memory total (/proc/meminfo, sysconf)",
+    )
 
 
 def _bytes(text: str, host_memory: int | None) -> float | None:
@@ -266,20 +276,38 @@ class Size:
 
 @dataclass(frozen=True)
 class Sizing:
-    """Every role's size for one topology and allocation, with the fallbacks applied."""
+    """Every role's size for one topology and measured allocation."""
 
     topology: DeploymentTopology
-    reserve_cpus: float | None
-    reserve_memory: float | None
+    reserve_cpus: float
+    reserve_memory: float
     task_slots: Size
     python_slots: Size
     warehouse_slots: Size
     server_threads: Size
     engine_pool: Size
-    fallbacks: tuple[str, ...]
 
 
 NO_CEILINGS = Ceilings()
+
+
+def _require_allocation(allocation: Allocation) -> tuple[float, float]:
+    """Refuse to size when the OS reports no CPU count or memory total."""
+    cpus = allocation.cpus.value
+    if cpus is None:
+        raise ConfigurationError(
+            f"CPU allocation unavailable ({allocation.cpus.detail}); expected a measurable CPU "
+            "count; run on a host or container whose OS reports CPU count (os.cpu_count / "
+            "os.sched_getaffinity) or a cgroup CPU quota"
+        )
+    memory = allocation.memory.value
+    if memory is None:
+        raise ConfigurationError(
+            f"memory allocation unavailable ({allocation.memory.detail}); expected a measurable "
+            "memory total; run on a host or container whose OS reports memory total "
+            "(/proc/meminfo or sysconf) or a cgroup memory limit"
+        )
+    return cpus, memory
 
 
 def size(
@@ -287,36 +315,19 @@ def size(
 ) -> Sizing:
     """Size task slots, server threads and the Engine DB pool for ``topology``."""
     policy = POLICIES[topology]
-    fallbacks: list[str] = []
-    cpus = allocation.cpus.value
-    if cpus is None:
-        cpus = 1.0
-        fallbacks.append("CPU allocation unavailable: sized as one CPU")
-    memory = allocation.memory.value
-    if memory is None:
-        fallbacks.append("no usable memory bound is known: task slots are not limited by memory")
+    cpus, memory = _require_allocation(allocation)
     reserve_cpus = max(policy.min_cpu_reserve, cpus * policy.cpu_share)
-    reserve_memory = (
-        None if memory is None else max(policy.min_memory_reserve, memory * policy.memory_share)
-    )
+    reserve_memory = max(policy.min_memory_reserve, memory * policy.memory_share)
     free_cpus = cpus - reserve_cpus - CONTROLLER_CPUS
-    free_memory = (
-        None
-        if memory is None or reserve_memory is None
-        else (memory - reserve_memory - CONTROLLER_MEMORY)
-    )
+    free_memory = memory - reserve_memory - CONTROLLER_MEMORY
     if policy.runs_tasks:
         total, python, warehouse = _slots(free_cpus, free_memory, ceilings)
     else:
         none = Size(0, f"{topology}: the controller runs no tasks; agents do")
         total, python, warehouse = none, none, none
-    threads = (
-        Size(1, "CPU allocation unavailable: at most one server thread")
-        if allocation.cpus.value is None
-        else Size(
-            max(1, min(policy.max_server_threads, math.floor(cpus * SERVER_THREADS_PER_CPU))),
-            f"{SERVER_THREADS_PER_CPU} per CPU, at most {policy.max_server_threads} for {topology}",
-        )
+    threads = Size(
+        max(1, min(policy.max_server_threads, math.floor(cpus * SERVER_THREADS_PER_CPU))),
+        f"{SERVER_THREADS_PER_CPU} per CPU, at most {policy.max_server_threads} for {topology}",
     )
     pool = SUPERVISION_CONNECTIONS + math.ceil(total.value / TASKS_PER_SUPERVISION_CONNECTION)
     return Sizing(
@@ -332,7 +343,6 @@ def size(
             f"{SUPERVISION_CONNECTIONS} + 1 per {TASKS_PER_SUPERVISION_CONNECTION} task slots "
             f"+ 1 per server thread",
         ),
-        tuple(fallbacks),
     )
 
 
@@ -394,19 +404,10 @@ def describe(measurement: Measurement, unit: str) -> str:
 
 def size_agent(allocation: Allocation, ceilings: Ceilings) -> Sizing:
     """Size the task host with the same per-kind estimates and explicit ceilings."""
-    cpus, memory = allocation.cpus.value, allocation.memory.value
-    reserve_cpus = None if cpus is None else max(0.05, cpus * 0.1)
-    reserve_memory = None if memory is None else AGENT_PROCESS_MEMORY + max(32 * MIB, memory * 0.1)
-    fallbacks = []
-    if cpus is None or memory is None:
-        total = python = warehouse = Size(
-            0, "allocation unavailable; cannot reserve task resources"
-        )
-        fallbacks.append("CPU and memory measurements are required before accepting claims")
-    else:
-        total, python, warehouse = _slots(
-            cpus - (reserve_cpus or 0), memory - (reserve_memory or 0), ceilings
-        )
+    cpus, memory = _require_allocation(allocation)
+    reserve_cpus = max(0.05, cpus * 0.1)
+    reserve_memory = AGENT_PROCESS_MEMORY + max(32 * MIB, memory * 0.1)
+    total, python, warehouse = _slots(cpus - reserve_cpus, memory - reserve_memory, ceilings)
     return Sizing(
         DeploymentTopology.CONTROLLER_AGENTS,
         reserve_cpus,
@@ -416,7 +417,6 @@ def size_agent(allocation: Allocation, ceilings: Ceilings) -> Sizing:
         warehouse,
         Size(0, "agent opens no HTTP port"),
         Size(0, "agent opens no Engine DB connection"),
-        tuple(fallbacks),
     )
 
 

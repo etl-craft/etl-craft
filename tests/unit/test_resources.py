@@ -79,15 +79,42 @@ def test_cgroup_v1_quota_and_an_unlimited_memory_value_read_from_the_container_r
     assert (allocation.memory.value, allocation.memory.source) == (8 * GIB, "host memory")
 
 
-def test_unreadable_measurements_are_unavailable_and_sizing_states_its_fallbacks():
-    allocation = discover(host())
-    assert allocation.cpus.value is None and allocation.memory.value is None
-    assert "no affinity" in allocation.cpus.detail
-    sizing = size(allocation, DeploymentTopology.CONTROLLER)
-    assert "sized as one CPU" in sizing.fallbacks[0]
-    assert "not limited by memory" in sizing.fallbacks[1]
-    assert sizing.server_threads.value == 1
-    assert sizing.reserve_memory is None
+def test_unreadable_cpu_or_memory_measurements_refuse_sizing_and_startup(tmp_path):
+    no_cpu = host({"/proc/self/cgroup": "0::/\n"}, memory=8 * GIB)
+    allocation = discover(no_cpu)
+    assert allocation.cpus.value is None and allocation.memory.value == 8 * GIB
+    assert "os.sched_getaffinity" in allocation.cpus.detail
+    assert "/sys/fs/cgroup/cpu.max" in allocation.cpus.detail
+    assert "os.cpu_count" in allocation.cpus.detail
+    with pytest.raises(ConfigurationError) as cpu_caught:
+        size(allocation, DeploymentTopology.CONTROLLER)
+    for part in (
+        "CPU allocation unavailable",
+        "os.sched_getaffinity",
+        "/sys/fs/cgroup/cpu.max",
+        "os.cpu_count",
+        "run on a host",
+    ):
+        assert part in str(cpu_caught.value)
+
+    no_memory = host({"/proc/self/cgroup": "0::/\n"}, affinity=4, cpus=4)
+    mem_alloc = discover(no_memory)
+    assert mem_alloc.cpus.value == 4.0 and mem_alloc.memory.value is None
+    with pytest.raises(ConfigurationError) as mem_caught:
+        size(mem_alloc, DeploymentTopology.CONTROLLER)
+    for part in (
+        "memory allocation unavailable",
+        "/sys/fs/cgroup/memory.max",
+        "/proc/meminfo",
+        "run on a host",
+    ):
+        assert part in str(mem_caught.value)
+
+    config = load_config(write_config(tmp_path, {"Topology": "CONTROLLER"}))
+    with pytest.raises(ConfigurationError, match="CPU allocation unavailable"):
+        start_role(config, server=True, host=no_cpu)
+    with pytest.raises(ConfigurationError, match="memory allocation unavailable"):
+        start_role(config, server=False, host=no_memory)
 
 
 def test_a_malformed_cgroup_value_fails_with_the_file():
@@ -212,8 +239,11 @@ def test_doctor_reports_measurements_recommendation_and_sizes_without_a_profile(
     assert checks["Sizing: task slots"].detail.startswith("14 (CPU")
     assert checks["Sizing: Engine DB pool"].detail == "10 (Orchestration.Db_pool_size)"
     blind = {c.name: c for c in resource_checks(load_config(path), host())}
-    assert blind["Resources: memory"].status is Status.WARN
-    assert "no automatic task-memory admission" in blind["Resources: memory"].detail
+    assert blind["Resources: CPU"].status is Status.FAIL
+    assert blind["Resources: memory"].status is Status.FAIL
+    assert blind["Sizing"].status is Status.FAIL
+    assert "run on a host" in blind["Resources: CPU"].detail
+    assert "run on a host" in blind["Resources: memory"].detail
     assert path.read_bytes() == before
 
 
