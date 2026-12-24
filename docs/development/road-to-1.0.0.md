@@ -254,6 +254,7 @@ item's text, or work done early under another item.
 | S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
 | S7.CC Declare code renames in config | In progress | #619, #624, #625, #628 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
 | S7.CD Warehouse variants of project scripts | Done | #635 | One project runs on several warehouses: a script resolves to its warehouse's variant file, or deploy refuses |
+| S7.CE The 0.9.0 schema baseline | Planned | | Fold `0001`..`000N` into the 0.9.0 `schema.sql` baseline per dialect, land schema cleanups blocked by the additive rule, drop alpha upgrade support, and reset S7.G to post-0.9.0 migrations |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -378,13 +379,21 @@ item's text, or work done early under another item.
   locally (SQLite; Docker services stayed down). Cloud suites were not needed (no warehouse SQL
   changed).
 - **S7.BO.3 Choices that differ from the item text.** Finding 17 (`AUD_TASK_ATTEMPTS.FAILURE_CLASS`)
-  is met by readers (option 1, owner, 2026-12-22): the column keeps `NOT NULL DEFAULT 'UNKNOWN'`
+  is met by readers (option 1): the column keeps `NOT NULL DEFAULT 'UNKNOWN'`
   in storage because the S7.G additive-only rule forbids dropping `NOT NULL`, while API, CLI,
   catalog, run-log and run-condition readers gate `failure_class` on failed attempt statuses
-  (`FAILED`, `LOST`, `TIMED_OUT`). Finding 5 adds an append-only `AUD_SCRATCH_LEFTOVERS` audit
+  (`FAILED`, `LOST`, `TIMED_OUT`). Proper fix (making `FAILURE_CLASS` nullable with no default
+  and storing `NULL` on non-failed attempts) lands in S7.CE when the 0.9.0 baseline schema is
+  folded. Finding 5 adds an append-only `AUD_SCRATCH_LEFTOVERS` audit
   table (`0008_scratch_leftovers.sql`, pre-approved by the owner's architect) with `LEFT_BEHIND`
   and `DROPPED` events covered by retention, and removes already-dropped scratch tables in
   `Session.drop` (eliminating redundant duplicate drops in golden SQL on Trino and Databricks).
+- **Compatibility start point (owner decision).** Compatibility promises (Engine DB migrations,
+  `craft-connector.yml`, config files, CLI, JSON output and API) bind from **0.9.0 final**, not
+  `0.9.0a1`. Alphas are unsupported once 0.9.0 ships; a surface introduced in an alpha may be
+  removed or renamed before 0.9.0 with no deprecation window. Until S7.CE lands, Engine DB
+  changes still ship as additive migrations so the demo and upgrade tests keep working through
+  the alphas; S7.CE folds them into the 0.9.0 baseline and drops alpha upgrade support.
 - **S7.BO.3 Acceptance availability.** `make static docs`, `test_actor_audit.py`,
   `test_upgrade.py`, `test_query_plans.py`, `test_catalog.py`, `test_scratch_leftovers.py`,
   `test_sql_replacement.py` (including Trino Iceberg and DuckDB Iceberg via local Docker
@@ -12321,6 +12330,76 @@ Owner, 2026-12-20.
   - [ ] The SQL task guide, project layout page and changelog describe variants. The
         package demo is unchanged; Support Insights shows variants in S8.L.
 
+### S7.CE The 0.9.0 schema baseline
+
+Owner decision: compatibility promises bind from **0.9.0 final** (alphas are unsupported once
+0.9.0 ships), and every alpha Engine DB migration is folded into one release baseline
+`schema.sql` per dialect before 0.9.0 is tagged. Placed at the **start of stage 4** so every
+release-evidence run (S7.G rolling compatibility, S7.I endurance, S7.H cloud, S8.L every
+warehouse, S8.G release gate) certifies the exact schema that 0.9.0 ships. Until S7.CE lands,
+Engine DB changes still ship as additive migrations so the demo and upgrade tests keep working
+through the alphas.
+
+- *Problem.*
+  - `0001`..`000N` exist only to carry alpha installations from `0.9.0a1` forward; keeping them
+    in 0.9.0 final ships dead migration history, alpha schema fixtures (`0.9.0a*`) and
+    published-alpha catalog recognition code forever.
+  - Several schema workarounds were forced by the S7.G additive-only scan during the alphas
+    (`AUD_TASK_ATTEMPTS.FAILURE_CLASS` keeping `NOT NULL DEFAULT 'UNKNOWN'`,
+    `AUD_CLONE_STATE.BASELINE_VERSION` for the `0.9.0a13` re-copy, nullable
+    `CFG_PIPELINES.COMMIT_POSITIONS` without `NOT NULL`/`CHECK`, legacy `AUD_ALERT_DELIVERIES`
+    kept beside `AUD_ALERT_EVENT_DELIVERIES` for `0.9.0a6` rolling upgrades, and nullable
+    `AUD_PROJECT_BUNDLES.PUBLISHED_PART` from S7.BX).
+- *Change.*
+  1. **Fold `0001`..`000N` into the 0.9.0 baseline.** Fold every packaged migration in both
+     dialects into `dialects/engine/postgres/schema.sql` and
+     `dialects/engine/sqlite/schema.sql`; both `migrations/` directories keep only their
+     `README.md`; the migration ledger records the `0.9.0` baseline.
+  2. **Schema cleanups previously blocked by the additive rule:**
+     - **Clean up** `AUD_TASK_ATTEMPTS.FAILURE_CLASS` (S7.BO finding 17): make nullable with no
+       default and store `NULL` on non-failed attempts (readers already gate on status).
+     - **Drop** `AUD_CLONE_STATE.BASELINE_VERSION` (`0006`): its only purpose was forcing the
+       `0.9.0a13` re-copy; remove the column and its queries/checks in `engine/cloning.py`.
+     - **Tighten** `CFG_PIPELINES.COMMIT_POSITIONS` (`0005`, S7.BZ): make
+       `NOT NULL DEFAULT 'TASK' CHECK (COMMIT_POSITIONS IN ('TASK', 'RUN'))` in both dialects.
+     - **Drop** legacy `AUD_ALERT_DELIVERIES` (`0003`, S7.BU): kept only for `0.9.0a6` rolling
+       upgrades; remove the legacy table and dual-ledger fallback, keeping
+       `AUD_ALERT_EVENT_DELIVERIES`.
+     - **Tighten** `AUD_PROJECT_BUNDLES.PUBLISHED_PART` (S7.BX): make
+       `NOT NULL DEFAULT 'BOTH' CHECK (PUBLISHED_PART IN ('BOTH', 'CODE', 'CONNECTOR'))` in
+       both dialects (no pre-0.9.0 rows exist).
+     - **Keep** folded into `schema.sql`: `AUD_ERASURE_ENTRIES.WRITE_ACTION` (`0001`),
+       `AUD_GATE_WAITS` look-kind columns/index (`0002`), `AUD_AGENT_REQUEST_RECEIPTS` (`0004`),
+       `AUD_BUSINESS_RULE_RUN_LOG` in-progress partial index (`0007`), and
+       `AUD_SCRATCH_LEFTOVERS` (`0008`).
+  3. **Delete alpha upgrade support.** Delete `tests/fixtures/schemas/0.9.0a*`, alpha-specific
+     upgrade tests, and published-alpha catalog recognition in `engine/migrations.py`. An Engine
+     DB carrying an alpha ledger is refused at startup, `migrate`, and `doctor`, naming the
+     found alpha version and the remedy (fresh install of 0.9.0; alpha data is not migrated).
+  4. **Reset S7.G to post-0.9.0.** Reset the additive-only migration scan and `NOT_ADDITIVE`
+     exemption set (empty) to apply only to migrations added after the 0.9.0 baseline;
+     `tests/fixtures/schemas/0.9.0/` becomes the first schema fixture.
+  5. **Docs and release notes (when S7.CE is built).** Update `docs/reference/compatibility.md`
+     and `AGENTS.md` ("Migrations") so the baseline is `0.9.0` and alphas are unsupported;
+     `CHANGELOG.md` release notes state that alpha installations need a fresh Engine DB.
+  6. **Support Insights.** Rebuild the demo with a fresh Engine DB on the 0.9.0 candidate before
+     stage 4 evidence runs.
+- *Tests.*
+  - Fresh `init-db` on SQLite and PostgreSQL creates the folded 0.9.0 baseline, passes
+    `test_actor_audit.py`, `test_query_plans.py`, and `test_upgrade.py` against the `0.9.0`
+    fixture.
+  - Non-failed attempts store `NULL` in `AUD_TASK_ATTEMPTS.FAILURE_CLASS`; failed attempts store
+    their class; `COMMIT_POSITIONS` and `PUBLISHED_PART` enforce `NOT NULL` and `CHECK`.
+  - An Engine DB with an alpha ledger (`0.9.0a1`..`0.9.0aN`) is refused at startup, `migrate`,
+    and `doctor`, naming the found alpha version and the fresh-install remedy.
+- *Done when.*
+  - [ ] Both dialects' `migrations/` directories contain only `README.md`, and both `schema.sql`
+        files hold the folded 0.9.0 baseline with every listed cleanup applied.
+  - [ ] Alpha fixtures and alpha-recognition code are deleted; an alpha Engine DB is refused
+        with the found version and remedy.
+  - [ ] S7.G additive scan and `tests/fixtures/schemas/0.9.0/` are reset to 0.9.0; docs,
+        `AGENTS.md`, and `CHANGELOG.md` are updated.
+
 ## Release candidate: the Support Insights example
 
 **Goal.** Prove 1.0.0 on a real project before it is released. The
@@ -13020,7 +13099,10 @@ defect.
    `SQL_SCRIPT` unmasking), S7.BT (task panels by handler), S7.BV (active run duration and
    date+time everywhere), plus S7.P and S7.R.2's remaining two non-reproduced DuckDB Iceberg
    demo rows under S7.AA. (S7.CA, S7.BZ, S7.BO, S7.BR and S7.CD are done.)
-4. **Produce the evidence.** S7.G's rolling-compatibility certification, the S7.I one-week
+4. **Produce the evidence.** First land **S7.CE** (the 0.9.0 schema baseline: fold alpha
+   migrations, land schema cleanups, drop alpha upgrade support, and rebuild Support Insights
+   with a fresh Engine DB on the 0.9.0 candidate) so every evidence run certifies the exact
+   schema 0.9.0 ships. Then run S7.G's rolling-compatibility certification, the S7.I one-week
    endurance run with its fix-and-rerun cycle, S7.H cloud evidence (Snowflake within its
    remaining budget), S8.L's acceptance on every warehouse, and S8.G's release gate over the
    candidate wheel and the pinned demo.
