@@ -14,7 +14,7 @@ import { ActionButton } from "@/components/action-button";
 import { CopyButton } from "@/components/copy-button";
 import { AttemptDetails, AttemptLog, LIVE, type LogJump } from "@/components/attempt-details";
 import { WaitingEvidence } from "@/components/waiting-evidence";
-import { ALERT_OUTCOME, AlertOutcome } from "@/components/alert-outcome";
+import { panelDesign, TaskPanelTemplate, type TaskPanelContext } from "@/components/task-panels";
 import { WorkItems } from "@/components/work-items";
 import { useToast } from "@/components/toast";
 import { controlAnswers, DANGER, EFFECT, label as actionLabel, ScopeControls } from "@/components/scope-controls";
@@ -25,9 +25,9 @@ import { unavailableAction, useActionAvailability, useRunReference } from "@/hoo
 import { getJson, getText, project } from "@/lib/api";
 import { elapsedSeconds, formatDuration, formatSeconds, runDuration, runSeconds } from "@/lib/format";
 import { Tabs } from "@/components/tabs";
-import { handlerLabel, words } from "@/lib/labels";
+import { words } from "@/lib/labels";
 import { When, useNow } from "@/components/when";
-import { catalogPath, runPath } from "@/lib/routes";
+import { runPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import type { Capabilities, ControlView, Explanation, GridCell, RunView, Steps } from "@/lib/types";
 
@@ -52,11 +52,6 @@ function Why({ explanation }: { explanation: Explanation }) {
     </section>
   );
 }
-
-const taskTabs = [
-  { id: "logs", label: "Logs" }, { id: "source", label: "SQL / script" },
-  { id: "details", label: "Details" }, { id: "attempts", label: "Attempts" },
-];
 
 /** A task's SQL or script as deployed for one run, masked, with this try's recorded execution text. */
 export function TaskSource({ code, pipeline, runId, task, attemptId }: {
@@ -120,91 +115,69 @@ export function TaskDetails({ code, pipeline, run, task, handler, action, cell, 
     refetchInterval: run.status === "IN-PROGRESS" ? 3_000 : false,
   });
   const summary = explanation.data?.task;
-  const alert = explanation.data?.alert;
   const attempts = summary?.attempts ?? [];
   const latest = attempts.at(-1);
   const attempt = tryNumber === null ? latest : attempts.find(item => item.attempt_number === tryNumber);
   const start = attempt?.started_at ?? cell?.start_date;
   const end = attempt ? attempt.ended_at : cell?.end_date;
   const failed = attempt !== undefined && isFailure(attempt.status);
-  // A failed try adds its failure, after the logs; a fan-out task run adds its work items.
-  const tabs = [
-    ...taskTabs.slice(0, 1),
-    ...(failed ? [{ id: "failure", label: `Try ${attempt.attempt_number} failure` }] : []),
-    ...taskTabs.slice(1),
-    ...(cell?.items_total ? [{ id: "items", label: `Work items (${cell.items_total.toLocaleString("en-GB")})` }] : []),
-  ];
-  const selectedTab = tabs.some(item => item.id === tab) ? tab : "logs";
+  const waiting = Boolean(run.pending_waits?.some(wait => wait.task_code === task));
+  const design = panelDesign(handler);
+  const panelCtx: TaskPanelContext = {
+    code, pipeline, run, task, handler, action, cell, explanation,
+    attempt, attempts, failed, start, end, now, waiting,
+    relatedRuns: summary?.child_run_ids?.length ? <RelatedRuns code={code} ids={summary.child_run_ids} /> : null,
+  };
+  const tabs = design.tabs(panelCtx);
+  const selectedTab = tabs.some(item => item.id === tab) ? tab : design.defaultTab;
   function showLog(to: LogJump) {
     if (!attempt) return;
     setJump(previous => ({ attempt: attempt.attempt_id, to, click: (previous?.click ?? 0) + 1 }));
     if (selectedTab !== "logs") onTab("logs");
   }
   const logJump = jump && jump.attempt === attempt?.attempt_id ? jump : undefined;
-  const waiting = run.pending_waits?.some(wait => wait.task_code === task);
-  const status = waiting ? "WAITING" : attempt?.status ?? taskStatus(summary?.status ?? cell?.status ?? null, run);
-  // On a wide screen the task's heading, metrics, tabs and log toolbar stay in place; only the tab body and the
-  // failure summary scroll. Stacked on a phone, the page flows as one column.
-  const column = <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto [&>*:not([role=tabpanel])]:shrink-0">
-    <div className="flex flex-wrap items-center gap-2">
-      <h2 className="break-all text-lg font-semibold">{task}</h2>
-      {alert ? <StatusBadge status={ALERT_OUTCOME[alert.outcome].status} label={ALERT_OUTCOME[alert.outcome].label} /> : <StatusBadge status={status} />}
-      <span className="text-xs text-muted">Run #{runId}</span>
-      {handler ? <span className="text-xs text-muted">{handlerLabel(handler)}</span> : null}
-      <Link className="text-xs text-accent hover:underline" to={catalogPath(code, "tasks", `${pipeline}.${task}`, "mapping")}>Open in catalog</Link>
-      {attempt && attempt.attempt_number > 1 ? <span className="text-xs">Try {attempt.attempt_number}</span> : null}
-    </div>
-    {summary?.child_run_ids?.length ? <FactList inline>
-      <Fact inline label="Triggered runs"><RelatedRuns code={code} ids={summary.child_run_ids} /></Fact>
-    </FactList> : null}
-    {handler === "ALERT" ? null : <FactList inline>
-      {start ? <Fact inline label="Started"><When iso={start} now={!end ? Math.max(now, Date.parse(start)) : now} /></Fact> : null}
-      {end ? <Fact inline label="Ended"><When iso={end} /></Fact> : null}
-      {start && !attempt ? <Fact inline label="Duration">{formatDuration(start, end ?? null, now)}</Fact> : null}
-    </FactList>}
-    {attempts.length > 1 && handler !== "ALERT" ? <SelectField compact label="Try" value={String(tryNumber ?? "")} onChange={(value) => onTry(value ? Number(value) : null)}>
+  const body = design.customBody ? design.customBody(panelCtx) : <>
+    {attempts.length > 1 && design.showAttempts ? <SelectField compact label="Try" value={String(tryNumber ?? "")} onChange={(value) => onTry(value ? Number(value) : null)}>
       <option value="">Latest ({latest?.attempt_number})</option>
       {attempts.filter(item => item !== latest).map(item => <option key={item.attempt_id} value={item.attempt_number}>{item.attempt_number}</option>)}
     </SelectField> : null}
-    {attempt && handler !== "ALERT" ? <AttemptMetrics attempt={attempt} action={action} now={now}
-      onRejects={attempt === latest && !LIVE.has(attempt.status) ? () => setRejectAttempt(attempt.attempt_id) : undefined}
-      onTimings={handler === "SQL" || handler === "SQL_SCRIPT" ? () => showLog("timings") : undefined} /> : null}
+    {attempt && design.showAttempts ? <AttemptMetrics attempt={attempt} action={action} now={now}
+      onRejects={design.showRejects && attempt === latest && !LIVE.has(attempt.status) ? () => setRejectAttempt(attempt.attempt_id) : undefined}
+      onTimings={design.showTimingsLink ? () => showLog("timings") : undefined} /> : null}
     {attempt && rejectAttempt === attempt.attempt_id && attempt === latest ? <RejectBreakdown code={code} run={run} task={task} close={() => setRejectAttempt(undefined)} /> : null}
-    {handler === "ALERT" ? <AlertOutcome code={code} pipeline={pipeline} task={task} explanation={explanation} /> : <>
     {explanation.data ? <WaitingEvidence explanation={explanation.data} /> : null}
     <Tabs tabs={tabs} value={selectedTab} onChange={onTab} panelId="task-instance-tab" />
     <div role="tabpanel" id="task-instance-tab" aria-labelledby={`tab-${selectedTab}`} className={cn("grid content-start gap-3 lg:min-h-48 lg:flex-1 lg:overscroll-contain", selectedTab === "logs" && attempt ? "lg:flex lg:flex-col lg:overflow-hidden" : "lg:overflow-auto")}>
-    {explanation.isError ? <Notice>{explanation.error.message}</Notice> : null}
-    {explanation.isPending ? <Loading what="selected task" /> : null}
-    {explanation.isSuccess && tryNumber !== null && !attempt ? <Notice>Try {tryNumber} is not recorded for {task} in run #{runId}.</Notice> : null}
-    {selectedTab === "logs" && attempt?.status === "QUEUED" && !attempt.log_path ? <p className="m-0 text-sm text-muted">Try {attempt.attempt_number} has not started, so it has no log yet.</p>
-      : selectedTab === "logs" && attempt ? (attempt.log_path || attempt.first_error?.state === "LIVE" || attempt.first_error?.state === "ARCHIVED" || LIVE.has(attempt.status)
-      ? <AttemptLog key={`${attempt.attempt_id}:${logJump?.click ?? 0}`} code={code} attempt={attempt} open embedded jumpToError={firstError || isFailure(attempt.status)} revealError={firstError || tryNumber !== null} jump={logJump?.to} />
-      : <p className="m-0 text-sm text-muted">No log was recorded for this attempt.</p>) : null}
-    {selectedTab === "logs" && explanation.isSuccess && !attempt && tryNumber === null ? <p className="text-sm text-muted">This task has no stored attempt log yet.</p> : null}
-    {selectedTab === "failure" && attempt && failed ? <FailureSummary attempt={attempt} onLine={(at) => showLog({ at })} /> : null}
-    {selectedTab === "source" ? <TaskSource code={code} pipeline={pipeline} runId={runId} task={task} attemptId={attempt?.attempt_id} /> : null}
-    {selectedTab === "details" ? <>
-      {attempt ? <AttemptDetails code={code} attempt={attempt} hideLog /> : null}
-      <ScopeControls code={code} pipeline={pipeline} runId={runId} task={task} />
-      {explanation.data && summary && summary.status !== "SUCCESS" ? <Why explanation={explanation.data} /> : null}
-      <Disclosure>
-        <DisclosureSummary>Task definition and history</DisclosureSummary>
-        <TaskDefinitionPanel code={code} pipeline={pipeline} task={task} />
-      </Disclosure>
-    </> : null}
-    {selectedTab === "items" ? <WorkItems code={code} pipeline={pipeline} runId={String(runId)} task={task} /> : null}
-    {selectedTab === "attempts" ? <ul className="grid gap-1">
-      {attempts.map(item => <li key={item.attempt_id} className="flex items-center gap-2">
-        <Button variant="ghost" size="sm" aria-pressed={item === attempt} onClick={() => onTry(item.attempt_number)}>Try {item.attempt_number}</Button>
-        <StatusBadge status={item.status} />
-      </li>)}
-    </ul> : null}
+      {explanation.isError ? <Notice>{explanation.error.message}</Notice> : null}
+      {explanation.isPending ? <Loading what="selected task" /> : null}
+      {explanation.isSuccess && tryNumber !== null && !attempt ? <Notice>Try {tryNumber} is not recorded for {task} in run #{runId}.</Notice> : null}
+      {selectedTab === "logs" && attempt?.status === "QUEUED" && !attempt.log_path ? <p className="m-0 text-sm text-muted">Try {attempt.attempt_number} has not started, so it has no log yet.</p>
+        : selectedTab === "logs" && attempt ? (attempt.log_path || attempt.first_error?.state === "LIVE" || attempt.first_error?.state === "ARCHIVED" || LIVE.has(attempt.status)
+        ? <AttemptLog key={`${attempt.attempt_id}:${logJump?.click ?? 0}`} code={code} attempt={attempt} open embedded jumpToError={firstError || isFailure(attempt.status)} revealError={firstError || tryNumber !== null} jump={logJump?.to} />
+        : <p className="m-0 text-sm text-muted">No log was recorded for this attempt.</p>) : null}
+      {selectedTab === "logs" && explanation.isSuccess && !attempt && tryNumber === null ? <p className="text-sm text-muted">This task has no stored attempt log yet.</p> : null}
+      {selectedTab === "failure" && attempt && failed ? <FailureSummary attempt={attempt} onLine={(at) => showLog({ at })} /> : null}
+      {selectedTab === "source" ? <TaskSource code={code} pipeline={pipeline} runId={runId} task={task} attemptId={attempt?.attempt_id} /> : null}
+      {selectedTab === "details" ? <>
+        {attempt ? <AttemptDetails code={code} attempt={attempt} hideLog /> : null}
+        <ScopeControls code={code} pipeline={pipeline} runId={runId} task={task} />
+        {explanation.data && summary && summary.status !== "SUCCESS" ? <Why explanation={explanation.data} /> : null}
+        <Disclosure>
+          <DisclosureSummary>Task definition and history</DisclosureSummary>
+          <TaskDefinitionPanel code={code} pipeline={pipeline} task={task} />
+        </Disclosure>
+      </> : null}
+      {selectedTab === "items" ? <WorkItems code={code} pipeline={pipeline} runId={String(runId)} task={task} /> : null}
+      {selectedTab === "attempts" ? <ul className="grid gap-1">
+        {attempts.map(item => <li key={item.attempt_id} className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" aria-pressed={item === attempt} onClick={() => onTry(item.attempt_number)}>Try {item.attempt_number}</Button>
+          <StatusBadge status={item.status} />
+        </li>)}
+      </ul> : null}
     </div>
-    </>}
-    </div>;
+  </>;
   return <section ref={panel} aria-label={`Task ${task}`} className="grid scroll-mt-14 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)]">
-    {column}
+    <TaskPanelTemplate ctx={panelCtx} design={design}>{body}</TaskPanelTemplate>
   </section>;
 }
 
