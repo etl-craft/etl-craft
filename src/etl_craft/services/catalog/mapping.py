@@ -122,7 +122,8 @@ def complete_definitions(catalog: Catalog, config: ConnectorConfig) -> None:
                 if column.declared_type:
                     column.declared_type = stored(column.declared_type)
     catalog.gate_wait_minutes = config.limits.gate_wait_minutes
-    catalog.show_definition = config.docs_site.show_definition
+    catalog.show_code = config.docs_site.show_code
+    catalog.show_ddl = config.docs_site.show_ddl
     for task in catalog.tasks.values():
         policy = task_retry_policy(
             task.params, config, Handler(task.row.handler), task=task.row.task_code

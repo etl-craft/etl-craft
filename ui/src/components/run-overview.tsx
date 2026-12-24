@@ -83,11 +83,12 @@ export function TaskSource({ code, pipeline, runId, task, attemptId }: {
     {deployed ? <section className="grid gap-2">
       <h3 className="text-sm font-semibold">Source (version {deployed.version}, as deployed for this run)</h3>
       {deployed.file ? <p className="break-all text-xs text-muted">{deployed.file}</p> : null}
-      {deployed.text === null ? <p className="text-sm text-muted">This handler has no SQL or script source.</p>
+      {deployed.problem ? <Notice info>{deployed.problem}</Notice>
+        : deployed.text === null ? <p className="text-sm text-muted">This handler has no SQL or script source.</p>
         : <pre className="whitespace-pre-wrap break-all rounded-md bg-surface-2 p-3 text-xs">{deployed.text}</pre>}
       {deployed.truncated_at_bytes !== null ? <p className="text-xs text-muted">Source display truncated at UTF-8 byte {deployed.truncated_at_bytes.toLocaleString()} (256 KiB limit).</p> : null}
     </section> : null}
-    {excerpt.length ? <section className="grid gap-2">
+    {deployed?.problem ? null : excerpt.length ? <section className="grid gap-2">
       <h3 className="text-sm font-semibold">Execution text recorded for this try (first 240 characters per statement)</h3>
       <pre className="whitespace-pre-wrap break-all rounded-md bg-surface-2 p-3 text-xs">{excerpt.join("\n")}</pre>
     </section> : <p className="text-sm text-muted">Exact, masked per-try execution capture is planned for S7.AX.4.</p>}

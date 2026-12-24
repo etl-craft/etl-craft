@@ -17,8 +17,9 @@ from etl_craft.core.enums import Handler, SqlAction
 from etl_craft.core.error_anchors import error_fields
 from etl_craft.core.errors import HandlerError, SqlGuardError
 from etl_craft.core.faults import fault_point
+from etl_craft.core.redaction import mask_text
 from etl_craft.core.task_parameter_specs import handler_parameter_names
-from etl_craft.core.text import mask_arguments, split_statements, sql_parts
+from etl_craft.core.text import split_statements, sql_parts
 from etl_craft.dialects.failure_evidence import classify
 from etl_craft.engine.task_store import TaskStore
 from etl_craft.handlers.lineage import dialect_and_catalog, script_write_targets, table_name
@@ -90,12 +91,8 @@ def bindable_sql(sql: str) -> str:
 
 
 def statement_text(sql: str) -> str:
-    """Short audit text with string literals, bodies and comments omitted."""
-    safe = "".join(
-        "[REDACTED]" if protected and not part.startswith(('"', "`")) else part
-        for part, protected in sql_parts(sql)
-    )
-    return " ".join(safe.split())[:240]
+    """Short audit text with connector secrets masked and SQL literals kept as written."""
+    return mask_text(" ".join(sql.split()))[:240]
 
 
 def check_managed_targets(
@@ -172,13 +169,7 @@ def _execute(cursor: DBAPICursor, warehouse: Engine, script: Script, index: int,
                 pass
     except Exception as error:
         # Native-driver boundary: persist the failed step before the child records its outcome.
-        detail = str(mask_arguments({"error": str(error)})["error"])
-        for value in script.inputs.values():
-            if isinstance(value, str) and value:
-                detail = detail.replace(value, "[REDACTED]")
-        for part, protected in sql_parts(sql):
-            if protected and part.startswith("'") and len(part) > 2:
-                detail = detail.replace(part[1:-1].replace("''", "'"), "[REDACTED]")
+        detail = mask_text(str(error))
         message = (
             f"SQL_SCRIPT {script.name} statement {index} failed: {short}: {detail}; "
             "correct the file before retrying from statement 1"

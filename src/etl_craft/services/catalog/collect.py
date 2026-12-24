@@ -282,8 +282,8 @@ class Catalog:
     gate_wait_minutes: int = 0
     environment_label: str = ""
     project_code: str = ""
-    show_definition: bool = False
-    """``Docs_site.Show_definition``: pages show live DDL and task SQL and scripts."""
+    show_code: bool = False
+    show_ddl: bool = False
 
     @cached_property
     def lookups(self) -> CatalogLookups:
@@ -684,7 +684,7 @@ def _add_warehouse_columns(catalog: Catalog, engine: Engine, config: ConnectorCo
             for column, value in known.items():
                 table.columns.setdefault(column, value)
             table.warehouse_kind = kind
-            ddl = config.docs_site.show_definition
+            ddl = config.docs_site.show_ddl
             read_definition(dialect, conn, table, ".".join(parts), ddl=ddl)
 
 

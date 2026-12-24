@@ -50,7 +50,7 @@ export interface CatalogTask {
   target: string | null;
   sources: string[];
   script: string | null;
-  /** Why the task's SQL and script are not shown in this environment (Docs_site.Show_definition off). */
+  /** Why the task's SQL and script are not shown in this environment (Docs_site.Show_code off). */
   source_problem?: string | null;
   lineage: { state: "derived" | "declared" | "unavailable"; reason: string | null };
   mapping: { steps: { kind: string; expression: string; name: string; logic?: {expression:string;columns:string[];label:string}[]; id?: string; inputs?: string[] }[]; edges: CatalogEdge[]; source: string | null; write: { action: string | null; managed_columns: string[]; keys: Record<string, string> } };

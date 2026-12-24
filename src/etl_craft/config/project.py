@@ -260,6 +260,7 @@ def project_config(host: ConnectorConfig, path: Path) -> ConnectorConfig:
         warehouse_table_format=pinned.warehouse_table_format,
         email=pinned.email,
         cloning=pinned.cloning,
+        docs_site=host.docs_site,
         auth=host.auth,
         retention=host.retention,
         uploads=replace(pinned.uploads, archive_to=host.uploads.archive_to),

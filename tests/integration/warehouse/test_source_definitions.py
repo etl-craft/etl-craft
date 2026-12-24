@@ -179,7 +179,7 @@ def _showing_ddl(config):
     """Return ``config`` with its profile showing the live DDL on table pages."""
     from dataclasses import replace
 
-    return replace(config, docs_site=replace(config.docs_site, show_definition=True))
+    return replace(config, docs_site=replace(config.docs_site, show_code=True, show_ddl=True))
 
 
 def _document_contract(folder, table: str, prose: str, column: str, column_prose: str) -> None:
@@ -237,7 +237,7 @@ def test_catalog_shows_contract_documentation_and_the_live_ddl_after_a_manual_al
     assert hidden.ddl is None and hidden.grants is None and hidden.documentation is not None
     assert hidden.ddl_problem == (
         f"{source}: the live definition is not shown in this environment; set "
-        "Show_definition: true under Docs_site for this profile in craft-connector.yml to show it"
+        "Show_ddl: true under Docs_site for this profile in craft-connector.yml to show it"
     )
     catalog = build_catalog(world.engine_db, _showing_ddl(world.config), with_warehouse=True)
     table = catalog.tables[source]

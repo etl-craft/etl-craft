@@ -16,6 +16,15 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- `Docs_site.Show_definition` is replaced by two per-profile settings, `Docs_site.Show_code`
+  (governs task SQL and script display in both the catalog and the run panel's SQL / script
+  view) and `Docs_site.Show_ddl` (governs live warehouse DDL and grants in the catalog), both
+  `false` by default (S7.BW). `Show_definition` is refused at load and `validate` naming both
+  replacements. Published bundles now inherit the host's `docs_site` settings via
+  `pinned_config`. `SQL_SCRIPT` no longer redacts SQL string literals or `INPUT_PARAMS` values
+  on its own, while connector secrets remain masked everywhere.
+- `docs/reference/compatibility.md`: compatibility promises bind from **0.9.0** final (alphas
+  are unsupported once 0.9.0 ships; Engine DB migration wording updates when S7.CE lands).
 - Catalog task pages and the generated `docs/reference/task-parameters.md` reference page now
   read parameter type, default (including config-driven defaults shown as
   `from Orchestration.<Key>`), allowed values, and description directly from the typed

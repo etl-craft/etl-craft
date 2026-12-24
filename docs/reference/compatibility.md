@@ -1,8 +1,8 @@
 # Compatibility policy
 
-The compatibility baseline is **0.9.0a1**, the first published alpha. Every later release,
-alphas included, upgrades in place from it. Version 1.0.0 follows user feedback; it does not
-reset these guarantees.
+The compatibility baseline is **0.9.0**. Alphas (`0.9.0aN`) are unsupported once 0.9.0 ships;
+surfaces introduced in an alpha may be removed or renamed before 0.9.0 with no deprecation
+window. Version 1.0.0 follows user feedback; it does not reset these guarantees.
 
 This page states the release contract, not a claim that unreleased compatibility gates
 already pass. The package currently identifies itself as 0.9.0a1 in
@@ -17,7 +17,7 @@ the upgraded database. No released 0.9.x binary exists to run that acceptance to
 The package uses `MAJOR.MINOR.PATCH`. Patch releases fix defects without breaking contracts;
 minor releases add compatible features. Every later 0.x and 1.x release must continue to read
 Engine DBs, `craft-connector.yml`, configuration CSVs, CLI invocations, JSON documents and the
-version-one HTTP API from 0.9.0a1 on. **Removal waits until 2.0.0**, after at least one complete
+version-one HTTP API from 0.9.0 on. **Removal waits until 2.0.0**, after at least one complete
 minor release with a warning. Moving from 0.x to 1.0 is not permission to break this contract.
 
 | Surface | Breaking changes that cannot ship in a compatible release | Compatible evolution and existing evidence |

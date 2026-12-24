@@ -227,6 +227,8 @@ Cloning:
 #   External_url: https://docs.example.com/etl-craft/
 #   Trusted_proxies: [127.0.0.1/32]   # Only the proxy's actual source addresses.
 #   Allowed_ips: [203.0.113.0/24]    # Optional visitor/VPN networks, not proxy networks.
+#   Show_code: false                  # value — task SQL/scripts in catalog and run panel
+#   Show_ddl: false                   # value — live warehouse DDL and grants in catalog
 
 # Account sign-in settings; the optional Auth section follows Docs_site.
 # Auth:

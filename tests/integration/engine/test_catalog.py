@@ -195,7 +195,7 @@ def test_a_validation_script_is_a_script_of_the_catalog(project, tmp_path):
     from dataclasses import replace
 
     engine, config, _ = project
-    config = replace(config, docs_site=replace(config.docs_site, show_definition=True))
+    config = replace(config, docs_site=replace(config.docs_site, show_code=True, show_ddl=True))
     name = "validation_scripts/agents.py"
     (config.project_dir / "validation_scripts").mkdir()
     (config.project_dir / name).write_text("def validate(task):\n    pass\n")
@@ -250,7 +250,7 @@ def test_the_site_has_a_page_per_asset_and_a_search_index(project, tmp_path):
 
     engine, config, _ = project
     # This profile shows task code, so the page carries the script as well as its mapping.
-    config = replace(config, docs_site=replace(config.docs_site, show_definition=True))
+    config = replace(config, docs_site=replace(config.docs_site, show_code=True, show_ddl=True))
     site = write_site(build_catalog(engine, config), config, tmp_path / "site")
     folder = site.folder
     assert (folder / MARKER).is_file()
@@ -932,12 +932,12 @@ def test_task_code_shows_only_where_the_profile_shows_definitions(project, tmp_p
     assert "JOIN ref.rates r ON r.currency" not in convert  # the script; its mapping stays
     for page in (stage, convert, rule):
         assert "its SQL and script are not shown in this environment" in page
-        assert "set Show_definition: true under Docs_site" in page
+        assert "set Show_code: true under Docs_site" in page
     document = json.loads((hidden / "catalog.json").read_text())
     task = next(t for t in document["tasks"] if t["label"] == "INGEST.stage")
     assert task["source_problem"].startswith("INGEST.stage: its SQL and script are not shown")
 
-    showing = replace(config, docs_site=replace(config.docs_site, show_definition=True))
+    showing = replace(config, docs_site=replace(config.docs_site, show_code=True, show_ddl=True))
     shown = write_site(build_catalog(engine, showing), showing, tmp_path / "shown").folder
     assert "WHERE amt &gt; 0" in (shown / "tasks" / "INGEST.stage.html").read_text()
     assert "JOIN ref.rates r ON r.currency" in (shown / "tasks" / "SALES.convert.html").read_text()

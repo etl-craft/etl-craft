@@ -727,7 +727,9 @@ def walk_source_definitions(w, folder):
             add_source_column(conn, f"{source}_ddl", "id", "BIGINT", 1)
         from dataclasses import replace
 
-        shown = replace(w.config, docs_site=replace(w.config.docs_site, show_definition=True))
+        shown = replace(
+            w.config, docs_site=replace(w.config.docs_site, show_code=True, show_ddl=True)
+        )
         live = build_catalog(w.engine_db, shown, with_warehouse=True).tables[source + "_ddl"]
         assert live.ddl_problem is None, live.ddl_problem
         assert live.ddl and "added_by_hand" in live.ddl.lower(), live.ddl

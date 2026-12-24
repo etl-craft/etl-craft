@@ -27,7 +27,8 @@ DOCS_SITE_KEYS = frozenset(
         "Allowed_ips",
         "External_url",
         "Trusted_proxies",
-        "Show_definition",
+        "Show_code",
+        "Show_ddl",
     }
 )
 
@@ -39,6 +40,12 @@ def parse_docs_site(
     profiled = profiled_settings("Docs_site", raw, global_profile, resolver, nested=frozenset())
     if not profiled.settings:
         return DocsSiteConfig()
+    if "Show_definition" in profiled.settings:
+        raise ConfigurationError(
+            f"{path}: {profiled.where('Show_definition')} was removed; replace it with "
+            "Docs_site.Show_code (task SQL and scripts) and Docs_site.Show_ddl (live warehouse "
+            "DDL and grants)"
+        )
     reject_unknown(
         profiled.settings,
         DOCS_SITE_KEYS,
@@ -78,5 +85,6 @@ def parse_docs_site(
         trusted_proxies=cidr_ranges(
             profiled.value("Trusted_proxies"), profiled.where("Trusted_proxies"), path
         ),
-        show_definition=flag(profiled, "Show_definition", False, path),
+        show_code=flag(profiled, "Show_code", False, path),
+        show_ddl=flag(profiled, "Show_ddl", False, path),
     )
