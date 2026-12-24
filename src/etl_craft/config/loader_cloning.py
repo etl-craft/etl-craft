@@ -39,6 +39,7 @@ def parse_cloning(
         scope,
         ConfigurationError(
             f"{path}: Cloning.Scope must be one of {', '.join(CloningScope)}, got {scope!r}"
+            f"{profiled.hint('Scope')}"
         ),
     )
     enabled = parse_bool(profiled.value("Enabled"), profiled.where("Enabled"), path, default=False)

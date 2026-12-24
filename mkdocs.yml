@@ -148,6 +148,7 @@ nav:
       - Engine DB setup and upgrades: deploying/engine-db.md
       - Cloning into the warehouse: deploying/cloning.md
       - Operations: deploying/operations.md
+      - Troubleshooting a first deployment: deploying/troubleshooting.md
       - Security: deploying/security.md
   - Connectors:
       - connectors/index.md

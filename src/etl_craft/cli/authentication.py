@@ -39,6 +39,31 @@ command_identity: ContextVar[CommandIdentity | None] = ContextVar("command_ident
 _SIGN_IN = frozenset({"login", "logout"})
 
 
+def _environment_token() -> str | None:
+    """Return the service token the environment sets; an empty value is refused, not ignored."""
+    token = os.environ.get("ETL_CRAFT_TOKEN")
+    if token is not None and not token.strip():
+        raise ConfigurationError(
+            "ETL_CRAFT_TOKEN is set but empty; set it to a service token from "
+            "`etl-craft token create`, or unset it to use the saved `etl-craft login` session"
+        )
+    return token
+
+
+def _no_account(key: str) -> ConfigurationError:
+    """Name the credential that was tried: the environment's token or the saved session."""
+    if "ETL_CRAFT_TOKEN" in os.environ:
+        return ConfigurationError(
+            f"ETL_CRAFT_TOKEN is not an active token for {key}: unknown, expired or revoked; "
+            "create one with `etl-craft token create`, or unset it to use the saved "
+            "`etl-craft login` session"
+        )
+    return ConfigurationError(
+        f"no signed-in account for {key}; run `etl-craft login`, or set ETL_CRAFT_TOKEN for "
+        "a service account"
+    )
+
+
 @contextmanager
 def access_context(args: argparse.Namespace) -> Iterator[None]:
     """Prove the caller's identity; the action table decides what that identity may do.
@@ -73,7 +98,7 @@ def access_context(args: argparse.Namespace) -> Iterator[None]:
                     "admin; use etl-craft account add or account reset-password"
                 )
             if args.command not in _SIGN_IN and not provisioning:
-                token = os.environ.get("ETL_CRAFT_TOKEN")
+                token = _environment_token()
                 if token is None:
                     token = read_session(database_key(engine, config.engine.schema))
                 ctx = OperationContext(engine, config, SYSTEM_ACTOR)
@@ -85,10 +110,7 @@ def access_context(args: argparse.Namespace) -> Iterator[None]:
                     interactive()
                     identity = sign_in_for_upgrade(ctx, input("Admin account name: "), password())
                 if identity is None:
-                    raise ConfigurationError(
-                        f"no signed-in account for {database_key(engine, config.engine.schema)}; "
-                        "run `etl-craft login`, or set ETL_CRAFT_TOKEN for a service account"
-                    )
+                    raise _no_account(database_key(engine, config.engine.schema))
             scoped = command_identity.set(CommandIdentity(config, identity, provisioning))
             try:
                 with acting_as(identity.actor if identity else SYSTEM_ACTOR):

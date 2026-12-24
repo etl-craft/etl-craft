@@ -6,6 +6,22 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A PostgreSQL warehouse timestamp created without a precision is reported as the
+  `timestamp(6)` it stores, so a contract declaring `TIMESTAMP(6)` no longer shows schema drift.
+- An unreadable or non-UTF-8 `craft-connector.yml` is refused with its path and the remedy
+  instead of a Python traceback.
+- An empty `ETL_CRAFT_TOKEN`, or one the Engine DB does not know, is refused by name instead of
+  "no signed-in account".
+- A rejected `Allowed_auto_restarts`, `Retry_on`, `Cloning.Scope`, `Warehouse.Table_format`,
+  `Warehouse.Name` or `Engine.Name` value says when it is the name of a variable that is not set.
+
+### Added
+
+- Documentation: "Troubleshooting a first deployment" lists the refusals a new install meets,
+  with their causes and fixes.
+
 ## [0.9.0a14] - 2026-12-24
 
 ### Added

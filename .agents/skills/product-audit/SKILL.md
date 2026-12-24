@@ -43,6 +43,8 @@ candidate as it will be published: the wheel and images, not the repository chec
   - grant a colleague access to one pipeline, and check they can't see anything else.
 - Each one reports every point where it got stuck, guessed or read source code. Each of those
   is a finding.
+- Each refusal a subagent met is checked against `docs/deploying/troubleshooting.md`. A
+  refusal the page does not explain is a finding; so is a message that hid its cause.
 
 ### 2. The CLI
 
