@@ -9,7 +9,7 @@ from etl_craft.core.actor import Actor
 from etl_craft.core.calendars import Schedule
 from etl_craft.core.cron import timezone
 from etl_craft.core.enums import InterventionAction, NonBusinessDay, RunStatus, TriggerKind
-from etl_craft.core.errors import MetadataError
+from etl_craft.core.errors import MetadataError, RunStateError
 from etl_craft.core.time import as_utc
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.calendars import load_calendar
@@ -21,6 +21,28 @@ from etl_craft.engine.runlog import as_date
 def schedule_key(instant: datetime) -> str:
     """Return the run key of the tick due at ``instant``: its UTC instant, which also sorts it."""
     return "schedule:" + instant.astimezone(UTC).isoformat()
+
+
+def parse_schedule_tick(
+    run_key: str, *, run_id: int | None = None, trigger_kind: str = TriggerKind.SCHEDULE
+) -> datetime | None:
+    """Parse a scheduled run's UTC tick from ``RUN_KEY``; raise on a malformed SCHEDULE key."""
+    if trigger_kind != TriggerKind.SCHEDULE:
+        return None
+    where = f"pipeline_run_id={run_id}" if run_id is not None else "scheduled run"
+    problem = (
+        f"{where}: scheduled RUN_KEY={run_key!r}; expected schedule:<UTC ISO instant>; "
+        "repair the historical run key"
+    )
+    if not run_key.startswith("schedule:"):
+        raise RunStateError(problem)
+    try:
+        parsed = datetime.fromisoformat(run_key.removeprefix("schedule:"))
+    except ValueError as error:
+        raise RunStateError(problem) from error
+    if parsed.utcoffset() != timedelta(0):
+        raise RunStateError(problem)
+    return as_utc(parsed)
 
 
 def schedule(conn: Connection, row: RowMapping, zone: ZoneInfo) -> Schedule:

@@ -409,7 +409,7 @@ export function RunFacts({ code, run: r }: { code: string; run: RunView }) {
   const now = useNow();
   return <>
     <FactList inline>
-      {r.run_date ? <Fact inline label="Run date">{r.run_date}</Fact> : null}
+      {r.scheduled_for ? <Fact inline label="Run date"><When iso={r.scheduled_for} /></Fact> : r.run_date ? <Fact inline label="Run date">{r.run_date}</Fact> : null}
       <Fact inline label="Trigger">{words(r.trigger_kind)}</Fact>
       {r.parent_run_id ? <Fact inline label="Parent run"><RelatedRun code={code} id={r.parent_run_id} /></Fact> : null}
       {r.child_run_ids.length ? <Fact inline label="Triggered runs"><RelatedRuns code={code} ids={r.child_run_ids} /></Fact> : null}

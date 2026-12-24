@@ -8,6 +8,11 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Run payloads (`RunView`) now include an additive optional `scheduled_for` UTC timestamp for
+  `SCHEDULE` runs (parsed from `RUN_KEY` by shared `engine.schedule_ticks.parse_schedule_tick`,
+  raising `RunStateError` with the run id and key if a schedule key is malformed; `null` for
+  manual and backfill runs), and `RecentRun` / `LatestRun` / `CatalogRun` include additive
+  `active_seconds` (S7.BV).
 - `etl-craft deploy` now accepts `--only code` and `--only connector` (valid with `--plan`;
   omitted publishes both, as before) so teams can keep `craft-connector.yml` in an admin-only
   repository and deploy project code separately (S7.BX). `AUD_PROJECT_BUNDLES` gains additive
@@ -16,6 +21,11 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Every run duration view (run header with `Elapsed` shown when wall-clock time differs,
+  grid bars, pipeline recent-run charts, run lists, catalog runs, catalog insights
+  average/longest, and monitor) now uses active attempt time rather than wall-clock span, and
+  run dates display the scheduled tick date and time for scheduled runs while keeping date-only
+  for manual and backfill runs (S7.BV).
 - Task panels in the browser UI now render through one shared `TaskPanelTemplate` with a
   handler-specific design registry (`ui/src/components/task-panels.tsx`, S7.BT): each handler
   (`SQL`, `SQL_SCRIPT`, `PYTHON`, `FILE_VALIDATION`, `BUSINESS_RULES`, `ERASURE`, `EVENT_WAIT`,

@@ -10,6 +10,7 @@ export interface CatalogRun {
   status: string;
   start: string | null;
   end: string | null;
+  active_seconds?: number | null;
   run_date?: string | null;
   sla_status?: string | null;
   started_by?: string | null;

@@ -49,6 +49,8 @@ export interface RunView {
   run_key: string;
   trigger_kind: string;
   run_date: string | null;
+  /** Scheduled tick instant for SCHEDULE runs; absent or null for manual and backfill runs. */
+  scheduled_for?: string | null;
   status: RunStatus;
   start_date: string | null;
   end_date: string | null;
@@ -371,6 +373,7 @@ export interface RecentRun {
   /** Absent from a server that predates them. */
   start_date?: string | null;
   end_date?: string | null;
+  active_seconds?: number | null;
   run_label?: string;
 }
 

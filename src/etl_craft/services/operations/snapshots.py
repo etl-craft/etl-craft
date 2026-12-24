@@ -26,7 +26,7 @@ from etl_craft.core.error_anchors import ErrorEvent
 from etl_craft.core.errors import RunStateError, UsageError
 from etl_craft.core.failures import retry_reason
 from etl_craft.core.restart import restart_note
-from etl_craft.core.time import as_utc
+from etl_craft.core.time import as_utc, busy_seconds
 from etl_craft.engine.logs import LIVE_ATTEMPTS, LogAttempt
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.business_rules import fetch_rule_observations
@@ -35,6 +35,7 @@ from etl_craft.engine.repository.pipelines import fetch_pipeline_detail
 from etl_craft.engine.repository.triggers import fetch_trigger_links
 from etl_craft.engine.run_scopes import TaskSelection
 from etl_craft.engine.runlog import as_date
+from etl_craft.engine.schedule_ticks import parse_schedule_tick
 from etl_craft.services.operations.attempt_log_stream import resolve_error
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.models import (
@@ -160,22 +161,10 @@ def with_event_waits(conn: Connection, runs: Sequence[RunView]) -> tuple[RunView
             run,
             waited_seconds=waited.get(run.pipeline_run_id, 0.0),
             pending_waits=tuple(pending.get(run.pipeline_run_id, ())),
-            active_seconds=_busy(spans.get(run.pipeline_run_id, [])),
+            active_seconds=busy_seconds(spans.get(run.pipeline_run_id, [])),
         )
         for run in runs
     )
-
-
-def _busy(spans: list[tuple[datetime, datetime]]) -> float:
-    """Return the seconds covered by at least one span: overlaps count once, gaps not at all."""
-    total, reach = 0.0, None
-    for began, ended in sorted(spans):
-        if reach is not None and began < reach:
-            began = reach
-        if ended > began:
-            total += (ended - began).total_seconds()
-            reach = ended if reach is None else max(reach, ended)
-    return total
 
 
 def run_document(row: RowMapping) -> RunView:
@@ -187,6 +176,11 @@ def run_document(row: RowMapping) -> RunView:
     values["backfill"] = values["backfill"] == YesNo.YES
     values["full_refresh"] = values.get("full_refresh", YesNo.NO) == YesNo.YES
     values["trigger_kind"] = TriggerKind(values["trigger_kind"])
+    values["scheduled_for"] = parse_schedule_tick(
+        str(values["run_key"]),
+        run_id=int(values["pipeline_run_id"]),
+        trigger_kind=values["trigger_kind"],
+    )
     values["status"] = RunStatus(values["status"])
     sla = values["sla_status"]
     values["sla_status"] = None if sla is None else SlaStatus(sla)

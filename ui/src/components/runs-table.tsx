@@ -9,7 +9,7 @@ import { DataTable } from "@/components/data-table";
 import { StatusBadge } from "@/components/status";
 import { Card } from "@/components/ui/card";
 import { getJson, project } from "@/lib/api";
-import { formatDuration } from "@/lib/format";
+import { runDuration } from "@/lib/format";
 import { runPath } from "@/lib/routes";
 import type { History, RunView } from "@/lib/types";
 
@@ -68,9 +68,9 @@ export function RunsTable({ code, pipeline, status, codes, filters = {}, highlig
             columns.accessor("status", { header: "Status", cell: (c) => <StatusBadge quiet status={c.getValue()} /> }),
             ...(pipeline ? [] : [columns.accessor("pipeline_code", { id: "pipeline", header: "Pipeline", cell: (c) => <span className="font-medium">{c.getValue()}</span> })]),
             columns.accessor("trigger_kind", { header: "Trigger", cell: (c) => <span className="text-muted">{words(c.getValue()).toLowerCase()}{c.row.original.backfill ? " · backfill" : ""}{c.row.original.full_refresh ? " · full refresh" : ""}</span> }),
-            columns.accessor("run_date", { header: "Logical date", cell: (c) => <span className="num">{c.getValue() ?? "—"}</span> }),
+            columns.accessor("run_date", { header: "Logical date", cell: (c) => (c.row.original.scheduled_for ? <When iso={c.row.original.scheduled_for} /> : <span className="num">{c.getValue() ?? "—"}</span>) }),
             columns.accessor("start_date", { header: "Started", cell: (c) => <When iso={c.getValue()} /> }),
-            columns.display({ id: "duration", header: "Duration", cell: (c) => <span className="num">{formatDuration(c.row.original.start_date, c.row.original.end_date)}</span> }),
+            columns.display({ id: "duration", header: "Duration", cell: (c) => <span className="num">{runDuration(c.row.original)}</span> }),
             columns.accessor("started_by", { header: "Started by", cell: (c) => <span className="text-muted">{c.getValue() ?? "—"}</span> }),
           ]}
         />

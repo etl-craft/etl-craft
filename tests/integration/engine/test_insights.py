@@ -9,7 +9,7 @@ from etl_craft.core.actor import acting_as
 from etl_craft.core.counts import Counts
 from etl_craft.core.enums import ActionName, ApiRole, AttemptStatus, RunStatus
 from etl_craft.core.errors import UsageError
-from etl_craft.core.time import as_utc
+from etl_craft.core.time import as_utc, busy_seconds
 from etl_craft.engine import transitions
 from etl_craft.services.operations.identity import authenticated_context
 from fixtures.actions import act
@@ -63,10 +63,28 @@ def audited_runs(engine, start):
         ).all()
 
 
+def audited_attempts(engine, run_ids):
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT t.PIPELINE_RUN_ID AS id, a.STARTED_AT AS started, a.ENDED_AT AS ended "
+                "FROM AUD_TASK_ATTEMPTS a "
+                "JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID = a.TASK_RUN_ID "
+                "WHERE a.STARTED_AT IS NOT NULL"
+            )
+        ).all()
+    by_run: dict[int, list[tuple[datetime, datetime]]] = {rid: [] for rid in run_ids}
+    for row in rows:
+        if row.id in by_run and row.ended is not None:
+            by_run[row.id].append((as_utc(row.started), as_utc(row.ended)))
+    return {rid: busy_seconds(spans) for rid, spans in by_run.items()}
+
+
 def test_run_and_duration_panels_match_the_audit(scene, engine_db):
     ctx, runs = scene
     view = act(ctx, ActionName.INSIGHTS)
     rows = audited_runs(engine_db.engine, view.window_start)
+    active = audited_attempts(engine_db.engine, [row.id for row in rows])
     assert runs["old"] not in {row.id for row in rows}
     for code in ("ORDERS", "SALES"):
         mine = [row for row in rows if row.code == code]
@@ -79,7 +97,7 @@ def test_run_and_duration_panels_match_the_audit(scene, engine_db):
             succeeded,
         )
         assert panel.success_rate == (succeeded / len(finished) if finished else None)
-        seconds = [(as_utc(r.ended) - as_utc(r.started)).total_seconds() for r in finished]
+        seconds = [active[r.id] for r in finished]
         if seconds:
             assert panel.average_seconds == pytest.approx(sum(seconds) / len(seconds), abs=0.01)
             assert panel.longest_seconds == pytest.approx(max(seconds), abs=0.01)
