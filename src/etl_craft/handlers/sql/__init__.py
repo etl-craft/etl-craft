@@ -10,9 +10,12 @@ warehouse's transaction or publication strategy (``actions``), with every statem
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.targets import active_catalog
@@ -20,9 +23,9 @@ from etl_craft.core.actor import Actor
 from etl_craft.core.enums import ActorKind, SqlAction
 from etl_craft.core.enums_privacy import ErasureAction
 from etl_craft.core.erasure import ErasureFilter, HostErasure
-from etl_craft.core.errors import ConfigurationError, SqlGuardError
+from etl_craft.core.errors import ConfigurationError, HandlerError, SqlGuardError
 from etl_craft.core.faults import fault_point
-from etl_craft.core.redaction import registering
+from etl_craft.core.redaction import mask_text, registering
 from etl_craft.core.text import qualify as qualify
 from etl_craft.dialects.warehouse import WarehouseDialect
 from etl_craft.dialects.warehouse.uploads import writer_parameters
@@ -44,7 +47,12 @@ from etl_craft.handlers.sql.session import Session
 from etl_craft.handlers.sql.spec import MERGES as MERGES
 from etl_craft.handlers.sql.spec import SqlTask, lifecycle_conflict, read_sql_task
 from etl_craft.handlers.sql.watermarks import source_pipelines
-from etl_craft.warehouse.connection import open_warehouse, task_warehouse_dialect, warehouse_task
+from etl_craft.warehouse.connection import (
+    open_warehouse,
+    task_warehouse_dialect,
+    warehouse_target_label,
+    warehouse_task,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +87,8 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
                 f"{context.pipeline_code}.{context.task_code}: recorded start is NULL; "
                 "expected the Engine DB attempt start; start the task through etl-craft run"
             )
-        with warehouse.connect() as conn:
+        warehouse_label = warehouse_target_label(config)
+        with _connect_warehouse(warehouse, dialect, warehouse_label) as conn:
             session = Session(
                 conn,
                 dialect,
@@ -89,6 +98,7 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
                 task_run_id=context.task_run_id,
                 params=context.task_params,
             )
+            session.warehouse_label = warehouse_label
             session.protection_store = store
             session.uploads, session.bindings = context.uploads, writer_parameters(context.uploads)
             if not dialect.temporary_tables or dialect.replace_strategy != "transactional":
@@ -118,6 +128,27 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
             raise outcome
         _publish(session, store)
     return replace(outcome, offset=session.watermark_to) if task.watermark is not None else outcome
+
+
+@contextmanager
+def _connect_warehouse(
+    warehouse: Engine, dialect: WarehouseDialect, warehouse_label: str
+) -> Iterator[Connection]:
+    """Open a warehouse connection, wrapping driver errors with profile and host."""
+    try:
+        conn: Connection = warehouse.connect()
+    except (SQLAlchemyError, OSError) as error:
+        cause = getattr(error, "orig", None) or error
+        detail = str(cause).strip().splitlines()[0] if str(cause).strip() else repr(cause)
+        failure = HandlerError(
+            f"{warehouse_label}: connection failed: {type(cause).__name__}: {mask_text(detail)}; "
+            "check the warehouse host, port and credentials"
+        )
+        sensitive = mask_text(str(error)) != str(error)
+        failure.failure_evidence = dialect.classify_failure(error)
+        raise failure from (None if sensitive else error)
+    with conn:
+        yield conn
 
 
 def _drop_scratch_leftovers(session: Session, store: TaskStore) -> None:

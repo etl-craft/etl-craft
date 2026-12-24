@@ -93,6 +93,7 @@ class Session:
         self.target = f"{self.catalog}.{self.schema}.{self.table}"
         self.scratch_tables: list[str] = []
         self._temporary_scratch: set[str] = set()
+        self.warehouse_label: str = ""
         self.token = secrets.token_hex(3)
         self._scratch_number = 0
         self.publish_hash_version: int | None = None
@@ -296,9 +297,10 @@ class Session:
             else "the attempt log shows the statement: correct the task's SQL or the objects "
             "it reads, or rerun if the warehouse was down"
         )
+        where = f" ({self.warehouse_label})" if self.warehouse_label else ""
         failure = HandlerError(
             f"{self.action} {self.target}: {step} failed: "
-            f"{type(cause).__name__}: {mask_text(detail)}; {remedy}"
+            f"{type(cause).__name__}: {mask_text(detail)}{where}; {remedy}"
         )
         sensitive = mask_text(str(error)) != str(error)
         if sensitive:

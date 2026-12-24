@@ -23,6 +23,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.enums import EmailTransport, Handler, TlsMode
 from etl_craft.core.errors import ConnectionTestError, EtlCraftError
+from etl_craft.core.redaction import mask_text
 from etl_craft.handlers.mail import open_smtp, sendmail_problem, tls_context
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.warehouse.connection import (
@@ -30,6 +31,7 @@ from etl_craft.warehouse.connection import (
     is_single_writer,
     open_warehouse,
     warehouse_schema_problem,
+    warehouse_target_label,
 )
 
 logger = logging.getLogger(__name__)
@@ -58,7 +60,8 @@ def probe_warehouse(
                 conn.execute(text("SELECT 1"))
             return warehouse_schema_problem(config, warehouse) if schema else None
     except (EtlCraftError, SQLAlchemyError, OSError) as error:
-        return str(error)
+        label = warehouse_target_label(config) if config.warehouse is not None else "warehouse"
+        return f"{label}: {mask_text(str(error))}"
 
 
 def probe_email_relay(config: ConnectorConfig) -> str | None:

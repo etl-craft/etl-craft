@@ -644,5 +644,9 @@ served-catalog-requires-signin = [
     "tests/integration/api/test_api.py::test_catalog_gaps_require_viewer_and_do_not_publish_lineage",
 ]
 
-duckdb-iceberg-demo-hang = "open: S7.AA"
-duckdb-iceberg-demo-wrong-rows = "open: S7.AA"
+duckdb-iceberg-demo-hang = [
+    "tests/e2e/test_demo.py::test_the_demo_runs_locally[pip-sqlite-duckdb_iceberg]",
+]
+duckdb-iceberg-demo-wrong-rows = [
+    "tests/e2e/test_demo.py::test_the_demo_runs_locally[pip-sqlite-duckdb_iceberg]",
+]
