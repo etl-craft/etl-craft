@@ -1,4 +1,4 @@
-SELECT b.BUNDLE_ID AS bundle_id,b.MANIFEST AS manifest,b.CREATED_BY AS created_by,
- b.CREATED_AT AS created_at,p.PROJECT_CODE AS project_code
+SELECT b.BUNDLE_ID AS bundle_id,b.MANIFEST AS manifest,b.PUBLISHED_PART AS published_part,
+ b.CREATED_BY AS created_by,b.CREATED_AT AS created_at,p.PROJECT_CODE AS project_code
 FROM AUD_PROJECT_BUNDLES b JOIN CFG_PROJECTS p ON p.PROJECT_ID=b.PROJECT_ID
 WHERE b.BUNDLE_ID=:bundle_id

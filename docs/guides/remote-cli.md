@@ -50,6 +50,25 @@ etl-craft deploy --project SALES --project-dir ./sales-project --plan
 etl-craft deploy --project SALES --project-dir ./sales-project
 ```
 
+To deploy the connector and project code from separate repositories, pass `--only`:
+
+```bash
+# Administrator: publish craft-connector.yml while keeping currently deployed code
+etl-craft deploy --project SALES --project-dir ./connectors/SALES --only connector --plan
+etl-craft deploy --project SALES --project-dir ./connectors/SALES --only connector
+
+# Project CI / developer: publish code and config while keeping the last published connector
+etl-craft deploy --project SALES --project-dir ./sales-project --only code --plan
+etl-craft deploy --project SALES --project-dir ./sales-project --only code
+```
+
+Omitting `--only` publishes both code and connector (the default). `--only code` ignores any
+local `craft-connector.yml` and reports `connector left unchanged`; if the project has never
+had a connector published, it fails and asks an administrator to deploy the connector first.
+Changing the approved connection contract still requires the admin role in every mode. See
+[keeping the connector private](configuration-files.md#keeping-the-connector-private) for the
+two-repository workflow layout.
+
 Review the plan before applying it. `--plan` checks the uploaded files, validates and rolls
 back config changes, and lists seed tables; it publishes nothing and changes nothing.
 Deploy uploads the project, then applies config files, publishes a bundle to the configured

@@ -392,3 +392,149 @@ catalog only. Every target must be an active column of the task's active declare
 `columns.csv`; malformed pairs, repeated targets and use on other task kinds are refused.
 See the [complete ingestion declaration example](../examples/python-lineage.md). Neither
 parameter is a secret field; keep credentials in the configured secret provider.
+
+## Keeping the connector private
+
+A team that wants its `craft-connector.yml` settings kept out of the project repository splits
+deployment across two repositories:
+
+- **Connector repository (admin-only):** holds one `craft-connector.yml` per project (for
+  example `<project>/craft-connector.yml`) plus an environment allow-list mapping each project
+  and environment to its API URL. Protect it with `CODEOWNERS`, required peer reviews, and a
+  protected deployment environment with administrator approval.
+- **Project repository (one per project):** holds `config/`, `sql_scripts/`, `python_scripts/`,
+  `validation_scripts/`, `seeds/`, and `email_templates/`. It gitignores `craft-connector.yml`
+  and its CI fails if one is tracked, so editing the project workflow can never reveal the
+  connector.
+
+What this hides is connection settings and deployment topology. Secrets are never stored in
+`craft-connector.yml` (it names secret variables only), so separating repositories is not a
+substitute for secret management. Anyone who can change the connector repository's workflow
+can read the connectors, which is why `CODEOWNERS`, required reviews, and protected
+environments are essential there.
+
+### Local development
+
+Developers keep a personal gitignored `craft-connector.yml` at the project root for local
+`etl-craft validate` and DuckDB runs:
+
+```yaml
+Secrets:
+  Source_type: ENVIRONMENT
+Orchestration:
+  Project: SALES
+Engine:
+  dev:
+    Jdbc_url: jdbc:sqlite:./.local/engine.db
+    Schema: main
+    Auth_mode: NONE
+Warehouse:
+  Name: DuckDB
+  Table_format: NATIVE
+  dev:
+    Jdbc_url: jdbc:duckdb:./.local/warehouse.duckdb
+    Schema: main
+    Auth_mode: NONE
+```
+
+### Sample workflow: admin-only connector repository (GitHub Actions)
+
+This workflow runs only on manual `workflow_dispatch` (never on merge). Before deploying, it
+checks that the requested project's connector exists, its `Orchestration.Project` matches, the
+API URL is in the repository's allow-list for that project and environment, and `--plan`
+passes:
+
+```yaml
+name: Deploy connector
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        required: true
+        type: string
+      environment:
+        required: true
+        type: choice
+        options: [dev, sit, uat, prod]
+      api_url:
+        required: true
+        type: string
+
+jobs:
+  deploy-connector:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install etl-craft
+      - name: Verify project, connector and allowed API URL
+        env:
+          PROJECT: ${{ inputs.project }}
+          ENV_NAME: ${{ inputs.environment }}
+          API_URL: ${{ inputs.api_url }}
+        run: |
+          python - <<'PY'
+          import os, sys, yaml
+          from pathlib import Path
+          project, env_name, api_url = os.environ["PROJECT"], os.environ["ENV_NAME"], os.environ["API_URL"]
+          connector = Path(project) / "craft-connector.yml"
+          if not connector.is_file():
+              sys.exit(f"project={project!r}: missing {connector}; expected one connector per project; check the project input")
+          declared = (yaml.safe_load(connector.read_text()) or {}).get("Orchestration", {}).get("Project")
+          if declared != project:
+              sys.exit(f"{connector}: Orchestration.Project={declared!r}; expected {project!r}; fix the connector or project input")
+          allowed = (yaml.safe_load(Path("environments.yml").read_text()) or {}).get(project, {}).get(env_name, [])
+          if api_url not in allowed:
+              sys.exit(f"api_url={api_url!r} not in allowed URLs {allowed!r} for {project}/{env_name}; pick an approved environment URL")
+          PY
+      - name: Plan and deploy connector only
+        env:
+          ETL_CRAFT_API: ${{ inputs.api_url }}
+          ETL_CRAFT_TOKEN: ${{ secrets.ETL_CRAFT_ADMIN_TOKEN }}
+        run: |
+          etl-craft deploy --project "${{ inputs.project }}" --project-dir "${{ inputs.project }}" --only connector --plan --yes
+          etl-craft deploy --project "${{ inputs.project }}" --project-dir "${{ inputs.project }}" --only connector --yes
+```
+
+### Sample workflow: project repository (GitHub Actions)
+
+Project CI refuses a tracked `craft-connector.yml`, validates code against the server's last
+published connector with `deploy --plan --only code`, and deploys code-only on merge to `main`:
+
+```yaml
+name: Validate and deploy code
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  deploy-code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refuse tracked craft-connector.yml
+        run: |
+          if git ls-files --error-unmatch craft-connector.yml >/dev/null 2>&1; then
+            echo "craft-connector.yml must not be tracked in the project repo; keep it in the connector repo" >&2
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install etl-craft
+      - name: Validate code against the published connector
+        env:
+          ETL_CRAFT_API: ${{ vars.ETL_CRAFT_API }}
+          ETL_CRAFT_TOKEN: ${{ secrets.ETL_CRAFT_DEPLOY_TOKEN }}
+        run: etl-craft deploy --project SALES --project-dir . --only code --plan --yes
+      - name: Deploy code only on merge
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          ETL_CRAFT_API: ${{ vars.ETL_CRAFT_API }}
+          ETL_CRAFT_TOKEN: ${{ secrets.ETL_CRAFT_DEPLOY_TOKEN }}
+        run: etl-craft deploy --project SALES --project-dir . --only code --yes
+```

@@ -16,3 +16,11 @@ class RenameStatus(StrEnum):
     APPLIED = "APPLIED"
     ALREADY_APPLIED = "ALREADY_APPLIED"
     NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
+class PublishedPart(StrEnum):
+    """Which part of a project a bundle publication changed."""
+
+    BOTH = "BOTH"
+    CODE = "CODE"
+    CONNECTOR = "CONNECTOR"

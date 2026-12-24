@@ -1,4 +1,6 @@
 INSERT INTO AUD_PROJECT_BUNDLES
 (BUNDLE_ID,PROJECT_ID,MANIFEST,CONNECTIONS_SHA256,CONNECTIONS_APPROVED_FLAG,
- MAX_WAREHOUSE_QUERIES,CREATED_BY,CREATED_AT)
-VALUES (:bundle_id,:project_id,:manifest,:connections,:approved,:warehouse_limit,:actor,:now)
+ MAX_WAREHOUSE_QUERIES,PUBLISHED_PART,CREATED_BY,CREATED_AT)
+VALUES
+(:bundle_id,:project_id,:manifest,:connections,:approved,:warehouse_limit,:published_part,
+ :actor,:now)
