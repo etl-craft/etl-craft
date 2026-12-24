@@ -46,10 +46,10 @@ def fingerprint(value: object) -> str:
 def read_sql_scripts(catalog: Catalog, config: ConnectorConfig) -> SqlFiles:
     """Read each displayed SQL file once for both its fingerprint and its HTML.
 
-    With ``Docs_site.Show_definition`` off no file is read: no page shows one.
+    With ``Docs_site.Show_code`` off no file is read: no page shows one.
     """
     files: SqlFiles = {}
-    if not catalog.show_definition:
+    if not catalog.show_code:
         return files
     names = {
         task.params["SCRIPT_FILE"]
@@ -135,7 +135,7 @@ def page_versions(
         catalog.warehouse_identity,
         catalog.sql_dialect,
         catalog.compared_at,
-        catalog.show_definition,
+        catalog.show_code,
     )
     tasks = {
         label: _task_inputs(task, config, sql_scripts) for label, task in catalog.tasks.items()

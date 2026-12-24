@@ -77,7 +77,7 @@ def test_with_the_profile_off_the_ddl_is_never_read_but_comments_are():
     assert table.warehouse_comment == "Set by hand"
     assert definition_problem(table) == (
         "sales.orders: the live definition is not shown in this environment; set "
-        "Show_definition: true under Docs_site for this profile in craft-connector.yml to show it"
+        "Show_ddl: true under Docs_site for this profile in craft-connector.yml to show it"
     )
 
 

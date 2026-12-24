@@ -197,9 +197,11 @@ test and keep it out of UAT and production:
 ```yaml
 Docs_site:
   dev:
-    Show_definition: true    # table pages show the live DDL
+    Show_code: true          # task pages and the run panel show SQL and scripts
+    Show_ddl: true           # table pages show the live DDL and grants
   prod:
-    Show_definition: false   # the default: the DDL is never read
+    Show_code: false         # the default: code is hidden in catalog and run panel
+    Show_ddl: false          # the default: live DDL and grants are never read
 ```
 
 The same setting shows the table's **grants**, one `GRANT` per grantee as the warehouse writes
@@ -232,7 +234,9 @@ One `craft-connector.yml` serves every environment: each server selects its prof
 
 When there is no definition, the page says why and what to do:
 
-- the profile does not set `Show_definition: true`;
+- the profile does not set `Show_ddl: true` (or `Show_code: true` for task SQL and scripts);
+  these are documentation settings, not a way to hide code — attempt logs always keep full
+  statements governed by the log-read permission;
 - the catalog was built without `--with-warehouse`;
 - the table is not deployed: run the task that creates it (`SETUP_TABLE` or `CREATE_TABLE`);
 - its name cannot be read as `schema.table` or `catalog.schema.table`;

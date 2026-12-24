@@ -400,6 +400,8 @@ class StepSource:
     file: str | None
     text: str | None
     truncated_at_bytes: int | None
+    problem: str | None = None
+    """Why deployed source is withheld (``Docs_site.Show_code`` off), or ``None``."""
 
 
 @dataclass(frozen=True)

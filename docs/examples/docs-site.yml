@@ -36,4 +36,5 @@ Docs_site:
     Authtoken: NGROK_AUTHTOKEN         # variable — the ngrok authtoken, for publish-docs only
     Domain: etl-docs.example.com       # value — optional: a domain reserved in ngrok
     Allowed_ips: 203.0.113.0/24, 198.51.100.0/24  # value — optional: the only visitors served
-    Show_definition: true              # value — pages show live DDL and task SQL; off unless true
+    Show_code: true                    # value — task pages and run panel show SQL and scripts; off unless true
+    Show_ddl: true                     # value — table pages show live DDL and grants; off unless true

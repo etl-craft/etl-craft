@@ -843,13 +843,22 @@ def test_docs_site_schedule_and_output(tmp_path):
 
 
 def test_docs_site_shows_the_live_definition_only_when_the_profile_turns_it_on(tmp_path):
-    assert load_config(_write(tmp_path, _minimal())).docs_site.show_definition is False
-    shown = load_config(_write(tmp_path, _minimal(Docs_site={"Show_definition": True})))
-    assert shown.docs_site.show_definition is True
-    off = load_config(_write(tmp_path, _minimal(Docs_site={"Show_definition": "false"})))
-    assert off.docs_site.show_definition is False
-    with pytest.raises(ConfigurationError, match="Show_definition must be true or false"):
-        load_config(_write(tmp_path, _minimal(Docs_site={"Show_definition": "sometimes"})))
+    default_docs = load_config(_write(tmp_path, _minimal())).docs_site
+    assert default_docs.show_code is False and default_docs.show_ddl is False
+    shown = load_config(
+        _write(tmp_path, _minimal(Docs_site={"Show_code": True, "Show_ddl": True}))
+    ).docs_site
+    assert shown.show_code is True and shown.show_ddl is True
+    split = load_config(
+        _write(tmp_path, _minimal(Docs_site={"Show_code": True, "Show_ddl": "false"}))
+    ).docs_site
+    assert split.show_code is True and split.show_ddl is False
+    with pytest.raises(ConfigurationError, match="Show_code must be true or false"):
+        load_config(_write(tmp_path, _minimal(Docs_site={"Show_code": "sometimes"})))
+    with pytest.raises(ConfigurationError, match="Show_ddl must be true or false"):
+        load_config(_write(tmp_path, _minimal(Docs_site={"Show_ddl": "sometimes"})))
+    with pytest.raises(ConfigurationError, match=r"Show_code.*Show_ddl"):
+        load_config(_write(tmp_path, _minimal(Docs_site={"Show_definition": True})))
 
 
 def test_docs_site_publishing_settings(tmp_path):

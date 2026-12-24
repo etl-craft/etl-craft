@@ -1286,29 +1286,43 @@ def test_steps_source_reads_pinned_inline_sql_with_masking(api):
     path = "/api/v1/projects/default/steps"
     params = {"pipeline_code": "P", "run_id": run}
     viewer = headers(creds[ApiRole.VIEWER])
-    ordinary = client.get(path, headers=viewer, params=params)
-    assert ordinary.status_code == 200, ordinary.text
-    assert "source" not in ordinary.json()
-    source = client.get(path, headers=viewer, params={**params, "source_task": "T"})
-    assert source.status_code == 200, source.text
-    assert source.json()["source"]["text"] == "select '[REDACTED]', '$$rule_flags'"
-    assert source.json()["source"]["version"]
-    assert (
-        client.get(
-            path, headers=viewer, params={**params, "source_task": "T", "path": "other.sql"}
-        ).status_code
-        == 400
+    # With Show_code off (default), source is withheld naming Docs_site.Show_code.
+    hidden = client.get(path, headers=viewer, params={**params, "source_task": "T"})
+    assert hidden.status_code == 200, hidden.text
+    assert hidden.json()["source"]["text"] is None
+    assert "Show_code: true" in hidden.json()["source"]["problem"]
+    showing_ctx = replace(
+        ctx, config=replace(ctx.config, docs_site=replace(ctx.config.docs_site, show_code=True))
     )
+    with TestClient(create_app(showing_ctx)) as show_client:
+        ordinary = show_client.get(path, headers=viewer, params=params)
+        assert ordinary.status_code == 200, ordinary.text
+        assert "source" not in ordinary.json()
+        source = show_client.get(path, headers=viewer, params={**params, "source_task": "T"})
+        assert source.status_code == 200, source.text
+        assert source.json()["source"]["text"] == "select '[REDACTED]', '$$rule_flags'"
+        assert source.json()["source"]["version"]
+        assert source.json()["source"]["problem"] is None
+        assert (
+            show_client.get(
+                path, headers=viewer, params={**params, "source_task": "T", "path": "other.sql"}
+            ).status_code
+            == 400
+        )
 
 
 @pytest.mark.parametrize("api", [{"SCRIPT_FILE": "sql_scripts/pinned.sql"}], indirect=True)
 def test_steps_source_refuses_missing_pinned_file(api):
-    _, client, creds, run, _ = api
-    answer = client.get(
-        "/api/v1/projects/default/steps",
-        headers=headers(creds[ApiRole.VIEWER]),
-        params={"pipeline_code": "P", "run_id": run, "source_task": "T"},
+    ctx, _, creds, run, _ = api
+    showing_ctx = replace(
+        ctx, config=replace(ctx.config, docs_site=replace(ctx.config.docs_site, show_code=True))
     )
+    with TestClient(create_app(showing_ctx)) as client:
+        answer = client.get(
+            "/api/v1/projects/default/steps",
+            headers=headers(creds[ApiRole.VIEWER]),
+            params={"pipeline_code": "P", "run_id": run, "source_task": "T"},
+        )
     assert answer.status_code == 404, answer.text
     for detail in (f"run {run}", "task 'T'", "version", "sql_scripts/pinned.sql", "restore"):
         assert detail in answer.text
@@ -1331,7 +1345,12 @@ def test_steps_source_reads_exact_bundle_bytes(api, tmp_path, contents, expected
 
     ctx, _, creds, _, _ = api
     ctx = replace(
-        ctx, config=replace(ctx.config, artifacts=Artifacts((tmp_path / "store").as_uri()))
+        ctx,
+        config=replace(
+            ctx.config,
+            artifacts=Artifacts((tmp_path / "store").as_uri()),
+            docs_site=replace(ctx.config.docs_site, show_code=True),
+        ),
     )
     ctx = replace(ctx, project="default", project_id=1)
     config = (
@@ -1390,7 +1409,12 @@ def test_steps_source_shows_the_variant_this_warehouse_ran(api, tmp_path):
 
     ctx, _, creds, _, _ = api
     ctx = replace(
-        ctx, config=replace(ctx.config, artifacts=Artifacts((tmp_path / "store").as_uri()))
+        ctx,
+        config=replace(
+            ctx.config,
+            artifacts=Artifacts((tmp_path / "store").as_uri()),
+            docs_site=replace(ctx.config.docs_site, show_code=True),
+        ),
     )
     ctx = replace(ctx, project="default", project_id=1)
     config = (
@@ -1501,7 +1525,11 @@ def test_steps_source_reads_a_pinned_validation_script(api, tmp_path):
     ctx, _, creds, _, _ = api
     ctx = replace(
         ctx,
-        config=replace(ctx.config, artifacts=Artifacts((tmp_path / "store").as_uri())),
+        config=replace(
+            ctx.config,
+            artifacts=Artifacts((tmp_path / "store").as_uri()),
+            docs_site=replace(ctx.config.docs_site, show_code=True),
+        ),
         project="default",
         project_id=1,
     )

@@ -23,6 +23,7 @@ from etl_craft.engine.bundles import Bundle
 from etl_craft.engine.project_files import safe_path
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.tasks import fetch_task_execution_detail, fetch_task_parameters
+from etl_craft.services.catalog.live import CODE_HIDDEN
 from etl_craft.services.operations.bundles import project_config_from_content
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.models import StepSource
@@ -58,6 +59,17 @@ def read_source(
     name = (params.get("SCRIPT_FILE") or "").strip()
     if handler not in SOURCE_FOLDERS:
         return StepSource(version, None, None, None)
+    if not ctx.config.docs_site.show_code:
+        return StepSource(
+            version,
+            None,
+            None,
+            None,
+            problem=(
+                f"{task}: {CODE_HIDDEN}; set Show_code: true under Docs_site for this profile in "
+                "craft-connector.yml to show it"
+            ),
+        )
     if not name:
         inline = params.get("SELECT_QUERY") if handler == Handler.SQL else None
         if inline is not None and row.bundle_id is not None:

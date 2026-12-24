@@ -35,19 +35,19 @@ def warehouse_comment(row: dict[str, object]) -> str | None:
 
 
 HIDDEN = "the live definition is not shown in this environment"
-"""Why a page has no DDL when the profile's ``Docs_site.Show_definition`` is off."""
+"""Why a page has no DDL when the profile's ``Docs_site.Show_ddl`` is off."""
 
 
 CODE_HIDDEN = "its SQL and script are not shown in this environment"
-"""Why a task page has no code when the profile's ``Docs_site.Show_definition`` is off."""
+"""Why a task page has no code when the profile's ``Docs_site.Show_code`` is off."""
 
 
 def code_problem(catalog: Catalog, label: str) -> str | None:
     """Say why a task page shows no SQL or script, naming the task and the remedy; else None."""
-    if catalog.show_definition:
+    if catalog.show_code:
         return None
     return (
-        f"{label}: {CODE_HIDDEN}; set Show_definition: true under Docs_site for this profile in "
+        f"{label}: {CODE_HIDDEN}; set Show_code: true under Docs_site for this profile in "
         "craft-connector.yml to show it"
     )
 
@@ -66,7 +66,7 @@ def read_definition(
             table.ddl = dialect.live_definition(conn, target, table.warehouse_kind)
         else:
             table.ddl_problem = (
-                f"{table.label}: {HIDDEN}; set Show_definition: true under Docs_site for this "
+                f"{table.label}: {HIDDEN}; set Show_ddl: true under Docs_site for this "
                 "profile in craft-connector.yml to show it"
             )
         table.warehouse_comment = dialect.table_comment(conn, target)

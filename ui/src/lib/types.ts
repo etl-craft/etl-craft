@@ -129,7 +129,7 @@ export interface StepView {
 }
 
 export interface Steps {
-  source?: { version: string; file: string | null; text: string | null; truncated_at_bytes: number | null };
+  source?: { version: string; file: string | null; text: string | null; truncated_at_bytes: number | null; problem?: string | null };
   steps: StepView[];
 }
 

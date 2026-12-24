@@ -88,15 +88,20 @@ def test_script_symlink_cannot_read_outside_the_project(context):
         read_script(replace(context, task_params={"SCRIPT_FILE": "sql_scripts/linked.sql"}))
 
 
-def test_only_code_colons_are_binds_and_audit_hides_literals():
+def test_only_code_colons_are_binds_and_audit_keeps_literals_while_masking_secrets():
+    from etl_craft.core.redaction import registering
+
     sql = "SELECT :input, ':literal', $$ BEGIN PERFORM :body; END $$ -- :comment"
     compiled = text(bindable_sql(sql)).compile()
     assert set(compiled.params) == {"input"}
     assert ":literal" in str(compiled)
     assert ":body" in str(compiled)
     audit = statement_text(sql)
-    assert ":input" in audit
-    assert ":literal" not in audit and ":body" not in audit and ":comment" not in audit
+    assert ":input" in audit and ":literal" in audit and ":body" in audit
+    with registering("conn-secret-value-42"):
+        masked = statement_text("SELECT 'conn-secret-value-42', 'plain-literal'")
+    assert "conn-secret-value-42" not in masked
+    assert "plain-literal" in masked
 
 
 def test_unparseable_procedure_is_unmanaged_and_does_not_invent_lineage(context):

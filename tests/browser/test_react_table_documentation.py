@@ -52,7 +52,9 @@ def documented(site):
     with acting_as(ctx.actor):
         from dataclasses import replace
 
-        shown = replace(ctx.config, docs_site=replace(ctx.config.docs_site, show_definition=True))
+        shown = replace(
+            ctx.config, docs_site=replace(ctx.config.docs_site, show_code=True, show_ddl=True)
+        )
         catalog = build_catalog(ctx.engine, shown, with_warehouse=True)
         write_site(catalog, ctx.config, docs_folder(ctx.config))
     return url
