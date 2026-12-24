@@ -8,7 +8,9 @@ import { When } from "@/components/when";
 import { formatDuration } from "@/lib/format";
 import { handlerLabel } from "@/lib/labels";
 import { catalogPath } from "@/lib/routes";
-import type { Attempt, Explanation, GridCell, RunView } from "@/lib/types";
+import type { Explanation, GridCell, RunView } from "@/lib/types";
+
+type TaskAttempt = NonNullable<Explanation["task"]>["attempts"][number];
 
 export interface TaskPanelTab {
   id: string;
@@ -24,8 +26,8 @@ export interface TaskPanelContext {
   action?: string;
   cell?: GridCell;
   explanation: UseQueryResult<Explanation>;
-  attempt?: Attempt;
-  attempts: Attempt[];
+  attempt?: TaskAttempt;
+  attempts: TaskAttempt[];
   failed: boolean;
   start?: string | null;
   end?: string | null;

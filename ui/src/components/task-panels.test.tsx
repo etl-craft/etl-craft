@@ -6,9 +6,8 @@ import { HANDLER_DESIGNS, panelDesign, TaskPanelTemplate, type TaskPanelContext 
 import type { Explanation, RunView } from "@/lib/types";
 
 function makeCtx(overrides: Partial<TaskPanelContext> = {}): TaskPanelContext {
-  const run: RunView = {
+  const run = {
     pipeline_run_id: 42,
-    pipeline_id: 1,
     pipeline_code: "P",
     status: "SUCCESS",
     start_date: "2026-12-20T10:00:00Z",
@@ -17,7 +16,7 @@ function makeCtx(overrides: Partial<TaskPanelContext> = {}): TaskPanelContext {
     trigger_kind: "MANUAL",
     run_key: "manual:1",
     active_seconds: 60,
-  };
+  } as RunView;
   const explanation = {
     data: { task: { status: "SUCCESS", attempts: [] } },
     isSuccess: true,

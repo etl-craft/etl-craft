@@ -18,14 +18,14 @@ import { panelDesign, TaskPanelTemplate, type TaskPanelContext } from "@/compone
 import { WorkItems } from "@/components/work-items";
 import { useToast } from "@/components/toast";
 import { controlAnswers, DANGER, EFFECT, label as actionLabel, ScopeControls } from "@/components/scope-controls";
-import { isFailure, slaVerdict, StatusBadge, solidClass } from "@/components/status";
+import { isFailure, slaVerdict, StatusBadge, solidClass, taskStatus } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Table, Td, Th } from "@/components/ui/table";
 import { unavailableAction, useActionAvailability, useRunReference } from "@/hooks";
 import { getJson, getText, project } from "@/lib/api";
 import { elapsedSeconds, formatDuration, formatSeconds, runDuration, runSeconds } from "@/lib/format";
 import { Tabs } from "@/components/tabs";
-import { handlerLabel, words } from "@/lib/labels";
+import { words } from "@/lib/labels";
 import { When, useNow } from "@/components/when";
 import { runPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
