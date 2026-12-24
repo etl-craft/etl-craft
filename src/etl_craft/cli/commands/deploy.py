@@ -29,8 +29,7 @@ def configure(parser: argparse.ArgumentParser) -> None:
         "--only",
         choices=("code", "connector"),
         default=None,
-        help="Publish only one part of the project: `code` (keeps the last published connector) "
-        "or `connector` (keeps the currently deployed code). Omit to publish both.",
+        help="Publish only code or only the connector, keeping the other part unchanged.",
     )
     configure_output(parser)
 
@@ -41,7 +40,8 @@ def run(args: argparse.Namespace, out: Output) -> int:
         raise UsageError(
             "deploy: --project-dir and --config both given; expected one source; choose one"
         )
-    only = PublishedPart(args.only.upper()) if args.only else PublishedPart.BOTH
+    raw_only = getattr(args, "only", None)
+    only = PublishedPart(raw_only.upper()) if raw_only else PublishedPart.BOTH
     if args.api and only == PublishedPart.CODE:
         root = (
             args.project_dir

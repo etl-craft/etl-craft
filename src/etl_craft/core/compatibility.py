@@ -385,6 +385,7 @@ INTRODUCED: dict[InputKind, dict[str, str]] = {
             "--url-secret",
             "--recipients",
             "--plan",
+            "--only",
             "--signing-secret",
             "--default-pool",
             "--default-project",
