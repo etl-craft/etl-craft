@@ -5,7 +5,7 @@ docs, installed-wheel demos, and Python/OS compatibility) on every commit that r
 The release workflow does not repeat pull-request CI; it checks only what CI cannot run.
 
 - **Alphas (`0.9.0aN`):** need neither cloud evidence nor the Support Insights example manifest.
-  Alphas upgrade in place like every release: `migrate` takes each published Engine DB forward.
+  Engine DBs created by an alpha are refused; each alpha needs a new Engine DB (`init-db`).
 - **Release candidates (`X.Y.ZrcN`) and final releases (`X.Y.Z`):** require passing evidence for
   both cloud suites in [required-suites.toml](required-suites.toml) (`cloud-databricks` and
   `cloud-snowflake`) and the Support Insights example manifest configured in
@@ -26,7 +26,8 @@ collected test in `regressions.toml`.
    This moves the entries under `## [Unreleased]` in `CHANGELOG.md` into
    `## [0.9.0a1] - <today>`, updates `[project].version` in `pyproject.toml`, and refreshes
    `uv.lock`. It also records the version's Engine DB fixture in
-   `tests/fixtures/schemas/<version>/`: the packaged `schema.sql` of each dialect and the
+   `tests/fixtures/schemas/<release>/` (a pre-release such as `0.9.0a14` or `0.9.0rc1` shares
+   the folder of the release it precedes, `0.9.0`, and finds it already recorded): the packaged `schema.sql` of each dialect and the
    `SCHEMA_MIGRATIONS` rows `init-db` stores in a fresh SQLite file and a fresh PostgreSQL
    database. The release gate refuses a release branch whose fixture is missing or differs from
    the packaged schema. Commit and merge that change to `main` (through a pull request so CI runs on it)
