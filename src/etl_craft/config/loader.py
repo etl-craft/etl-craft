@@ -187,7 +187,15 @@ def read_config(path: str | Path) -> object:
             "etl-craft reads it and never writes it"
         )
     try:
-        raw = yaml.load(path.read_text(encoding="utf-8"), Loader=_StrictLoader) or {}
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        reason = error.strerror if isinstance(error, OSError) else str(error)
+        raise ConfigurationError(
+            f"{path} cannot be read: {reason}; expected a UTF-8 file this process's user can "
+            "read; grant read access to the user that runs etl-craft"
+        ) from error
+    try:
+        raw = yaml.load(text, Loader=_StrictLoader) or {}
     except ConfigurationError as error:
         raise ConfigurationError(f"{path}: {error}") from error
     except yaml.YAMLError as error:
@@ -201,7 +209,7 @@ def load_config(path: str | Path, *, agent: bool = False) -> ConnectorConfig:
     Inputs: the connector file path and agent mode (False by default). Returns a
     ConnectorConfig containing the selected profiles and resolved non-secret settings.
     Raises core.errors.ConfigurationError for missing files, invalid YAML/settings or
-    unavailable required credentials. Filesystem read errors can propagate as OSError.
+    unavailable required credentials.
     """
     return parse_config(read_config(path), Path(path), agent=agent)
 

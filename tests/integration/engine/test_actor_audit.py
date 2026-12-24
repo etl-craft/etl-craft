@@ -707,7 +707,7 @@ def test_cli_actor_requests_and_read_only_audit(
         )
         == 3
     )
-    assert "no signed-in account" in capsys.readouterr().err
+    assert "ETL_CRAFT_TOKEN is not an active token for" in capsys.readouterr().err
     with engine_db.engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_ACTIONS")).scalar_one() == len(actions)
 

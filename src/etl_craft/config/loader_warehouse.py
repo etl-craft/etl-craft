@@ -64,14 +64,16 @@ def parse_warehouse(
         profiled.text("Table_format") or TableFormat.NATIVE,
         ConfigurationError(
             f"{path}: Warehouse.Table_format must be NATIVE or ICEBERG, got "
-            f"{settings.get('Table_format')!r}"
+            f"{settings.get('Table_format')!r}{profiled.hint('Table_format')}"
         ),
     )
     declared = profiled.text("Name")
     expected_dialect = WAREHOUSE_NAMES.get(declared.lower()) if declared else None
     if declared and expected_dialect is None:
         names = sorted({spec.display_name for spec in WAREHOUSES})
-        raise ConfigurationError(f"{path}: Warehouse.Name {declared!r} must be one of {names}")
+        raise ConfigurationError(
+            f"{path}: Warehouse.Name {declared!r} must be one of {names}{profiled.hint('Name')}"
+        )
     fields = Fields(block, where, profiled.profile, resolver, path)
 
     marker = _PREFERRED_SHAPE_MARKER.get(expected_dialect or "")

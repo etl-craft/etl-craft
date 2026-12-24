@@ -36,4 +36,4 @@ def test_read_commands_require_a_proven_account(project, capsys):
 def test_a_supplied_unknown_token_cannot_claim_an_identity(project, capsys, monkeypatch):
     monkeypatch.setenv("ETL_CRAFT_TOKEN", "unregistered-token")
     assert main(["pipelines"]) == 3
-    assert "set ETL_CRAFT_TOKEN for a service account" in capsys.readouterr().err
+    assert "ETL_CRAFT_TOKEN is not an active token for" in capsys.readouterr().err

@@ -57,7 +57,7 @@ def parse_dependency_gates(orchestration: Profiled, path: Path) -> GatePolicy:
         raw,
         ConfigurationError(
             f"{path}: Orchestration.Dependency_gates must be ENFORCE, WARN or OFF, got {raw!r}"
-            f"{orchestration.resolver.hint(orchestration.where('Dependency_gates'))}"
+            f"{orchestration.hint('Dependency_gates')}"
         ),
     )
     return policy
@@ -101,7 +101,7 @@ def parse_allowed_auto_restarts(settings: Profiled, path: Path) -> str:
     except MetadataFileError as error:
         raise ConfigurationError(
             f"{path}: Orchestration.Allowed_auto_restarts={raw!r}: {error}; set it to NONE or to "
-            "SCHEDULE and run endings joined with |"
+            f"SCHEDULE and run endings joined with |{settings.hint('Allowed_auto_restarts')}"
         ) from error
 
 
@@ -116,5 +116,6 @@ def parse_retry_on(settings: Profiled, path: Path) -> RetryOn:
         ConfigurationError(
             f"{path}: Orchestration.Retry_on={raw!r}; expected "
             f"{', '.join(RetryOn)}; set Retry_on to one of these values"
+            f"{settings.hint('Retry_on')}"
         ),
     )

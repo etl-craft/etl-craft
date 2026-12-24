@@ -12,6 +12,7 @@ Running etl-craft on a machine or under an orchestrator.
   on its own schedule, and `etl-craft clone`.
 - [Engine DB setup and upgrades](engine-db.md): `init-db`, `migrate`, and your own migrations.
 - [Operations](operations.md): backups, upgrades, logs and watching runs.
+- [Troubleshooting a first deployment](troubleshooting.md): the refusals a new install meets, and their fixes.
 - [Security](security.md): secrets, least-privilege accounts, and what tasks can do.
 
 - [Controller](controller.md): leadership, submitting active runs, crash recovery and graceful shutdown.

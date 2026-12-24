@@ -395,3 +395,33 @@ def test_a_bounded_varchar_contract_matches_the_table_setup_created_from_it(sql_
         if record.table.endswith(".bounded") and record.attribute == GapAttribute.TYPE
     ]
     assert types and all(record.state == GapState.MATCH for record in types), types
+
+
+@warehouses("postgres")
+def test_a_timestamp_without_a_precision_matches_a_contract_declaring_microseconds(sql_world):
+    """PostgreSQL stores microseconds for a timestamp created without a precision."""
+    world = sql_world
+    world.execute(
+        f"CREATE TABLE {world.name('stamped')} (at_utc TIMESTAMP WITH TIME ZONE, "
+        "at_local TIMESTAMP, at_millis TIMESTAMP WITH TIME ZONE)"
+    )
+    target = f"{world.schema}.stamped"
+    with world.engine_db.begin() as conn:
+        add_task(
+            conn,
+            world.pipeline_id,
+            "stamped_reader",
+            SQL_ACTION="CREATE_TABLE",
+            TARGET_OBJECT=f"{world.schema}.output",
+            SELECT_QUERY=f"SELECT at_utc FROM {target}",
+        )
+        add_source_column(conn, target, "at_utc", "TIMESTAMP(6) WITH TIME ZONE", 1)
+        add_source_column(conn, target, "at_local", "TIMESTAMP(6)", 2)
+        add_source_column(conn, target, "at_millis", "TIMESTAMP(3) WITH TIME ZONE", 3)
+    drift = [
+        finding.message
+        for finding in validate(world.engine_db, world.config).findings
+        if finding.where == f"source {target}"
+    ]
+    assert len(drift) == 1, drift
+    assert "column at_millis has warehouse type timestamp(6) with time zone" in drift[0]

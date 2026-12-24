@@ -77,6 +77,10 @@ class Profiled:
         """Return the setting's section and selected profile path."""
         return f"{self.section}.{self.profile}.{key}" if self.profile else f"{self.section}.{key}"
 
+    def hint(self, key: str) -> str:
+        """Explain a rejected value that was used as written because its variable is not set."""
+        return self.resolver.hint(self.where(key))
+
     def value(self, key: str) -> object:
         """Resolve a raw setting while recording its source."""
         return self.resolver.resolve(

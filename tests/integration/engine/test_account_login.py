@@ -279,9 +279,13 @@ def test_cli_password_login_whoami_env_precedence_and_logout(project, monkeypatc
     assert value and tokens.authenticate(ctx, value)
     assert main(["whoami", "--format", "json"]) == 0
     assert json.loads(capsys.readouterr().out)["name"] == "owner"
+    # A token in the environment wins over the saved session, and a bad one is named.
     monkeypatch.setenv("ETL_CRAFT_TOKEN", "invalid")
     assert main(["whoami"]) == 3
-    assert "no signed-in account" in capsys.readouterr().err
+    assert "ETL_CRAFT_TOKEN is not an active token for" in capsys.readouterr().err
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", "")
+    assert main(["whoami"]) == 3
+    assert "ETL_CRAFT_TOKEN is set but empty" in capsys.readouterr().err
     monkeypatch.delenv("ETL_CRAFT_TOKEN")
     assert main(["logout"]) == 0
     assert tokens.authenticate(ctx, value) is None

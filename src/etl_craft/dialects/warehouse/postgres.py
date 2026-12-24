@@ -69,8 +69,13 @@ class PostgresWarehouse(WarehouseDialect):
     identifier_case = "lower"
 
     def archive_type_matches(self, actual: str, expected: str) -> bool:
-        """PostgreSQL reports VARCHAR through its SQL-standard spelling."""
-        aliases = {"CHARACTER VARYING": "VARCHAR", "TIMESTAMP WITH TIME ZONE": "TIMESTAMPTZ"}
+        """PostgreSQL reports VARCHAR and timestamps through their SQL-standard spellings."""
+        aliases = {
+            "CHARACTER VARYING": "VARCHAR",
+            "TIMESTAMP WITH TIME ZONE": "TIMESTAMPTZ",
+            "TIMESTAMP(6) WITH TIME ZONE": "TIMESTAMPTZ",
+            "TIMESTAMP(6) WITHOUT TIME ZONE": "TIMESTAMP",
+        }
         actual = aliases.get(actual.upper(), actual.upper())
         expected = aliases.get(expected.upper(), expected.upper())
         return self.same_column_type(actual, expected)
@@ -268,12 +273,18 @@ class PostgresWarehouse(WarehouseDialect):
     def column_metadata_query(
         self, conn: Connection, table: str, columns: str
     ) -> tuple[str, dict[str, str | None]]:
-        """Read complete modifiers, nullability and hash types from PostgreSQL's catalog once."""
+        """Read complete modifiers, nullability and hash types from PostgreSQL's catalog once.
+
+        A timestamp declared without a precision stores microseconds, so it is reported with
+        the precision it has: ``timestamp(6) with time zone``.
+        """
         parts = table.split(".")
         name = ".".join(parts[-2:])
         return (
             f"SELECT {columns} FROM (SELECT a.attname AS column_name, "
-            "format_type(a.atttypid, a.atttypmod) AS data_type, "
+            "format_type(a.atttypid, CASE WHEN a.atttypmod < 0 AND a.atttypid IN "
+            "('timestamp'::regtype, 'timestamptz'::regtype) THEN 6 ELSE a.atttypmod END) "
+            "AS data_type, "
             "NULL AS numeric_precision, NULL AS numeric_scale, "
             "CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END AS is_nullable, "
             "a.attnum AS ordinal_position FROM pg_attribute a "

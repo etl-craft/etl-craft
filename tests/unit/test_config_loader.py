@@ -252,6 +252,46 @@ def test_every_value_is_a_variable_when_one_is_set_and_the_text_otherwise(tmp_pa
         load_config(path)
 
 
+@pytest.mark.parametrize(
+    ("section", "key"),
+    [
+        ("Orchestration", "Allowed_auto_restarts"),
+        ("Orchestration", "Retry_on"),
+        ("Orchestration", "Dependency_gates"),
+    ],
+)
+def test_a_rejected_choice_names_the_unset_variable_it_was_meant_to_read(
+    tmp_path, monkeypatch, section, key
+):
+    monkeypatch.delenv("CHOICE_FROM_DEPLOYMENT", raising=False)
+    raw = _minimal(**{section: {key: "CHOICE_FROM_DEPLOYMENT"}})
+    with pytest.raises(ConfigurationError) as refused:
+        load_config(_write(tmp_path, raw))
+    assert "no variable named CHOICE_FROM_DEPLOYMENT is set" in str(refused.value)
+
+
+def test_an_unreadable_connector_is_refused_by_name(tmp_path, monkeypatch):
+    path = _write(tmp_path, _minimal())
+    real = Path.read_text
+
+    def refuse(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", refuse)
+    refused = r"cannot be read: Permission denied; .*grant read"
+    with pytest.raises(ConfigurationError, match=refused):
+        load_config(path)
+
+
+def test_a_connector_that_is_not_utf8_is_refused_by_name(tmp_path):
+    path = tmp_path / "craft-connector.yml"
+    path.write_bytes(b"Engine:\n  Name: \xff\xfe\n")
+    with pytest.raises(ConfigurationError, match=r"cannot be read: .*expected a UTF-8 file"):
+        load_config(path)
+
+
 def test_the_source_itself_can_come_from_the_environment(tmp_path, monkeypatch):
     (tmp_path / "deploy.env").write_text("ENGINE_URL=jdbc:sqlite:from-file.db\n", "utf-8")
     raw = _minimal(

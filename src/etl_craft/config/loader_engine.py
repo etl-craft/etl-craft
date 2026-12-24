@@ -86,6 +86,7 @@ def parse_engine(
     if declared and ENGINE_NAMES.get(declared.lower()) != spec.name:
         raise ConfigurationError(
             f"{path}: Engine.Name is {declared!r}, but its Jdbc_url is a {spec.name} URL"
+            f"{profiled.hint('Name')}"
         )
     # An Engine DB with nothing to authenticate (SQLite) needs no auth_mode.
     default_auth = AuthMode.NONE if spec.auth_modes == {AuthMode.NONE} else ""

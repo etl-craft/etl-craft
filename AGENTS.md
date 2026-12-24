@@ -80,9 +80,8 @@ that damages the package is not helpful; saying so, with a better option, is.
 - **A refactor that must pick between two disagreeing copies** changes behaviour for one caller.
   Take the safer rule, and say which caller changed, and how, in the pull request and the
   Handover notes.
-- **Run `make quality` early** on a change that grows long modules: reformatting a line past 100
-  characters adds lines, and module and function line counts are part of the baseline. A named
-  module-level `frozenset` keeps a repeated status set on one line.
+- **Run `make quality` early** on a change that grows long modules: reformatting past 100
+  characters adds lines, and line counts are in the baseline.
 - **Environment before code.** When many service tests fail at once, read one failure's message
   and check the service (`pre-pr-checks`, "Known environment failures") before changing code.
 
@@ -269,13 +268,15 @@ it. Never copy it, and never import another module's `_private` name.
    `docs/examples/` and `examples/demo/` where they show it.
 5. Engine DB changes ship as migrations in both dialects with matching `schema.sql` files.
 6. Every new failure names the object, the value found, what was expected and the remedy.
+   A refusal a deploy, demo or audit met (or a script works around) goes in
+   `docs/deploying/troubleshooting.md`; one hiding its cause is fixed.
 7. The superseded path is deleted, and nothing new exists for a single caller.
 8. The roadmap's Progress row and Handover notes are updated, with no item text rewritten.
 
 ## Validation
 
-- Every AI agent waits for a long run (a test suite, races, a demo, CI) with one call that
-  returns when the run ends:
+- Every agent waits for a long run (tests, races, demo, CI) with one call that returns
+  when it ends:
   - a background job the harness reports when it exits (a completion notice or trigger);
   - or a single blocking command, for example a foreground run with a long timeout, or
     `gh run watch <run-id> --exit-status`;
@@ -314,7 +315,7 @@ make services-up          # local PostgreSQL, MinIO, Iceberg REST, Trino, Mailpi
   imported module can select nearly the whole suite.
 - **Concurrency:** a change to run creation, leases, locks, ROW_ID allocation or gates runs its
   tests 20 times locally, because CI runs each test once.
-- **CI time:** Agents do not measure or report CI time. The ten-minute limit is the owner's to watch.
+- **CI time:** agents do not measure or report it; the ten-minute limit is the owner's.
 - **Cloud suites:** CI never runs the Databricks and Snowflake suites. A change to their dialects
   or to SQL every warehouse runs needs them (see the skill). Try each affected cloud once. Run Snowflake and Databricks at the same time, never one after the other. When
   it is unavailable (no credentials, compute will not start, the provider refuses before any SQL
