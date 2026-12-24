@@ -16,6 +16,11 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Task panels in the browser UI now render through one shared `TaskPanelTemplate` with a
+  handler-specific design registry (`ui/src/components/task-panels.tsx`, S7.BT): each handler
+  (`SQL`, `SQL_SCRIPT`, `PYTHON`, `FILE_VALIDATION`, `BUSINESS_RULES`, `ERASURE`, `EVENT_WAIT`,
+  `RUN_PIPELINE`, `ALERT`) declares its own primary status, facts row, and views, omitting
+  views it does not need, with no inline handler branches left in `TaskDetails`.
 - `Docs_site.Show_definition` is replaced by two per-profile settings, `Docs_site.Show_code`
   (governs task SQL and script display in both the catalog and the run panel's SQL / script
   view) and `Docs_site.Show_ddl` (governs live warehouse DDL and grants in the catalog), both

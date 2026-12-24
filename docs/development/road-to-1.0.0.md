@@ -243,7 +243,7 @@ item's text, or work done early under another item.
 | S7.BQ A hello-world Quick Start | Done | #556 | `pip install`, one small project authored through config files and `deploy`, running in five minutes; `examples/demo` stays the contract fixture |
 | S7.BR Alerts from run conditions | Done | #567 | Condition alerts send inside their run and are skipped otherwise; end alerts leave ordinary runs and send only from their admitted alert run |
 | S7.BS Erasure filters at the registered table only | In progress | #593 | Writes filter erased keys only into the table and column an entry registers, by DROP or ANONYMIZE; no lineage after the first erasure and no API call per write |
-| S7.BT Task panels by handler | Planned | | One task-panel template with a design per handler; an alert shows what it sent, not a log |
+| S7.BT Task panels by handler | Done | | One `TaskPanelTemplate` with a per-handler design registry (`ui/src/components/task-panels.tsx`); no handler branches remain in `TaskDetails`; unneeded views are omitted |
 | S7.BU End alerts inside their run | In progress | #615 | An end alert runs as the last task of the run it reports on, after the outcome commits; no separate alert runs |
 | S7.BV Run duration and run date everywhere | Planned | | Duration is active time in every view, the grid bar included; the run date shows date and time |
 | S7.BW Code and DDL settings | Done | | `Show_code` covers code in pipelines and the catalog together, `Show_ddl` the live DDL; bundles keep the host's settings; `SQL_SCRIPT` keeps literals unmasked while connector secrets stay masked |
