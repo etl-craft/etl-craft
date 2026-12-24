@@ -12,6 +12,7 @@ from fixtures.scripts import load
 pytestmark = pytest.mark.unit
 
 gate = load("release_gate")
+schema_fixture = load("schema_fixture")
 suites_module = load("suites")
 
 VERSION = "1.0.0"
@@ -81,7 +82,7 @@ def repo(tmp_path):
 
 def write_fixture(repo: Path, version: str) -> None:
     """Give ``repo`` a packaged schema per dialect and the release fixture that matches it."""
-    folder = repo / "tests" / "fixtures" / "schemas" / version
+    folder = schema_fixture.fixture_dir(repo, version)
     folder.mkdir(parents=True, exist_ok=True)
     for dialect in ("postgres", "sqlite"):
         schema = repo / "src" / "etl_craft" / "dialects" / "engine" / dialect / "schema.sql"
@@ -665,7 +666,7 @@ def test_release_branch_refuses_a_version_without_its_engine_db_fixture(repo, ca
         f'[project]\nname = "demo"\nversion = "{version}"\n', encoding="utf-8"
     )
     write_fixture(repo, version)
-    folder = repo / "tests" / "fixtures" / "schemas" / version
+    folder = repo / "tests" / "fixtures" / "schemas" / "0.9.0"
     if change == "missing":
         for path in folder.iterdir():
             path.unlink()
@@ -686,3 +687,9 @@ def test_release_branch_refuses_a_version_without_its_engine_db_fixture(repo, ca
         "ledger": "baseline-0.9.0 checksum None",
     }[change]
     assert expected in error
+
+
+def test_a_pre_release_checks_the_fixture_of_the_release_it_precedes():
+    repo = Path(__file__).parents[2]
+    for version in ("0.9.0a14", "0.9.0b1", "0.9.0rc1", "0.9.0"):
+        assert schema_fixture.check(version, repo) == [], version

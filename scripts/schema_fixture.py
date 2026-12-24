@@ -1,12 +1,14 @@
 """Record and check the released Engine DB fixture of a version.
 
-``tests/fixtures/schemas/<version>/`` holds, per dialect, the packaged ``schema.sql`` byte for
-byte (``<dialect>.sql``) and the ``SCHEMA_MIGRATIONS`` rows that version's ``init-db`` stored in
-a fresh database (``<dialect>-ledger.json``). The upgrade tests replay both. ``write`` runs the
-checkout's own ``init-db`` against a fresh SQLite file and a fresh PostgreSQL database (the local
-service, ``ETL_CRAFT_TEST_POSTGRES`` or ``localhost:55432``); ``check`` lets the release gate
-refuse a version without a fixture that matches its packaged schema. Writing a fixture that
-already matches its packaged schema changes nothing.
+``tests/fixtures/schemas/<version>/`` is keyed by the release version: an ``aN``, ``bN`` or
+``rcN`` pre-release ships the schema of the release it precedes and shares its folder. It holds,
+per dialect, the packaged ``schema.sql`` byte for byte (``<dialect>.sql``) and the
+``SCHEMA_MIGRATIONS`` rows that version's ``init-db`` stored in a fresh database
+(``<dialect>-ledger.json``). The upgrade tests replay both. ``write`` runs the checkout's own
+``init-db`` against a fresh SQLite file and a fresh PostgreSQL database (the local service,
+``ETL_CRAFT_TEST_POSTGRES`` or ``localhost:55432``); ``check`` lets the release gate refuse a
+version without a fixture that matches its packaged schema. Writing a fixture that already
+matches its packaged schema changes nothing.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -57,7 +60,8 @@ POSTGRES_ENGINE = """  Name: PostgreSQL
 
 
 def fixture_dir(repo: Path, version: str) -> Path:
-    return repo / "tests" / "fixtures" / "schemas" / version
+    release = re.sub(r"(a|b|rc)\d+$", "", version)
+    return repo / "tests" / "fixtures" / "schemas" / release
 
 
 def packaged_schema(repo: Path, dialect: str) -> Path:

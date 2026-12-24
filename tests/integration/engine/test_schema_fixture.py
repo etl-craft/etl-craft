@@ -33,7 +33,7 @@ def test_release_prepare_records_the_ledger_init_db_stores_and_the_gate_accepts_
     assert schema_fixture.check("9.9.9a1", repo) == []
     for dialect in schema_fixture.DIALECTS:
         rows = json.loads(
-            (repo / f"tests/fixtures/schemas/9.9.9a1/{dialect}-ledger.json").read_text()
+            (repo / f"tests/fixtures/schemas/9.9.9/{dialect}-ledger.json").read_text()
         )
         migrations = sorted(
             path.name
