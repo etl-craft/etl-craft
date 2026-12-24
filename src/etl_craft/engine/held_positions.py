@@ -33,14 +33,6 @@ def position_findings(
     before this one. An append whose target one of them first clears with ``DELETE_ROWS`` is
     a delete-and-load: a failed run's rows are deleted again before the next run appends.
     """
-    if commit_positions not in {None, *CommitPositions}:
-        return [
-            (
-                True,
-                f"CFG_PIPELINES.COMMIT_POSITIONS is {commit_positions!r}; expected TASK or RUN; "
-                "set COMMIT_POSITIONS in pipelines.csv and deploy",
-            )
-        ]
     if commit_positions != CommitPositions.RUN:
         return []
     if _action(params) != SqlAction.APPEND_TABLE or any(

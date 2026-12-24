@@ -17,6 +17,7 @@ from etl_craft import __version__
 from etl_craft.config.loader import SECTIONS
 from etl_craft.core.actor import Actor, ActorKind
 from etl_craft.core.enums import ActionName, ApiRole, AuthMode
+from etl_craft.engine.migrations import ALPHA_BASELINE_CHECKSUM
 from etl_craft.services.operations import OperationContext
 from fixtures.actions import act
 
@@ -187,7 +188,7 @@ def test_ui_refuses_sqlite_before_listening_or_creating_controller_state(cli_pro
         )
 
 
-@pytest.mark.parametrize("mismatch", ["missing", "future", "edited"])
+@pytest.mark.parametrize("mismatch", ["missing", "future", "alpha"])
 def test_controller_refuses_mismatched_package_schema_before_supervising(cli_project, mismatch):
     p = cli_project
     with p.engine.begin() as conn:
@@ -199,10 +200,10 @@ def test_controller_refuses_mismatched_package_schema_before_supervising(cli_pro
                 ),
                 {"checksum": "0" * 64},
             )
-        elif mismatch == "edited":
+        elif mismatch == "alpha":
             conn.execute(
                 text("UPDATE SCHEMA_MIGRATIONS SET CHECKSUM=:checksum WHERE SOURCE='ENGINE'"),
-                {"checksum": "0" * 64},
+                {"checksum": ALPHA_BASELINE_CHECKSUM},
             )
         else:
             conn.execute(
@@ -274,7 +275,7 @@ def test_ui_readiness_without_project_migration_files(cli_project, mismatch):
         with p.engine.begin() as conn:
             conn.execute(
                 text("UPDATE SCHEMA_MIGRATIONS SET CHECKSUM=:checksum WHERE SOURCE='ENGINE'"),
-                {"checksum": "0" * 64},
+                {"checksum": ALPHA_BASELINE_CHECKSUM},
             )
     response = httpx.get(url + "/health", timeout=5)
     assert response.status_code == (503 if mismatch else 200), response.text
@@ -310,7 +311,7 @@ def test_ui_readiness_recovers_after_engine_db_disconnect_and_schema_repair(cli_
                 "UPDATE SCHEMA_MIGRATIONS SET CHECKSUM=:bad "
                 "WHERE SOURCE='ENGINE' AND CHECKSUM=:original"
             ),
-            {"bad": "0" * 64, "original": original},
+            {"bad": ALPHA_BASELINE_CHECKSUM, "original": original},
         )
     response = httpx.get(url + "/health")
     assert response.status_code == 503 and "package version" in response.text
@@ -320,7 +321,7 @@ def test_ui_readiness_recovers_after_engine_db_disconnect_and_schema_repair(cli_
                 "UPDATE SCHEMA_MIGRATIONS SET CHECKSUM=:original "
                 "WHERE SOURCE='ENGINE' AND CHECKSUM=:bad"
             ),
-            {"bad": "0" * 64, "original": original},
+            {"bad": ALPHA_BASELINE_CHECKSUM, "original": original},
         )
     assert httpx.get(url + "/health").status_code == 200
     assert process.process.poll() is None

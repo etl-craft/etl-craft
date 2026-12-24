@@ -229,21 +229,6 @@ def test_validate_accepts_an_append_after_its_delete(scene, kind, deleted, via, 
     assert any("appends its rows again" in w for w in warnings) is warned, report.findings
 
 
-def test_validate_refuses_an_unknown_commit_positions_value(scene):
-    engine_db, pipeline, _, _ = scene
-    with acting_as(SYSTEM_ACTOR), engine_db.engine.begin() as conn:
-        conn.execute(
-            text("UPDATE CFG_PIPELINES SET COMMIT_POSITIONS='RUNS' WHERE PIPELINE_ID=:id"),
-            {"id": pipeline},
-        )
-        with selected_project(1):
-            report = validate_on(conn, engine_db.config, "INGEST")
-    assert report.failed
-    assert any(
-        "COMMIT_POSITIONS is 'RUNS'; expected TASK or RUN" in f.message for f in report.findings
-    ), report.findings
-
-
 def run_detail(engine_db, run):
     ctx = OperationContext(engine_db.engine, engine_db.config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
     return invoke(ctx, ActionName.RUN_DETAIL, RunId(run_id=run))
