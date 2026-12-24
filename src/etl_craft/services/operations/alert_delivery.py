@@ -49,7 +49,6 @@ from etl_craft.engine.alert_deliveries import (
     DeliveryStamp,
     TaskDelivery,
     append,
-    event,
     task_event,
 )
 from etl_craft.engine.alert_figures import RunFigures, figures
@@ -186,7 +185,7 @@ def _condition_event(task: TaskContext, channel_id: int) -> AlertEvent:
 def _source(
     conn: Connection, task: TaskContext, admission: TaskDelivery | None
 ) -> tuple[AlertEvent | None, EndingSnapshot | None, str | None]:
-    """Read the task's next durable ending, its legacy admission, or its condition."""
+    """Read the task's next durable ending, or its condition."""
     if admission is not None:
         source = admission.event
         snapshot = (
@@ -195,9 +194,6 @@ def _source(
             else None
         )
         return source, snapshot, None
-    legacy = event(conn, task.pipeline_run_id)
-    if legacy is not None:
-        return legacy, None, None
     condition = conn.execute(
         statement(conn, "alert_condition"),
         {"run_id": task.pipeline_run_id, "task_id": task.task_id},

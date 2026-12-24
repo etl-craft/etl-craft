@@ -26,19 +26,16 @@ apart from a leftover table.
 
 ## Upgrading
 
-Every published version, from 0.9.0a1 on and alphas included, upgrades in place: install the
-new version and run `etl-craft migrate`. Every Engine DB starts from the 0.9.0a1 baseline that
-`init-db` (or `setup`) records in `SCHEMA_MIGRATIONS`, with the SHA-256 of the `schema.sql` it
-applied. An Engine DB created by a development build before 0.9.0a1 has no baseline entry;
-`migrate` refuses it and names the remedy: recreate it with `init-db` and apply the project's
-config files again.
+Every published version from 0.9.0 on upgrades in place: install the new version and run
+`etl-craft migrate`. Every Engine DB starts from the 0.9.0 baseline that `init-db` (or `setup`)
+records in `SCHEMA_MIGRATIONS`, with the SHA-256 of the `schema.sql` it applied. An Engine DB
+with no baseline entry was created by a development build and is refused, with the remedy:
+recreate it with `init-db` and apply the project's config files again.
 
-0.9.0a1 to 0.9.0a4 recorded only the baseline's name, not which schema they created. The first
-`migrate` on such an Engine DB reads its catalog to tell which of those releases created it,
-records the packaged migrations that schema already contains as applied, and applies the rest.
-It logs the release it recognised and records the request, with its actor and reason, in
-`AUD_ACTIONS`. An Engine DB that matches none of those releases is refused before anything
-changes; report it as an etl-craft defect, with the message.
+An Engine DB created by a 0.9.0 alpha (`0.9.0aN`) is not upgraded. `migrate`, `doctor` and every
+command that checks the schema refuse it before anything changes, naming the alpha its ledger
+shows. Create a new, empty Engine DB with `init-db` (or `setup`) and deploy the project to it;
+alpha run history is not migrated.
 
 After installing a new etl-craft version, and whenever your own migrations change, run:
 

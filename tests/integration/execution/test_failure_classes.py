@@ -83,6 +83,8 @@ def test_script_failure_policy_and_historical_explanation(
     assert failed.failure_code is None
     assert failed.retry_on == policy
     assert bool(failed.retryable) == (count > 1)
+    for succeeded in attempts[1:]:
+        assert (succeeded.failure_class, succeeded.failure_source) == (None, None)
     ctx = OperationContext(
         engine, replace(config, retry_on=RetryOn.NONE), current_actor(), role=ApiRole.VIEWER
     )

@@ -2,9 +2,9 @@
 
 > [!IMPORTANT]
 > **Alpha release.** etl-craft is published as `0.9.0aN` alphas while `0.9.0` is prepared.
-> Every release, alphas included, upgrades in place from `0.9.0a1` on: install the new version
-> and run `etl-craft migrate`. While no stable release exists on PyPI, `pip install etl-craft`
-> installs the latest alpha.
+> Alphas are previews: an Engine DB created by an alpha is not upgraded to 0.9.0; install 0.9.0
+> into a new Engine DB. From 0.9.0 on, every release upgrades in place with `etl-craft migrate`.
+> While no stable release exists on PyPI, `pip install etl-craft` installs the latest alpha.
 
 etl-craft is a metadata-driven ETL/ELT engine for moving data. Pipelines, their tasks and the
 dependencies between them are rows in the Engine DB. etl-craft reads those rows and runs the work

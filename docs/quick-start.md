@@ -1,9 +1,9 @@
 # Quick Start
 
-> **Alpha release.** etl-craft is currently published as `0.9.0aN` alphas. Every release,
-> alphas included, upgrades in place from `0.9.0a1` on: install the new version and run
-> `etl-craft migrate`. While no stable release exists on PyPI, `pip install etl-craft` installs
-> the latest alpha.
+> **Alpha release.** etl-craft is currently published as `0.9.0aN` alphas. Alphas are
+> previews: an Engine DB created by an alpha is not upgraded to 0.9.0; install 0.9.0 into a new
+> Engine DB. From 0.9.0 on, every release upgrades in place with `etl-craft migrate`. While no
+> stable release exists on PyPI, `pip install etl-craft` installs the latest alpha.
 
 From `pip install` to a pipeline you have run, traced and browsed, in about five minutes. You
 need Python 3.11 or newer and nothing else: no clone, no Docker. The Engine DB is a SQLite file

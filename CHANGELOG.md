@@ -15,9 +15,8 @@ All notable changes are recorded here. The format follows
   `active_seconds` (S7.BV).
 - `etl-craft deploy` now accepts `--only code` and `--only connector` (valid with `--plan`;
   omitted publishes both, as before) so teams can keep `craft-connector.yml` in an admin-only
-  repository and deploy project code separately (S7.BX). `AUD_PROJECT_BUNDLES` gains additive
-  column `PUBLISHED_PART` (`BOTH`, `CODE`, `CONNECTOR`; pre-migration `NULL` rows read as
-  `BOTH`) via migration `0009_bundle_published_part.sql` in PostgreSQL and SQLite.
+  repository and deploy project code separately (S7.BX). `AUD_PROJECT_BUNDLES` records each
+  publication's `PUBLISHED_PART` (`BOTH`, `CODE` or `CONNECTOR`; required, default `BOTH`).
 
 ### Changed
 
@@ -39,7 +38,20 @@ All notable changes are recorded here. The format follows
   `pinned_config`. `SQL_SCRIPT` no longer redacts SQL string literals or `INPUT_PARAMS` values
   on its own, while connector secrets remain masked everywhere.
 - `docs/reference/compatibility.md`: compatibility promises bind from **0.9.0** final (alphas
-  are unsupported once 0.9.0 ships; Engine DB migration wording updates when S7.CE lands).
+  are unsupported once 0.9.0 ships).
+- **Alpha Engine DBs need a fresh install (S7.CE).** The Engine DB baseline is now the 0.9.0
+  schema: the alpha migrations `0001` to `0009` are folded into both `schema.sql` files and the
+  packaged migrations directories start empty. An Engine DB created by any `0.9.0aN` is
+  refused by `migrate`, `doctor` and every schema check before anything changes, naming the
+  alpha its ledger shows; create a new, empty Engine DB with `etl-craft init-db` (or `setup`)
+  and deploy the project to it. Alpha run history is not migrated. Packaged migrations after
+  0.9.0 are numbered from `0001`.
+- The 0.9.0 baseline tightens columns the alpha migrations had to leave loose:
+  `AUD_TASK_ATTEMPTS.FAILURE_CLASS` is `NULL` on attempts that did not fail (it was stored as
+  `UNKNOWN`); `CFG_PIPELINES.COMMIT_POSITIONS` is required, default `TASK`, checked to `TASK`
+  or `RUN`; `AUD_PROJECT_BUNDLES.PUBLISHED_PART` is required, default `BOTH`, checked.
+- Alert delivery ids in history, the API and the UI are positive; they were negative while the
+  alpha ledger `AUD_ALERT_DELIVERIES` shared the id space.
 - Catalog task pages and the generated `docs/reference/task-parameters.md` reference page now
   read parameter type, default (including config-driven defaults shown as
   `from Orchestration.<Key>`), allowed values, and description directly from the typed
@@ -130,6 +142,15 @@ All notable changes are recorded here. The format follows
   failures once, with the affected seed and recovery action. Deploy reports the same cause and
   leaves the target unchanged when a cast cannot run. Invalid seed values still name the file,
   row and column.
+
+### Removed
+
+- `AUD_ALERT_DELIVERIES`, the alert ledger of 0.9.0a6 and earlier, and the separate alert-run
+  path that read it (S7.CE); deliveries live only in `AUD_ALERT_EVENT_DELIVERIES`.
+- `AUD_CLONE_STATE.BASELINE_VERSION`, which only forced the 0.9.0a13 re-copy of every mirror
+  (S7.CE).
+- Recognition of Engine DBs created by 0.9.0a1 to 0.9.0a4 (S7.CE); they are refused like every
+  other alpha Engine DB.
 
 ## [0.9.0a13] - 2026-12-22
 

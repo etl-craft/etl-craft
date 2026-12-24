@@ -1,3 +1,3 @@
-SELECT INITIALIZED AS initialized, COPIED_AT AS copied_at, BASELINE_VERSION AS baseline_version
+SELECT INITIALIZED AS initialized, COPIED_AT AS copied_at
 FROM AUD_CLONE_STATE
 WHERE MIRROR_ID=:mirror_id AND TABLE_NAME=:table_name

@@ -46,5 +46,9 @@ def test_release_prepare_records_the_ledger_init_db_stores_and_the_gate_accepts_
         assert {row["checksum"] for row in rows if row["version"] == "baseline-0.9.0"} == {
             hashlib.sha256(schema).hexdigest()
         }
-    with pytest.raises(ValueError, match="already exists; a released fixture is final"):
+    schema_fixture.write("9.9.9a1", repo)
+    assert schema_fixture.check("9.9.9a1", repo) == []
+    packaged = schema_fixture.packaged_schema(repo, "sqlite")
+    packaged.write_text(packaged.read_text() + "\n-- changed after the fixture\n")
+    with pytest.raises(ValueError, match="differs from the packaged schema; a released fixture"):
         schema_fixture.write("9.9.9a1", repo)

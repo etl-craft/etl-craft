@@ -243,15 +243,6 @@ def seeded_tables(db):
             AlertEvent(r2, channel, "actor-guard-event", AlertTrigger.FAILURE),
             AlertStatus.SENT,
         )
-        conn.execute(
-            text(
-                "INSERT INTO AUD_ALERT_DELIVERIES (CHANNEL_ID, PIPELINE_RUN_ID, "
-                "SOURCE_RUN_ID, EVENT_ID, TRIGGER, ATTEMPT_NUMBER, STATUS, CREATED_BY, "
-                "CREATED_BY_KIND, CREATED_AT) VALUES (:channel, :run, :source, "
-                "'old-actor-guard-event', 'FAILURE', 1, 'SENT', :actor, :kind, CURRENT_TIMESTAMP)"
-            ),
-            {"channel": channel, "run": r1, "source": r2, "actor": ALICE.name, "kind": ALICE.kind},
-        )
         values = {
             "upload_id": 1,
             "bundle_id": "a" * 64,

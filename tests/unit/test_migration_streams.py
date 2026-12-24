@@ -136,3 +136,9 @@ def test_a_binary_before_0_9_0_refuses_a_future_engine_ledger(tmp_path, monkeypa
     ledger = {(migrations.ENGINE, "0003_future.sql"): "newer-binary-checksum"}
     with pytest.raises(MigrationError, match=r"0003_future\.sql.*missing"):
         migrations.verify_ledger(ledger, [stream])
+
+
+def test_a_0_9_0_binary_with_no_migrations_accepts_a_newer_additive_file(tmp_path, monkeypatch):
+    stream = migrations.read_stream(migrations.ENGINE, tmp_path)
+    monkeypatch.setattr(migrations, "__version__", "0.9.0", raising=False)
+    migrations.verify_ledger({(migrations.ENGINE, "0001_future.sql"): "newer"}, [stream])

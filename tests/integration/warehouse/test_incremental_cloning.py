@@ -11,16 +11,13 @@ from sqlalchemy import text
 from etl_craft.core.actor import purpose
 from etl_craft.core.errors import CloningError, ConfigurationError, InjectedFaultError
 from etl_craft.dialects.engine import postgres
-from etl_craft.engine import cloning as checkpoints
 from etl_craft.engine.cloning import CloneState
-from etl_craft.engine.migrations import apply_pending_migrations
 from etl_craft.engine.schema import init_db
 from etl_craft.services.cloning import clone
 from fixtures.cancellation import wait_for
 from fixtures.cloning import configured, insert_pause, only_table
 from fixtures.metadata import add_pipeline
 from fixtures.races import paused_after
-from fixtures.released_schema import install
 from fixtures.sql_warehouse import warehouses
 
 TABLE = "AUD_PIPELINE_PAUSES"
@@ -105,76 +102,6 @@ def test_full_clone_times_out_behind_a_writer(sql_world, postgres_clone, monkeyp
 
     result = clone(db.engine, config)[0]
     assert result.created and result.rows == 1
-
-
-@warehouses("postgres")
-def test_upgrade_rebuilds_an_initialized_postgres_mirror(
-    sql_world, postgres_clone, selected_default_project, monkeypatch
-):
-    db, config = postgres_clone
-    install(db, "0.9.0a12")
-    with db.engine.begin() as conn:
-        pipeline = add_pipeline(conn, "P")
-        insert_pause(conn, pipeline, "missing from mirror")
-    current_statement = checkpoints.statement
-
-    def legacy_checkpoint(conn, name):
-        if name == "clone_state":
-            return text(
-                "SELECT INITIALIZED AS initialized, COPIED_AT AS copied_at, "
-                "NULL AS baseline_version FROM AUD_CLONE_STATE "
-                "WHERE MIRROR_ID=:mirror_id AND TABLE_NAME=:table_name"
-            )
-        if name in {"clone_complete", "clone_touch"}:
-            return text(
-                "UPDATE AUD_CLONE_STATE SET INITIALIZED=1, COPIED_AT=:now "
-                "WHERE MIRROR_ID=:mirror_id AND TABLE_NAME=:table_name"
-            )
-        return current_statement(conn, name)
-
-    with monkeypatch.context() as legacy:
-        legacy.setattr(checkpoints, "statement", legacy_checkpoint)
-        assert clone(db.engine, config)[0].rows == 1
-    with sql_world.warehouse.begin() as conn:
-        conn.execute(text(f"TRUNCATE TABLE {sql_world.name(TABLE)}"))
-    with db.engine.begin() as conn:
-        insert_pause(conn, pipeline, "pending replay")
-        assert clone_initialized(conn) == 1
-
-    apply_pending_migrations(db.engine)
-    with db.engine.connect() as conn:
-        assert clone_initialized(conn) == 1
-        assert (
-            conn.execute(
-                text("SELECT count(*) AS pending FROM AUD_CLONE_CHANGES WHERE TABLE_NAME=:table"),
-                {"table": TABLE},
-            ).scalar_one()
-            == 1
-        )
-        source_count = conn.execute(
-            text("SELECT count(*) AS source_rows FROM AUD_PIPELINE_PAUSES")
-        ).scalar_one()
-
-    assert clone(db.engine, config)[0].rows == source_count
-    with db.engine.connect() as conn:
-        assert (
-            conn.execute(
-                text(
-                    "SELECT BASELINE_VERSION AS baseline_version FROM AUD_CLONE_STATE "
-                    "WHERE TABLE_NAME=:table"
-                ),
-                {"table": TABLE},
-            ).scalar_one()
-            == 2
-        )
-    assert clone(db.engine, config)[0].rows == 1
-    with sql_world.warehouse.connect() as conn:
-        assert (
-            conn.execute(
-                text(f"SELECT count(*) AS mirror_rows FROM {sql_world.name(TABLE)}")
-            ).scalar_one()
-            == source_count
-        )
 
 
 def test_gate_waits_with_null_task_identity_are_cloned_and_removed(sql_world, monkeypatch):

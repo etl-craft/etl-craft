@@ -5,7 +5,6 @@ from __future__ import annotations
 import csv
 import json
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 import yaml
@@ -180,28 +179,3 @@ def test_connector_contract_change_requires_admin_in_connector_only_mode(scene):
     )
     with pytest.raises(PermissionDeniedError):
         invoke(dev_ctx, ActionName.DEPLOY, DeployInput(files=files, only=PublishedPart.CONNECTOR))
-
-
-def test_pre_migration_null_published_part_reads_as_both(scene):
-    p, _folder = scene
-    code, both = _deployed(p)
-    assert code == 0, both
-    with p.engine.connect() as conn:
-        row = conn.execute(
-            text(
-                "SELECT b.BUNDLE_ID AS bundle_id, b.MANIFEST AS manifest, "
-                "NULL AS published_part, b.CREATED_BY AS created_by, "
-                "b.CREATED_AT AS created_at, p.PROJECT_CODE AS project_code "
-                "FROM AUD_PROJECT_BUNDLES b JOIN CFG_PROJECTS p ON p.PROJECT_ID = b.PROJECT_ID "
-                "WHERE b.BUNDLE_ID = :bid"
-            ),
-            {"bid": both["bundle_id"]},
-        ).one()
-
-        class _FakeResult:
-            def one_or_none(self):
-                return row
-
-        with patch.object(conn, "execute", return_value=_FakeResult()):
-            legacy = Bundle.load(conn, both["bundle_id"])
-    assert legacy.published_part == PublishedPart.BOTH

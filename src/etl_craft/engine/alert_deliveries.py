@@ -23,12 +23,6 @@ class AlertEvent:
     source_attempt_id: int | None = None
 
 
-def event(conn: Connection, run_id: int) -> AlertEvent | None:
-    """Recognize only a recorded admission, never an operator-supplied run-key prefix."""
-    row = conn.execute(statement(conn, "alert_run"), {"run_id": run_id}).one_or_none()
-    return None if row is None else AlertEvent(**row._mapping)
-
-
 @dataclass(frozen=True)
 class TaskDelivery:
     """The event and template data pinned to an ordinary run's alert task."""

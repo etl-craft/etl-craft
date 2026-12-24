@@ -6,6 +6,10 @@ file by stream, filename and SHA-256. Files are applied in filename order within
 each in its own transaction together with its ledger row, so a failure rolls both back and
 stops before any later file. Before anything runs, every applied file must still be present and
 unchanged: a released migration file is never edited.
+
+The ``ENGINE`` stream starts at the 0.9.0 baseline: ``schema.sql`` holds every change up to
+0.9.0, and later changes are numbered from ``0001``. An Engine DB created by a 0.9.0 alpha is
+refused before anything runs.
 """
 
 from __future__ import annotations
@@ -33,7 +37,6 @@ from etl_craft.dialects.engine.tables import AUDIT_TABLES, CONFIG_TABLES
 from etl_craft.engine import locks
 from etl_craft.engine.condition_edges import derive_edges
 from etl_craft.engine.migration_steps import MARKERS, NO_TARGET, Target, TargetOptions
-from etl_craft.engine.published_alphas import recognise, record_contained
 from etl_craft.engine.queries import run_script, statement
 
 logger = logging.getLogger(__name__)
@@ -47,10 +50,22 @@ MIGRATIONS_DIR_ENV_VAR = "ETL_CRAFT_MIGRATIONS_DIR"
 ENGINE = "ENGINE"
 PROJECT = "PROJECT"
 BASELINE = "baseline-0.9.0"
-LEGACY_BASELINE_CHECKSUM = sha256_hex(BASELINE.encode())
-"""Recorded by 0.9.0a1 to 0.9.0a4, whose ledgers cannot say which published schema they have.
+ALPHA_BASELINE_CHECKSUM = sha256_hex(BASELINE.encode())
+"""The baseline checksum 0.9.0a1 to 0.9.0a4 recorded: the label's own SHA-256."""
+ALPHA_MIGRATIONS = {
+    "0001_erasure_write_action.sql": "0.9.0a5",
+    "0002_gate_wait_looks_by_kind.sql": "0.9.0a5",
+    "0003_alert_event_deliveries.sql": "0.9.0a7",
+    "0004_agent_request_receipts.sql": "0.9.0a7",
+    "0005_commit_positions.sql": "0.9.0a8",
+    "0006_clone_baseline_version.sql": "0.9.0a13",
+    "0007_rule_runs_in_progress_index.sql": "a build after 0.9.0a13",
+    "0008_scratch_leftovers.sql": "a build after 0.9.0a13",
+    "0009_bundle_published_part.sql": "a build after 0.9.0a13",
+}
+"""Alpha migration files folded into the 0.9.0 baseline, by the first build that recorded them.
 
-From 0.9.0a5 on, ``init-db`` records the SHA-256 of the ``schema.sql`` it applied.
+Matched by exact filename: migrations after 0.9.0 are numbered from ``0001`` again.
 """
 
 
@@ -201,12 +216,15 @@ def _future_additive_version(version: str, streams: list[Stream]) -> bool:
     release = (int(parts[1]), int(parts[2]), int(parts[3]))
     if release < (0, 9, 0) or (release == (0, 9, 0) and re.match(r"(a|b|rc)\d", parts[4])):
         return False
-    files = [f.version for stream in streams if stream.source == ENGINE for f in stream.files]
-    return (
-        bool(files)
-        and bool(re.fullmatch(r"\d{4}_[a-z0-9_]+\.sql", version))
-        and int(version.split("_", 1)[0]) > int(max(files).split("_", 1)[0])
-    )
+    numbers = [
+        int(f.version.split("_", 1)[0])
+        for stream in streams
+        if stream.source == ENGINE
+        for f in stream.files
+    ]
+    return bool(re.fullmatch(r"\d{4}_[a-z0-9_]+\.sql", version)) and int(
+        version.split("_", 1)[0]
+    ) > max(numbers, default=0)
 
 
 def _record(conn: Connection, migration: MigrationFile) -> None:
@@ -340,7 +358,6 @@ def apply_pending_migrations(
             ledger = _load_ledger(conn, query)
         require_baseline(ledger)
         verify_ledger(ledger, streams)
-        ledger = _recognise_published_alpha(engine, ledger, streams[0])
         pending = [
             file
             for stream in streams
@@ -363,21 +380,6 @@ def apply_pending_migrations(
                 logger.info("applied %s migration %s", migration.source, migration.version)
                 applied.append(migration.version)
     return applied
-
-
-def _recognise_published_alpha(
-    engine: Engine, ledger: dict[tuple[str, str], str], stream: Stream
-) -> dict[tuple[str, str], str]:
-    """Record what an alpha-created Engine DB already contains; return the updated ledger."""
-    if ledger[(ENGINE, BASELINE)] != LEGACY_BASELINE_CHECKSUM or any(
-        source == ENGINE and version != BASELINE for source, version in ledger
-    ):
-        return ledger
-    checksums = {file.version: file.checksum for file in stream.files}
-    with engine.begin() as conn:
-        state = recognise(conn)
-        record_contained(conn, state, checksums)
-    return {**ledger, **{(ENGINE, version): checksums[version] for version in state.contains}}
 
 
 def mark_packaged_migrations_applied(conn: Connection) -> list[str]:
@@ -404,7 +406,7 @@ def mark_packaged_migrations_applied(conn: Connection) -> list[str]:
 
 
 def require_baseline(ledger: dict[tuple[str, str], str]) -> None:
-    """Refuse a ledger without the baseline entry that ``init-db`` records."""
+    """Refuse a ledger without the 0.9.0 baseline entry, or one an alpha recorded."""
     if (ENGINE, BASELINE) not in ledger:
         raise MigrationError(
             f"SCHEMA_MIGRATIONS has no {BASELINE} entry; expected the entry `init-db` records "
@@ -412,6 +414,30 @@ def require_baseline(ledger: dict[tuple[str, str], str]) -> None:
             "development build before 0.9.0 has none); recreate it with `etl-craft init-db` "
             "(or `setup`) and apply the project's config files again"
         )
+    found = _alpha_found(ledger)
+    if found is not None:
+        raise MigrationError(
+            f"this Engine DB was created by etl-craft {found}; Engine DBs from 0.9.0 alphas are "
+            f"not supported: expected a SCHEMA_MIGRATIONS ledger that starts at the 0.9.0 "
+            f"baseline. Nothing was changed. Create a new, empty Engine DB with "
+            f"`etl-craft init-db` (or `setup`) and deploy the project to it again; alpha run "
+            f"history is not migrated"
+        )
+
+
+def _alpha_found(ledger: dict[tuple[str, str], str]) -> str | None:
+    """Name the alpha build a ledger shows, or ``None`` for a 0.9.0 ledger."""
+    if ledger[(ENGINE, BASELINE)] == ALPHA_BASELINE_CHECKSUM:
+        return f"0.9.0a1 to 0.9.0a4 (SCHEMA_MIGRATIONS {BASELINE} has the alpha checksum)"
+    folded = sorted(
+        version for source, version in ledger if source == ENGINE and version in ALPHA_MIGRATIONS
+    )
+    if not folded:
+        return None
+    return (
+        f"{ALPHA_MIGRATIONS[folded[-1]]} or a later alpha (SCHEMA_MIGRATIONS records "
+        f"engine/{folded[-1]})"
+    )
 
 
 def _check_package_collisions(conn: Connection, pending: list[MigrationFile]) -> None:

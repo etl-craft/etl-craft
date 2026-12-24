@@ -7,8 +7,8 @@ window. Version 1.0.0 follows user feedback; it does not reset these guarantees.
 This page states the release contract, not a claim that unreleased compatibility gates
 already pass. The package currently identifies itself as 0.9.0a1 in
 [`pyproject.toml`](https://github.com/etl-craft/etl-craft/blob/main/pyproject.toml).
-Alphas (`0.9.0aN`) upgrade in place with `etl-craft migrate`; the upgrade test starts from a
-schema fixture for every published version. The rolling checks below are unit-level until 0.9.0 is cut; the release gate then certifies
+Engine DBs created by alphas (`0.9.0aN`) are refused and recreated; the upgrade test starts
+from the 0.9.0 schema fixture and every later published version's. The rolling checks below are unit-level until 0.9.0 is cut; the release gate then certifies
 actual mixed-version controller, UI, agent and CLI deployments and previous binaries against
 the upgraded database. No released 0.9.x binary exists to run that acceptance today.
 
@@ -51,12 +51,11 @@ Engine DB migrations are forward-only. Every release after the baseline must upg
 earlier supported released baseline, including every earlier 1.x release once such releases
 exist. There is no promise about nonexistent past 1.x releases and no down-migration path.
 
-Every Engine DB starts from the 0.9.0a1 baseline, which `init-db` records in
+Every Engine DB starts from the 0.9.0 baseline, which `init-db` records in
 `SCHEMA_MIGRATIONS` with the SHA-256 of the `schema.sql` it applied; every later change is a
-packaged migration. 0.9.0a1 to 0.9.0a4 recorded only the baseline label, so `migrate`, run on
-the controller's host, recognises which of them created a database from its catalog, records
-the migrations that schema already contains, and applies the rest. A database matching none of
-them is refused unchanged, as an etl-craft defect to report. The upgrade tests start from each
+packaged migration numbered from `0001`. The alpha migrations are folded into that baseline:
+an Engine DB whose ledger an alpha wrote is refused unchanged, naming the alpha, and is
+recreated with `init-db`. The upgrade tests start from each
 published version's schema and migration ledger in `tests/fixtures/schemas/`, as that version's
 `init-db` stored them, and check upgraded structure against
 fresh initialization and retained data by named columns on SQLite and PostgreSQL. Released

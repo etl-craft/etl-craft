@@ -115,7 +115,6 @@ VALUES = {
     "event_wait": False,
     "manifest": "{}",
     "mirror_id": "plan-mirror",
-    "baseline_version": 2,
     "row_key": "[1]",
     "signature": "schema",
     "version": "version",
