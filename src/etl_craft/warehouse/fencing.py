@@ -16,9 +16,14 @@ from dataclasses import dataclass
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from etl_craft.config import ConnectorConfig
+from etl_craft.config import ConnectionProfile, ConnectorConfig
 from etl_craft.core.errors import EtlCraftError, LockTimeoutError
-from etl_craft.warehouse.connection import build_warehouse_engine, warehouse_dialect
+from etl_craft.core.redaction import mask_text
+from etl_craft.warehouse.connection import (
+    build_warehouse_engine,
+    warehouse_dialect,
+    warehouse_target_label,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -85,10 +90,16 @@ def confirm_stopped(
                 )
             time.sleep(POLL_SECONDS)
     except SQLAlchemyError as error:
+        label = (
+            warehouse_target_label(config)
+            if isinstance(config.warehouse, ConnectionProfile)
+            else "warehouse"
+        )
         raise LockTimeoutError(
-            f"cannot confirm that statements tagged {tag} stopped: {type(error).__name__}: "
-            f"{error}; check the warehouse connection and that its login may stop its own "
-            "statements (Deploying agents lists the right per warehouse), then retry"
+            f"cannot confirm that statements tagged {tag} stopped on {label}: "
+            f"{type(error).__name__}: {mask_text(str(error))}; check the warehouse connection "
+            "and that its login may stop its own statements (Deploying agents lists the right per "
+            "warehouse), then retry"
         ) from error
     finally:
         engine.dispose()

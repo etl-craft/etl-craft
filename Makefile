@@ -1,5 +1,5 @@
 .PHONY: help sync lint format typecheck imports history test test-changed coverage check static build verify-package clean regressions \
-	quality quality-baseline sql-layout \
+	quality quality-baseline sql-layout warnings-excepts \
 	certs services-up services-down services-reset test-harness suite release-gate release-prepare catalog-scale \
 	docs docs-serve docs-site ui-install ui-build ui-check
 
@@ -52,15 +52,18 @@ regressions: ## Check named regression coverage for stabilization defects
 sql-layout: ## Refuse SQL lines over 100 characters (a lone string literal may run longer)
 	$(UV) run python scripts/sql_layout.py check
 
+warnings-excepts: ## Enforce explicit allow-list on warnings and non-reraising broad excepts
+	$(UV) run python scripts/check_warnings_and_excepts.py
+
 quality: ## Hold src/etl_craft to scripts/quality-baseline.json: nothing new over a limit, nothing worse
 	$(UV) run python scripts/check_quality.py
 
 quality-baseline: ## Rewrite scripts/quality-baseline.json from the code, after an improvement
 	$(UV) run python scripts/check_quality.py --update
 
-check: lint typecheck imports history regressions sql-layout quality coverage ## Everything CI runs on every pull request
+check: lint typecheck imports history regressions sql-layout warnings-excepts quality coverage ## Everything CI runs on every pull request
 
-static: lint typecheck imports history regressions sql-layout quality ## The checks of make check without the test suite
+static: lint typecheck imports history regressions sql-layout warnings-excepts quality ## The checks of make check without the test suite
 
 build: ## Build the wheel and sdist into dist/
 	$(UV) build

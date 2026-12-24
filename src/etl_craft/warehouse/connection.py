@@ -66,6 +66,14 @@ def _active_profile(config: ConnectorConfig) -> ConnectionProfile:
     return config.warehouse
 
 
+def warehouse_target_label(config: ConnectorConfig) -> str:
+    """Return a credential-free ``profile (host)`` label for warehouse failure messages."""
+    profile = _active_profile(config)
+    url = parse_warehouse_url(profile.jdbc_url)
+    location = f"host {url.host}" if url.host else (url.path or url.dialect)
+    return f"warehouse profile {profile.name!r} ({location})"
+
+
 def warehouse_dialect(config: ConnectorConfig) -> WarehouseDialect:
     """Return the dialect the active warehouse profile and the default table format select."""
     url = parse_warehouse_url(_active_profile(config).jdbc_url)
