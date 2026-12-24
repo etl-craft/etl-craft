@@ -1,4 +1,4 @@
-"""The stable baseline gates later SQL; no released 0.9 binary exists yet."""
+"""Packaged migrations after the 0.9.0 baseline are additive; none is exempt."""
 
 from pathlib import Path
 
@@ -46,29 +46,17 @@ def test_new_table_nullable_column_and_index_are_additive(dialect):
     )
 
 
-# 0001 and 0002 re-express the 0.9.0a2 and 0.9.0a3 schema changes, a table rebuild and a CHECK
-# swap, and shipped in 0.9.0a5. They are the only migrations exempt from the additive scan.
-NOT_ADDITIVE = frozenset({"0001_erasure_write_action.sql", "0002_gate_wait_looks_by_kind.sql"})
-
-
-def test_the_additive_exemption_is_exactly_the_alpha_schema_changes():
-    from etl_craft.engine.published_alphas import PUBLISHED
-
-    assert {name for state in PUBLISHED for name in state.contains} == NOT_ADDITIVE
-
-
-def test_packaged_migrations_from_0_9_0a1_on_are_additive():
+def test_packaged_migrations_after_the_0_9_0_baseline_are_additive():
     from etl_craft.dialects.engine.compatibility import require_additive_migration
-    from etl_craft.engine.migrations import ENGINE, read_stream
+    from etl_craft.engine.migrations import ALPHA_MIGRATIONS, ENGINE, read_stream
 
     root = Path(__file__).parents[2]
     for dialect in ("postgres", "sqlite"):
         directory = root / f"src/etl_craft/dialects/engine/{dialect}/migrations"
-        files = read_stream(ENGINE, directory, dialect).files
-        assert {migration.version for migration in files} >= NOT_ADDITIVE
-        for migration in files:
-            if migration.version in NOT_ADDITIVE:
-                continue
+        for migration in read_stream(ENGINE, directory, dialect).files:
+            assert migration.version not in ALPHA_MIGRATIONS, (
+                f"{migration.version}: an alpha migration name; the 0.9.0 schema.sql holds it"
+            )
             assert not migration.markers, (
                 f"{migration.version}: Python migration hooks are not additive"
             )

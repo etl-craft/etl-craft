@@ -245,7 +245,8 @@ def test_trino_warehouse_dns_refused_and_timeout_name_profile_and_host(
         monkeypatch,
         select_query=(
             "SELECT count(*) AS id FROM UNNEST(sequence(1, 5000)) a(x) "
-            "CROSS JOIN UNNEST(sequence(1, 5000)) b(y)"
+            "CROSS JOIN UNNEST(sequence(1, 5000)) b(y) "
+            "CROSS JOIN UNNEST(sequence(1, 5000)) c(z)"
         ),
     )
     assert outcome.status == RunStatus.FAILED

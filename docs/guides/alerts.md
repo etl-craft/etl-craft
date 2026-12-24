@@ -174,11 +174,6 @@ allows relays and clients that deduplicate by Message-ID to collapse copies. Web
 carry the same `event_id` for receivers to deduplicate. A recorded `SENT` prevents another
 send for that event. A terminal delivery failure stays in audit history.
 
-Earlier releases keep their delivery records in `AUD_ALERT_DELIVERIES`. History shows both
-ledgers. During a rolling upgrade an a6 controller can still deliver an alert through its
-separate-run path. If both versions handle the same ending during that window, recipients can
-get a duplicate email.
-
 Alerts use their own task capacity. A paused source pipeline can still send recorded alerts.
 
 ## Email

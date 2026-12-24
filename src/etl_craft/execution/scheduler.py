@@ -294,12 +294,6 @@ class Scheduler:
         self, ready: list[int], waiting: list[datetime]
     ) -> tuple[list[int], list[datetime]]:
         """Apply standing outcomes or wait for a DRAIN pause without occupying a slot."""
-        from etl_craft.engine.alert_deliveries import event
-
-        with self.engine.connect() as conn:
-            alert = event(conn, self.pipeline_run_id)
-        if alert is not None:
-            return ready, waiting
         dispatch = []
         with self.engine.begin() as conn:
             standing_pauses.lock(conn, self.pipeline_id)

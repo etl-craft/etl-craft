@@ -449,24 +449,23 @@ def test_crash_after_receiver_acceptance_replays_the_same_event_id(alerts, monke
 def test_alert_history_and_actor_guards_are_immutable_and_project_scoped(alerts):
     from sqlalchemy.exc import DBAPIError
 
+    from etl_craft.core.alerts import AlertStatus, AlertTrigger
+    from etl_craft.engine.alert_deliveries import AlertEvent, append
     from etl_craft.services.operations.alert_history import history
 
     ctx, _source, _task = failed_source(alerts)
     with acting_as(SYSTEM_ACTOR), ctx.engine.begin() as conn:
-        conn.execute(
-            text(
-                "INSERT INTO AUD_ALERT_DELIVERIES (CHANNEL_ID, PIPELINE_RUN_ID, SOURCE_RUN_ID, "
-                "EVENT_ID, TRIGGER, ATTEMPT_NUMBER, STATUS, CREATED_BY, CREATED_BY_KIND, "
-                "CREATED_AT) "
-                "VALUES (:channel, :run, :run, 'legacy-event', 'CONDITION', 1, 'SENT', "
-                "'old-agent', 'SYSTEM', CURRENT_TIMESTAMP)"
-            ),
-            {"channel": alerts[4], "run": _source},
+        append(
+            conn,
+            _source,
+            AlertEvent(_source, alerts[4], "condition-event", AlertTrigger.CONDITION),
+            AlertStatus.SENT,
         )
     with ctx.engine.connect() as conn:
         records = history(conn, 1, ("ALERT_SOURCE",))
         assert {record.status for record in records} == {"SENT", "ADMITTED"}
         assert len({record.delivery_id for record in records}) == 2
+        assert all(record.delivery_id > 0 for record in records)
         assert history(conn, 2, ("ALERT_SOURCE",)) == ()
         assert history(conn, 1, ("OTHER",)) == ()
     for sql in (

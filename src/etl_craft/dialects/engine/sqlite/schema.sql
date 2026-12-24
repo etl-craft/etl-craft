@@ -143,7 +143,8 @@ CREATE TABLE CFG_PIPELINES (
         CHECK (length(AUTO_RESTART_CONDITION) > 0 AND AUTO_RESTART_CONDITION NOT GLOB '*[^A-Z|]*'),
     -- TASK (or NULL) commits each source position when its task succeeds; RUN holds them until
     -- the run ends SUCCESS or SKIPPED. validate refuses any other value.
-    COMMIT_POSITIONS       VARCHAR(4) DEFAULT 'TASK',
+    COMMIT_POSITIONS       VARCHAR(4) NOT NULL DEFAULT 'TASK'
+        CHECK (COMMIT_POSITIONS IN ('TASK', 'RUN')),
     CONSTRAINT ck_pipelines_code
         CHECK (PIPELINE_CODE GLOB '[A-Za-z]*'
             AND PIPELINE_CODE NOT GLOB '*[^A-Za-z0-9_]*'
@@ -361,7 +362,8 @@ CREATE TABLE AUD_PROJECT_BUNDLES (
         CHECK (CONNECTIONS_APPROVED_FLAG IN ('Y', 'N')),
     MAX_WAREHOUSE_QUERIES     INTEGER
         CHECK (MAX_WAREHOUSE_QUERIES IS NULL OR MAX_WAREHOUSE_QUERIES > 0),
-    PUBLISHED_PART            VARCHAR(16)
+    PUBLISHED_PART            VARCHAR(16) NOT NULL DEFAULT 'BOTH'
+        CHECK (PUBLISHED_PART IN ('BOTH', 'CODE', 'CONNECTOR'))
 );
 
 CREATE INDEX ix_project_bundles_latest
@@ -895,7 +897,7 @@ CREATE TABLE AUD_TASK_ATTEMPTS (
     REJECT_COUNT           BIGINT,
     WATERMARK_FROM         TEXT,
     WATERMARK_TO           TEXT,
-    FAILURE_CLASS          VARCHAR NOT NULL DEFAULT 'UNKNOWN'
+    FAILURE_CLASS          VARCHAR
         CHECK (FAILURE_CLASS IN ('TRANSIENT', 'PERMANENT', 'UNKNOWN')),
     FAILURE_SOURCE         VARCHAR,
     FAILURE_CODE           VARCHAR,
@@ -1933,7 +1935,6 @@ CREATE TABLE AUD_CLONE_STATE (
     SCHEMA_SHA256 VARCHAR(64) NOT NULL DEFAULT '',
     INITIALIZED   INTEGER NOT NULL DEFAULT 0 CHECK (INITIALIZED IN (0,1)),
     COPIED_AT     TIMESTAMP,
-    BASELINE_VERSION INTEGER,
     PRIMARY KEY (MIRROR_ID, TABLE_NAME)
 );
 
@@ -2271,38 +2272,6 @@ CREATE TABLE CFG_ALERT_CHANNELS (
                 AND URL_SECRET IS NOT NULL
                 AND SIGNING_SECRET IS NOT NULL))
 );
-
--- Immutable admission and delivery facts, without endpoint values or response bodies.
-CREATE TABLE AUD_ALERT_DELIVERIES (
-    DELIVERY_ID       INTEGER PRIMARY KEY AUTOINCREMENT,
-    CHANNEL_ID        BIGINT NOT NULL REFERENCES CFG_ALERT_CHANNELS(CHANNEL_ID),
-    PIPELINE_RUN_ID   BIGINT NOT NULL REFERENCES AUD_PIPELINES_RUN_LOG(PIPELINE_RUN_ID),
-    SOURCE_RUN_ID     BIGINT NOT NULL,
-    SOURCE_TASK_ID    BIGINT REFERENCES CFG_TASKS(TASK_ID),
-    SOURCE_ATTEMPT_ID BIGINT,
-    TASK_RUN_ID       BIGINT REFERENCES AUD_TASK_RUN_LOG(TASK_RUN_ID),
-    EVENT_ID          VARCHAR NOT NULL,
-    TRIGGER           VARCHAR NOT NULL,
-    ATTEMPT_NUMBER    INTEGER NOT NULL CHECK (ATTEMPT_NUMBER BETWEEN 1 AND 4),
-    STATUS            VARCHAR NOT NULL
-        CHECK (STATUS IN ('ADMITTED', 'STARTED', 'SENT', 'RETRY', 'FAILED')),
-    STATUS_CODE       INTEGER,
-    ERROR_CLASS       VARCHAR,
-    CREATED_BY        VARCHAR NOT NULL,
-    CREATED_BY_KIND   VARCHAR NOT NULL,
-    CREATED_AT        TIMESTAMP NOT NULL
-);
-
-CREATE INDEX ix_alert_delivery_run ON AUD_ALERT_DELIVERIES(PIPELINE_RUN_ID,DELIVERY_ID);
-CREATE INDEX ix_alert_delivery_source ON AUD_ALERT_DELIVERIES(SOURCE_RUN_ID,DELIVERY_ID);
-CREATE INDEX ix_alert_delivery_event
-ON AUD_ALERT_DELIVERIES(CHANNEL_ID, EVENT_ID, ATTEMPT_NUMBER, DELIVERY_ID);
-CREATE UNIQUE INDEX ux_alert_run_admission
-ON AUD_ALERT_DELIVERIES(PIPELINE_RUN_ID)
-WHERE STATUS='ADMITTED';
-CREATE UNIQUE INDEX ux_alert_event_admission
-ON AUD_ALERT_DELIVERIES(CHANNEL_ID, EVENT_ID)
-WHERE STATUS='ADMITTED';
 
 -- Agent request receipts: one replayable result per request key, kept until retries end.
 CREATE TABLE AUD_AGENT_REQUEST_RECEIPTS (
@@ -4479,36 +4448,6 @@ BEGIN SELECT RAISE(ABORT, 'run parameter overrides are immutable; start a new ru
 CREATE TRIGGER trg_run_overrides_delete BEFORE DELETE ON AUD_RUN_PARAMETER_OVERRIDES
 WHEN etl_craft_purpose() <> 'retention'
 BEGIN SELECT RAISE(ABORT, 'run parameter overrides are immutable; start a new run'); END;
-
-CREATE TRIGGER trg_actor_guard_aud_alert_deliveries_insert BEFORE INSERT ON AUD_ALERT_DELIVERIES
-BEGIN
-SELECT CASE
-    WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
-        'AUD_ALERT_DELIVERIES is written only by etl-craft; use alert tasks'
-        ) END; END;
-
-CREATE TRIGGER trg_actor_guard_aud_alert_deliveries_update BEFORE UPDATE ON AUD_ALERT_DELIVERIES
-BEGIN
-SELECT CASE
-    WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
-        'AUD_ALERT_DELIVERIES is written only by etl-craft; use alert tasks'
-        ) END; END;
-
-CREATE TRIGGER trg_actor_guard_aud_alert_deliveries_delete BEFORE DELETE ON AUD_ALERT_DELIVERIES
-BEGIN
-SELECT CASE
-    WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
-        'AUD_ALERT_DELIVERIES is written only by etl-craft; use alert tasks'
-        ) END; END;
-
-CREATE TRIGGER trg_alert_delivery_immutable_update BEFORE UPDATE ON AUD_ALERT_DELIVERIES
-BEGIN
-SELECT RAISE(ABORT, 'alert deliveries are append-only; inspect the alert run and retry it' ); END;
-
-CREATE TRIGGER trg_alert_delivery_immutable_delete BEFORE DELETE ON AUD_ALERT_DELIVERIES
-WHEN etl_craft_purpose()<>'retention'
-BEGIN
-SELECT RAISE(ABORT, 'alert deliveries are append-only; inspect the alert run and retry it' ); END;
 
 CREATE TRIGGER trg_cfg_roles_no_delete BEFORE DELETE ON CFG_ROLES
 BEGIN SELECT RAISE(ABORT, 'CFG_ROLES: use ACTIVE_FLAG=N instead of deleting'); END;

@@ -5,7 +5,8 @@ byte (``<dialect>.sql``) and the ``SCHEMA_MIGRATIONS`` rows that version's ``ini
 a fresh database (``<dialect>-ledger.json``). The upgrade tests replay both. ``write`` runs the
 checkout's own ``init-db`` against a fresh SQLite file and a fresh PostgreSQL database (the local
 service, ``ETL_CRAFT_TEST_POSTGRES`` or ``localhost:55432``); ``check`` lets the release gate
-refuse a version without a fixture that matches its packaged schema.
+refuse a version without a fixture that matches its packaged schema. Writing a fixture that
+already matches its packaged schema changes nothing.
 """
 
 from __future__ import annotations
@@ -96,7 +97,13 @@ def write(version: str, repo: Path) -> None:
     """Copy the packaged schemas and dump the ledgers the checkout's ``init-db`` stores."""
     folder = fixture_dir(repo, version)
     if folder.exists():
-        raise ValueError(f"{folder.relative_to(repo)} already exists; a released fixture is final")
+        if not check(version, repo):
+            return
+        raise ValueError(
+            f"{folder.relative_to(repo)} already exists and differs from the packaged schema; "
+            "a released fixture is final. Before the version is tagged, delete the folder and "
+            "write it again"
+        )
     with tempfile.TemporaryDirectory() as work:
         rows = {"sqlite": _sqlite_ledger(Path(work)), "postgres": _postgres_ledger(Path(work))}
     folder.mkdir(parents=True)
@@ -173,3 +180,9 @@ def _postgres_ledger(work: Path) -> list[dict[str, Any]]:
     finally:
         with psycopg.connect(f"{login} dbname=etl_craft", autocommit=True) as admin:
             admin.execute(f'DROP DATABASE IF EXISTS "{name}"')
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("usage: python scripts/schema_fixture.py <version>  (needs make services-up)")
+    write(sys.argv[1], Path(__file__).resolve().parents[1])

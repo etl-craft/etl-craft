@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Generator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy.engine import Connection, Engine
@@ -173,12 +173,6 @@ def prepare(
         from etl_craft.execution.bundle_files import run_config
 
         config = run_config(engine, config, run_id)
-    from etl_craft.engine.alert_deliveries import event
-
-    if run_id is not None:
-        with engine.connect() as conn:
-            if event(conn, run_id) is not None:
-                return pipeline_id, replace(detail, sla_in_hours=None), config
     check_run_connections(engine, config, pipeline_code, handlers)
     return pipeline_id, detail, config
 
@@ -232,7 +226,7 @@ def start_steps(
         bypassed, decisions = backfill_gate.bypassed, backfill_gate.decisions
         if not backfill_gate.satisfied:
             reason = "; ".join(backfill_gate.reasons)
-    elif options.check_gate and not _event_run(engine, queued):
+    elif options.check_gate:
         if queued is None:
             with engine.begin() as conn:
                 standing_pauses.assert_admission(conn, pipeline_id)
@@ -508,12 +502,3 @@ def _refuse_admission(
         )
     logger.error("pipeline_run_id=%s: %s", queued, refusal)
     return True
-
-
-def _event_run(engine: Engine, run_id: int | None) -> bool:
-    if run_id is None:
-        return False
-    from etl_craft.engine.alert_deliveries import event
-
-    with engine.connect() as conn:
-        return event(conn, run_id) is not None

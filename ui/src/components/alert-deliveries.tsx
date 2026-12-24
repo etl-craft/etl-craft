@@ -11,9 +11,7 @@ import type { AlertDelivery } from "@/lib/types";
 const columns = createColumnHelper<AlertDelivery>();
 
 function newestFirst(a: AlertDelivery, b: AlertDelivery) {
-  return b.created_at.localeCompare(a.created_at) ||
-    Number(b.delivery_id < 0) - Number(a.delivery_id < 0) ||
-    Math.abs(b.delivery_id) - Math.abs(a.delivery_id);
+  return b.created_at.localeCompare(a.created_at) || b.delivery_id - a.delivery_id;
 }
 
 /** Show delivery facts without fetching or rendering channel credentials. */

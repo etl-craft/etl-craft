@@ -29,11 +29,11 @@ describe("alert deliveries", () => {
     expect(steps.map(text => text.split(" · ")[1]?.split(" ")[0])).toEqual(["Sent", "Started", "Admitted"]);
   });
 
-  it("orders new-ledger records and shows uncertainty after a later send succeeds", () => {
+  it("orders records by id within a timestamp and shows uncertainty after a later send succeeds", () => {
     shown([
-      step(-1, "ADMITTED"), step(-2, "SENDING"),
-      { ...step(-3, "RETRY"), error_class: "UncertainSend" }, step(-4, "SENT"),
-      step(1, "SENT", "legacy-event"),
+      step(1, "ADMITTED"), step(2, "SENDING"),
+      { ...step(3, "RETRY"), error_class: "UncertainSend" }, step(4, "SENT"),
+      step(5, "SENT", "other-event"),
     ]);
     const table = screen.getByRole("table", { name: "Alert deliveries" });
     const [current] = within(table).getAllByRole("row").slice(1);

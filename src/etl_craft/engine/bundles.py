@@ -46,16 +46,13 @@ class Bundle:
             )
         try:
             data = json.loads(row.manifest)
-            # Pre-migration rows have PUBLISHED_PART IS NULL; BOTH was the only mode that existed.
-            raw_part = getattr(row, "published_part", None)
-            part = PublishedPart(raw_part) if raw_part else PublishedPart.BOTH
             return cls(
                 bundle_id,
                 data["files"],
                 data["store"],
                 data["profile"],
                 str(row.project_code),
-                part,
+                PublishedPart(row.published_part),
                 str(getattr(row, "created_by", "") or ""),
             )
         except (ValueError, TypeError, KeyError) as error:

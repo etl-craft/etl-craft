@@ -30,4 +30,4 @@ VALUES(:channel_id,
     :actor_kind,
     :now,
     :ending_snapshot)
-RETURNING -DELIVERY_ID AS delivery_id
+RETURNING DELIVERY_ID AS delivery_id

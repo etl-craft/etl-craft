@@ -9,8 +9,6 @@ from etl_craft.core.time import as_utc
 from etl_craft.engine import locks, resource_locks
 from etl_craft.engine.queries import statement
 
-BASELINE_VERSION = 2
-
 
 @dataclass(frozen=True)
 class CloneState:
@@ -39,11 +37,7 @@ class CloneState:
                 {**self.parameters(), "signature": self.signature},
             )
             row = conn.execute(statement(conn, "clone_state"), self.parameters()).one()
-            return bool(
-                row.initialized
-                and row.baseline_version is not None
-                and row.baseline_version >= BASELINE_VERSION
-            )
+            return bool(row.initialized)
 
     def finished_since(self, engine: Engine, requested: datetime) -> bool:
         """Coalesce a request covered by a clone that completed while it waited."""
@@ -82,9 +76,6 @@ class CloneState:
             self.fence(conn)
             params = {**self.parameters(), "now": datetime.now(UTC)}
             if full_copy:
-                conn.execute(
-                    statement(conn, "clone_complete"),
-                    {**params, "baseline_version": BASELINE_VERSION},
-                )
+                conn.execute(statement(conn, "clone_complete"), params)
             else:
                 conn.execute(statement(conn, "clone_touch"), params)

@@ -254,7 +254,7 @@ item's text, or work done early under another item.
 | S7.CB Health probes do not take the API down | In progress | #592 | Separate liveness from coalesced Engine DB readiness and update deployment probes |
 | S7.CC Declare code renames in config | In progress | #619, #624, #625, #628 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
 | S7.CD Warehouse variants of project scripts | Done | #635 | One project runs on several warehouses: a script resolves to its warehouse's variant file, or deploy refuses |
-| S7.CE The 0.9.0 schema baseline | Planned | | Fold `0001`..`000N` into the 0.9.0 `schema.sql` baseline per dialect, land schema cleanups blocked by the additive rule, drop alpha upgrade support, and reset S7.G to post-0.9.0 migrations |
+| S7.CE The 0.9.0 schema baseline | Done | #665 | Fold `0001`..`000N` into the 0.9.0 `schema.sql` baseline per dialect, land schema cleanups blocked by the additive rule, drop alpha upgrade support, and reset S7.G to post-0.9.0 migrations |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -292,6 +292,24 @@ item's text, or work done early under another item.
     (`Auth.Refresh_days`) or session sign-out (`etl-craft logout`), documented in
     `docs/deploying/security.md`. Consolidated into one PR per owner request. S7.R stays
     `In progress` only for S7.P's two non-reproduced DuckDB Iceberg demo rows (`S7.AA`).
+- **S7.CE Acceptance availability.** SQLite and local PostgreSQL ran the upgrade, schema
+  baseline, actor-audit, query-plan, alert, retention, cloning and failure-class suites. The
+  Support Insights rebuild on a fresh Engine DB (item 6) waits for the demo to return; it joins
+  the stage-2 demo remainders.
+- **S7.CE Choices that differ from the item text.**
+  - Alpha ledgers are recognised by the exact alpha migration filenames or the a1-a4 baseline
+    checksum, and the refusal names the first alpha that recorded the newest such file.
+    Migrations after 0.9.0 are numbered from `0001` again (owner); a new file must not reuse an
+    alpha filename, which the additive scan refuses.
+  - Until 0.9.0 is tagged, schema changes edit `schema.sql` in place and record
+    `tests/fixtures/schemas/0.9.0` again (`scripts/schema_fixture.py`, which now leaves a
+    matching fixture unchanged so `release-prepare` accepts it). Engine DBs made by builds
+    between S7.CE and 0.9.0 carry the 0.9.0 baseline label and are recreated, not detected.
+  - With `AUD_ALERT_DELIVERIES` gone, alert delivery ids are positive (they were negated to
+    share an id space with the alpha ledger).
+  - `NOT_ADDITIVE` is deleted rather than emptied: no migration is exempt from the additive
+    scan.
+  - S7.BO finding 17 is now fixed in storage: `FAILURE_CLASS` is NULL on non-failed attempts.
 - **S7.R service-shard fixtures.** Actions uses Docker's published PostgreSQL endpoint for each
   shard. Worker databases remain separately named. The lost-agent DuckDB test waits for the
   pinned writer process to exit before forcing expiry and testing takeover.
