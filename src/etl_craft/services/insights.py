@@ -8,7 +8,7 @@ averaging percentages.
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import ClassVar
 
@@ -17,6 +17,7 @@ from sqlalchemy.engine import Connection
 from etl_craft.core.enums import TERMINAL_STATUSES, GapAttribute, GapState, RunStatus, SlaStatus
 from etl_craft.core.time import as_utc
 from etl_craft.engine.queries import statement
+from etl_craft.engine.runlog import active_seconds_by_run
 
 DEFAULT_DAYS = 7
 LATEST_RUNS = 10
@@ -126,6 +127,7 @@ class LatestRun:
     trigger_kind: str
 
     run_label: str = ""
+    active_seconds: float | None = None
 
 
 @dataclass(frozen=True)
@@ -187,13 +189,13 @@ class _Runs:
         self.failed += count if status == RunStatus.FAILED else 0
         self.finished += count if status in TERMINAL_STATUSES else 0
         self.in_progress += count if status == RunStatus.IN_PROGRESS else 0
-        if status in TERMINAL_STATUSES and row["seconds"] is not None:
-            self.ended += int(str(row["ended"]))
-            self.seconds += float(str(row["seconds"]))
-            longest = float(str(row["longest"]))
-            self.longest = longest if self.longest is None else max(self.longest, longest)
         self.sla_met += count if row["sla_status"] == SlaStatus.MET else 0
         self.sla_breached += count if row["sla_status"] == SlaStatus.BREACHED else 0
+
+    def add_duration(self, seconds: float) -> None:
+        self.ended += 1
+        self.seconds += seconds
+        self.longest = seconds if self.longest is None else max(self.longest, seconds)
 
 
 @dataclass
@@ -227,6 +229,23 @@ def measure(
         for key in (_id(row), None):
             runs[key].add(row)
         days[_day(row["day"])].add(row)
+    ended_rows = list(_rows(conn, "insights_ended_runs", params, pipelines))
+    active = active_seconds_by_run(
+        conn,
+        {
+            _count(row["pipeline_run_id"]): as_utc(row["end_date"])
+            for row in ended_rows
+            if row["end_date"] is not None
+        },
+    )
+    for row in ended_rows:
+        run_id = _count(row["pipeline_run_id"])
+        start = as_utc(row["start_date"])
+        end = as_utc(row["end_date"])
+        duration = active.get(run_id, max(0.0, (end - start).total_seconds()))
+        for key in (_id(row), None):
+            runs[key].add_duration(duration)
+        days[start.date()].add_duration(duration)
     attempts: dict[int | None, _Attempts] = defaultdict(_Attempts)
     for row in _rows(conn, "insights_attempts", params, pipelines):
         for key in (_id(row), None):
@@ -409,4 +428,6 @@ def _latest(
         for row in _rows(conn, "insights_latest", {**params, "limit": LATEST_RUNS}, pipelines)
     ]
     runs.sort(key=lambda run: (run.start_date, run.pipeline_run_id), reverse=True)
-    return tuple(runs[:LATEST_RUNS])
+    top = runs[:LATEST_RUNS]
+    active = active_seconds_by_run(conn, {r.pipeline_run_id: r.end_date for r in top})
+    return tuple(replace(r, active_seconds=active.get(r.pipeline_run_id)) for r in top)

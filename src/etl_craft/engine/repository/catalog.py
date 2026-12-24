@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 
 from sqlalchemy import Boolean
@@ -16,7 +16,7 @@ from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.intervention_rows import Intervention
 from etl_craft.engine.repository.normalization import ObjectIdentity
 from etl_craft.engine.repository.pipelines import read_tags
-from etl_craft.engine.runlog import as_date
+from etl_craft.engine.runlog import active_seconds_by_run, as_date
 
 
 @dataclass(frozen=True)
@@ -187,10 +187,13 @@ class RunSummary:
     newer_metadata_available: bool = False
     first_status: str | None = None
     run_label: str = ""
+    active_seconds: float | None = None
 
     @property
     def seconds(self) -> float | None:
-        """How long the run took, or ``None`` while it has not ended."""
+        """Active seconds the run took (or wall-clock span when absent), or ``None`` if live."""
+        if self.active_seconds is not None:
+            return self.active_seconds
         return elapsed_seconds(self.start, self.end)
 
 
@@ -257,7 +260,17 @@ def fetch_pipeline_runs(conn: Connection, limit: int = RUN_HISTORY) -> dict[str,
         values["run_date"] = None if row.run_date is None else as_date(row.run_date)
         values["run_kind"] = CatalogRunKind(row.run_kind)
         runs.setdefault(code, []).append(RunSummary(**values))
-    return runs
+    ended = {r.pipeline_run_id: r.end for group in runs.values() for r in group}
+    active = active_seconds_by_run(conn, ended)
+    return {
+        code: [
+            replace(r, active_seconds=active.get(r.pipeline_run_id))
+            if r.pipeline_run_id in active
+            else r
+            for r in group
+        ]
+        for code, group in runs.items()
+    }
 
 
 def fetch_task_runs(conn: Connection, limit: int = RUN_HISTORY) -> dict[int, list[TaskRunSummary]]:

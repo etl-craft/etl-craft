@@ -108,6 +108,8 @@ class RunView:
     pending_waits: tuple[GateWaitView, ...] = ()
     active_seconds: float | None = None
     """Time at least one attempt ran: the run's duration, without idle gaps or overlaps."""
+    scheduled_for: datetime | None = None
+    """UTC schedule tick for ``SCHEDULE`` runs; ``None`` for manual and backfill runs."""
 
     triggered_by_task_run_label: str = ""
     parent_run_label: str = ""
@@ -260,6 +262,7 @@ class RecentRun:
     sla_status: SlaStatus | None
     start_date: datetime | None = None
     end_date: datetime | None = None
+    active_seconds: float | None = None
 
     run_label: str = ""
 

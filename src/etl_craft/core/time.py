@@ -1,5 +1,6 @@
 """UTC instants read from database timestamps."""
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
 
@@ -7,6 +8,18 @@ def as_utc(value: object) -> datetime:
     """Read a datetime or ISO timestamp as an aware UTC instant."""
     result = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
     return result.replace(tzinfo=UTC) if result.tzinfo is None else result.astimezone(UTC)
+
+
+def busy_seconds(spans: Iterable[tuple[datetime, datetime]]) -> float:
+    """Return seconds covered by at least one span: overlaps count once, idle gaps not at all."""
+    total, reach = 0.0, None
+    for began, ended in sorted(spans):
+        if reach is not None and began < reach:
+            began = reach
+        if ended > began:
+            total += (ended - began).total_seconds()
+            reach = ended if reach is None else max(reach, ended)
+    return total
 
 
 def elapsed_seconds(start: datetime | None, end: datetime | None) -> float | None:

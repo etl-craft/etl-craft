@@ -11,6 +11,7 @@ from etl_craft.core.errors import EtlCraftError
 from etl_craft.core.time import as_utc
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.validation import fetch_pipeline_edges
+from etl_craft.engine.runlog import active_seconds_by_run
 from etl_craft.engine.schedule_ticks import cursor, schedule
 from etl_craft.services.operations.models import PipelineView, RecentRun
 
@@ -27,6 +28,14 @@ def summarize(
     recent: dict[int, list[RecentRun]] = {}
     for row in conn.execute(statement(conn, "pipeline_recent_runs")):
         recent.setdefault(row.pipeline_id, []).append(_recent_run(row._mapping))
+    active = active_seconds_by_run(
+        conn,
+        {run.pipeline_run_id: run.end_date for runs in recent.values() for run in runs},
+    )
+    recent = {
+        pid: [replace(run, active_seconds=active.get(run.pipeline_run_id)) for run in runs]
+        for pid, runs in recent.items()
+    }
     dependencies: dict[str, list[tuple[str, str]]] = {}
     for edge in fetch_pipeline_edges(conn):
         dependencies.setdefault(edge.pipeline_code, []).append(
@@ -62,9 +71,13 @@ def workspace_summary(conn: Connection, view: PipelineView) -> PipelineView:
     row = conn.execute(
         statement(conn, "pipeline_workspace_summary"), {"pipeline_id": view.pipeline_id}
     ).one()
+    latest = _recent_run(row._mapping) if row.pipeline_run_id is not None else None
+    if latest is not None:
+        active = active_seconds_by_run(conn, {latest.pipeline_run_id: latest.end_date})
+        latest = replace(latest, active_seconds=active.get(latest.pipeline_run_id))
     return replace(
         view,
-        latest_whole_run=_recent_run(row._mapping) if row.pipeline_run_id is not None else None,
+        latest_whole_run=latest,
         starts_on_upload=row.stewardable == YesNo.YES,
         waits_for_events=bool(row.waits_for_events),
     )

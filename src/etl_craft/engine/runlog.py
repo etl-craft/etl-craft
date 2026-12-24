@@ -6,9 +6,9 @@ execution attempts keep separate immutable outcomes under each task summary.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import Boolean, bindparam
@@ -19,7 +19,7 @@ from etl_craft.core.enums import RunStatus, SlaStatus, YesNo
 from etl_craft.core.errors import RunStateError
 from etl_craft.core.full_refresh import FullRefresh
 from etl_craft.core.graph import TaskRunState
-from etl_craft.core.time import as_utc
+from etl_craft.core.time import as_utc, busy_seconds
 from etl_craft.engine.queries import statement
 
 
@@ -310,3 +310,28 @@ def fetch_run_sla(conn: Connection, pipeline_run_id: int) -> RunSla:
         statement(conn, "pipeline_run_sla"), {"pipeline_run_id": pipeline_run_id}
     ).one()
     return RunSla(row.start_date, row.sla_status)
+
+
+def active_seconds_by_run(
+    conn: Connection,
+    ends: Mapping[int, datetime | None],
+    now: datetime | None = None,
+) -> dict[int, float]:
+    """Return active attempt seconds per run, merging overlapping attempt spans."""
+    if not ends:
+        return {}
+    cutoff = datetime.now(UTC) if now is None else as_utc(now)
+    query = statement(conn, "run_times").bindparams(bindparam("run_ids", expanding=True))
+    spans: dict[int, list[tuple[datetime, datetime]]] = {run_id: [] for run_id in ends}
+    for row in conn.execute(query, {"run_ids": sorted(ends)}):
+        if row.wait_kind is not None or row.began_at is None:
+            continue
+        began = as_utc(row.began_at)
+        run_end = ends[row.pipeline_run_id]
+        raw_end = (
+            as_utc(row.ended_at)
+            if row.ended_at is not None
+            else (as_utc(run_end) if run_end is not None else cutoff)
+        )
+        spans[row.pipeline_run_id].append((began, max(began, raw_end)))
+    return {run_id: busy_seconds(intervals) for run_id, intervals in spans.items()}

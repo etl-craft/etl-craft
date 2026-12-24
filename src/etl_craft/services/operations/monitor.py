@@ -21,7 +21,7 @@ from typing import ClassVar
 from sqlalchemy.engine import Connection, RowMapping
 
 from etl_craft.core.calendars import BusinessCalendar, Schedule, Tick, parse_weekend
-from etl_craft.core.enums import ApiRole, NonBusinessDay, RunStatus, TriggerKind, YesNo
+from etl_craft.core.enums import ApiRole, NonBusinessDay, RunStatus, YesNo
 from etl_craft.core.enums_monitor import MonitorBucket, MonitorFacet
 from etl_craft.core.errors import EtlCraftError, UsageError
 from etl_craft.core.restart import schedule_allowed
@@ -29,7 +29,7 @@ from etl_craft.core.time import as_utc
 from etl_craft.engine.connection import read_snapshot
 from etl_craft.engine.queries import statement
 from etl_craft.engine.runlog import as_date
-from etl_craft.engine.schedule_ticks import schedule_key, start_boundary
+from etl_craft.engine.schedule_ticks import parse_schedule_tick, schedule_key, start_boundary
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.permissions import condition_visibility
 from etl_craft.services.operations.requests import MonitorInput
@@ -170,7 +170,11 @@ def _classify(row: RowMapping, now: datetime, grace: timedelta) -> MonitorRow | 
     if row["end_date"] is not None:
         return _ended(row, base, status)
     if status == RunStatus.QUEUED:
-        due = _tick_instant(row)
+        due = parse_schedule_tick(
+            str(row["run_key"]),
+            run_id=row.get("pipeline_run_id"),
+            trigger_kind=str(row["trigger_kind"]),
+        )
         if due is not None and due + grace <= now:
             return replace(base, bucket=MonitorBucket.LATE, facet=MonitorFacet.QUEUED_LATE,
                            since=due, due_at=due)  # fmt: skip
@@ -212,16 +216,6 @@ def _sla(row: RowMapping, base: MonitorRow, start: datetime, now: datetime) -> M
         return replace(base, bucket=MonitorBucket.LATE, facet=MonitorFacet.SLA_OVERDUE,
                        since=deadline, due_at=deadline)  # fmt: skip
     return None
-
-
-def _tick_instant(row: RowMapping) -> datetime | None:
-    key = str(row["run_key"])
-    if row["trigger_kind"] != TriggerKind.SCHEDULE or not key.startswith("schedule:"):
-        return None
-    try:
-        return as_utc(datetime.fromisoformat(key.removeprefix("schedule:")))
-    except ValueError:
-        return None
 
 
 @dataclass
