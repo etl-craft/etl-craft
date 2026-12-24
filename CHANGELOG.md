@@ -6,6 +6,14 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `etl-craft deploy` now accepts `--only code` and `--only connector` (valid with `--plan`;
+  omitted publishes both, as before) so teams can keep `craft-connector.yml` in an admin-only
+  repository and deploy project code separately (S7.BX). `AUD_PROJECT_BUNDLES` gains additive
+  column `PUBLISHED_PART` (`BOTH`, `CODE`, `CONNECTOR`; pre-migration `NULL` rows read as
+  `BOTH`) via migration `0009_bundle_published_part.sql` in PostgreSQL and SQLite.
+
 ### Changed
 
 - Catalog task pages and the generated `docs/reference/task-parameters.md` reference page now

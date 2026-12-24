@@ -26,6 +26,7 @@ from sqlalchemy.engine import Connection
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import pinned_config
 from etl_craft.core.enums import ActionName, ApiRole, RunStatus, Transport
+from etl_craft.core.enums_config import PublishedPart
 from etl_craft.core.enums_uploads import SeedStatus
 from etl_craft.core.errors import UsageError
 from etl_craft.engine import locks, standing_pauses
@@ -60,11 +61,12 @@ CONNECTOR = "craft-connector.yml"
 
 @dataclass(frozen=True, kw_only=True)
 class DeployInput(Request):
-    """The project's files, sent only when ``Artifacts.Store`` is set, and whether to plan."""
+    """The project's files, sent only when ``Artifacts.Store`` is set, mode and whether to plan."""
 
     MAX_BODY_BYTES: ClassVar[int] = bundles.PublishBundle.MAX_BODY_BYTES
     files: dict[str, str] = field(default_factory=dict, metadata={"audit": False})
     plan: bool = False
+    only: PublishedPart = PublishedPart.BOTH
 
 
 @dataclass(frozen=True)
@@ -82,6 +84,8 @@ class Deployment:
     reparses: tuple[PipelineReparse, ...] = ()
     catalog: DocsBuild | None = None
     """The catalog rebuilt from the deployed metadata, once every earlier step succeeded."""
+    published_part: PublishedPart = PublishedPart.BOTH
+    """Which part this deploy changed (``BOTH``, ``CODE`` or ``CONNECTOR``)."""
 
     @property
     def failed(self) -> bool:
@@ -96,9 +100,15 @@ class Deployment:
 def required_role(ctx: OperationContext, request: object) -> ApiRole:
     """Require an admin only when the publication changes the approved connection contract."""
     assert isinstance(request, DeployInput)
-    if not request.files or request.plan:
+    if request.plan or (not request.files and request.only == PublishedPart.BOTH):
         return ApiRole.DEVELOPER
-    return bundles.required_role(ctx, bundles.PublishBundle(files=request.files))
+    if request.only == PublishedPart.CODE:
+        return ApiRole.DEVELOPER
+    if not request.files:
+        return ApiRole.DEVELOPER
+    return bundles.required_role(
+        ctx, bundles.PublishBundle(files=request.files, published_part=request.only)
+    )
 
 
 def deploy(ctx: OperationContext, request: DeployInput) -> Deployment:
@@ -107,10 +117,12 @@ def deploy(ctx: OperationContext, request: DeployInput) -> Deployment:
     _check_source(ctx, request, store=store)
     if not store:
         return _steps(ctx, request, ctx.config)
-    bundles.check_upload(ctx, bundles.PublishBundle(files=request.files))
+    merged = bundles.merge_with_published(ctx, request.files, request.only)
+    merged_request = replace(request, files=merged)
+    bundles.check_upload(ctx, bundles.PublishBundle(files=merged, published_part=request.only))
     with tempfile.TemporaryDirectory(prefix="etl-craft-deploy-") as scratch:
-        root = _unpack(request.files, Path(scratch))
-        return _steps(ctx, request, pinned_config(ctx.config, root / CONNECTOR, ctx.project))
+        root = _unpack(merged, Path(scratch))
+        return _steps(ctx, merged_request, pinned_config(ctx.config, root / CONNECTOR, ctx.project))
 
 
 class _RolledBackError(Exception):
@@ -163,7 +175,13 @@ class _Publication:
 
 def _check_source(ctx: OperationContext, request: DeployInput, *, store: bool) -> None:
     """Refuse files the deployment would not read, and a host folder the caller cannot see."""
-    if store and not request.files:
+    if not store and request.only != PublishedPart.BOTH:
+        raise UsageError(
+            f"project {ctx.project!r}: deploy --only {request.only.lower()} requires "
+            "Artifacts.Store so code and connector are published separately; configure "
+            "Artifacts.Store or run plain `etl-craft deploy`"
+        )
+    if store and not request.files and request.only != PublishedPart.CODE:
         raise UsageError(
             f"project {ctx.project!r}: deploy without files, but Artifacts.Store is set; expected "
             "the project's files to publish; run `etl-craft deploy` from the project folder"
@@ -192,18 +210,31 @@ def _unpack(files: dict[str, str], root: Path) -> Path:
 
 
 def _steps(ctx: OperationContext, request: DeployInput, config: ConnectorConfig) -> Deployment:
+    connector_only = request.only == PublishedPart.CONNECTOR
     folder = config_files.config_directory(config)
-    seeds = discover(config)
+    seeds = () if connector_only else discover(config)
     if request.plan:
-        synced = sync_folder(ctx, folder, config, None, apply=False) if folder.is_dir() else None
-        return Deployment(True, None, synced, seeds=tuple(seed.target for seed in seeds))
+        synced = (
+            sync_folder(ctx, folder, config, None, apply=False)
+            if not connector_only and folder.is_dir()
+            else None
+        )
+        return Deployment(
+            True,
+            None,
+            synced,
+            seeds=tuple(seed.target for seed in seeds),
+            published_part=request.only,
+        )
     # Store writes and warehouse reads come first, so no lock or transaction waits on them.
     staged = None
     if request.files:
-        staged = bundles.stage(ctx, bundles.PublishBundle(files=request.files))
+        staged = bundles.stage(
+            ctx, bundles.PublishBundle(files=request.files, published_part=request.only)
+        )
     publication = _Publication(ctx, config, staged, _image(ctx, config, folder, seeds))
     synced = None
-    if folder.is_dir():
+    if not connector_only and folder.is_dir():
         publish = Publish(publication.commit, publication.holding)
         synced = sync_folder(ctx, folder, config, None, apply=True, publish=publish)
         committed = synced.applied
@@ -218,12 +249,14 @@ def _steps(ctx: OperationContext, request: DeployInput, config: ConnectorConfig)
         synced,
         seeds=tuple(seed.target for seed in seeds),
         reparses=publication.reparses,
+        published_part=request.only,
     )
     if done.failed or not committed:
         return done
-    done = replace(done, seed_loads=apply_seeds(replace(ctx, config=config), seeds).loads)
-    if done.failed:
-        return done
+    if seeds:
+        done = replace(done, seed_loads=apply_seeds(replace(ctx, config=config), seeds).loads)
+        if done.failed:
+            return done
     return replace(done, catalog=_catalog(ctx))
 
 

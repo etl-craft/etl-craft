@@ -16,7 +16,8 @@ from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import connection_sha256, pinned_config, project_config
 from etl_craft.core.actor import current_actor
 from etl_craft.core.enums import ApiRole, YesNo
-from etl_craft.core.errors import ConfigurationError, PermissionDeniedError
+from etl_craft.core.enums_config import PublishedPart
+from etl_craft.core.errors import ConfigurationError, PermissionDeniedError, UsageError
 from etl_craft.core.text import sha256_hex
 from etl_craft.dialects.engine import for_engine
 from etl_craft.engine import locks
@@ -37,6 +38,7 @@ class PublishBundle(Request):
 
     MAX_BODY_BYTES: ClassVar[int] = MAX_BYTES * 2
     files: dict[str, str] = field(metadata={"audit": False})
+    published_part: PublishedPart = PublishedPart.BOTH
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,47 @@ class BundleView:
     SCHEMA: ClassVar[str] = "etl-craft/bundle/1"
     bundle_id: str
     files: dict[str, str]
+    published_part: PublishedPart = PublishedPart.BOTH
+    created_by: str = ""
+
+
+def merge_with_published(
+    ctx: OperationContext, files: dict[str, str], only: PublishedPart
+) -> dict[str, str]:
+    """Combine a partial deploy upload with the project's last published counterpart."""
+    if only == PublishedPart.BOTH:
+        return dict(files)
+    project_id = ctx.project_id if ctx.project_id is not None else current_project_id("deploy")
+    with ctx.engine.connect() as conn:
+        latest_id = conn.execute(
+            statement(conn, "bundle_latest"), {"project_id": project_id}
+        ).scalar_one_or_none()
+        latest = Bundle.load(conn, str(latest_id)) if latest_id is not None else None
+    if only == PublishedPart.CODE:
+        if latest is None or "craft-connector.yml" not in latest.files:
+            raise ConfigurationError(
+                f"project {ctx.project!r}: no published connector found for a code-only deploy; "
+                "expected a previously published craft-connector.yml; have an administrator "
+                "deploy the connector first with `etl-craft deploy --only connector`"
+            )
+        connector_b64 = base64.b64encode(latest.read(ctx.config, "craft-connector.yml")).decode(
+            "ascii"
+        )
+        merged = {name: data for name, data in files.items() if name != "craft-connector.yml"}
+        merged["craft-connector.yml"] = connector_b64
+        return merged
+    if "craft-connector.yml" not in files:
+        raise UsageError(
+            f"project {ctx.project!r}: connector-only deploy is missing craft-connector.yml; "
+            "expected craft-connector.yml in the upload; deploy from the connector folder"
+        )
+    merged = {"craft-connector.yml": files["craft-connector.yml"]}
+    if latest is not None:
+        reader = latest.reader(ctx.config)
+        for name in sorted(latest.files):
+            if name != "craft-connector.yml":
+                merged[name] = base64.b64encode(reader(name)).decode("ascii")
+    return merged
 
 
 def check_upload(
@@ -88,6 +131,7 @@ class Staged:
     content: dict[str, bytes]
     connections: str
     location: str
+    published_part: PublishedPart = PublishedPart.BOTH
 
 
 def stage(ctx: OperationContext, request: PublishBundle) -> Staged:
@@ -97,7 +141,7 @@ def stage(ctx: OperationContext, request: PublishBundle) -> Staged:
     store = ArtifactStore(ctx.config, location, ctx.config.artifacts.profile)
     for name, digest in manifest.items():
         store.write(digest, content[name])
-    return Staged(manifest, content, connections, location)
+    return Staged(manifest, content, connections, location, request.published_part)
 
 
 def publish(
@@ -146,12 +190,13 @@ def record(ctx: OperationContext, staged: Staged, conn: Connection) -> BundleVie
                 "connections": staged.connections,
                 "approved": YesNo.YES,
                 "warehouse_limit": warehouse_limit,
+                "published_part": staged.published_part,
                 "actor": current_actor().name,
                 "now": datetime.now(UTC),
             },
         )
     event.listen(conn, "commit", lambda done: _enable_bundles(done.engine), once=True)
-    return BundleView(bundle_id, staged.manifest)
+    return BundleView(bundle_id, staged.manifest, staged.published_part, current_actor().name)
 
 
 def _enable_bundles(engine: Engine) -> None:

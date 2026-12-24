@@ -9,6 +9,7 @@ import tempfile
 from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
 
+from etl_craft.core.enums_config import PublishedPart
 from etl_craft.core.errors import ConfigurationError, UsageError
 from etl_craft.core.file_bytes import read_regular
 from etl_craft.core.text import sha256_hex
@@ -44,10 +45,7 @@ def safe_path(value: str) -> PurePosixPath:
     return path
 
 
-def collect(folder: Path) -> dict[str, str]:
-    """Read a bounded project once; refuse links, special files and missing configuration."""
-    root = folder.resolve()
-    files = [root / "craft-connector.yml"]
+def _collect_folders(root: Path, files: list[Path]) -> None:
     for name in sorted(FOLDERS):
         directory = root / name
         if directory.is_symlink():
@@ -55,20 +53,30 @@ def collect(folder: Path) -> dict[str, str]:
                 f"bundle folder {directory}: symlink; expected regular project files; replace "
                 f"the link"
             )
-        if directory.exists():
-            for path in directory.rglob("*"):
-                if path.is_symlink() or not (path.is_file() or path.is_dir()):
-                    raise UsageError(
-                        f"bundle file {path}: link or special file; expected regular files; "
-                        f"replace it"
-                    )
-                if path.is_file():
-                    files.append(path)
-                if len(files) > MAX_FILES:
-                    raise UsageError(
-                        f"bundle {root}: more than {MAX_FILES} files; expected a bounded "
-                        f"project; remove generated files"
-                    )
+        if not directory.exists():
+            continue
+        for path in directory.rglob("*"):
+            if path.is_symlink() or not (path.is_file() or path.is_dir()):
+                raise UsageError(
+                    f"bundle file {path}: link or special file; expected regular files; replace it"
+                )
+            if path.is_file():
+                files.append(path)
+            if len(files) > MAX_FILES:
+                raise UsageError(
+                    f"bundle {root}: more than {MAX_FILES} files; expected a bounded "
+                    f"project; remove generated files"
+                )
+
+
+def collect(folder: Path, *, only: PublishedPart = PublishedPart.BOTH) -> dict[str, str]:
+    """Read a bounded project once; refuse links, special files and missing configuration."""
+    root = folder.resolve()
+    files: list[Path] = []
+    if only in {PublishedPart.BOTH, PublishedPart.CONNECTOR}:
+        files.append(root / "craft-connector.yml")
+    if only in {PublishedPart.BOTH, PublishedPart.CODE}:
+        _collect_folders(root, files)
     result: dict[str, str] = {}
     total = 0
     for path in files:

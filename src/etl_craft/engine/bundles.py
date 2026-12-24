@@ -10,6 +10,7 @@ from pathlib import Path
 from sqlalchemy.engine import Connection
 
 from etl_craft.config import ConnectorConfig
+from etl_craft.core.enums_config import PublishedPart
 from etl_craft.core.errors import ConfigurationError, ResourceNotFoundError
 from etl_craft.engine.artifacts import ArtifactStore
 from etl_craft.engine.project_files import materialize
@@ -29,6 +30,10 @@ class Bundle:
     profile: str | None
     project: str
     """The code of the project that published it."""
+    published_part: PublishedPart = PublishedPart.BOTH
+    """Which part this publication changed; pre-migration NULL rows mean BOTH."""
+    created_by: str = ""
+    """Actor who published this bundle."""
 
     @classmethod
     def load(cls, conn: Connection, bundle_id: str) -> Bundle:
@@ -41,8 +46,17 @@ class Bundle:
             )
         try:
             data = json.loads(row.manifest)
+            # Pre-migration rows have PUBLISHED_PART IS NULL; BOTH was the only mode that existed.
+            raw_part = getattr(row, "published_part", None)
+            part = PublishedPart(raw_part) if raw_part else PublishedPart.BOTH
             return cls(
-                bundle_id, data["files"], data["store"], data["profile"], str(row.project_code)
+                bundle_id,
+                data["files"],
+                data["store"],
+                data["profile"],
+                str(row.project_code),
+                part,
+                str(getattr(row, "created_by", "") or ""),
             )
         except (ValueError, TypeError, KeyError) as error:
             raise ConfigurationError(
