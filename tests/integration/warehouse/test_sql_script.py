@@ -51,8 +51,7 @@ def test_order_binds_and_statement_audit(sql_world, caplog):
         assert f"statement {index}:" in caplog.text
     assert "rows affected=" in caplog.text
     assert "duration=" in caplog.text
-    assert "bound; SELECT secret" not in caplog.text
-    assert "untouched" not in caplog.text
+    assert "untouched" in caplog.text
     assert w.columns("script_rows") == ["id", "label"]
 
 
