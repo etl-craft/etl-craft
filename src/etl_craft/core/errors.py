@@ -242,10 +242,13 @@ class StaleTransitionError(EtlCraftError):
     retryable = False
     exit_code = ExitCode.STALE_TRANSITION
 
-    def __init__(self, message: str, *, winner_run_id: int | None = None) -> None:
-        """Keep an optional winning run id beside the refusal message."""
+    def __init__(
+        self, message: str, *, winner_run_id: int | None = None, found_status: str | None = None
+    ) -> None:
+        """Keep the winning run's id and the refused row's own status beside the message."""
         super().__init__(message)
         self.winner_run_id = winner_run_id
+        self.found_status = found_status
 
 
 class SqlGuardError(HandlerError):

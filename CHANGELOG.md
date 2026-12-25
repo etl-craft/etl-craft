@@ -12,6 +12,13 @@ All notable changes are recorded here. The format follows
   `fan_out` item, the failed item's own retry, and a script that catches the failure all stopped
   with `AdminShutdown: terminating connection due to administrator command`, because the task
   ended its own sessions to stop the failed write and then reused one of them.
+- When `etl-craft run --init-only` and the controller start the same queued run together, the
+  controller drives it. It logged `controller could not finish run` with a traceback, saying that
+  another process had started the run and that the same run `stays QUEUED`.
+- Starting a run that another process has just skipped, cancelled or finished reports how it
+  ended, instead of `another process started pipeline_run_id=None`.
+- On a PostgreSQL Engine DB, a process that claims a run at the same moment as another is told
+  which supervisor holds it, instead of `expected status IN-PROGRESS (unowned)`.
 - Documentation: `Cluster layouts` said an Engine DB created by an alpha upgrades in place. It is
   refused; create a new one.
 
