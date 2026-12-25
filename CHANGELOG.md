@@ -6,6 +6,20 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- The `trino` extra needs Trino client 0.341 or later, which no longer installs `orjson`. Every
+  `orjson` release has open advisories and none has a fix: it could put a value under the wrong
+  key, including in a Trino `MAP`, and write outside its memory (CVE-2026-111182,
+  CVE-2026-120506, CVE-2026-111186, CVE-2026-111189). If your project pins an older `trino`,
+  raise the pin.
+- The published images take Debian's current security updates, including glibc, PAM and zlib.
+- Both Dockerfiles use `uv` 0.13.17. Versions before 0.13.4 trust a certificate authority whose
+  keys were compromised (CVE-2026-119327). If you copied `docs/deploying/Dockerfile`, update its
+  `uv` line.
+- The UI is built with Vite 8.3.7 (CVE-2026-140097) and tested with `parse5` 8.1.1. The shipped
+  UI files are unchanged.
+
 ### Fixed
 
 - On a PostgreSQL warehouse, a Python script can write again after a failed write. Its next
