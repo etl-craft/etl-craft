@@ -22,6 +22,11 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- `docs/deploying/Dockerfile` stops when `BASE_IMAGE` and `ETL_CRAFT_REQUIREMENT` name different
+  versions. The build used to succeed, and the image reported the base image's version while it
+  ran the other version's code. If you copied the file, take the new one, and see "The project
+  image build finds two versions" in the troubleshooting page to check your images. The new file
+  needs Docker's BuildKit, the default builder since Docker 23.
 - On a PostgreSQL warehouse, a Python script can write again after a failed write. Its next
   `fan_out` item, the failed item's own retry, and a script that catches the failure all stopped
   with `AdminShutdown: terminating connection due to administrator command`, because the task

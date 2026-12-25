@@ -2,16 +2,14 @@ FROM python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288
 
 FROM python AS builder
 WORKDIR /source
-COPY pyproject.toml uv.lock README.md LICENSE ./
-COPY src/ src/
-COPY README.md dist/*.whl /prebuilt/
+# "dist*" may match nothing; "dist" would stop here without saying what to do.
+COPY pyproject.toml uv.lock dist*/*.whl ./
 RUN pip install --no-cache-dir uv==0.13.17 \
-    && mkdir -p /wheel \
-    && set -- /prebuilt/*.whl \
-    && if [ -f "$1" ]; then \
-         test "$#" -eq 1 && cp "$1" /wheel/; \
-       else \
-         uv build --wheel --out-dir /wheel; \
+    && wheel="etl_craft-$(uv version --short)-py3-none-any.whl" \
+    && if [ "$(echo *.whl)" != "$wheel" ]; then \
+         echo "dist/ must hold one wheel, $wheel; found: $(ls | grep whl || echo none)." \
+           "Run: rm -f dist/*.whl && make build" >&2; \
+         exit 1; \
        fi \
     && uv export --locked --no-default-groups --no-emit-project -o /tmp/core.txt \
     && uv export --locked --no-default-groups --no-emit-project --extra all -o /tmp/ui.txt
@@ -19,7 +17,7 @@ RUN pip install --no-cache-dir uv==0.13.17 \
 FROM builder AS dependencies
 RUN uv venv /opt/etl-craft \
     && uv pip install --python /opt/etl-craft/bin/python --no-cache --compile-bytecode --require-hashes -r /tmp/core.txt \
-    && uv pip install --python /opt/etl-craft/bin/python --no-cache --compile-bytecode --no-deps /wheel/*.whl
+    && uv pip install --python /opt/etl-craft/bin/python --no-cache --compile-bytecode --no-deps /source/*.whl
 
 FROM dependencies AS web
 RUN uv pip install --python /opt/etl-craft/bin/python --no-cache --compile-bytecode --require-hashes -r /tmp/ui.txt

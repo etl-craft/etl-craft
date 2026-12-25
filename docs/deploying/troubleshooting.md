@@ -5,20 +5,38 @@ what it found and what it expected. These are the messages a first install meets
 in the order a deployment reaches them. `etl-craft doctor` checks many of them before anything
 starts (see [Checking a deployment](doctor-and-setup.md)).
 
-## The image build warns about the legacy builder
+## The image build needs BuildKit
 
 ```text
 DEPRECATED: The legacy builder is deprecated and will be removed in a future release.
-            Install the buildx component to build images with BuildKit:
-            https://docs.docker.com/go/buildx/
+...
+the --mount option requires BuildKit
 ```
 
-Docker prints this when its buildx component is missing and it falls back to the old builder.
-With `DOCKER_BUILDKIT=1` set the build stops instead: `BuildKit is enabled but the buildx
-component is missing or broken`. The [project Dockerfile](Dockerfile) builds with either today,
-but not once Docker removes the fallback. Install the package, `docker-buildx-plugin` in
-Docker's own repositories and `docker-buildx` in some distributions, and check it with
-`docker buildx version`.
+Docker's buildx component is missing, so it fell back to its old builder, which cannot build the
+[project Dockerfile](Dockerfile). With `DOCKER_BUILDKIT=1` set, Docker says `BuildKit is enabled
+but the buildx component is missing or broken` instead. Install the package,
+`docker-buildx-plugin` in Docker's own repositories and `docker-buildx` in some distributions,
+and check it with `docker buildx version`.
+
+## The project image build finds two versions
+
+```text
+BASE_IMAGE has etl-craft 0.9.0a2, but ETL_CRAFT_REQUIREMENT (etl-craft[duckdb]==0.9.0a1)
+installs etl-craft 0.9.0a1. Use the same version in both.
+```
+
+The [project Dockerfile](Dockerfile) adds your warehouse's extra to the base image, so both build
+arguments must name the same version. Change them together when you upgrade.
+
+An older copy of this Dockerfile does not check. Given two versions it still builds, and the image
+reports the base image's version while it runs the other version's code. This command lists one
+folder for a good image and two for a mixed one, which you need to build again:
+
+```sh
+docker run --rm --entrypoint sh IMAGE \
+  -c 'ls -d /opt/etl-craft/lib/python3.11/site-packages/etl_craft-*.dist-info'
+```
 
 ## The Engine DB schema does not exist
 

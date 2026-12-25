@@ -28,10 +28,12 @@ docker build -f Dockerfile --build-arg BASE_IMAGE=ghcr.io/etl-craft/etl-craft:0.
 
 PostgreSQL uses the client already in the base. For DuckDB, pass
 `--build-arg 'ETL_CRAFT_REQUIREMENT=etl-craft[duckdb]==0.9.0a1'` to the same build.
-Use the appropriate extra for another warehouse. For a locally built version, put its
-wheel in `wheels/`. Mount configuration and writable storage at runtime. Keep root
-filesystems read-only. The example agent stores its bootstrap and renewal marker in a
-writable volume, separate from the baked project.
+Use the appropriate extra for another warehouse, always with the base image's version: the
+build stops when the two differ. For a locally built version, put its wheel in `wheels/` and
+use a base image built from the same wheel (in a checkout, `make build` and then `docker build
+--target ui -t IMAGE .`). Mount configuration and writable storage at runtime. Keep root
+filesystems read-only. The example agent stores its bootstrap and renewal marker in a writable
+volume, separate from the baked project.
 
 ## Single-host Compose
 
