@@ -58,7 +58,7 @@ snowflake = [
     "snowflake-sqlalchemy>=1.7,<2",
 ]
 trino = [
-    "trino[sqlalchemy]>=0.330,<1",
+    "trino[sqlalchemy]>=0.341,<1",
 ]
 
 [build-system]

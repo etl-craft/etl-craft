@@ -1,5 +1,5 @@
 ARG BASE_IMAGE
-FROM ghcr.io/astral-sh/uv:0.12.17@sha256:10787c682e4184e4f290de1171fd4703dc63de99221f10fe1c99002ce7fa9acc AS uv
+FROM ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
 FROM ${BASE_IMAGE} AS dependencies
 USER root
 ARG ETL_CRAFT_REQUIREMENT

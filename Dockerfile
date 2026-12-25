@@ -1,11 +1,11 @@
-FROM python:3.11-slim-bookworm@sha256:94a8fee35252d06ab75856f15f12c7bae67b10e8a6da93c7fded82b2610926cd AS python
+FROM python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254 AS python
 
 FROM python AS builder
 WORKDIR /source
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src/ src/
 COPY README.md dist/*.whl /prebuilt/
-RUN pip install --no-cache-dir uv==0.12.17 \
+RUN pip install --no-cache-dir uv==0.13.17 \
     && mkdir -p /wheel \
     && set -- /prebuilt/*.whl \
     && if [ -f "$1" ]; then \
