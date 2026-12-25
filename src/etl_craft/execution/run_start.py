@@ -12,6 +12,7 @@ from sqlalchemy.engine import Connection, Engine
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as, current_actor
 from etl_craft.core.enums import (
+    FINISHED_RUN_STATUSES,
     InterventionAction,
     RunStatus,
     TriggerKind,
@@ -73,6 +74,7 @@ def init_pipeline_run(
     if paused is not None:
         return paused_outcome(pipeline_code, paused)
     pipeline_id, _, config = prepare(engine, config, pipeline_code, selector=selector)
+    hooks = hooks or default_hooks(config, engine)
     selected_clock = clock or Clock()
     pipeline_run_id, skip_reason = drive(
         start_steps(
@@ -85,26 +87,16 @@ def init_pipeline_run(
                 check_gate=True,
                 run_date=run_date,
                 selector=selector,
-                initialize_only=True,
-                before_admission=(hooks or default_hooks(config, engine)).before_admission,
+                before_admission=hooks.before_admission,
             ),
         ),
         selected_clock,
     )
-    if run_cancelled(engine, pipeline_run_id):
-        with engine.connect() as conn:
-            task_codes = fetch_task_codes(conn, pipeline_id)
-        return cancelled_run(
-            engine,
-            pipeline_code,
-            pipeline_run_id,
-            task_codes,
-            hooks or default_hooks(config, engine),
-        )
     if skip_reason is not None:
-        return skipped_run(
-            pipeline_code, pipeline_run_id, skip_reason, hooks or default_hooks(config, engine)
-        )
+        return skipped_run(pipeline_code, pipeline_run_id, skip_reason, hooks)
+    ended = ended_run(engine, pipeline_code, pipeline_id, pipeline_run_id, hooks)
+    if ended is not None:
+        return ended
     return PipelineOutcome(
         RunStatus.IN_PROGRESS,
         f"{pipeline_code}: pipeline_run_id={pipeline_run_id} IN-PROGRESS",
@@ -185,7 +177,6 @@ class StartOptions:
     run_date: date | None = None
     backfill: str | None = None
     selector: runlog.RunSelector = runlog.ACTIVE_RUN
-    initialize_only: bool = False
     before_admission: Callable[[Connection, int], str | None] | None = None
 
 
@@ -385,7 +376,7 @@ def _admit_run(
     logical_date: date,
     options: StartOptions,
 ) -> int | None:
-    """Admit or create the selected run; None means initialization already admitted it."""
+    """Admit or create the selected run; None when another process admitted or ended it first."""
     created: int | None
     if queued is None:
         standing_pauses.assert_admission(conn, pipeline_id)
@@ -393,11 +384,12 @@ def _admit_run(
         try:
             transitions.admit_run(conn, queued, current_actor())
         except StaleTransitionError as error:
-            other = error.winner_run_id
-            if options.initialize_only and other == queued:
+            if error.found_status != RunStatus.QUEUED:
                 return None
+            if error.winner_run_id is None:
+                raise
             raise RunStateError(
-                f"{pipeline_code}: another process started pipeline_run_id={other}; "
+                f"{pipeline_code}: another process started pipeline_run_id={error.winner_run_id}; "
                 f"pipeline_run_id={queued} stays QUEUED; select it explicitly to resume"
             ) from error
         created = queued
@@ -453,6 +445,24 @@ def paused_outcome(pipeline_code: str, pause: Pause) -> PipelineOutcome:
     )
     logger.warning("%s", message)
     return PipelineOutcome(RunStatus.SKIPPED, message, None)
+
+
+def ended_run(
+    engine: Engine, pipeline_code: str, pipeline_id: int, pipeline_run_id: int, hooks: RunHooks
+) -> PipelineOutcome | None:
+    """Report a run that ended before this process could drive it; None while it is active."""
+    with engine.connect() as conn:
+        status = runlog.fetch_pipeline_run_status(conn, pipeline_run_id)
+        if status not in FINISHED_RUN_STATUSES:
+            return None
+        task_codes = fetch_task_codes(conn, pipeline_id)
+    if status == RunStatus.CANCELLED:
+        return cancelled_run(engine, pipeline_code, pipeline_run_id, task_codes, hooks)
+    message = (
+        f"{pipeline_code}: pipeline_run_id={pipeline_run_id} {status}; another process ended it"
+    )
+    logger.info("%s", message)
+    return PipelineOutcome(RunStatus(status), message, pipeline_run_id)
 
 
 def cancelled_run(

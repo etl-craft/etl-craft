@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -21,6 +22,7 @@ from etl_craft.engine import runlog
 from etl_craft.engine import transitions as tr
 from etl_craft.execution import leases
 from etl_craft.execution.reconcile import reconcile, stop_process
+from fixtures.cancellation import wait_for
 from fixtures.metadata import add_pipeline, add_task
 
 
@@ -156,6 +158,42 @@ def test_run_supervisor_refuses_second_owner_and_releases_on_exit(engine_db):
     assert leases.run_owner(run) is None
     with engine.connect() as conn:
         assert conn.execute(text("SELECT OWNER_ID FROM AUD_PIPELINES_RUN_LOG")).scalar_one() is None
+
+
+@pytest.mark.chaos
+def test_a_claim_made_during_another_names_the_supervisor_that_won(engine_db):
+    engine = engine_db.engine
+    with engine.begin() as conn:
+        run = tr.create_run(conn, add_pipeline(conn, "P"), current_actor())
+
+    def claim():
+        with leases.supervise_run(engine, run):
+            pytest.fail("second supervisor admitted")
+
+    def waiting():
+        if engine.dialect.name != "postgresql":
+            return True  # SQLite's BEGIN IMMEDIATE already queues the second claim's transaction
+        with engine.connect() as conn:
+            return conn.execute(
+                text(
+                    "SELECT COUNT(*) FROM pg_stat_activity "
+                    "WHERE datname=current_database() AND wait_event_type='Lock'"
+                )
+            ).scalar_one()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with engine.begin() as conn:
+            tr.start_run(
+                conn,
+                run,
+                current_actor(),
+                owner="other-host:7",
+                lease_expires_at=datetime.now(UTC) + timedelta(seconds=60),
+            )
+            second = pool.submit(copy_context().run, claim)
+            wait_for(lambda: second.done() or waiting())
+        with pytest.raises(RunStateError, match="is supervised by other-host:7"):
+            second.result(timeout=30)
 
 
 def test_expired_run_is_released_only_after_live_attempts_end(engine_db):

@@ -42,15 +42,17 @@ def admit_run(conn: Connection, pipeline_run_id: int, actor: Actor) -> None:
             )
     except (IntegrityError, StaleTransitionError) as error:
         winner = None if pipeline_id is None else runlog.fetch_exclusive_run_id(conn, pipeline_id)
-        message = (
-            str(error)
+        # The unique index refuses only a run that is still queued.
+        message, found = (
+            (str(error), error.found_status)
             if isinstance(error, StaleTransitionError)
             else (
                 f"pipeline_run_id={pipeline_run_id}: another run became active; "
-                "leave this run queued"
+                "leave this run queued",
+                RunStatus.QUEUED,
             )
         )
-        raise StaleTransitionError(message, winner_run_id=winner) from error
+        raise StaleTransitionError(message, winner_run_id=winner, found_status=found) from error
 
 
 @dataclass(frozen=True)

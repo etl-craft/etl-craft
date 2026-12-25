@@ -49,7 +49,6 @@ from etl_craft.engine.repository.dependencies import PipelineGraphData
 from etl_craft.engine.repository.pipelines import (
     resolve_pipeline_id,
 )
-from etl_craft.engine.repository.tasks import fetch_task_codes
 from etl_craft.engine.run_definitions import for_run
 from etl_craft.engine.schedule_ticks import backfill_dates, record_skipped_backfill
 from etl_craft.execution import leases
@@ -67,6 +66,7 @@ from etl_craft.execution.run_finish import fail_statement, finalize, settle_unsa
 from etl_craft.execution.run_start import (
     StartOptions,
     cancelled_run,
+    ended_run,
     load_pipeline,
     paused_outcome,
     prepare,
@@ -159,10 +159,10 @@ def pipeline_steps(
     from etl_craft.execution.bundle_files import run_config
 
     config = run_config(engine, config, pipeline_run_id)
-    if run_cancelled(engine, pipeline_run_id):
-        with engine.connect() as conn:
-            task_codes = fetch_task_codes(conn, pipeline_id)
-        return cancelled_run(engine, pipeline_code, pipeline_run_id, task_codes, hooks)
+    if skip_reason is None:
+        ended = ended_run(engine, pipeline_code, pipeline_id, pipeline_run_id, hooks)
+        if ended is not None:
+            return ended
     with (
         leases.supervise_run(
             engine, pipeline_run_id, cancel=None if child is None else child.cancel

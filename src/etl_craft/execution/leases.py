@@ -20,7 +20,7 @@ from sqlalchemy.engine import Engine
 from etl_craft.core.actor import acting_as, current_actor
 from etl_craft.core.enums import AttemptStatus, RunStatus
 from etl_craft.core.errors import RunStateError, StaleTransitionError
-from etl_craft.engine import transitions
+from etl_craft.engine import controls, transitions
 from etl_craft.engine.queries import statement
 from etl_craft.engine.retry import retrying
 
@@ -150,6 +150,8 @@ def supervise_run(
     """Claim and heartbeat one run; no other supervisor can adopt its live or expired lease."""
     owner = owner_id()
     with engine.begin() as conn:
+        # Wait for a claim in progress, so its owner is read instead of an unowned run.
+        controls.lock_run(conn, run_id)
         row = conn.execute(statement(conn, "run_lease"), {"row_id": run_id}).one()
         if row.owner_id is not None:
             raise RunStateError(

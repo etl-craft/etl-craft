@@ -31,7 +31,8 @@ def stale(
             found += f"; active attempt {dict(active)!r}"
     return StaleTransitionError(
         f"{kind} row_id={row_id}: expected status {expected}, owner={owner!r}; found {found}. "
-        "Read the run history and refresh the status and owner before retrying."
+        "Read the run history and refresh the status and owner before retrying.",
+        found_status=None if row is None else row.get("status"),
     )
 
 
