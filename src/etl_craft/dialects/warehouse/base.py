@@ -242,6 +242,12 @@ class WarehouseDialect(LiveReads):
     dies, so a lock passes on only once the old holder's tagged statements are confirmed gone.
     """
 
+    stop_ends_sessions = False
+    """Whether ``stop_tagged`` ends whole sessions, idle ones included, not only statements.
+
+    A task that stops its own statements and goes on must then open new connections.
+    """
+
     def event_probe_sql(self, sql: str, max_rows: int) -> str:
         """Bound returned event rows at the server, including one overflow sentinel."""
         return f"SELECT * FROM {as_subquery(sql)} AS etl_craft_event LIMIT {max_rows}"

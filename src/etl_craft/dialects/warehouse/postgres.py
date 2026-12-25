@@ -25,6 +25,7 @@ class PostgresWarehouse(WarehouseDialect):
     """PostgreSQL, native tables."""
 
     session_fencing = True
+    stop_ends_sessions = True
 
     def session_tag_args(self, tag: str) -> Mapping[str, Any]:
         """Label the session through libpq's application_name, which caps it at 63 bytes."""

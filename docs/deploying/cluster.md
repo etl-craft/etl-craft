@@ -9,8 +9,9 @@ your workload needs. Use the same package version for every role.
 | `ghcr.io/etl-craft/etl-craft:0.9.0a1-ui` | `ui`, all-in-one `controller`, or any base role |
 
 Pin an exact image tag (such as `0.9.0a1` during the alpha series; no `latest` tag is published).
-Moving to a later image, alphas included, upgrades the Engine DB in place: run
-`etl-craft migrate` with the new image before starting its controller and agents.
+From 0.9.0 on, moving to a later image upgrades the Engine DB in place: run
+`etl-craft migrate` with the new image before starting its controller and agents. An Engine DB
+created by an alpha is refused; create a new one ([Setting up and upgrading the Engine DB](engine-db.md)).
 
 The base image contains the application and PostgreSQL client. The UI image adds the HTTP
 and browser dependencies. Both run as UID/GID 10001 with `etl-craft` as the entrypoint.

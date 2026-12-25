@@ -18,7 +18,9 @@ def test_a_refused_stop_names_the_login_right_it_needs(monkeypatch):
     def stop_tagged(conn, tag):
         raise denied
 
-    dialect = SimpleNamespace(session_fencing=True, stop_tagged=stop_tagged)
+    dialect = SimpleNamespace(
+        session_fencing=True, stop_ends_sessions=False, stop_tagged=stop_tagged
+    )
     engine = SimpleNamespace(begin=nullcontext, dispose=lambda: None)
     monkeypatch.setattr(fencing, "warehouse_dialect", lambda config: dialect)
     monkeypatch.setattr(fencing, "build_warehouse_engine", lambda config: engine)
