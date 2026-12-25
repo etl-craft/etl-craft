@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0a15] - 2026-12-25
+
 ### Fixed
 
 - A PostgreSQL warehouse timestamp created without a precision is reported as the
@@ -2846,7 +2848,8 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 - Added a remote CLI guide for laptop and CI deployment and run control, with a local-server
   Quick Start example.
 
-[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a14...HEAD
+[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a15...HEAD
+[0.9.0a15]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a15
 [0.9.0a14]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a14
 [0.9.0a13]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a13
 [0.9.0a12]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a12
