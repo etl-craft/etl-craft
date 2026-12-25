@@ -259,9 +259,15 @@ item's text, or work done early under another item.
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
 | S8.K Production-shaped environments | In progress | #542, #548, #549 | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
-| S8.L Support Insights on every warehouse | Planned | | One sequential run of every demo check per warehouse, then teardown: PostgreSQL and DuckDB each alpha; Snowflake and Databricks for 0.9.0 on managed PostgreSQL with cloning off |
+| S8.L Support Insights on every warehouse | In progress | support-insights#100, support-insights#102; #667, #669 | One sequential run of every demo check per warehouse, then teardown: PostgreSQL and DuckDB each alpha; Snowflake and Databricks for 0.9.0 on managed PostgreSQL with cloning off |
 
 ### Handover notes
+
+- **S8.L Acceptance availability.** The PostgreSQL run on 0.9.0a15 passed 27 of 29 checks.
+  `s8f-partitions` and `s8f-window` failed on the ended-session defect that #669 fixes, so
+  PostgreSQL runs again on the next alpha, then DuckDB. Snowflake and Databricks wait for the
+  0.9.0 candidate.
+- **S8.L Decisions.** The PostgreSQL and DuckDB runs use docker compose, not k3d (owner).
 
 - **S7.BS Acceptance availability.** Local DuckDB, PostgreSQL and both Iceberg paths passed
   the erasure tests. Snowflake native SQL passed. Databricks refused the warehouse session

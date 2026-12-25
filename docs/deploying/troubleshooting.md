@@ -5,6 +5,21 @@ what it found and what it expected. These are the messages a first install meets
 in the order a deployment reaches them. `etl-craft doctor` checks many of them before anything
 starts (see [Checking a deployment](doctor-and-setup.md)).
 
+## The image build warns about the legacy builder
+
+```text
+DEPRECATED: The legacy builder is deprecated and will be removed in a future release.
+            Install the buildx component to build images with BuildKit:
+            https://docs.docker.com/go/buildx/
+```
+
+Docker prints this when its buildx component is missing and it falls back to the old builder.
+With `DOCKER_BUILDKIT=1` set the build stops instead: `BuildKit is enabled but the buildx
+component is missing or broken`. The [project Dockerfile](Dockerfile) builds with either today,
+but not once Docker removes the fallback. Install the package, `docker-buildx-plugin` in
+Docker's own repositories and `docker-buildx` in some distributions, and check it with
+`docker buildx version`.
+
 ## The Engine DB schema does not exist
 
 ```text
@@ -80,6 +95,27 @@ A rebuilt Engine DB does not know the tokens of the old one, and a container env
 sets the variable to an empty placeholder until the token exists. Create a new token, or unset
 the variable for administrator commands that should use your own sign-in.
 
+With `--api`, a sign-in belongs to one server address, so the message names that instead:
+
+```text
+error: not signed in to https://etl.example.com; run `etl-craft login --api https://etl.example.com`
+```
+
+Sign in with the exact address the command uses. A container keeps no saved sign-in after it is
+replaced; give it `ETL_CRAFT_TOKEN`.
+
+## A production command stops for confirmation
+
+```text
+error: project 'SALES', environment PRODUCTION: clone requires confirmation; type 'SALES' at a
+terminal, or pass --yes for unattended execution
+```
+
+A command that changes a project whose environment is `PROD` asks for the project's code. Without
+a terminal, or with `CI` set, nobody can answer, so it refuses before changing anything. Pass
+`--yes` in scripts, scheduled jobs and CI. Test and development environments never ask, so a
+script that passes there can still stop on its first production run.
+
 ## An agent is refused plain HTTP
 
 ```text
@@ -102,6 +138,23 @@ An agent token is created for one pool (`etl-craft token create --role agent --p
 warehouse`), and the agent must ask for that pool: `etl-craft agent --pool warehouse`. Without
 `--pool` an agent asks for `default`. See [Agents and the queue](agents.md).
 
+## Scheduled pipelines never start
+
+```text
+INFO etl_craft.controller.supervisor: Orchestration.Allowed_auto_restarts=NONE: no scheduled
+pipeline runs
+```
+
+The controller logs this once when it starts. Its profile's `Orchestration.Allowed_auto_restarts`
+leaves out `SCHEDULE`, so no schedule starts a run, while manual runs still work. Set it to
+`SCHEDULE|ALWAYS`, the default, where schedules should run, and restart the controller.
+
+When the profile reads the setting from a variable, check the value the controller received, not
+the one in your file. Docker Compose takes a variable exported in the shell before the same
+variable in `--env-file` or `.env`; `docker compose config --environment` prints the values it
+uses. When automatic starts are allowed again, each pipeline's `CATCHUP` decides which missed
+ticks run (see [Running the controller](controller.md)).
+
 ## A SQL script writes a managed table
 
 ```text
@@ -115,6 +168,18 @@ columns, hashes and lineage stay true. Write the change as a managed task on the
 a SELECT that returns the corrected rows, under `SQL_ACTION=OVERWRITE_TABLE`, `SCD1_MERGE` or
 `DELETE_ROWS`. `SQL_SCRIPT` may still run statements that change no rows, such as `ANALYZE`,
 `VACUUM` or `GRANT`.
+
+## The Engine DB was created by an alpha
+
+```text
+error: this Engine DB was created by etl-craft 0.9.0a13 or a later alpha (...); Engine DBs from
+0.9.0 alphas are not supported: ... Nothing was changed. Create a new, empty Engine DB with
+`etl-craft init-db` (or `setup`) and deploy the project to it again; ...
+```
+
+Upgrades in place start with 0.9.0; alphas have no upgrade path. Create a new Engine DB and deploy
+the project's files to it. Run history stays in the old database, so keep that database if you
+still need to read it. See [Setting up and upgrading the Engine DB](engine-db.md).
 
 ## After an upgrade, sign-in is refused
 

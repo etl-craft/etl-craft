@@ -58,6 +58,21 @@ def warehouse_task() -> Iterator[None]:
             _TASK_ENGINES.reset(token)
 
 
+def discard_task_connections(tag: str) -> None:
+    """Drop this task's pooled connections labelled ``tag`` once their sessions were ended.
+
+    A task's engine skips checkout pings, so its pool would hand an ended session to the next
+    statement. A connection still in use never returns to the new pool.
+    """
+    scope = _TASK_ENGINES.get()
+    if scope is None:
+        return
+    # A copy: a stop signal runs this while another item's thread may open an engine.
+    for (_, engine_tag), engine in tuple(scope[1].items()):
+        if engine_tag == tag:
+            engine.dispose()
+
+
 def _active_profile(config: ConnectorConfig) -> ConnectionProfile:
     if config.warehouse is None:
         raise ConfigurationError(

@@ -6,6 +6,21 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On a PostgreSQL warehouse, a Python script can write again after a failed write. Its next
+  `fan_out` item, the failed item's own retry, and a script that catches the failure all stopped
+  with `AdminShutdown: terminating connection due to administrator command`, because the task
+  ended its own sessions to stop the failed write and then reused one of them.
+- Documentation: `Cluster layouts` said an Engine DB created by an alpha upgrades in place. It is
+  refused; create a new one.
+
+### Added
+
+- Documentation: "Troubleshooting a first deployment" also covers the legacy Docker builder
+  warning, `--api` sign-ins, production commands without a terminal, schedules that never start
+  and Engine DBs created by an alpha.
+
 ## [0.9.0a15] - 2026-12-25
 
 ### Fixed

@@ -21,6 +21,7 @@ from etl_craft.core.errors import EtlCraftError, LockTimeoutError
 from etl_craft.core.redaction import mask_text
 from etl_craft.warehouse.connection import (
     build_warehouse_engine,
+    discard_task_connections,
     warehouse_dialect,
     warehouse_target_label,
 )
@@ -66,6 +67,9 @@ def confirm_stopped(
     A warehouse without session fencing runs only local execution (``cluster_problem``
     refuses the cluster), where reconciliation has already verified the holder's process
     ended; its server statements are not stopped.
+
+    A task may stop its own statements after a failure and go on, to a retry or its next item.
+    Where the stop ends whole sessions, the task's pooled connections under ``tag`` are dropped.
     """
     if config.warehouse is None or not warehouse_dialect(config).session_fencing:
         return
@@ -103,6 +107,8 @@ def confirm_stopped(
         ) from error
     finally:
         engine.dispose()
+        if dialect.stop_ends_sessions:
+            discard_task_connections(tag)
 
 
 def require_absent(config: ConnectorConfig, tag: str) -> None:
