@@ -1,7 +1,48 @@
-"""Number materialized rows in their writer's ROW_ID range."""
+"""Number materialized rows in their writer's ROW_ID range, and count what the writer wrote."""
 
-from etl_craft.dialects.warehouse.row_ids import row_number
+from dataclasses import replace
+
+from etl_craft.core.enums import SqlAction
+from etl_craft.dialects.warehouse.row_ids import (
+    WRITER_SPAN,
+    row_number,
+    writer_floor,
+    written_rows_sql,
+)
+from etl_craft.handlers.registry import HandlerResult
 from etl_craft.handlers.sql.session import Session
+from etl_craft.handlers.sql.spec import SqlTask
+
+
+def task_run_counts(session: Session, task: SqlTask, result: HandlerResult) -> HandlerResult:
+    """Count every row the task run wrote, whichever of its tries wrote it.
+
+    A try can commit its merge or soft delete and be lost before it reports. The next one then
+    finds nothing left to change, and its own counts would say that the task wrote nothing.
+    Appends and replacements write their whole batch again, and a hard delete leaves no row to
+    count, so those keep this try's counts.
+    """
+    params = {"task_run_id": session.task_run_id}
+    step = "count the rows this task run wrote"
+    if task.action == SqlAction.DELETE_ROWS and not task.hard_delete:
+        sql = f"SELECT COUNT(*) FROM {session.target} WHERE TASK_RUN_ID = :task_run_id"
+        deleted = int(session.run(sql, params, step=step).scalar_one())
+        return replace(result, delete_count=deleted, rows_written=deleted)
+    if task.action not in (SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE):
+        return result
+    floor = writer_floor(session.target, session.task_run_id)
+    wrote = session.run(
+        written_rows_sql(session.target),
+        {**params, "floor": floor, "ceiling": floor + WRITER_SPAN},
+        step=step,
+    ).one()
+    inserted = int(wrote.inserted)
+    if task.action == SqlAction.SCD1_MERGE:
+        updated, written = int(wrote.written) - inserted, int(wrote.written)
+    else:
+        updated, written = int(wrote.closed), inserted + int(wrote.closed)
+        inserted -= updated
+    return replace(result, insert_count=inserted, update_count=updated, rows_written=written)
 
 
 def staged_base(session: Session, stage: str, predicate: str = "") -> int:

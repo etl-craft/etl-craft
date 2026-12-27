@@ -12,6 +12,7 @@ from etl_craft.core.enums import (
     TableFormat,
     TriggerMode,
 )
+from etl_craft.core.enums_positions import RunFilter
 from etl_craft.core.enums_uploads import UploadFormat
 from etl_craft.core.task_parameters import ALL_HANDLERS, ParameterSpec, ParamType
 
@@ -162,13 +163,18 @@ TASK_RUN_ID_SUBSTITUTION_SPEC = ParameterSpec[bool](
     default=False,
     allowed=("true", "false"),
 )
-PIPELINE_RUN_ID_FILTER_SPEC = ParameterSpec[bool](
+PIPELINE_RUN_ID_FILTER_SPEC = ParameterSpec[RunFilter](
     name="PIPELINE_RUN_ID_FILTER",
-    value_type=ParamType.BOOL,
-    handlers=frozenset({Handler.SQL}),
-    description="Enable $$pipeline_run_id incremental filtering in the SELECT.",
-    default=False,
-    allowed=("true", "false"),
+    value_type=ParamType.ENUM,
+    handlers=frozenset({Handler.SQL, Handler.BUSINESS_RULES}),
+    description="Which runs' rows $$pipeline_run_id_filter selects in the SELECT, or the rules "
+    "check: this run's (true), or those of every run since the last successful one.",
+    default=RunFilter.NONE,
+    handler_defaults={Handler.BUSINESS_RULES: RunFilter.THIS_RUN},
+    allowed=tuple(RunFilter),
+    handler_allowed={
+        Handler.BUSINESS_RULES: (RunFilter.THIS_RUN, RunFilter.SINCE_LAST_SUCCESS),
+    },
 )
 RUN_DATE_SUBSTITUTION_SPEC = ParameterSpec[bool](
     name="RUN_DATE_SUBSTITUTION",

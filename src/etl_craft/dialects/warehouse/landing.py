@@ -4,13 +4,12 @@ from collections.abc import Mapping
 
 from sqlalchemy import TextClause, text
 from sqlalchemy.engine import Connection
-from sqlglot import exp
-from sqlglot.errors import SqlglotError
 
 from etl_craft.core.errors import HandlerError
 from etl_craft.core.landing import GENERATED_COLUMNS, LandingWrite
 from etl_craft.core.text import is_safe_identifier, is_safe_object_ref
 from etl_craft.dialects.warehouse.base import WarehouseDialect
+from etl_craft.dialects.warehouse.metadata import declared_type
 from etl_craft.dialects.warehouse.row_ids import row_number
 
 TAGS = {"landing_task_id": "BIGINT", "item_key": "VARCHAR(512)"}
@@ -28,15 +27,12 @@ def columns(dialect: WarehouseDialect, write: LandingWrite) -> dict[str, str]:
                 f"replace_landing column {name!r}; expected plain "
                 "business identifier; remedy: correct CFG_COLUMNS"
             )
-        try:
-            parsed = exp.DataType.build(kind, dialect=dialect.sqlglot_dialect)
-            if parsed.this == exp.DataType.Type.UNKNOWN:
-                raise HandlerError(f"column {name}: unknown declared type {kind!r}")
-            result[name] = parsed.sql(dialect=dialect.sqlglot_dialect)
-        except (SqlglotError, ValueError) as error:
+        stored = declared_type(dialect, kind)
+        if stored is None:
             raise HandlerError(
                 f"column {name}: invalid declared type {kind!r}; remedy: correct CFG_COLUMNS"
-            ) from error
+            )
+        result[name] = stored
     return result
 
 

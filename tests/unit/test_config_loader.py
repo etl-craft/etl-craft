@@ -736,6 +736,20 @@ def test_cloning_scope_none_disables_it(tmp_path):
     assert cloning.enabled is False and cloning.scope == "NONE"
 
 
+@pytest.mark.parametrize(
+    "scope",
+    [
+        ["AUD_TASK_RUN_LOG", "cfg_pipelines", "AUD_TASK_RUN_LOG"],
+        "AUD_TASK_RUN_LOG, CFG_PIPELINES",
+    ],
+)
+def test_cloning_scope_names_single_tables(tmp_path, scope):
+    raw = _minimal(Cloning={"dev": {"Enabled": True, "Scope": scope}})
+    cloning = load_config(_write(tmp_path, raw)).cloning
+    assert cloning.enabled and cloning.scope == "ALL"
+    assert cloning.tables == ("AUD_TASK_RUN_LOG", "CFG_PIPELINES")
+
+
 def test_email_needs_user_and_secret_for_password_auth(tmp_path, monkeypatch):
     for name, value in {"H": "smtp", "P": "25", "F": "a@b", "A": "PASSWORD"}.items():
         monkeypatch.setenv(name, value)

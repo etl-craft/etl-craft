@@ -2,7 +2,6 @@
 
 import io
 import json
-from dataclasses import replace
 from unittest.mock import MagicMock
 
 import pytest
@@ -13,7 +12,6 @@ from etl_craft.core.errors import ConfigurationError
 from etl_craft.dialects import credentials, managed_postgres
 from etl_craft.dialects.engine import build_engine
 from etl_craft.dialects.engine.postgres import parse_postgres_url, postgres_creator
-from etl_craft.services.cloning import cloning_problem
 
 pytestmark = pytest.mark.unit
 
@@ -23,7 +21,7 @@ def engine_secret(monkeypatch):
     monkeypatch.setenv("ENGINE_SECRET", "test-client-secret")
 
 
-def configuration(tmp_path, provider="DATABRICKS", **fields):
+def configuration(tmp_path, provider="DATABRICKS", cloning=False, **fields):
     extra = (
         {
             "Workspace_url": "https://workspace.example",
@@ -49,6 +47,7 @@ def configuration(tmp_path, provider="DATABRICKS", **fields):
                     **fields,
                 }
             },
+            "Cloning": {"Enabled": cloning},
         },
         tmp_path / "craft-connector.yml",
     )
@@ -63,9 +62,6 @@ def test_managed_profiles_preserve_explicit_provider_and_recycle_connections(tmp
         assert engine.pool._recycle == credentials.MINTED_CREDENTIAL_POOL_RECYCLE_SECONDS
     finally:
         engine.dispose()
-    enabled = replace(config, cloning=replace(config.cloning, enabled=True))
-    assert "Cloning.Enabled=True" in cloning_problem(enabled)
-    assert "set Cloning.Enabled=False" in cloning_problem(enabled)
 
 
 @pytest.mark.parametrize(
@@ -169,34 +165,10 @@ def test_lakebase_refuses_missing_database_tokens(tmp_path, monkeypatch, payload
         managed_postgres.database_token(configuration(tmp_path).engine, "private-secret")
 
 
-def test_managed_cloning_is_refused_while_loading_the_configuration(tmp_path):
-    import yaml
-
-    from etl_craft.config.loader import read_config
-
-    config = configuration(tmp_path)
-    raw = {
-        "Secrets": {"Source_type": "ENVIRONMENT"},
-        "Engine": {
-            "dev": {
-                "Jdbc_url": config.engine.jdbc_url,
-                "Schema": "metadata",
-                "User": "service",
-                "Auth_mode": "OAUTH",
-                "Secret": "ENGINE_SECRET",
-                "Client_id": "client",
-                "Token_url": "https://identity.example/token",
-                "Managed_provider": "SNOWFLAKE",
-                "Account": "org-account",
-                "Instance": "metadata",
-            }
-        },
-        "Cloning": {"Enabled": True},
-    }
-    path = tmp_path / "craft-connector.yml"
-    path.write_text(yaml.safe_dump(raw, sort_keys=False))
-    with pytest.raises(ConfigurationError, match=r"set Cloning.Enabled=False"):
-        parse_config(read_config(path), path)
+def test_cloning_is_refused_only_where_the_platform_reads_the_audit_tables_live(tmp_path):
+    with pytest.raises(ConfigurationError, match=r"register the Lakebase database in Unity"):
+        configuration(tmp_path, "DATABRICKS", cloning=True)
+    assert configuration(tmp_path, "SNOWFLAKE", cloning=True).cloning.enabled
 
 
 def test_a_bundle_cannot_enable_cloning_on_the_managed_host(tmp_path):

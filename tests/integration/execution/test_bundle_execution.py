@@ -139,3 +139,48 @@ def test_recovery_keeps_successes_and_admitted_files_after_definition_edits(cli_
         project.task_id: ("SUCCESS", 1),
         second: ("SUCCESS", 2),
     }
+
+
+def test_only_a_restart_runs_the_sql_corrected_after_a_failure(cli_project):
+    """A recovered run fails again on its own version, and both commands say which one they use."""
+    project = cli_project
+    raw = yaml.safe_load(project.config.config_path.read_text())
+    raw["Artifacts"] = {"Store": (project.config.project_dir / "artifacts").as_uri()}
+    project.config.config_path.write_text(yaml.safe_dump(raw, sort_keys=False))
+    project.config = load_config(project.config.config_path)
+    project.config.sql_scripts_dir.mkdir()
+    script = project.config.sql_scripts_dir / "corrected.sql"
+    script.write_text("SELECT missing_column AS id")
+    with project.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE CFG_TASKS SET ACTIVE_FLAG='N' WHERE TASK_ID=:id"), {"id": project.task_id}
+        )
+        add_task(
+            conn,
+            project.pipeline_id,
+            "corrected",
+            SQL_ACTION="CREATE_TABLE",
+            TARGET_OBJECT="main.corrected_output",
+            SCRIPT_FILE="sql_scripts/corrected.sql",
+        )
+
+    def drive(*arguments):
+        return project.run("run", "--pipeline-code", "P", "--reason", "repair", *arguments)
+
+    assert project.run("deploy")[0] == 0
+    code, output = drive()
+    assert code != 0 and "missing_column" in output, output
+    script.write_text("SELECT 29 AS id")
+    assert project.run("deploy")[0] == 0
+
+    code, output = drive("--run-id", "1", "--recover")
+    assert code == 0 and "with the project version it started with" in output, output
+    code, output = drive("--run-id", "1")
+    assert code != 0 and "missing_column" in output, output
+
+    code, output = drive("--run-id", "1", "--restart")
+    assert code == 0 and "a new run of the current project version" in output, output
+    code, output = drive("--run-id", "2")
+    assert code == 0, output
+    with duckdb.connect(str(project.config.project_dir / "warehouse.duckdb")) as conn:
+        assert conn.execute("SELECT id FROM corrected_output").fetchall() == [(29,)]

@@ -79,7 +79,10 @@ def check_event(
         config = run_config(engine, config, pipeline_run_id)
         try:
             locker = LocalLocker(
-                engine, config, identity=f"e:{pipeline_run_id:x}:{task_id:x}:{uuid4().hex[:8]}"
+                engine,
+                config,
+                identity=f"e:{pipeline_run_id:x}:{task_id:x}:{uuid4().hex[:8]}",
+                supervising=True,
             )
             with locks.event(task_id).hold(locker, wait_seconds=0.1):
                 with engine.begin() as conn:

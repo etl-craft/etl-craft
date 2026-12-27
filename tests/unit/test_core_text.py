@@ -4,7 +4,6 @@ from datetime import date
 import pytest
 
 from etl_craft.core import text
-from etl_craft.core.enums import RefreshType
 from etl_craft.core.errors import ConfigurationError, HandlerError
 from etl_craft.core.text import JdbcUrl, split_statements
 
@@ -197,31 +196,10 @@ def test_is_only_comments():
 # $$pipeline_run_id and $$pipeline_run_id_filter
 
 
-def substitute(sql, *, substitution=False, filter_enabled=False, **kwargs):
-    kwargs.setdefault("refresh_type", "INCREMENTAL")
+def substitute(sql, *, substitution=False, **kwargs):
     return text.substitute_task_tokens(
-        sql,
-        pipeline_run_id=42,
-        pipeline_run_id_substitution=substitution,
-        filter_enabled=filter_enabled,
-        **kwargs,
+        sql, pipeline_run_id=42, pipeline_run_id_substitution=substitution, **kwargs
     )
-
-
-@pytest.mark.parametrize(
-    ("refresh_type", "force_all", "expected"),
-    [
-        ("INCREMENTAL", False, "pipeline_run_id = 42"),
-        ("FULL", False, "1=1"),
-        (RefreshType.FULL, False, "1=1"),
-        # --force scans everything, whatever the refresh type.
-        ("INCREMENTAL", True, "1=1"),
-    ],
-)
-def test_the_filter_token_follows_the_refresh_type(refresh_type, force_all, expected):
-    sql = "SELECT 1 FROM t WHERE $$pipeline_run_id_filter"
-    result = substitute(sql, filter_enabled=True, refresh_type=refresh_type, force_all=force_all)
-    assert result == f"SELECT 1 FROM t WHERE {expected}"
 
 
 def test_the_value_token_is_the_run_id_and_every_occurrence_is_replaced():
@@ -229,7 +207,7 @@ def test_the_value_token_is_the_run_id_and_every_occurrence_is_replaced():
         "SELECT $$pipeline_run_id AS run FROM a WHERE $$pipeline_run_id_filter "
         "UNION ALL SELECT $$pipeline_run_id FROM b WHERE $$pipeline_run_id_filter"
     )
-    result = substitute(sql, substitution=True, filter_enabled=True, refresh_type="FULL")
+    result = substitute(sql, substitution=True, run_filter="1=1")
     assert result == ("SELECT 42 AS run FROM a WHERE 1=1 UNION ALL SELECT 42 FROM b WHERE 1=1")
 
 
@@ -253,13 +231,13 @@ def test_sql_without_tokens_or_switches_is_untouched():
         ),
         (
             "SELECT 1",
-            {"filter_enabled": True},
-            "PIPELINE_RUN_ID_FILTER is true, but SELECT_QUERY has no $$pipeline_run_id_filter",
+            {"run_filter": "1=1"},
+            "PIPELINE_RUN_ID_FILTER is set, but SELECT_QUERY has no $$pipeline_run_id_filter",
         ),
         (
             "SELECT 1",
             {"substitution": True},
-            "PIPELINE_RUN_ID_SUBSTITUTION is true, but SELECT_QUERY has no $$pipeline_run_id to",
+            "PIPELINE_RUN_ID_SUBSTITUTION is set, but SELECT_QUERY has no $$pipeline_run_id to",
         ),
         ("SELECT $$pipeline WHERE $$run_day", {}, "unknown token(s) $$pipeline, $$run_day"),
     ],
@@ -414,21 +392,13 @@ def test_run_date_becomes_a_date_literal_when_its_switch_is_on():
     replaced = text.substitute_task_tokens(
         sql,
         pipeline_run_id=7,
-        refresh_type="FULL",
         pipeline_run_id_substitution=False,
-        filter_enabled=False,
         run_date=date(2026, 9, 1),
         run_date_substitution=True,
     )
     assert replaced == "SELECT * FROM sales.orders WHERE order_date = DATE '2026-09-01'"
     with pytest.raises(HandlerError, match="uses \\$\\$run_date, but RUN_DATE_SUBSTITUTION"):
-        text.substitute_task_tokens(
-            sql,
-            pipeline_run_id=7,
-            refresh_type="FULL",
-            pipeline_run_id_substitution=False,
-            filter_enabled=False,
-        )
+        text.substitute_task_tokens(sql, pipeline_run_id=7, pipeline_run_id_substitution=False)
 
 
 @pytest.mark.parametrize(
@@ -471,13 +441,7 @@ def test_nested_comment_only_sql_is_not_a_statement():
 def test_untagged_dollar_literal_with_reserved_token_and_expression():
     sql = "SELECT $$pipeline_run_id + 1$$, $$pipeline_run_id AS run"
     assert (
-        text.substitute_task_tokens(
-            sql,
-            pipeline_run_id=42,
-            refresh_type="FULL",
-            pipeline_run_id_substitution=True,
-            filter_enabled=False,
-        )
+        text.substitute_task_tokens(sql, pipeline_run_id=42, pipeline_run_id_substitution=True)
         == "SELECT $$pipeline_run_id + 1$$, 42 AS run"
     )
 

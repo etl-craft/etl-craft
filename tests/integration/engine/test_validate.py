@@ -121,6 +121,68 @@ def good_pipeline(conn, code="SALES"):
     return p
 
 
+def publish_since_last_success(conn, pipeline, **rules_params):
+    """After the rules, publish the orders of every run since the last successful one."""
+    conn.execute(text("UPDATE CFG_PIPELINES SET REFRESH_TYPE='INCREMENTAL'"))
+    rules = conn.execute(text("SELECT TASK_ID AS id FROM CFG_TASKS WHERE TASK_CODE='rules'")).one()
+    for name, value in rules_params.items():
+        conn.execute(
+            text(
+                "INSERT INTO CFG_TASK_PARAMETERS(TASK_ID,PARAMETER_NAME,PARAMETER_VALUE) "
+                "VALUES (:task,:name,:value)"
+            ),
+            {"task": rules.id, "name": name, "value": value},
+        )
+    publish = add_task(
+        conn,
+        pipeline,
+        "publish",
+        SQL_ACTION="CREATE_TABLE",
+        TARGET_OBJECT="sales.clean_orders",
+        SELECT_QUERY="SELECT id FROM sales.orders WHERE $$pipeline_run_id_filter "
+        "AND CAST(id AS VARCHAR) NOT IN ($$rule_flags(rules, REJECT))",
+        PIPELINE_RUN_ID_FILTER="SINCE_LAST_SUCCESS",
+    )
+    add_dependency(conn, pipeline, publish, rules.id)
+
+
+def test_rules_must_check_the_rows_of_every_run_that_is_published(project):
+    engine, config, _ = project
+    with engine.begin() as conn:
+        publish_since_last_success(conn, good_pipeline(conn))
+    [finding] = [f for f in validate(engine, config).findings if f.where == "SALES.publish"]
+    assert finding.status is Status.FAIL
+    assert "reads rows of failed runs from sales.orders, but rules checks only" in finding.message
+    assert finding.message.endswith("set PIPELINE_RUN_ID_FILTER=SINCE_LAST_SUCCESS on rules too")
+
+
+def test_rules_that_check_every_run_since_the_last_success_are_accepted(project):
+    engine, config, _ = project
+    with engine.begin() as conn:
+        pipeline = good_pipeline(conn)
+        conn.execute(text("UPDATE CFG_PIPELINES SET COMMIT_POSITIONS='RUN'"))
+        publish_since_last_success(conn, pipeline, PIPELINE_RUN_ID_FILTER="SINCE_LAST_SUCCESS")
+    assert [f for f in validate(engine, config).findings if "RUN_ID" in f.message] == []
+
+
+def test_rules_on_a_merged_table_miss_what_a_failed_run_merged(project):
+    engine, config, _ = project
+    with engine.begin() as conn:
+        good_pipeline(conn)
+        conn.execute(text("UPDATE CFG_PIPELINES SET COMMIT_POSITIONS='RUN'"))
+    [finding] = [f for f in validate(engine, config).findings if "RUN_ID" in f.message]
+    assert (finding.where, finding.status) == ("SALES.rules", Status.WARN)
+    assert "its own run's rows of sales.orders, which load merges" in finding.message
+
+
+def test_rules_cannot_be_told_to_check_no_runs_rows(project):
+    engine, config, _ = project
+    with engine.begin() as conn:
+        publish_since_last_success(conn, good_pipeline(conn), PIPELINE_RUN_ID_FILTER="false")
+    messages = [f.message for f in validate(engine, config).findings if f.where == "SALES.rules"]
+    assert any("'false'; expected true, SINCE_LAST_SUCCESS; " in m for m in messages), messages
+
+
 def email_channel(conn):
     """The project's EMAIL channel ``ops``, once."""
     conn.execute(

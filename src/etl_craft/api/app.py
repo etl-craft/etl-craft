@@ -29,6 +29,7 @@ from etl_craft.core.errors import (
 from etl_craft.services.operations import OperationContext, to_json
 from etl_craft.services.operations.actions import ACTIONS
 from etl_craft.services.operations.metrics import scrape
+from etl_craft.services.operations.models import Health
 from etl_craft.services.operations.processes import NotReady, ReadinessProbe, probe
 
 logger = logging.getLogger(__name__)
@@ -57,16 +58,18 @@ def create_app(
 
     readiness = ReadinessProbe(ctx, dedicated=gateway is not None)
 
+    def answer(health: Health | NotReady) -> object:
+        if isinstance(health, NotReady):
+            return JSONResponse({"message": health.message}, 503)
+        return to_json(health)
+
     @app.get("/health/live")
     async def live() -> object:
-        return to_json(probe())
+        return answer(probe(ctx))
 
     @app.get("/health/ready")
     async def ready() -> object:
-        result = await asyncio.to_thread(readiness)
-        if isinstance(result, NotReady):
-            return JSONResponse({"message": result.message}, 503)
-        return to_json(result)
+        return answer(await asyncio.to_thread(readiness))
 
     app.add_api_route("/health", ready if gateway is not None else live, methods=["GET"])
 

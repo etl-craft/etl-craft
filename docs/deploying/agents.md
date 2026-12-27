@@ -7,7 +7,8 @@ keep local execution, including with a PostgreSQL Engine DB. Cluster mode refuse
 The controller admits attempts to the queue and monitors them. An attempt without an eligible
 agent stays `QUEUED`, naming its pool and slot kind; it never runs on the controller instead.
 Each agent runs one process per task and reaches the deployment only through its API. Agents
-open no listening ports and need no Engine DB account, URL or credentials.
+open no listening ports and need no Engine DB account, URL or credentials. Their tasks keep running
+while the controller restarts ([Leadership and recovery](controller.md#leadership-and-recovery)).
 
 ## Start an agent
 
@@ -40,10 +41,15 @@ HTTP is accepted only on loopback; use HTTPS elsewhere.
 
 Claims wait up to 30 seconds on notifications. A single session connection on each API copy
 serves all claim polls. A missed notification falls back to another queue check within ten
-seconds. Renewals run independently of claim polls and log uploads, every ten seconds. The
+seconds. An agent with every slot in use waits on a claim too, so it starts its next task as soon
+as one ends. Renewals run independently of claim polls and log uploads, every ten seconds. The
 Engine DB clock governs the 60-second attempt leases. A child also watches its own monotonic
 lease deadline and its parent's process birth identity: it stops before lease expiry if the
 agent dies or cannot renew. A retry gets a new attempt row; expired ownership is never adopted.
+
+After an API outage that outlasts a lease, the agent reports the exits of the processes it stopped
+and goes on. If the controller has withdrawn it meanwhile, it exits with `GONE or unregistered; stop
+children and restart`, so let its service manager restart it.
 
 Use `etl-craft agent health` in the same bootstrap directory to check the last successful
 renewal. The check needs no API credentials and opens no port. Use a separate writable
@@ -302,10 +308,17 @@ The reason is mandatory. Its process row records ATTESTED, actor, reason and the
 were verified, while its independently verified query row records VERIFIED. Either explicit
 evidence kind releases the same watermark fence. No migration guesses missing evidence.
 
-An ordinary task waits at most six seconds for the supervisor's START acknowledgement
-before invoking task code. A failed START report makes the supervisor stop the task
-process and retain its observed PID, birth identity and exit. If the exchange is still
-pending when the task's deadline expires, the task records a transient ending and exits
-before invoking the handler. The agent reports the failure when the API is reachable.
-If the attempt lease expires first, reconciliation records it as a transient LOST
+A task's process runs no task code until its agent confirms that the Engine DB has recorded the
+start. The agent reports a start once and gives the API 35 seconds to answer. If that fails, it
+stops the process, keeps its PID, birth identity and exit, and reports the failure when the API is
+reachable. If the attempt's lease expires first, reconciliation records it as a transient `LOST`
 attempt. The existing retry policy applies in either case, including to alert tasks.
+
+A report that the API refuses ends only the task it is about. The agent stops that task's process
+and reports the task as failed with the API's reason. If the attempt no longer belongs to the agent,
+or the API refuses that report too, the agent gives the task up: the attempt ends `LOST` once its
+lease runs out, and the agent then reports that its process has ended.
+
+The agent itself stops, with all its tasks, when the API refuses its heartbeats or claims because its
+token was revoked or it was withdrawn, or when its host cannot start a task process, for example
+because the log folder has less than 64 MB free. Its service manager then starts it again.

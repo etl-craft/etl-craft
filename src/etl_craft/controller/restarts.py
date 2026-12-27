@@ -18,6 +18,7 @@ from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.intervention_rows import record_intervention
 from etl_craft.engine.run_creation import RunCreation, create
 from etl_craft.services.operations import OperationContext
+from etl_craft.services.operations.recording import report_wrong_setting
 
 logger = logging.getLogger("etl_craft.controller.restarts")
 
@@ -30,8 +31,8 @@ class Restarts:
     """Restart each pipeline whose latest run ended in a listed status, at most once per run."""
 
     def __init__(self) -> None:
-        """Remember the bad values already reported, so a bad row is not logged every tick."""
-        self.reported: set[tuple[int, str]] = set()
+        """Remember the wrong settings already reported, so none is repeated every tick."""
+        self.reported: dict[int, str] = {}
 
     def refresh(
         self, ctx: OperationContext, now: datetime, stop: threading.Event | None = None
@@ -46,31 +47,27 @@ class Restarts:
             for row in rows:
                 if stop is not None and stop.is_set():
                     return
-                if self._due(row, allowed, now):
+                if self._due(ctx, row, allowed, now):
                     _restart(ctx.engine, row)
 
     def _due(
-        self, row: Row[tuple[object, ...]], allowed: frozenset[RunStatus], now: datetime
+        self,
+        ctx: OperationContext,
+        row: Row[tuple[object, ...]],
+        allowed: frozenset[RunStatus],
+        now: datetime,
     ) -> bool:
+        what = ""
         try:
             wanted = restart_statuses(str(row.auto_restart_condition))
-        except MetadataFileError as error:
-            key = (int(row.pipeline_id), str(row.auto_restart_condition))
-            if key not in self.reported:
-                self.reported.add(key)
-                logger.error("pipeline %s: no restart; %s", row.pipeline_code, error)
-            return False
-        status = RunStatus(row.last_status)
-        try:
+            what = "project setting: "
             project = restart_statuses(str(row.project_allowed))
         except MetadataFileError as error:
-            key = (-int(row.pipeline_id), str(row.project_allowed))
-            if key not in self.reported:
-                self.reported.add(key)
-                logger.error(
-                    "pipeline %s: no restart; project setting: %s", row.pipeline_code, error
-                )
+            message = f"pipeline {row.pipeline_code}: no restart; {what}{error}"
+            report_wrong_setting(ctx, row, message, self.reported)
             return False
+        self.reported.pop(int(row.pipeline_id), None)
+        status = RunStatus(row.last_status)
         return (
             status in wanted
             and status in allowed

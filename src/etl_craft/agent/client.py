@@ -30,8 +30,11 @@ from etl_craft.services.operations.agent_models import (
 from etl_craft.services.operations.serialization import encode, from_json
 
 logger = logging.getLogger(__name__)
+# Giving up on a start report fails the attempt, so it gets the time a lock request does.
+START_SECONDS = 35
 # Reads, plus reports the server recognises when repeated: LOCK (a live attempt gets its
-# own lock again), CANCEL and EXITED. START keeps one exchange: the child waits only briefly for it.
+# own lock again), CANCEL and EXITED. START keeps one exchange: a repeat could overtake a trigger
+# that is still admitting its child run.
 _READ_REPORTS = frozenset(
     {
         AgentReport.BUNDLE,
@@ -42,6 +45,7 @@ _READ_REPORTS = frozenset(
         AgentReport.LOCK,
         AgentReport.PROTECTION_READ,
         AgentReport.RULE_KEYS,
+        AgentReport.SCRATCH_LEFTOVERS,
         AgentReport.STATE,
         AgentReport.TARGET,
         AgentReport.UPLOADS,
@@ -63,8 +67,17 @@ _KEYED_REPORTS = frozenset(
         AgentReport.PUBLISH,
         AgentReport.RULE_BEGIN,
         AgentReport.RULE_END,
+        AgentReport.SCRATCH_EVENT,
     }
 )
+
+
+def _failure(error: Exception, wait: float | None) -> str:
+    """Name a transport failure; a timeout also says how long the API had to answer."""
+    name = type(error).__name__
+    if not isinstance(error, TimeoutError) or wait is None:
+        return name
+    return f"{name}: no answer within {wait:.3g} s"
 
 
 class AgentClient:
@@ -155,7 +168,7 @@ class AgentClient:
         except HTTPError as error:
             raise response_error(error.code, error.read(65536), self.url) from error
         except (URLError, OSError, IncompleteRead) as error:
-            raise ServerError(self._unavailable(type(error).__name__)) from error
+            raise ServerError(self._unavailable(_failure(error, timeout))) from error
 
     def _retry(
         self,
@@ -179,15 +192,18 @@ class AgentClient:
                     f"across {calls} call(s)"
                 )
             calls += 1
+            wait = budget if timeout is None else min(budget, timeout)
             try:
-                return self._read(message, budget if timeout is None else min(budget, timeout))
+                return self._read(message, wait)
             except HTTPError as error:
                 response = response_error(error.code, error.read(65536), self.url)
                 if error.code not in GATEWAY_STATUSES or not isinstance(response, ServerError):
                     raise response from error
                 detail = f"HTTP {error.code}"
             except (URLError, OSError, IncompleteRead) as error:
-                detail = type(error).__name__
+                detail = _failure(error, wait)
+                if timeout is not None and isinstance(error, TimeoutError):
+                    timeout *= 2  # A read that always needs longer would otherwise never end.
             remaining = self._remaining(deadline, fallback)
             if remaining > 0:
                 logger.warning("agent retry %s attempt_id=%s after %s", action, attempt, detail)
@@ -200,7 +216,10 @@ class AgentClient:
         return (fallback if end is None else end) - time.monotonic()
 
     def _unavailable(self, detail: str) -> str:
-        return f"{self.url}: agent API unavailable ({detail}); restore the API or network"
+        return (
+            f"{self.url}: agent API unavailable ({detail}); restore the API or network, or run "
+            "`etl-craft doctor` on its host if it only answers slowly"
+        )
 
     def _read(self, message: Request, timeout: float | None) -> AgentReply:
         """Read one response without losing the transport error classification."""

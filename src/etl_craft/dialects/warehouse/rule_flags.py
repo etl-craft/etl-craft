@@ -4,18 +4,14 @@ from collections.abc import Sequence
 
 from sqlglot import exp
 
-from etl_craft.core.errors import SqlGuardError
-from etl_craft.core.rule_flags import KEY_CAP
+from etl_craft.core.rule_flags import KEY_CAP, too_many_keys
 from etl_craft.dialects.warehouse.base import WarehouseDialect
 
 
 def key_set(dialect: WarehouseDialect, keys: Sequence[str]) -> str:
     """Keep warehouse-controlled keys literal, never raw SQL or bind names."""
     if len(keys) > KEY_CAP:
-        raise SqlGuardError(
-            f"rule_flags key count {len(keys)} exceeds cap {KEY_CAP}; "
-            "remedy: reduce the source batch or split it into smaller runs"
-        )
+        raise too_many_keys("$$rule_flags", str(len(keys)))
     if not keys:
         return f"SELECT CAST(NULL AS {dialect.string_type}) AS rule_key WHERE 1=0"
     rows = ", ".join(

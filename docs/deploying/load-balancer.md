@@ -55,7 +55,7 @@ network access to API listeners. Certificates belong to the proxy's secret manag
 ## Kubernetes Service and Ingress
 
 A pod's readiness probe removes an unavailable copy from Service endpoints. Keep liveness
-on the process-only endpoint so a database outage does not trigger a restart.
+on `/health/live`, which never asks the Engine DB, so a database outage does not trigger a restart.
 
 ```yaml
 # In the ui container:

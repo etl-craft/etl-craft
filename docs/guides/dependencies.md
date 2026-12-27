@@ -131,6 +131,10 @@ alert, accepts these options in `task_parameters.csv`.
 | `FAIL_PIPELINE_IF_FAILED` | `Y` | Its final failure fails the pipeline. |
 | `FAIL_PIPELINE_IF_NOT_RUN` | `N` | A skip caused by its condition fails the pipeline. |
 
+A cancelled task counts as failed. That is one that an operator stopped, or one that was refused
+at its start, for example because its pool was switched off or because the person who started the run
+lost the permission to run it.
+
 Other branches continue. An operator's skip does not trigger the second option,
 and a cancelled run stays cancelled. Engine trouble that leaves a task without a
 final outcome fails the pipeline. If no failure applies and every data task was

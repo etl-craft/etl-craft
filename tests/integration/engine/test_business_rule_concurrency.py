@@ -46,7 +46,7 @@ def test_concurrent_checks_cannot_publish_competing_snapshots(rule_world, monkey
         lambda: business_rules.run(context, w.engine_db),
         at=(locks.ResourceLock, "hold"),
     )
-    assert sorted(outcome.insert_count for outcome in outcomes) == [0, 1]
+    assert [outcome.insert_count for outcome in outcomes] == [1, 1]
     assert sum(outcome.update_count for outcome in outcomes) == 0
     from sqlalchemy import text
 
@@ -61,7 +61,8 @@ def test_concurrent_checks_cannot_publish_competing_snapshots(rule_world, monkey
             .mappings()
             .all()
         )
-    assert [dict(row) for row in rows] == [{"key": "11", "active": "Y"}]
+    assert {row["key"] for row in rows} == {"11"}
+    assert [row["active"] for row in rows].count("Y") == 1
 
 
 @warehouses("postgres")

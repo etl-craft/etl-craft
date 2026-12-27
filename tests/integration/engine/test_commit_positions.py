@@ -122,7 +122,7 @@ def test_recovery_after_a_later_run_committed_the_range_is_refused(scene):
                 tr.mark_run(conn, failed, RunStatus.SUCCESS, current_actor())
         message = str(refused.value)
         assert f"run {failed}" in message and f"run {later} re-read" in message
-        assert f"through run {later}" in message
+        assert f"because run {later} read the same source range again" in message
     with engine_db.engine.connect() as conn:
         assert committed(conn, source, wait, "k1")[0] == "12"
 

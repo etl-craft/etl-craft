@@ -232,6 +232,8 @@ class WarehouseDialect(LiveReads):
 
     def add_column_sql(self, table: str, column: str, kind: str, *, target: bool) -> str:
         """Temporary native stages use ordinary ALTER, independently of target storage."""
+        if target:
+            kind = self.evolution_column_type(kind)
         keyword = self.alter_table_keyword() if target else "ALTER TABLE"
         return f"{keyword} {table} ADD COLUMN {column} {kind}"
 
@@ -581,9 +583,12 @@ class WarehouseDialect(LiveReads):
         """Compare the lossless archive types against physical warehouse metadata."""
         return self.same_column_type(actual, expected)
 
+    stored_types: ClassVar[Mapping[str, str]] = {}
+    """Standard type names this warehouse refuses or renames, with the type it stores for each."""
+
     def evolution_column_type(self, data_type: str) -> str:
-        """Return the full stage type in the target table format's DDL representation."""
-        return data_type
+        """Return the type a table stores for a stage's or a declared one, as it reports it."""
+        return self.stored_types.get(data_type.strip().upper(), data_type)
 
     safe_cast = "TRY_CAST"
     """How ``reject_checks`` tests a cast without failing, named in its step's log line."""

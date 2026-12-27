@@ -8,7 +8,6 @@ from pathlib import Path
 
 from sqlalchemy.engine import Connection, Engine
 from sqlglot import Dialect, exp
-from sqlglot.errors import SqlglotError
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import project_file
@@ -22,6 +21,7 @@ from etl_craft.core.upload_reader import UploadReader
 from etl_craft.core.uploads import UploadFile
 from etl_craft.dialects.failure_evidence import driver_error
 from etl_craft.dialects.warehouse import WarehouseDialect
+from etl_craft.dialects.warehouse.metadata import declared_type
 from etl_craft.dialects.warehouse.seeds import cast_value, is_cast_value_failure
 from etl_craft.engine.repository.normalization import ObjectIdentity, object_identity
 from etl_craft.handlers.resources import LocalLocker
@@ -114,7 +114,7 @@ def discover(config: ConnectorConfig) -> tuple[Seed, ...]:
                 setting="seed",
                 suffix=".csv",
             )
-        columns, keys = _columns(directory / "columns.csv", dialect.sqlglot_dialect)
+        columns, keys = _columns(directory / "columns.csv", dialect)
         digest = hashlib.sha256()
         for name in ("columns.csv", "data.csv"):
             content = (directory / name).read_bytes()
@@ -132,7 +132,7 @@ def discover(config: ConnectorConfig) -> tuple[Seed, ...]:
 
 
 def _columns(
-    path: Path, dialect: str | None
+    path: Path, dialect: WarehouseDialect
 ) -> tuple[tuple[tuple[str, str], ...], tuple[str, ...]]:
     rows = list(reader(path).rows())
     if not rows or rows[0] != ("COLUMN_NAME", "DATA_TYPE", "KEY_FLAG"):
@@ -153,28 +153,23 @@ def _columns(
                 f"{path}, row {number}, column COLUMN_NAME: value={name!r}; "
                 f"expected a business identifier; rename the column"
             )
-        try:
-            parsed = exp.DataType.build(kind, dialect=dialect)
-            if parsed.this == exp.DataType.Type.UNKNOWN:
-                raise MetadataError(
-                    f"{path}, row {number}, column DATA_TYPE: value={kind!r}; "
-                    "expected a known SQL type; correct columns.csv"
-                )
-            canonical = parsed.sql(dialect=dialect)
-        except (SqlglotError, ValueError) as error:
+        stored = declared_type(dialect, kind)
+        if stored is None:
             raise MetadataError(
                 f"{path}, row {number}, column DATA_TYPE: value={kind!r}; "
                 f"expected a SQL type; correct columns.csv"
-            ) from error
+            )
         if flag not in (YesNo.YES, YesNo.NO):
             raise MetadataError(
                 f"{path}, row {number}, column KEY_FLAG: value={flag!r}; "
                 f"expected Y or N; correct columns.csv"
             )
         normalized = (
-            Dialect.get_or_raise(dialect).normalize_identifier(exp.to_identifier(name)).name
+            Dialect.get_or_raise(dialect.sqlglot_dialect)
+            .normalize_identifier(exp.to_identifier(name))
+            .name
         )
-        columns.append((normalized, canonical))
+        columns.append((normalized, stored))
         if flag == YesNo.YES:
             keys.append(name.lower())
     if not columns or len({name for name, _ in columns}) != len(columns):

@@ -77,6 +77,32 @@ def test_transient_heartbeat_errors_reconnect_under_the_system_actor(lifecycle, 
     assert all(actor == SYSTEM_ACTOR for actor in calls)
 
 
+def test_a_refused_reconnect_is_retried_within_the_outage_budget(lifecycle, monkeypatch):
+    dialect, original = for_engine(lifecycle.engine), process_reservations.heartbeat
+    open_session, renewed, failures = dialect.session_connection, threading.Event(), []
+
+    def fail(step):
+        failures.append(step)
+        raise OperationalError(None, None, OSError("connection refused"))
+
+    def heartbeat(*args, **kwargs):
+        if not failures:
+            fail("heartbeat")
+        original(*args, **kwargs)
+        renewed.set()
+
+    def session_connection(*args):
+        return fail("reconnect") if failures == ["heartbeat"] else open_session(*args)
+
+    monkeypatch.setattr(process_reservations, "HEARTBEAT_SECONDS", 0.01)
+    monkeypatch.setattr(process_reservations, "heartbeat", heartbeat)
+    monkeypatch.setattr(dialect, "session_connection", session_connection)
+    with connection_process(lifecycle, ProcessRole.UI) as running:
+        assert renewed.wait(timeout=10)
+        assert not running.child.cancel.is_set()
+    assert failures == ["heartbeat", "reconnect"]
+
+
 def test_a_refused_startup_does_not_leave_a_phantom_process_lifecycle(lifecycle, monkeypatch):
     def refuse(*args, **kwargs):
         raise ConfigurationError("Engine DB connection budget is full")

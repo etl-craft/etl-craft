@@ -106,9 +106,8 @@ def test_the_demo_sql_reads_as_read_only_queries_in_every_warehouse_dialect(dial
         sql = text.substitute_task_tokens(
             raw,
             pipeline_run_id=7,
-            refresh_type="INCREMENTAL",
             pipeline_run_id_substitution=uses("pipeline_run_id"),
-            filter_enabled=uses("pipeline_run_id_filter"),
+            run_filter="pipeline_run_id = 7" if uses("pipeline_run_id_filter") else None,
             pipeline_id_substitution=uses("pipeline_id"),
             task_run_id_substitution=uses("task_run_id"),
             run_date_substitution=uses("run_date"),

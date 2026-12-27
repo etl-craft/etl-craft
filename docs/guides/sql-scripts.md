@@ -44,9 +44,13 @@ completion; reconcile the target before explicitly retrying non-idempotent work.
 
 Managed targets change only through managed SQL actions: an unmanaged `SQL_SCRIPT` that writes
 rows to or alters/drops a table owned by a managed `SQL` task is refused at `validate`,
-`deploy`, and `run` (before any statement executes). Non-row-writing maintenance and privilege
-statements (`VACUUM`, `OPTIMIZE`, `ANALYZE`, `GRANT`, and warehouse equivalents such as
-Iceberg `ALTER TABLE ... EXECUTE`) stay allowed on managed targets.
+`deploy`, and `run` (before any statement executes). Statements that change no row or column stay
+allowed on managed targets:
+
+- maintenance and privileges: `VACUUM`, `OPTIMIZE`, `ANALYZE`, `GRANT`, and warehouse equivalents
+  such as Iceberg `ALTER TABLE ... EXECUTE`;
+- table settings: `ALTER TABLE ... SET`, for example Snowflake's `DATA_RETENTION_TIME_IN_DAYS` or
+  Databricks `TBLPROPERTIES`. A new `LOCATION` is refused, because it brings other rows.
 
 Each statement records its 1-based index, short SQL text, rows affected and elapsed seconds
 in the **full attempt log**, regardless of the selected log level,, available through the existing log command/API. Drivers that do

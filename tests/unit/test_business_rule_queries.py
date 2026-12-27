@@ -1,11 +1,15 @@
 """Complete rule validation and dialect-safe legacy conversion."""
 
+from types import SimpleNamespace
+
 import pytest
+from sqlalchemy import create_engine, text
 
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.dialects.business_rules import converted_rule, expand_scope
 from etl_craft.engine.repository.business_rules import BusinessRule
-from etl_craft.handlers.business_rules import check_rule
+from etl_craft.handlers.business_rules import check_output, check_rule
+from unit.test_warehouse_dialects import SNOWFLAKE, config_for, profile
 
 pytestmark = pytest.mark.unit
 
@@ -123,3 +127,23 @@ def test_rule_targets_cannot_inject_generated_scope_sql(target):
         "correct the CFG_TABLES",
     ):
         assert part in str(failure.value)
+
+
+def test_a_wildcard_rules_key_is_quoted_as_the_warehouse_spells_it(monkeypatch):
+    monkeypatch.setenv("ETL_CRAFT_DIALECT_TEST_SECRET", "unused")
+    engine = create_engine("duckdb:///:memory:")
+    engine.dialect.requires_name_normalize = True  # Snowflake's reports ORDER_ID as order_id.
+    with engine.begin() as conn:
+        conn.execute(text("ATTACH ':memory:' AS analytics"))
+        conn.execute(text("CREATE SCHEMA analytics.sales"))
+        conn.execute(text('CREATE TABLE analytics.sales.orders ("ORDER_ID" INTEGER)'))
+    checked = check_rule(
+        rule("SELECT * FROM $$rows_in_scope", "order_id"), "analytics", "snowflake"
+    )
+    context = SimpleNamespace(
+        config=config_for(profile("TOKEN", SNOWFLAKE)),
+        pipeline_id=1,
+        pipeline_run_id=1,
+        task_run_id=1,
+    )
+    assert check_output(checked, context, engine) == '"ORDER_ID"'

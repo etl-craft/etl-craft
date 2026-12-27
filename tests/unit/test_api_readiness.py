@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 
 from etl_craft.api.app import create_app
@@ -36,7 +37,9 @@ def test_readiness_keeps_exception_details_out_of_responses_and_logs(monkeypatch
             raise outcome[0]
 
     setup_probe(monkeypatch, check_schema)
-    ctx = OperationContext(None, SimpleNamespace(docs_site=None), SYSTEM_ACTOR)
+    ctx = OperationContext(
+        create_engine("sqlite://"), SimpleNamespace(docs_site=None), SYSTEM_ACTOR
+    )
     with TestClient(create_app(ctx, gateway=Gateway(threading.Event()))) as client:
         response = client.get("/health")
         assert response.status_code == 503
@@ -83,7 +86,9 @@ def test_overlapping_readiness_shares_one_check_while_liveness_answers(monkeypat
 
     setup_probe(monkeypatch, check_schema)
     monkeypatch.setattr(processes, "Future", ObservedFuture)
-    ctx = OperationContext(None, SimpleNamespace(docs_site=None), SYSTEM_ACTOR)
+    ctx = OperationContext(
+        create_engine("sqlite://"), SimpleNamespace(docs_site=None), SYSTEM_ACTOR
+    )
     app = create_app(ctx, gateway=Gateway(threading.Event()))
     with TestClient(app) as client, ThreadPoolExecutor(2) as requests:
         try:

@@ -8,6 +8,7 @@ import pytest
 from etl_craft import __version__
 from etl_craft.agent import client as transport
 from etl_craft.core.enums import ActionName
+from etl_craft.core.errors import ServerError
 from etl_craft.services.operations.agent_models import AgentLog, AgentReply
 
 pytestmark = pytest.mark.unit
@@ -83,6 +84,21 @@ def test_fenced_ending_is_not_retried(monkeypatch):
     assert len(attempts) == 1
 
 
+def test_a_start_without_an_answer_says_how_long_the_api_had(monkeypatch):
+    """A running API can be too slow, so the message must not only say that it is down."""
+    from etl_craft.core.enums import AgentReport
+    from etl_craft.services.operations.agent_models import AgentTask
+
+    def exchange(self, message, timeout):
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(transport.AgentClient, "_read", exchange)
+    client = transport.AgentClient("http://localhost:8000", token="agent-test")
+    start = AgentTask(version=__version__, attempt_id=7, operation=AgentReport.START, pid=1)
+    with pytest.raises(ServerError, match=r"no answer within 35 s.*`etl-craft doctor`"):
+        client.call(ActionName.AGENT_REPORT, start, timeout=transport.START_SECONDS)
+
+
 def test_a_lock_release_that_times_out_twice_is_sent_again_with_one_key(monkeypatch):
     from etl_craft.core.enums import AgentReport
     from etl_craft.services.operations.agent_models import AgentTask
@@ -130,7 +146,38 @@ def test_a_lock_request_is_retried_after_a_timeout(monkeypatch):
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("operation", ["ITEM_EVENT", "PROTECTION_EVENT", "WATERMARK"])
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [(TimeoutError(), [5, 10, 20]), (URLError(ConnectionRefusedError()), [5, 5, 5])],
+)
+def test_a_repeated_read_gets_more_time_only_from_an_api_that_answers_slowly(
+    monkeypatch, error, expected
+):
+    """With a far Engine DB one read can take longer than 5 s, and each repeat starts over."""
+    from etl_craft.core.enums import AgentReport
+    from etl_craft.services.operations.agent_models import AgentTask
+
+    waits = []
+
+    def exchange(self, message, timeout):
+        waits.append(timeout)
+        if len(waits) < 3:
+            raise error
+        return AgentReply()
+
+    monkeypatch.setattr(transport.AgentClient, "_read", exchange)
+    monkeypatch.setattr(transport.time, "sleep", lambda _: None)
+    client = transport.AgentClient("http://localhost:8000", token="agent-test")
+    client.call(
+        ActionName.AGENT_REPORT,
+        AgentTask(version=__version__, attempt_id=7, operation=AgentReport.STATE),
+    )
+    assert waits == expected
+
+
+@pytest.mark.parametrize(
+    "operation", ["ITEM_EVENT", "PROTECTION_EVENT", "SCRATCH_EVENT", "WATERMARK"]
+)
 def test_a_recorded_report_is_retried_under_one_request_key(monkeypatch, operation):
     from etl_craft.core.enums import AgentReport
     from etl_craft.services.operations.agent_models import AgentTask
@@ -154,8 +201,8 @@ def test_a_recorded_report_is_retried_under_one_request_key(monkeypatch, operati
     assert first["request_key"] and first == second
 
 
-@pytest.mark.parametrize("operation", ["CANCEL"])
-def test_a_cancel_is_retried_after_a_timeout(monkeypatch, operation):
+@pytest.mark.parametrize("operation", ["CANCEL", "SCRATCH_LEFTOVERS"])
+def test_a_report_the_api_recognises_is_retried_after_a_timeout(monkeypatch, operation):
     from etl_craft.core.enums import AgentReport
     from etl_craft.services.operations.agent_models import AgentTask
 

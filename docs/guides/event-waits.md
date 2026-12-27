@@ -85,7 +85,8 @@ in this run and holds back the ones it refuses; see [Stewardship uploads](stewar
 
 SQL waits probe at `EVENT_POLL_SECONDS`, close their connections between probes and use the
 normal warehouse connection and single-writer lock. A busy single-writer
-warehouse leaves the event waiting. A query or filesystem error fails the task with its cause.
+warehouse leaves the event waiting. A query or filesystem error fails the task with its cause. So
+does a warehouse that cannot be reached, at the third failed probe in a row.
 SQL probes run in fresh interpreters outside the scheduler loop, without agent slots.
 Each probe gets at most 30 seconds or the remaining event budget, whichever is shorter;
 a slow probe is stopped and checked again while budget remains. Interruption stops the local

@@ -15,7 +15,7 @@ from etl_craft.engine.cloning import CloneState
 from etl_craft.engine.schema import init_db
 from etl_craft.services.cloning import clone
 from fixtures.cancellation import wait_for
-from fixtures.cloning import configured, insert_pause, only_table
+from fixtures.cloning import configured, insert_pause
 from fixtures.metadata import add_pipeline
 from fixtures.races import paused_after
 from fixtures.sql_warehouse import warehouses
@@ -24,9 +24,9 @@ TABLE = "AUD_PIPELINE_PAUSES"
 
 
 @pytest.fixture
-def postgres_clone(sql_world, postgres_database, monkeypatch):
-    only_table(monkeypatch, TABLE)
-    return postgres_database, replace(configured(sql_world), engine=postgres_database.config.engine)
+def postgres_clone(sql_world, postgres_database):
+    engine = postgres_database.config.engine
+    return postgres_database, replace(configured(sql_world, TABLE), engine=engine)
 
 
 def clone_initialized(conn):
@@ -104,11 +104,10 @@ def test_full_clone_times_out_behind_a_writer(sql_world, postgres_clone, monkeyp
     assert result.created and result.rows == 1
 
 
-def test_gate_waits_with_null_task_identity_are_cloned_and_removed(sql_world, monkeypatch):
+def test_gate_waits_with_null_task_identity_are_cloned_and_removed(sql_world):
     world = sql_world
     table = "AUD_GATE_WAITS"
-    only_table(monkeypatch, table)
-    config = configured(world)
+    config = configured(world, table)
     clone(world.engine_db, config)
     with world.engine_db.begin() as conn:
         conn.execute(
@@ -135,11 +134,10 @@ def test_gate_waits_with_null_task_identity_are_cloned_and_removed(sql_world, mo
         assert conn.execute(text(f"SELECT COUNT(*) FROM {world.name(table)}")).scalar_one() == 0
 
 
-def test_timestamp_primary_keys_clone_incrementally(sql_world, monkeypatch):
+def test_timestamp_primary_keys_clone_incrementally(sql_world):
     world = sql_world
     table = "AUD_ERASURE_SUBJECTS"
-    only_table(monkeypatch, table)
-    config = configured(world)
+    config = configured(world, table)
     clone(world.engine_db, config)
     with world.engine_db.begin() as conn:
         conn.execute(
@@ -184,12 +182,11 @@ def assert_source(world):
     assert actual == expected
 
 
-def test_incremental_matches_full_after_changes_and_retention(sql_world, monkeypatch):
+def test_incremental_matches_full_after_changes_and_retention(sql_world):
     world = sql_world
-    only_table(monkeypatch, TABLE)
     with world.engine_db.begin() as conn:
         keys = [insert_pause(conn, world.pipeline_id, f"row {i}") for i in range(501)]
-    config = configured(world)
+    config = configured(world, TABLE)
     assert clone(world.engine_db, config)[0].rows == 501
     assert clone(world.engine_db, config)[0].rows == 0
     with world.engine_db.begin() as conn:
@@ -214,8 +211,7 @@ def test_incremental_matches_full_after_changes_and_retention(sql_world, monkeyp
 
 def test_mirror_commit_without_acknowledgement_replays_idempotently(sql_world, monkeypatch):
     world = sql_world
-    only_table(monkeypatch, TABLE)
-    config = configured(world)
+    config = configured(world, TABLE)
     clone(world.engine_db, config)
     with world.engine_db.begin() as conn:
         insert_pause(conn, world.pipeline_id, "pending")
@@ -228,10 +224,9 @@ def test_mirror_commit_without_acknowledgement_replays_idempotently(sql_world, m
     assert clone(world.engine_db, config)[0].rows == 0
 
 
-def test_warehouse_outage_keeps_changes_pending_for_recovery(sql_world, monkeypatch):
+def test_warehouse_outage_keeps_changes_pending_for_recovery(sql_world):
     world = sql_world
-    only_table(monkeypatch, TABLE)
-    config = configured(world)
+    config = configured(world, TABLE)
     clone(world.engine_db, config)
     with world.engine_db.begin() as conn:
         insert_pause(conn, world.pipeline_id, "warehouse retry")

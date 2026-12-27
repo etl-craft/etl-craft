@@ -1,8 +1,8 @@
-"""Cloning a table into Databricks (Delta, and Delta with UniForm) and Snowflake (native).
+"""Cloning a table into Databricks (Delta, and Delta with UniForm) and Snowflake (native, Iceberg).
 
 A mirror of ``CFG_PIPELINES`` under a name unique to the run is created with one column, then
 cloned into: the missing columns are added and the rows copied. It is dropped afterwards.
-Snowflake Iceberg mirrors need a Cloning external volume, which the test account does not name.
+Snowflake Iceberg mirrors use Snowflake-managed storage, because the config names no volume.
 """
 
 import os
@@ -16,6 +16,8 @@ from etl_craft.config import CloningConfig
 from etl_craft.config.targets import active_catalog
 from etl_craft.core.actor import purpose
 from etl_craft.core.enums import CloningScope, TableFormat
+from etl_craft.core.time import as_utc
+from etl_craft.dialects.warehouse.metadata import same_type
 from etl_craft.engine import locks
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.services import cloning
@@ -25,7 +27,10 @@ from fixtures.cloud import DATABRICKS_VARS, SNOWFLAKE_VARS, require_variables, w
 from fixtures.engine_db import apply_schema, sqlite_engine_db
 from fixtures.metadata import add_pipeline
 
-pytestmark = [pytest.mark.timeout(600), pytest.mark.usefixtures("engine_actor")]
+pytestmark = [
+    pytest.mark.timeout(600),
+    pytest.mark.usefixtures("engine_actor", "selected_default_project"),
+]
 
 
 def clone_one(engine, warehouse, dialect, config, table, mirror, columns):
@@ -79,7 +84,9 @@ def gains_columns(tmp_path, name, fields, table_format, schema):
             assert "password_hash" not in {k.lower() for k in names}
             assert "scrypt:private" not in str(result.all())
         with warehouse.begin() as conn:
-            conn.execute(text(f"CREATE TABLE {mirror} (PIPELINE_ID BIGINT)"))
+            column = "PIPELINE_ID BIGINT"
+            ddl = dialect.mirror_table_ddl(mirror, column, config.cloning)
+            conn.execute(text(ddl or f"CREATE TABLE {mirror} ({column})"))
         cloned = clone_one(engine_db, warehouse, dialect, config, "CFG_PIPELINES", mirror, columns)
         assert not cloned.created and cloned.rows == 1
         assert "PIPELINE_CODE" in cloned.added and "PIPELINE_ID" not in cloned.added
@@ -105,6 +112,16 @@ def gains_columns(tmp_path, name, fields, table_format, schema):
             audit_columns,
         )
         assert copied.rows == 1
+        with engine_db.connect() as conn:
+            paused_at = conn.execute(
+                text("SELECT PAUSED_AT AS paused_at FROM AUD_PIPELINE_PAUSES")
+            ).scalar_one()
+        with warehouse.connect() as conn:
+            query = text(f"SELECT PAUSED_AT AS paused_at FROM {audit_mirror}")
+            assert as_utc(conn.execute(query).scalar_one()) == paused_at
+            stored = dialect.full_column_types(conn, audit_mirror)["paused_at"]
+        declared = dialect.evolution_column_type("TIMESTAMP(6) WITH TIME ZONE")
+        assert same_type(declared, stored, dialect.sqlglot_dialect)
         with engine_db.begin() as conn:
             conn.execute(
                 text(
@@ -179,8 +196,9 @@ def test_a_mirror_gains_columns_on_databricks(tmp_path, table_format):
 
 
 @pytest.mark.cloud_snowflake
-def test_a_mirror_gains_columns_on_snowflake(tmp_path):
+@pytest.mark.parametrize("table_format", [TableFormat.NATIVE, TableFormat.ICEBERG])
+def test_a_mirror_gains_columns_on_snowflake(tmp_path, table_format):
     require_variables("SNOWFLAKE", SNOWFLAKE_VARS)
     fields = {name.lower(): f"ETL_CRAFT_TEST_SNOWFLAKE_{name}" for name in SNOWFLAKE_VARS}
     schema = os.environ["ETL_CRAFT_TEST_SNOWFLAKE_SCHEMA"]
-    gains_columns(tmp_path, "Snowflake", fields, TableFormat.NATIVE, schema)
+    gains_columns(tmp_path, "Snowflake", fields, table_format, schema)

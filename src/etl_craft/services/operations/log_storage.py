@@ -45,10 +45,11 @@ def tail(conn: Connection, attempt_id: int, maximum: int) -> str:
 
 
 def publish(ctx: OperationContext, attempt_id: int) -> None:
-    """Record failed publication separately, leaving the committed task outcome intact."""
+    """Record a failed publication; the task's outcome stands and ``publish_pending`` retries."""
     try:
         _publish(ctx, attempt_id)
     except EtlCraftError as error:
+        logger.error("attempt_id=%s: %s", attempt_id, error)
         with ctx.engine.begin() as conn:
             row = read_log_attempt(conn, attempt_id)
             ActionRequest(
@@ -60,7 +61,6 @@ def publish(ctx: OperationContext, attempt_id: int) -> None:
                 exit_code=error.exit_code,
                 project_id=None if row is None else row.project_id,
             ).write(conn)
-        raise
 
 
 def _publish(ctx: OperationContext, attempt_id: int) -> None:
@@ -107,11 +107,7 @@ def publish_pending(ctx: OperationContext) -> None:
                 return
             for row in rows:
                 after = row.attempt_id
-                try:
-                    publish(ctx, row.attempt_id)
-                except EtlCraftError as error:
-                    # Controller maintenance boundary: the outcome and retry source remain intact.
-                    logger.error("attempt_id=%s: %s", row.attempt_id, error)
+                publish(ctx, row.attempt_id)
 
 
 def ensure_source(conn: Connection, attempt_id: int) -> None:

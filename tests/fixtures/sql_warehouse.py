@@ -218,10 +218,10 @@ class SqlWorld:
             )
             transitions.finish_task_run(conn, binding.task_run_id, status=status)
 
-    def new_run(self) -> int:
-        """End the current pipeline run and start another; return its id."""
+    def new_run(self, ended: str = "SUCCESS") -> int:
+        """End the current pipeline run as ``ended`` and start another; return its id."""
         with self.engine_db.begin() as conn:
-            transitions.finalize_pipeline_run(conn, self.pipeline_run_id, "SUCCESS")
+            transitions.finalize_pipeline_run(conn, self.pipeline_run_id, ended)
             self.pipeline_run_id = start_run(conn, self.pipeline_id)
         return self.pipeline_run_id
 

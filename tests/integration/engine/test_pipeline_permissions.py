@@ -289,7 +289,7 @@ def test_ids_cannot_bypass_restrictions_for_attempts_logs_or_controls(scene):
     grant(ctx)
     with acting_as(OWNER), ctx.engine.begin() as conn:
         binding = transitions.find_or_create_task_run(conn, task, run)
-        attempt = transitions.queue_attempt(conn, binding.task_run_id, OWNER)
+        attempt = transitions.queue_attempt(conn, binding.task_run_id, OWNER, again=True)
         transitions.claim_attempt(
             conn,
             attempt,

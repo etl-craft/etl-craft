@@ -719,6 +719,13 @@ def test_rows_written_counts_what_changed_not_what_the_target_holds(customers):
     assert empty.rows_written == 0
 
 
+@pytest.mark.parametrize("kind", ["SCD1_MERGE", "SCD2_MERGE"])
+def test_a_later_try_counts_the_rows_its_lost_try_committed(sql_world, kind):
+    from fixtures.sql_merges import check_later_try_counts
+
+    check_later_try_counts(sql_world, "customers", kind)
+
+
 @pytest.mark.parametrize(
     "sql_world",
     [pytest.param("trino_iceberg", marks=pytest.mark.warehouse_trino_iceberg)],

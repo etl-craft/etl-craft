@@ -53,10 +53,10 @@ def check_locked_deletion(w, ctx, task, target, params):
 
 
 def check_outside_deletion(w, ctx, task, target):
-    """Distinguish a warehouse-side deletion from authenticated erasure."""
-    fields = {"pipeline_code": "P", "task_code": task, "key": {"id": 1}}
-    act(ctx, ActionName.DATA_EDIT, **fields, values={"name": "Manual"}, reason="lock")
-    w.execute(f"DELETE FROM {w.name(target)} WHERE id=1")
+    """Distinguish a warehouse-side deletion from authenticated erasure, on a key never erased."""
+    fields = {"pipeline_code": "P", "task_code": task, "key": {"id": 3}}
+    act(ctx, ActionName.DATA_EDIT, **fields, values={"name": "Manual", "amount": 10}, reason="lock")
+    w.execute(f"DELETE FROM {w.name(target)} WHERE id=3")
     findings = problems(w.engine_db, w.config)
     assert len(findings) == 1
     assert target.lower() in findings[0].lower()

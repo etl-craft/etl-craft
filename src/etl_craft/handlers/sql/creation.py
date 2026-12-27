@@ -121,12 +121,13 @@ def setup_table(session: Session, action: ActionContext) -> HandlerResult:
 def contract_columns(
     session: Session, declared: tuple[DeclaredColumn, ...]
 ) -> list[tuple[str, str]]:
-    """Return the contract's business columns as (name, type), refusing what cannot be built."""
+    """Return the contract's business columns as (name, stored type), refusing a broken contract."""
     if problem := contract_problem(session.target, declared):
         raise SqlGuardError(f"SETUP_TABLE {session.target}: {problem}")
     check_column_names(session, [name for name, _, _ in declared], contract=True)
+    stored = session.dialect.evolution_column_type
     return [
-        (name, f"{kind} NOT NULL" if nullable == YesNo.NO else kind)
+        (name, stored(kind) + (" NOT NULL" if nullable == YesNo.NO else ""))
         for name, kind, nullable in declared
     ]
 

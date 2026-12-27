@@ -15,13 +15,8 @@ from fixtures.cli_project import CliProject
 from fixtures.metadata import add_source_column
 
 
-def landing_task(w, target="landing"):
-    """Declare a landing shape and bind a script to its own target contract."""
-    w.setup(
-        target,
-        "SELECT CAST(NULL AS BIGINT) AS id, CAST(NULL AS VARCHAR(100)) AS name WHERE 1=0",
-        "APPEND_TABLE",
-    )
+def landing_script(w, target="landing"):
+    """Bind an ingestion script to a target whose contract is declared."""
     context = replace(
         w.task("loader", TARGET_OBJECT=w.name(target), SCRIPT_KIND="INGESTION"),
         handler=Handler.PYTHON,
@@ -31,9 +26,20 @@ def landing_task(w, target="landing"):
             text("UPDATE CFG_TASKS SET HANDLER='PYTHON' WHERE TASK_ID=:id"),
             {"id": w.tasks["loader"]},
         )
+    return script_task(context, task_store(context, w.engine_db), None, {}), context
+
+
+def landing_task(w, target="landing"):
+    """Declare a landing shape and bind a script to its own target contract."""
+    w.setup(
+        target,
+        "SELECT CAST(NULL AS BIGINT) AS id, CAST(NULL AS VARCHAR(100)) AS name WHERE 1=0",
+        "APPEND_TABLE",
+    )
+    with w.engine_db.begin() as conn:
         add_source_column(conn, w.name(target), "id", "BIGINT", 1)
         add_source_column(conn, w.name(target), "name", "VARCHAR(100)", 2)
-    return script_task(context, task_store(context, w.engine_db), None, {}), context
+    return landing_script(w, target)
 
 
 def cli_writer(w, target="landing"):

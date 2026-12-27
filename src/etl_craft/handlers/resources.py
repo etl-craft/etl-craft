@@ -9,6 +9,7 @@ from sqlalchemy.engine import Engine
 from etl_craft.config import ConnectorConfig
 from etl_craft.engine import resource_locks
 from etl_craft.warehouse.fencing import confirm_stopped
+from etl_craft.warehouse.questions import ask
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,8 @@ class LocalLocker:
     # single-writer warehouse in the same acquisition. Other holders, such as an event check
     # whose query runs in a child process, must not hold the warehouse for that child.
     with_warehouse: bool = False
+    # A supervisor serves other runs too, so it waits only so long for the warehouse's answer.
+    supervising: bool = False
 
     @property
     def session_tag(self) -> str:
@@ -30,7 +33,11 @@ class LocalLocker:
 
     def confirm(self, holder_id: str) -> None:
         """Stop a stale holder's tagged warehouse statements before taking over its lock."""
-        confirm_stopped(self.config, resource_locks.holder_tag(holder_id))
+        tag = resource_locks.holder_tag(holder_id)
+        if self.supervising:
+            ask(("stopped", tag), tag, lambda: confirm_stopped(self.config, tag)).result()
+        else:
+            confirm_stopped(self.config, tag)
 
     def hold(self, key: int, name: str, wait_seconds: float) -> AbstractContextManager[None]:
         """Keep Engine DB ownership while warehouse work is confirmed gone."""

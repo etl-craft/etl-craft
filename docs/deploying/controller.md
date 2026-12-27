@@ -169,13 +169,19 @@ it caches only their graphs, invalidating them on metadata edits or deletions.
 A crashed controller's run and attempt leases must expire before another controller takes ownership.
 Reconciliation records expired attempts as `LOST` and stops a local child only after verifying
 its PID and process birth identity. It then releases expired run ownership and resumes the
-same pipeline and task run, preserving successful or skipped tasks and earlier attempts.
+same pipeline and task run, preserving successful or skipped tasks and earlier attempts. A task
+that was still waiting for capacity keeps its attempt and its place in the queue.
+
+Agents renew the leases of the tasks they run, so those tasks go on when the controller stops or
+crashes. The next controller takes their runs over while they run and dispatches the rest.
 
 ### Watching the controller from outside
 
 Monitor the controller listener's `GET /health/live` (port 8730 by default) from your uptime
 monitoring. A refused connection, a timeout or any status other than 200 means the controller
-did not answer healthy. A 200 says only that the listener answers. In a split deployment, a
+did not answer healthy. A 200 says that the listener answers and that the controller's loop still
+turns. A 503 says how long the loop has stood still: its last log lines show what it was waiting
+for, and a restart takes its runs up again. In a split deployment, a
 separate `etl-craft ui` has its own `GET /health/ready`, which checks the API's Engine DB and schema
 and can return 503; an available UI does not mean a controller is leading.
 
@@ -194,16 +200,40 @@ managed failover of up to `Orchestration.Engine_db_outage_seconds` (default 120)
   never reached, such as one with a wrong URL or password, fails at once.
 - A run's step, a lease heartbeat or the controller's loop that loses its connection mid-statement
   is repeated when the Engine DB answers again. Each repeats from the recorded state.
+- A failover can move the server to another address without closing its connections. etl-craft
+  notices within 30 seconds. To allow longer, add `tcp_user_timeout` in milliseconds to `Jdbc_url`,
+  for example `?tcp_user_timeout=60000`.
+- One attempt to connect takes up to 10 seconds. An Engine DB that sleeps when idle and wakes more
+  slowly needs a longer limit in `Jdbc_url`, for example `?connect_timeout=60`.
 - The controller's session lock ends with its connection. After reconnecting, the controller takes the
   lock again before supervising anything. If another controller took it meanwhile, this one stops
   and says which controller is active.
 - Task ownership leases last 60 seconds and are renewed every 15. An outage that outlasts a
   lease cannot be renewed through. The attempt is reconciled `LOST` and retried under its
-  task's retry settings, like any other lost attempt.
+  task's retry settings, like any other lost attempt. The controller goes on and takes the
+  run up again.
 
 Past the budget, the controller fails with the length of the outage and the setting's name. Restart
 it once the Engine DB is back, or raise the setting for longer failovers. A SQLite Engine DB is
 a local file and has no such outages.
+
+## When the warehouse is away
+
+The controller tests the warehouse before it starts the tasks of a run that uses it. While the
+warehouse is away, that run waits and everything else goes on: runs that don't use the warehouse,
+schedules, alerts and the heartbeat.
+
+- **The warehouse refuses the connection:** the controller tests it again after 2 seconds, then at
+  growing intervals of up to a minute.
+- **It accepts the connection and does not answer,** as a paused server does: the controller asks
+  once for all the runs that wait, and starts them when the answer comes. When the warehouse's
+  driver gives up, or after 15 minutes at the latest, it asks again.
+
+The log says why each run waits, for example `SALES: warehouse profile 'PROD' (host 10.0.0.5) has
+not answered the connection test for 30 s; the run's tasks start once it does`, and repeats it every
+few minutes while the warehouse stays silent. Until then the run stays `QUEUED`, or `IN-PROGRESS`
+with no task running. See
+[The warehouse was away](troubleshooting.md#the-warehouse-was-away) for tasks that were running.
 
 ## Refusals at start
 
@@ -217,12 +247,13 @@ the free space found and the remedy, and the task does no work.
 
 ## Shutdown
 
-SIGTERM or Ctrl-C immediately stops new dispatch. Tasks already running may finish within
-`Orchestration.Shutdown_grace_seconds`, which defaults to 60 and accepts zero. When the grace
-period ends, remaining task processes are stopped using the existing supervisor's process
-guards and kill grace. A task waiting on a cross-pipeline gate is interrupted without starting
-it. The controller leaves unfinished runs `IN-PROGRESS` with their exact identities for resumption;
-it does not mark a partial run successful or create a replacement run.
+SIGTERM or Ctrl-C immediately stops new dispatch. Tasks already running on this host may finish
+within `Orchestration.Shutdown_grace_seconds`, which defaults to 60; zero stops them at once. When
+the grace period ends, remaining task processes are stopped using the existing supervisor's process
+guards and kill grace. With `CONTROLLER_AGENTS` there is no wait: agents keep running their tasks,
+and the next controller takes the runs over. A task waiting on a cross-pipeline gate is interrupted
+without starting it. The controller leaves unfinished runs `IN-PROGRESS` with their exact identities
+for resumption; it does not mark a partial run successful or create a replacement run.
 
 For example:
 
@@ -231,8 +262,9 @@ Orchestration:
   Shutdown_grace_seconds: 60
 ```
 
-Use a process manager to restart the controller after a failure. Leave enough time in its stop
-policy for the configured shutdown grace and the task supervisor's final process cleanup.
+Use a process manager to restart the controller after a failure. Give its stop policy the shutdown
+grace plus 15 seconds, because a task process that ignores SIGTERM is killed 10 seconds later. The
+[systemd unit](systemd/etl-craft-controller.service) allows 75.
 
 ## Updating an existing deployment
 

@@ -117,6 +117,18 @@ def test_writers_of_a_duckdb_file_queue_and_a_bounded_wait_says_why(queue_engine
         assert scalar(engine, "SELECT 1") == 1
 
 
+@pytest.mark.warehouse_duckdb
+@pytest.mark.usefixtures("engine_actor")
+def test_another_locks_timeout_is_not_blamed_on_the_single_writer(queue_engine_db, tmp_path):
+    config = warehouse_config(f"jdbc:duckdb:{tmp_path / 'warehouse.duckdb'}")
+    with (
+        pytest.raises(LockTimeoutError) as raised,
+        single_writer_lock(config, queue_engine_db),
+    ):
+        raise LockTimeoutError("target warehouse.ods.orders: still held")
+    assert str(raised.value) == "target warehouse.ods.orders: still held"
+
+
 # PostgreSQL
 
 

@@ -29,6 +29,7 @@ from etl_craft.engine.task_store import RuleEnding, TargetPublication, TargetSta
 from etl_craft.engine.timestamp_windows import TimestampWindow, WindowDefinition
 from etl_craft.services.operations.agent_models import AgentTask
 from etl_craft.services.operations.serialization import decode, from_json
+from etl_craft.warehouse.connection import release_task_warehouse
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +141,8 @@ class RemoteTaskStore:
 
     def erase_written(self, target: str) -> ErasureReport:
         """Return only the host's HMAC/count report for this script's target."""
+        # The host reserves the warehouse itself, and cannot open a DuckDB file held here.
+        release_task_warehouse()
         # The supervisor owns the task deadline while the host finishes its deletion pass.
         reply = self.client.call(
             ActionName.AGENT_REPORT,

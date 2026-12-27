@@ -1,5 +1,6 @@
 """Bounded cursors freeze before SQL and survive retries without releasing lost writers."""
 
+import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -62,7 +63,7 @@ def bounded(engine_db, monkeypatch):
 
     def start(summary):
         with engine.begin() as conn:
-            attempt = tr.queue_attempt(conn, summary, current_actor())
+            attempt = tr.queue_attempt(conn, summary, current_actor(), again=True)
             tr.claim_attempt(
                 conn,
                 attempt,
@@ -503,13 +504,9 @@ def test_window_release_serializes_with_admission(bounded):
         assert fetch_task_offset(conn, task).pending_task_run_id == successor
 
 
-def test_an_ended_writer_holds_the_window_until_its_queries_are_confirmed_absent(
-    bounded, monkeypatch
-):
-    """A writer that failed while its warehouse was unreachable stops holding readers back."""
-    import json
-
-    from etl_craft.core.errors import LockTimeoutError
+@pytest.fixture
+def ended_writer(bounded, monkeypatch):
+    """A source writer that failed while its warehouse was away, and a reader of its table."""
     from etl_craft.engine import controls
     from etl_craft.engine.repository.pipelines import selected_project
     from etl_craft.execution import ending_recovery
@@ -518,40 +515,88 @@ def test_an_ended_writer_holds_the_window_until_its_queries_are_confirmed_absent
     engine, clock, source, summary, task, _, definition, start, store = bounded
     config = store(None).config
     source_start = clock[0]
-    source_attempt = start(source)
+    attempt = start(source)
     with engine.begin() as conn:
-        tr.finish_attempt(
-            conn, source_attempt, AttemptStatus.FAILED, current_actor(), owner="owner"
-        )
-        controls.observe_exit(conn, source_attempt, queries_ended=False)
+        tr.finish_attempt(conn, attempt, AttemptStatus.FAILED, current_actor(), owner="owner")
+        controls.observe_exit(conn, attempt, queries_ended=False)
     clock[0] += timedelta(seconds=1)
     monkeypatch.setattr(ending_recovery, "process_local_queries", lambda config: False)
 
-    def admitted():
-        with engine.begin() as conn, selected_project(1):
-            return windows.admit_window(
-                conn, task, summary, clock[0], replace(definition, backfill=True)
-            )
+    def read():
+        with selected_project(1):
+            settle_sources(engine, config, ("SOURCE",))
+            with engine.begin() as conn:
+                window = windows.admit_window(
+                    conn, task, summary, clock[0], replace(definition, backfill=True)
+                )
+        return window.high, window.held_by
+
+    return engine, attempt, read, (source_start, attempt), (clock[0], None)
+
+
+def test_an_ended_writer_holds_the_window_until_its_queries_are_confirmed_absent(
+    ended_writer, monkeypatch
+):
+    """A writer that failed while its warehouse was unreachable stops holding readers back."""
+    import json
+
+    from etl_craft.core.errors import LockTimeoutError
+    from etl_craft.execution import ending_recovery
+
+    engine, attempt, read, held, released = ended_writer
+    connections = []
 
     def unreachable(config, tag):
+        connections.append(engine.pool.checkedout())
         raise LockTimeoutError(f"cannot confirm that statements tagged {tag} stopped")
 
     monkeypatch.setattr(ending_recovery, "require_absent", unreachable)
-    with selected_project(1):
-        settle_sources(engine, config, ("SOURCE",))
-    held = admitted()
-    assert (held.high, held.held_by) == (source_start, source_attempt)
+    assert read() == held
+    assert connections == [0]  # The Engine DB is free while the warehouse is asked.
     monkeypatch.setattr(ending_recovery, "require_absent", lambda config, tag: None)
-    with selected_project(1):
-        settle_sources(engine, config, ("SOURCE",))
+    assert read() == released
     with engine.connect() as conn:
         checks = conn.execute(
             text(
                 "SELECT VERIFIED_CHECKS AS checks FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS "
                 "WHERE ATTEMPT_ID=:id AND KIND='QUERIES'"
             ),
-            {"id": source_attempt},
+            {"id": attempt},
         ).scalar_one()
     assert "tagged_queries_absent" in json.loads(checks)
-    released = admitted()
-    assert (released.high, released.held_by) == (clock[0], None)
+
+
+def test_a_silent_warehouse_holds_no_reader_up_and_its_late_answer_counts(
+    ended_writer, monkeypatch, caplog
+):
+    """Every reader goes on behind the writer, and the answer is recorded when it comes."""
+    from etl_craft.execution import ending_recovery
+    from etl_craft.warehouse import questions
+    from fixtures.cancellation import wait_for
+
+    engine, attempt, read, held, released = ended_writer
+    asked, answer = [], threading.Event()
+
+    def silent(config, tag):
+        asked.append(tag)
+        assert answer.wait(10)
+
+    monkeypatch.setattr(ending_recovery, "require_absent", silent)
+    monkeypatch.setattr(questions, "ANSWER_SECONDS", 0, raising=False)
+    try:
+        assert [read(), read()] == [held, held]
+        assert f"ended source attempts [{attempt}]: the warehouse has not answered" in caplog.text
+    finally:
+        answer.set()
+    acknowledged = text(
+        "SELECT count(*) AS n FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS "
+        "WHERE ATTEMPT_ID=:id AND KIND='QUERIES'"
+    )
+
+    def recorded():
+        with engine.connect() as conn:
+            return conn.execute(acknowledged, {"id": attempt}).scalar_one()
+
+    wait_for(recorded)
+    assert read() == released
+    assert len(asked) == 1

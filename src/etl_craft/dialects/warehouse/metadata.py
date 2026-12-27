@@ -1,8 +1,11 @@
 """DDL invalidates task metadata, including statements issued directly by a dialect."""
 
+from __future__ import annotations
+
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
@@ -10,6 +13,9 @@ from sqlglot import exp, parse_one
 from sqlglot.errors import SqlglotError
 
 from etl_craft.core.enums import TableFormat
+
+if TYPE_CHECKING:
+    from etl_craft.dialects.warehouse.base import WarehouseDialect
 
 ColumnMetadata = tuple[str, str, int | None, int | None, str]
 
@@ -25,6 +31,84 @@ class TableMetadata:
 def unbounded_varchar(data_type: str) -> str:
     """Render string types for Iceberg storage that does not retain VARCHAR bounds."""
     return re.sub(r"\bVARCHAR\s*\(\s*\d+\s*\)", "VARCHAR", data_type, flags=re.IGNORECASE)
+
+
+def declared_type(dialect: WarehouseDialect, kind: str) -> str | None:
+    """Return the type this warehouse stores for a declared one, None when it is no SQL type."""
+    try:
+        parsed = exp.DataType.build(kind, dialect=dialect.sqlglot_dialect)
+    except (SqlglotError, ValueError):
+        return None
+    if parsed.this == exp.DataType.Type.UNKNOWN:
+        return None
+    stored = dialect.stored_types.get(kind.strip().upper())
+    return stored or parsed.sql(dialect=dialect.sqlglot_dialect)
+
+
+ICEBERG_INTEGERS = {
+    exp.DataType.Type.BIGINT: "NUMBER(19,0)",
+    exp.DataType.Type.INT: "NUMBER(10,0)",
+}
+"""How a Snowflake Iceberg table reports its integers; an ordinary table says NUMBER(38,0)."""
+
+
+def _type(value: str, dialect: str | None) -> exp.DataType:
+    kind = exp.DataType.build(value, dialect=dialect)
+    if dialect == "snowflake":
+        if kind.this in (
+            exp.DataType.Type.INT,
+            exp.DataType.Type.BIGINT,
+            exp.DataType.Type.SMALLINT,
+            exp.DataType.Type.TINYINT,
+        ):
+            return exp.DataType.build("NUMBER(38,0)", dialect=dialect)
+        if kind.this == exp.DataType.Type.DECIMAL and not kind.expressions:
+            return exp.DataType.build("NUMBER(38,0)", dialect=dialect)
+    if kind.this == exp.DataType.Type.DECIMAL and len(kind.expressions) == 1:
+        kind.append("expressions", exp.DataTypeParam(this=exp.Literal.number(0)))
+    return exp.DataType.build(kind.sql(dialect=dialect), dialect=dialect)
+
+
+def same_type(declared: str, deployed: str, dialect: str | None) -> bool:
+    """Compare declared and observed SQL types using warehouse aliases and precision."""
+    before, after = _type(declared, dialect), _type(deployed, dialect)
+    if dialect == "snowflake":
+        iceberg = ICEBERG_INTEGERS.get(exp.DataType.build(declared, dialect=dialect).this)
+        if iceberg is not None and after == _type(iceberg, dialect):
+            return True
+    if (
+        dialect == "snowflake"
+        and before.this == exp.DataType.Type.TIMESTAMP
+        and after.this
+        in (
+            exp.DataType.Type.TIMESTAMPNTZ,
+            exp.DataType.Type.TIMESTAMPTZ,
+            exp.DataType.Type.TIMESTAMPLTZ,
+        )
+    ):
+        before.set("this", after.this)
+    if (
+        dialect == "databricks"
+        and before.this == exp.DataType.Type.TEXT
+        and after.this == exp.DataType.Type.VARCHAR
+    ):
+        before.set("this", after.this)  # Databricks names a VARCHAR without a length STRING.
+    if (
+        before.this == after.this
+        and not before.expressions
+        and before.this
+        in (
+            exp.DataType.Type.VARCHAR,
+            exp.DataType.Type.TEXT,
+            exp.DataType.Type.CHAR,
+            exp.DataType.Type.TIMESTAMP,
+            exp.DataType.Type.TIMESTAMPNTZ,
+            exp.DataType.Type.TIMESTAMPTZ,
+            exp.DataType.Type.TIMESTAMPLTZ,
+        )
+    ):
+        after.set("expressions", [])
+    return before == after
 
 
 def projection_names(sql: str, dialect: str | None, case: str | None) -> list[str] | None:

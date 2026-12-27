@@ -518,12 +518,12 @@ def _query_adapter(ctx: OperationContext) -> bool:
 def _stop_probes(ctx: OperationContext, run_id: int, task_id: int | None) -> None:
     """After the durable fence commits, stop only the selected run's tagged probes."""
     from etl_craft.engine.resource_locks import holder_tag
-    from etl_craft.execution.query_cancellation import confirm
+    from etl_craft.execution.query_cancellation import confirm_promptly
 
     with ctx.engine.connect() as conn:
         holders = controls.event_probes(conn, run_id, task_id)
     for holder in holders:
-        reason = confirm(ctx.config, holder_tag(holder.holder_id))
+        reason = confirm_promptly(ctx.config, holder_tag(holder.holder_id))
         if reason is not None:
             control_flow.advance(
                 ctx.engine, run_id, observed=True, reason=reason, config=ctx.config

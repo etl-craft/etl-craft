@@ -41,7 +41,9 @@ class Cancellation:
 
 _cancellation: ContextVar[Cancellation | None] = ContextVar("query_cancellation", default=None)
 
-STOP_WAIT_SECONDS = 30
+# Well under what a supervisor waits (``questions.ANSWER_SECONDS``), so that it hears which
+# statements still run rather than that no answer came.
+STOP_WAIT_SECONDS = 20
 POLL_SECONDS = 0.5
 
 
@@ -66,14 +68,17 @@ def confirm_stopped(
 
     A warehouse without session fencing runs only local execution (``cluster_problem``
     refuses the cluster), where reconciliation has already verified the holder's process
-    ended; its server statements are not stopped.
+    ended; its server statements are not stopped. An embedded warehouse runs nothing outside a
+    process, and a DuckDB file stays closed to others while the holder's process has it open.
 
     A task may stop its own statements after a failure and go on, to a retry or its next item.
     Where the stop ends whole sessions, the task's pooled connections under ``tag`` are dropped.
     """
-    if config.warehouse is None or not warehouse_dialect(config).session_fencing:
+    if config.warehouse is None:
         return
     dialect = warehouse_dialect(config)
+    if dialect.process_local_queries or not dialect.session_fencing:
+        return
     deadline = time.monotonic() + STOP_WAIT_SECONDS
     engine = build_warehouse_engine(config)
     try:

@@ -38,6 +38,20 @@ if TYPE_CHECKING:
 
 DEFAULT_PORT = 5432
 CLONE_WRITER_WAIT_MS = 15_000
+# A managed failover can move the server without closing its connections, and the system alone
+# notices after 15 minutes to 2 hours.
+KEEPALIVES: Mapping[str, int] = {
+    "keepalives_idle": 10,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+}
+# tcp_user_timeout also ends a connection to a live server that reads nothing for this long. The
+# Engine DB's statements are too small for that; a warehouse load waiting for a lock is not.
+ENGINE_DB_LIMITS: Mapping[str, int] = {
+    **KEEPALIVES,
+    "connect_timeout": 10,
+    "tcp_user_timeout": 30_000,
+}
 C = TypeVar("C")
 
 
@@ -222,6 +236,9 @@ class PostgresEngineDialect(EngineDialect):
         with ExitStack() as held:
             try:
                 lock_conn = held.enter_context(engine.begin())
+                # The transaction then waits for the caller's work, longer than some servers let
+                # a transaction sit idle; ending it there would release the lock early.
+                lock_conn.execute(text("SET LOCAL idle_in_transaction_session_timeout = 0"))
                 if wait_seconds:
                     # SET takes a literal, not a bind parameter; the value is a number.
                     timeout_ms = max(int(wait_seconds * 1000), 1)
@@ -354,12 +371,13 @@ def postgres_creator(profile: ConnectionProfile, secret: str, url: JdbcUrl) -> C
             from etl_craft.dialects.managed_postgres import database_token
 
             auth = {"password": database_token(profile, secret)}
-        # The URL's own query comes last, so a setting the team wrote (sslmode) wins.
+        # The URL's own query comes last, so a setting the team wrote (sslmode, a limit) wins.
         settings = {
             "host": url.host,
             "port": port,
             "dbname": url.database,
             "user": profile.user,
+            **ENGINE_DB_LIMITS,
             **auth,
             **url.query,
         }

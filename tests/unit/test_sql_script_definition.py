@@ -9,6 +9,7 @@ from sqlalchemy import text
 from etl_craft.config import ConnectionProfile, ConnectorConfig, SourceConfig
 from etl_craft.core.enums import Handler, RefreshType, SecretsSource
 from etl_craft.core.errors import HandlerError, MetadataError
+from etl_craft.handlers.lineage import script_write_targets
 from etl_craft.handlers.registry import TaskContext
 from etl_craft.handlers.sql_script import bindable_sql, read_script, statement_text
 from etl_craft.services.lineage import script_lineage
@@ -130,6 +131,34 @@ def test_a_statement_lineage_cannot_parse_is_reported_without_a_sqlglot_warning(
 def test_ddl_and_dml_report_the_unmanaged_target(context, sql):
     lineage = script_lineage(sql, "P.T", context.config)
     assert lineage.targets == ("main.target",)
+
+
+SNOWFLAKE = "jdbc:snowflake://acct.snowflakecomputing.com/?db=analytics&schema=etl"
+DATABRICKS = "jdbc:databricks://host:443;httpPath=/sql/1.0/warehouses/1;ConnCatalog=main"
+
+
+@pytest.mark.parametrize(
+    ("url", "change", "written"),
+    [
+        (SNOWFLAKE, "ICEBERG TABLE prs.t SET DATA_RETENTION_TIME_IN_DAYS = 1", ()),
+        (SNOWFLAKE, "TABLE prs.t UNSET DATA_RETENTION_TIME_IN_DAYS", ()),
+        (DATABRICKS, "TABLE prs.t SET TBLPROPERTIES ('delta.appendOnly' = 'true')", ()),
+        (DATABRICKS, "TABLE prs.t SET LOCATION 's3://other/t'", ("prs.t",)),
+        (SNOWFLAKE, "TABLE prs.t DROP COLUMN a", ("prs.t",)),
+        (SNOWFLAKE, "TABLE prs.t SWAP WITH prs.u", ("prs.t",)),
+    ],
+)
+def test_a_changed_table_setting_is_maintenance_and_not_a_write(context, url, change, written):
+    """Snowflake and Databricks set a table's history period with an ordinary ALTER."""
+    warehouse = replace(context.config.warehouse, jdbc_url=url)
+    config = replace(context.config, warehouse=warehouse)
+    writes = script_write_targets([f"ALTER {change}"], config)
+    assert tuple(target for _, _, target in writes) == written
+    lineage = script_lineage(f"ALTER {change}", "P.T", config)
+    assert lineage.targets == written
+    assert "incomplete" not in lineage.error
+    if not written:
+        assert lineage.sources == ()
 
 
 def test_unqualified_script_targets_use_the_configured_schema(context):

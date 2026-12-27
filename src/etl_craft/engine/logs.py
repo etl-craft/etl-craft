@@ -148,8 +148,8 @@ def publish_log(config: ConnectorConfig, key: str, chunks: Iterator[bytes]) -> N
     except OSError as error:
         raise ConfigurationError(
             f"log {location}: upload failed ({error.strerror}); expected a writable "
-            "Logs.Store and staging disk; restore permissions/free space and retry the ending "
-            "report or restart the controller"
+            "Logs.Store and staging disk; restore permissions or free space, and the controller "
+            "then publishes it by itself"
         ) from error
 
 

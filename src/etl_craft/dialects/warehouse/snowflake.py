@@ -290,6 +290,7 @@ class SnowflakeWarehouse(WarehouseDialect):
             model += "." + "0" * scale
         return f"TO_CHAR(CAST({value} AS {kind}), '{model}')"
 
+    stored_types: ClassVar[Mapping[str, str]] = {"TIMESTAMP(6) WITH TIME ZONE": "TIMESTAMP_TZ(6)"}
     session_connect_args: ClassVar[Mapping[str, Any]] = {
         "timezone": "UTC",
         "session_parameters": {"TIMESTAMP_OUTPUT_FORMAT": 'YYYY-MM-DD"T"HH24:MI:SS.FF6'},

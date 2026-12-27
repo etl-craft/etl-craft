@@ -211,7 +211,7 @@ Cloning:
   # Profile: prod
   dev:
     Enabled: false                     # value — default false
-    Scope: CFG                         # value — CFG | AUD | ALL | NONE
+    Scope: CFG                         # value — CFG | AUD | ALL | NONE, or a list of tables
   sit:
     Enabled: false                     # value
     Scope: NONE                        # value
@@ -266,7 +266,8 @@ Cloning:
 
 # Managed Engine DB examples: docs/examples/lakebase-engine.yml and
 # docs/examples/snowflake-postgres-engine.yml. Add Managed_provider and issuer fields
-# inside the Engine profile; require TLS and keep Cloning.Enabled false.
+# inside the Engine profile and require TLS. Leave Cloning off: docs/deploying/cloning.md shows how
+# Databricks and Snowflake share the audit tables themselves.
 
 # Full agent logs are published by the API; agents need no object-store credentials.
 # Logs:

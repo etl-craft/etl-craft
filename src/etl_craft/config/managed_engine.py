@@ -97,11 +97,11 @@ def _validate_issuer(profile: ConnectionProfile) -> None:
 
 
 def managed_cloning_problem(profile: ConnectionProfile, cloning: CloningConfig) -> str | None:
-    """Explain the managed-platform cloning refusal to the loader and doctor."""
-    if profile.managed_provider != ManagedProvider.NONE and cloning.enabled:
+    """Refuse to copy what Databricks reads live; Snowflake can only mirror its Postgres."""
+    if profile.managed_provider == ManagedProvider.DATABRICKS and cloning.enabled:
         return (
             f"Cloning.Enabled=True with managed Engine DB {profile.managed_provider}; "
-            "expected cloning disabled because audit tables are platform-accessible; "
-            "set Cloning.Enabled=False"
+            "expected cloning disabled because Databricks reads the audit tables live; "
+            "set Cloning.Enabled=False and register the Lakebase database in Unity Catalog"
         )
     return None

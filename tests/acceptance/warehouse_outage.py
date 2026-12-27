@@ -89,7 +89,8 @@ def _agent_deadline(world, query, tmp_path):
     from tempfile import TemporaryDirectory
     from unittest.mock import Mock
 
-    from etl_craft.agent.loop import AgentLoop, RunningTask
+    from etl_craft.agent.loop import AgentLoop
+    from etl_craft.agent.running_task import RunningTask
     from etl_craft.core.enums import AttemptStatus, SlotKind
     from etl_craft.core.ownership import attempt_holder
     from etl_craft.core.text import sha256_hex

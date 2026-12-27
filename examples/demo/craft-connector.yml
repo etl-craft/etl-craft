@@ -51,7 +51,8 @@ Auth:
 # Sessions and admitted runs retain group IDs; current account/group/grant restrictions apply.
 
 # For a managed PostgreSQL Engine DB, see docs/examples/lakebase-engine.yml or
-# docs/examples/snowflake-postgres-engine.yml; keep Cloning.Enabled false.
+# docs/examples/snowflake-postgres-engine.yml. Leave Cloning off when the platform shares the
+# audit tables itself: docs/deploying/cloning.md.
 
 # Optional Retention follows all other sections. Existing projects keep history forever.
 # Retention:

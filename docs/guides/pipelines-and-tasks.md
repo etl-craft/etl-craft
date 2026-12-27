@@ -74,8 +74,7 @@ A task records how far it read a source:
 
 With `COMMIT_POSITIONS=TASK` (the default), each position is committed when its task succeeds.
 When a later task of the same run fails, for example the merge after the landing, the position
-has already moved: the next run starts after it, and only recovering the failed run processes
-those rows.
+has already moved, and the next run starts after it.
 
 With `COMMIT_POSITIONS=RUN`, a task that succeeds records its position, but the position is
 held until the run ends `SUCCESS` or `SKIPPED`. That ending commits every held position in the
@@ -87,13 +86,25 @@ same transaction as the run's status and SLA:
 - recovering the failed run before another run commits finishes its own batch, and its
   successful ending commits its positions;
 - once another run has committed past them, recovering the failed run is refused, naming that
-  run: its rows reached the target through that run;
-- a source is read at least once. `SCD1_MERGE` and `SCD2_MERGE` absorb a row read twice.
-  An `APPEND_TABLE` task appends it again, so `validate` warns about an `APPEND_TABLE` task in
+  run;
+- a source is read at least once. `SCD1_MERGE` and `SCD2_MERGE` absorb a row read twice. An
+  `APPEND_TABLE` task appends it again, so `validate` warns about an `APPEND_TABLE` task in
   a `RUN` pipeline, unless it is a delete-and-load: a `DELETE_ROWS` task on the same target runs
   first, reached through plain `.SUCCESS` conditions within the pipeline, so the next run
   deletes the failed run's rows before it appends them again. A condition such as `.FINISHED`
   may run the append without the delete, and the warning stays.
+
+Later tasks read what the run landed by run, through `$$pipeline_run_id_filter`. Each task chooses
+[which runs' rows](sql-tasks.md#which-runs-rows-to-read) that is, so there are four combinations:
+
+| `COMMIT_POSITIONS` | `PIPELINE_RUN_ID_FILTER` | After a run that failed |
+|---|---|---|
+| `TASK` | `true` | The next run starts after the failed run's rows. Recover the failed run before the next one starts: only it processes them. |
+| `TASK` | `SINCE_LAST_SUCCESS` | The next run lands what is new and also processes what the failed run landed. The landing table must keep those rows: an `APPEND_TABLE` or a merge does, an `OVERWRITE_TABLE` or [`task.replace_landing`](python-scripts.md#repeatable-landing-batches) does not. |
+| `RUN` | `true` | The next run reads the source range again. That is enough while every later task reads a table that each run fills again. A merge, though, leaves the rows that the failed run already merged as they are, under that run's ID, and a task that reads the merged table misses them. `validate` warns about such a task; give it `SINCE_LAST_SUCCESS`. |
+| `RUN` | `SINCE_LAST_SUCCESS` | The next run reads the range again and also processes what the failed run merged. |
+
+With `SINCE_LAST_SUCCESS` a row may be processed twice, but none is left behind.
 
 Held positions are kept in `AUD_HELD_POSITIONS`, one row per offset, event key or file, with the
 run and task run that reached them. The run page lists them, with their task, kind and value,

@@ -1,4 +1,4 @@
-"""Mirror writes: few statements per warehouse limit, and change keys compared as typed."""
+"""Mirror writes: few statements per limit, keys compared as typed, one type for a timestamp."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -8,9 +8,11 @@ from sqlalchemy.types import DateTime, String
 
 from etl_craft.dialects.engine.postgres import PostgresEngineDialect
 from etl_craft.dialects.engine.sqlite import SqliteEngineDialect
-from etl_craft.dialects.warehouse import for_key
+from etl_craft.dialects.warehouse import all_dialects, for_key
 from etl_craft.dialects.warehouse.cloning import write_rows
 from etl_craft.dialects.warehouse.copying import STATEMENT_BYTES, value_bytes
+from etl_craft.dialects.warehouse.metadata import same_type
+from etl_craft.services.cloning import mirror_type
 
 pytestmark = pytest.mark.unit
 
@@ -58,3 +60,10 @@ def test_postgres_compares_timestamp_change_keys_as_instants():
     )
     assert PostgresEngineDialect().clone_key_value("p", String()) == "p"
     assert SqliteEngineDialect().clone_key_value(recorded, DateTime()) == recorded
+
+
+@pytest.mark.parametrize("dialect", all_dialects(), ids=lambda dialect: dialect.spec.key)
+def test_one_declared_type_describes_a_copied_timestamp_on_every_warehouse(dialect):
+    copied = mirror_type(DateTime(timezone=True), dialect)
+    declared = dialect.evolution_column_type("TIMESTAMP(6) WITH TIME ZONE")
+    assert same_type(declared, copied, dialect.sqlglot_dialect)

@@ -17,6 +17,7 @@ PostgreSQL needs no extra. The Quick Start demo uses the DuckDB extra.
 
 `etl-craft[databricks]` keeps SQLAlchemy below 2.1: the Databricks connector returns rows
 that SQLAlchemy 2.1 does not accept. Every other warehouse runs on SQLAlchemy 2.0 and 2.1.
+etl-craft switches off the usage reports that the connector otherwise sends to Databricks.
 
 A DuckDB file admits one writing process at a time, so tasks writing to it queue behind each
 other; every other warehouse runs tasks in parallel. On DuckDB, the table format is fixed by the
@@ -68,8 +69,8 @@ Where the data files live can be chosen per task, with task parameters:
 - **Snowflake, Iceberg:** `EXTERNAL_VOLUME` and `BASE_LOCATION` put the table on a customer volume
   (both are required together); without them it uses Snowflake-managed storage. `CATALOG` names a
   catalog integration for an externally managed Iceberg catalog, which needs a customer volume;
-  whether Snowflake accepts writes there depends on the integration. Cloning mirrors need the
-  Cloning section's `External_volume` and `Base_location`.
+  whether Snowflake accepts writes there depends on the integration. The Cloning section's
+  `External_volume` and `Base_location` do the same for cloning mirrors.
 - **Trino, Iceberg:** `EXTERNAL_LOCATION` is the Iceberg table's `location`, which must be empty;
   without it, the catalog places the table under its schema's location.
 - **Snowflake, native**, **PostgreSQL**, **DuckDB** and **DuckDB over Iceberg** take no storage
@@ -80,5 +81,6 @@ A storage parameter the warehouse does not use fails the task, naming it and the
 instead of being ignored. A table given an `EXTERNAL_LOCATION` cannot be rebuilt by
 `SCHEMA_EVOLUTION`; add its new columns yourself.
 
-The Databricks and Snowflake options have not been run against a live account in this project;
-Trino's is tested against the local services.
+The Databricks and Snowflake options above have not been run against a live account in this
+project; tables that the platforms store themselves have, in both formats. Trino's option is tested
+against the local services.

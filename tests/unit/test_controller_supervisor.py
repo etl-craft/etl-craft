@@ -11,7 +11,13 @@ from sqlalchemy.exc import OperationalError
 
 from etl_craft.controller.supervisor import _Supervisor, serve
 from etl_craft.core.actor import Actor, ActorKind
-from etl_craft.core.errors import ConfigurationError, EngineDbError, RunStateError
+from etl_craft.core.enums import DeploymentTopology
+from etl_craft.core.errors import (
+    ConfigurationError,
+    ConnectionTestError,
+    EngineDbError,
+    RunStateError,
+)
 from etl_craft.services.operations import OperationContext
 from fixtures.races import paused_after
 
@@ -46,6 +52,32 @@ def test_a_run_that_fails_to_advance_is_dropped_closed_and_logged(caplog):
     assert "pipeline_run_id=7: controller could not finish run" in caplog.text
 
 
+def test_shutdown_stops_every_run_at_once_even_when_one_cannot_be_closed(monkeypatch):
+    """Each run waits for its own tasks to stop; one after another they would outlast the grace."""
+    limits = SimpleNamespace(shutdown_grace_seconds=0)
+    config = SimpleNamespace(limits=limits, deployment=DeploymentTopology.CONTROLLER)
+    supervisor = _Supervisor(SimpleNamespace(config=config), threading.Event(), SimpleNamespace())
+    monkeypatch.setattr(supervisor, "_unowned", lambda _: False)
+    both, closed = threading.Barrier(2, timeout=10), []
+
+    def stopping(run_id):
+        try:
+            yield 1.0
+        finally:
+            both.wait()
+            closed.append(run_id)
+            if run_id == 7:
+                raise RunStateError("run 7: could not release its lease")
+
+    for run_id in (7, 8):
+        steps = stopping(run_id)
+        next(steps)
+        supervisor.jobs[run_id] = (steps, contextvars.copy_context())
+    with pytest.raises(RunStateError, match="run 7"):
+        supervisor.drain(1)
+    assert sorted(closed) == [7, 8]
+
+
 def test_a_run_that_takes_a_step_stays_in_the_working_set():
     supervisor = _Supervisor(None, threading.Event(), None)
     closed = []
@@ -56,7 +88,12 @@ def test_a_run_that_takes_a_step_stays_in_the_working_set():
 
 
 @pytest.mark.parametrize(
-    "error", [OperationalError(None, None, OSError("offline")), ConnectionError()]
+    "error",
+    [
+        OperationalError(None, None, OSError("offline")),
+        ConnectionError(),
+        ConnectionTestError("SALES: a connection test failed"),
+    ],
 )
 def test_transient_advance_retries_the_run_on_the_next_pass(error, monkeypatch):
     supervisor = _Supervisor(None, threading.Event(), None)

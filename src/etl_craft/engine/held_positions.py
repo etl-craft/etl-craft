@@ -8,55 +8,17 @@ ending commits none, so the next run reads the same range again.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
 from datetime import datetime
 
 from sqlalchemy.engine import Connection
 
 from etl_craft.core.actor import current_actor
-from etl_craft.core.enums import RunStatus, SqlAction
-from etl_craft.core.enums_positions import CommitPositions, HeldPositionKind
+from etl_craft.core.enums import RunStatus
+from etl_craft.core.enums_positions import HeldPositionKind
 from etl_craft.core.errors import RunRefusedError
 from etl_craft.core.faults import fault_point
 from etl_craft.engine.queries import statement
 from etl_craft.engine.transition_guards import actor_parameters
-
-
-def position_findings(
-    commit_positions: str | None,
-    params: Mapping[str, str],
-    before: Iterable[Mapping[str, str]] = (),
-) -> list[tuple[bool, str]]:
-    """``validate`` findings for a task's pipeline commit mode, each marked failing or warning.
-
-    ``before`` holds the parameters of the tasks of the same pipeline that always succeed
-    before this one. An append whose target one of them first clears with ``DELETE_ROWS`` is
-    a delete-and-load: a failed run's rows are deleted again before the next run appends.
-    """
-    if commit_positions != CommitPositions.RUN:
-        return []
-    if _action(params) != SqlAction.APPEND_TABLE or any(
-        _action(task) == SqlAction.DELETE_ROWS and _target(task) == _target(params)
-        for task in before
-    ):
-        return []
-    return [
-        (
-            False,
-            "SQL_ACTION APPEND_TABLE in a COMMIT_POSITIONS=RUN pipeline: when the run fails, the "
-            "next run reads the same source range and appends its rows again; use a merge "
-            "action, delete the rows first with a DELETE_ROWS task on the same target that "
-            "this task depends on with .SUCCESS, or set COMMIT_POSITIONS=TASK",
-        )
-    ]
-
-
-def _action(params: Mapping[str, str]) -> str:
-    return (params.get("SQL_ACTION") or "").strip().upper()
-
-
-def _target(params: Mapping[str, str]) -> str:
-    return (params.get("TARGET_OBJECT") or "").strip().lower()
 
 
 def holds_positions(conn: Connection, task_run_id: int) -> bool:
@@ -102,7 +64,7 @@ def _refusal(run_id: int, task_id: int, later: int, ended_at: datetime) -> RunRe
     return RunRefusedError(
         f"run {run_id}, task_id={task_id}: run {later} re-read this run's held source "
         f"positions and committed them at {ended_at}; found a later commit, expected none; "
-        f"leave this run ended, because its rows reached the target through run {later}"
+        f"leave this run ended, because run {later} read the same source range again"
     )
 
 

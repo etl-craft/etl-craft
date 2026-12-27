@@ -116,7 +116,8 @@ class CatalogRunKind(StrEnum):
 class RunStatus(StrEnum):
     """Status of a pipeline run, a task run or a business-rule run.
 
-    ``CANCELLED`` ends a run an operator cancelled, and the tasks it stopped.
+    ``CANCELLED`` ends a run an operator cancelled and the tasks it stopped, and a task that was
+    refused at its start.
     """
 
     QUEUED = "QUEUED"

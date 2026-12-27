@@ -83,6 +83,18 @@ def state(ctx, attempt):
         return row
 
 
+def failed_publication(ctx):
+    """Return what the audit says about the one log that could not be published."""
+    with ctx.engine.connect() as conn:
+        failure = conn.execute(
+            text(
+                "SELECT ARGUMENTS AS arguments FROM AUD_ACTIONS WHERE COMMAND='agent log' AND "
+                "OUTCOME='FAILURE'"
+            )
+        ).scalar_one()
+    return str(failure)
+
+
 def read(ctx, attempt, offset=0):
     return b"".join(invoke(ctx, ActionName.LOGS, LogInput(attempt_id=attempt, offset=offset)))
 
@@ -122,15 +134,9 @@ def test_store_failure_keeps_outcome_and_chunks_and_controller_retries(log_scene
     assert state(ctx, attempt).status == AttemptStatus.SUCCESS
     assert state(ctx, attempt).log_path is None
     assert read(ctx, attempt) == b"complete log\n"
-    with ctx.engine.connect() as conn:
-        failure = conn.execute(
-            text(
-                "SELECT ARGUMENTS AS arguments FROM AUD_ACTIONS WHERE COMMAND='agent log' AND "
-                "OUTCOME='FAILURE'"
-            )
-        ).scalar_one()
+    failure = failed_publication(ctx)
     for part in ("attempt", "upload failed", "expected a writable", "restore permissions"):
-        assert part in str(failure)
+        assert part in failure
     root.unlink()
     purge_due(ctx, datetime.now(UTC), threading.Event())
     assert state(ctx, attempt).log_path is not None
@@ -299,8 +305,8 @@ def test_external_store_symlink_is_refused_without_writing_outside(log_scene, tm
     (tmp_path / "store").symlink_to(outside, target_is_directory=True)
     append(ctx, attempt, 0, "must stay private")
     finish(ctx, attempt)
-    with pytest.raises(ConfigurationError, match="upload failed"):
-        publish(ctx, attempt)
+    publish(ctx, attempt)
+    assert "upload failed" in failed_publication(ctx)
     assert not list(outside.iterdir())
     assert state(ctx, attempt).log_path is None
 

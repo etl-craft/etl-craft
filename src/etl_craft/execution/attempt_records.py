@@ -312,7 +312,7 @@ def _handoff_outcome(
 
 
 def refuse_attempt(conn: Connection, attempt_id: int, reason: str, tail_bytes: int) -> None:
-    """End only a claimed attempt whose process has not been dispatched."""
+    """End an attempt that may not start: still queued, or claimed without a process."""
     with acting_as(SYSTEM_ACTOR):
         transitions.cancel_attempt(
             conn,

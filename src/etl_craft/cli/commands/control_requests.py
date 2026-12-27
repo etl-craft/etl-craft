@@ -21,7 +21,8 @@ def configure(parser: argparse.ArgumentParser) -> None:
     action.add_argument(
         "--recover",
         action="store_true",
-        help="Prepare unfinished work in this run; keep SUCCESS/SKIPPED and checkpoints.",
+        help="Prepare unfinished work in this run, which keeps its project version, "
+        "SUCCESS/SKIPPED tasks and checkpoints.",
     )
     action.add_argument(
         "--restart",

@@ -44,7 +44,7 @@ from etl_craft.core.resources import (
 from etl_craft.core.text import quote_identifier
 from etl_craft.dialects.engine import for_engine, for_jdbc_url
 from etl_craft.dialects.engine.guards import missing_guards
-from etl_craft.engine.connection import check_reachable, engine_db
+from etl_craft.engine.connection import check_reachable, distance, engine_db
 from etl_craft.engine.connection_budget import footprint, reservations
 from etl_craft.engine.migrations import PROJECT, pending_files
 from etl_craft.engine.notifications import check_notifications
@@ -249,7 +249,7 @@ def _settings(config: ConnectorConfig) -> list[Check]:
             f"{config.source.type} source, so the text itself is the value",
         )
         for source in config.settings
-        if source.looks_like_a_missing_variable
+        if source.looks_like_a_missing_variable and source.written not in config.cloning.tables
     )
     if config.dependency_gates != GatePolicy.ENFORCE:
         unchecked = config.dependency_gates == GatePolicy.OFF
@@ -351,6 +351,9 @@ def _engine(config: ConnectorConfig, *, engine_state: bool) -> list[Check]:
         else:
             if for_engine(engine).supports_api_replicas:
                 checks.append(ok("Engine DB notifications", "LISTEN/NOTIFY round trip delivered"))
+        if for_engine(engine).supports_api_replicas:
+            near, detail = distance(engine)
+            checks.append((ok if near else warn)("Engine DB distance", detail))
         checks += _connection_budget(config, engine)
         if spec.name == "postgresql" and all(
             getattr(config.retention, key) is None
@@ -665,7 +668,8 @@ def _cloning(config: ConnectorConfig) -> list[Check]:
     return [
         ok(
             "Cloning",
-            f"scope {cloning.scope}: every {cloning.every_minutes} minutes, "
+            f"scope {', '.join(cloning.tables) or cloning.scope}: "
+            f"every {cloning.every_minutes} minutes, "
             f"into schema {config.warehouse.schema}",
         )
     ]

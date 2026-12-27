@@ -264,70 +264,43 @@ class Output:
         """Render the shared registry's advertised, reserved and free resources."""
         if view is None:
             return
-        self.rows(
-            [
-                (
-                    "AGENT",
-                    "POOL",
-                    "HOST",
-                    "STATUS",
-                    "USED_SLOTS",
-                    "FREE_SLOTS",
-                    "CPU",
-                    "CPU_RESERVED",
-                    "CPU_FREE",
-                    "MEMORY_MB",
-                    "MEMORY_RESERVED_MB",
-                    "MEMORY_FREE_MB",
-                    "HEARTBEAT",
-                )
-            ]
-        )
-        self.rows(
+        agents = [
             (
                 a.agent_id,
                 a.pool,
                 a.host,
                 a.status,
-                a.used,
-                a.free,
-                a.advertised_cpu,
-                a.reserved_cpu,
-                a.free_cpu,
+                *(" ".join(f"{k}={n}" for k, n in slots.items()) for slots in (a.used, a.free)),
+                *(f"{cpu:g}" for cpu in (a.advertised_cpu, a.reserved_cpu, a.free_cpu)),
                 a.advertised_memory_mb,
                 a.reserved_memory_mb,
                 a.free_memory_mb,
                 a.heartbeat_at,
             )
             for a in view.agents
-        )
-        self.rows(
-            [
-                (
-                    "POOL",
-                    "AGENTS",
-                    "CPU",
-                    "CPU_RESERVED",
-                    "CPU_FREE",
-                    "MEMORY_MB",
-                    "MEMORY_RESERVED_MB",
-                    "MEMORY_FREE_MB",
-                )
-            ]
-        )
-        self.rows(
+        ]
+        pools = [
             (
                 p.pool,
                 p.agents,
-                p.advertised_cpu,
-                p.reserved_cpu,
-                p.free_cpu,
+                *(f"{cpu:g}" for cpu in (p.advertised_cpu, p.reserved_cpu, p.free_cpu)),
                 p.advertised_memory_mb,
                 p.reserved_memory_mb,
                 p.free_memory_mb,
             )
             for p in view.pools
+        ]
+        capacity = (
+            "CPU",
+            "CPU_RESERVED",
+            "CPU_FREE",
+            "MEMORY_MB",
+            "MEMORY_RESERVED_MB",
+            "MEMORY_FREE_MB",
         )
+        slots = ("USED_SLOTS", "FREE_SLOTS")
+        self.rows([("AGENT", "POOL", "HOST", "STATUS", *slots, *capacity, "HEARTBEAT"), *agents])
+        self.rows([("POOL", "AGENTS", *capacity), *pools])
 
     def empty(self, what: str) -> None:
         """Report a result with nothing in it, such as ``(no active pipelines)``."""

@@ -113,6 +113,7 @@ VALUES = {
     "digests": '["' + "a" * 64 + '"]',
     "reparse_snapshot": "{}",
     "event_wait": False,
+    "again": False,
     "manifest": "{}",
     "mirror_id": "plan-mirror",
     "row_key": "[1]",
@@ -263,6 +264,7 @@ def bindings(sql, name=""):
             "backend": 1,
             "backend_started": MOMENT,
         },
+        "last_complete_run": {"run_id": 1000000000, "tasks": 2},
         "latest_finished_pipeline_run": {"ended_by": MOMENT},
         "pipeline_run_history": {
             "before": 1000000000,
@@ -535,6 +537,14 @@ FULL_READS.update(
             "monitor_schedule_keys",
             "aud_schedule_cursors",
         ): "Reads each schedule's cursor: one row per pipeline, not growing with runs.",
+        (
+            "clone_forget_changes",
+            "aud_clone_state",
+        ): "Finds abandoned mirrors once a day: one row per mirror, not growing with runs.",
+        (
+            "clone_forget_changes",
+            "aud_clone_changes",
+        ): "Deletes everything recorded for abandoned mirrors, once a day.",
     }
 )
 

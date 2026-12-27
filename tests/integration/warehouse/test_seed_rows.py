@@ -84,10 +84,10 @@ def test_seed_replacement_retains_declared_values_and_merge_shape(sql_world, mer
         ]
 
 
-def test_seed_omitted_columns_are_typed_null(sql_world, tmp_path):
+def test_seed_omitted_columns_are_typed_null(sql_world):
     from fixtures.seed_columns import check_omitted_seed_columns
 
-    check_omitted_seed_columns(sql_world, tmp_path / "seed")
+    check_omitted_seed_columns(sql_world)
 
 
 @warehouses("duckdb", "postgres", "trino_iceberg")

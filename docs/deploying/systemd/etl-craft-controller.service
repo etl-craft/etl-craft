@@ -10,7 +10,7 @@ WorkingDirectory=/srv/etl-craft/project
 EnvironmentFile=/etc/etl-craft/controller.env
 ExecStart=/opt/etl-craft/bin/etl-craft controller --no-ui
 Restart=on-failure
-TimeoutStopSec=65
+TimeoutStopSec=75
 NoNewPrivileges=true
 PrivateTmp=true
 

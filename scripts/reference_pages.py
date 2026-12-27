@@ -49,6 +49,7 @@ HANDLER_GUIDES = {
     "PYTHON": "../guides/python-scripts.md",
     "FILE_VALIDATION": "../guides/stewardship.md",
     "SQL_SCRIPT": "../guides/sql-scripts.md",
+    "BUSINESS_RULES": "../guides/business-rules.md",
     "ALERT": "../guides/alerts.md",
     "EVENT_WAIT": "../guides/event-waits.md",
     "RUN_PIPELINE": "../guides/pipeline-triggers.md",
@@ -128,6 +129,9 @@ def handler_parameters() -> dict[str, list[tuple[str, str]]]:
         "FILE_VALIDATION": [
             (name, "") for name in sorted(handler_parameter_names(Handler.FILE_VALIDATION))
         ],
+        "BUSINESS_RULES": [
+            (name, "") for name in sorted(handler_parameter_names(Handler.BUSINESS_RULES))
+        ],
         "ALERT": alert,
         "EVENT_WAIT": [
             (name, "local mode") for name in sorted(handler_parameter_names(Handler.EVENT_WAIT))
@@ -145,8 +149,8 @@ def task_parameters_page() -> str:
         "",
         "Every `CFG_TASK_PARAMETERS.PARAMETER_NAME` etl-craft reads, by handler, generated from "
         "the typed task-parameter registry (`core/task_parameter_specs.py`). Each is explained in "
-        "its handler's guide. A `BUSINESS_RULES` task reads none of its own: its rules are rows "
-        "of `CFG_BUSINESS_RULES`. An unknown parameter name is refused by "
+        "its handler's guide. A `BUSINESS_RULES` task's rules are rows of `CFG_BUSINESS_RULES`, "
+        "not parameters. An unknown parameter name is refused by "
         "[`validate`](../guides/validating.md) and `deploy` with the closest valid name.",
         "",
     ]

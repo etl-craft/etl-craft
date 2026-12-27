@@ -1,5 +1,6 @@
 """Reference row publication through the managed replacement implementation."""
 
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from sqlalchemy import text
@@ -23,9 +24,7 @@ def replace_seed(
     """Prepare declared rows and the merge's audit shape, then publish atomically."""
     refuse_replacement(session)
     check_column_names(session, [name for name, _ in columns])
-    stage = session.scratch("seed", persistent=True)
-    declared = ", ".join(f"CAST(NULL AS {kind}) AS {name}" for name, kind in columns)
-    session.create_table_as(stage, f"SELECT {declared} WHERE 1=0", step="declare the seed stage")
+    stage = _declared_stage(session, "seed", columns)
     if rows:
         names = ", ".join(name for name, _ in columns)
         bindings = ", ".join(":" + name for name, _ in columns)
@@ -34,8 +33,11 @@ def replace_seed(
             rows,
         )
     action = SqlAction.CREATE_TABLE if merge is None else merge[0]
-    shape = declared_columns(session, columns, AUDIT_COLUMNS[action])
-    projection = [name for name, _ in columns]
+    managed = [
+        (name, kind)
+        for name, kind in declared_columns(session, columns, AUDIT_COLUMNS[action]).items()
+        if name not in dict(columns)
+    ]
     values = {
         "CREATE_DATE": ":now",
         "UPDATE_DATE": ":now",
@@ -61,14 +63,23 @@ def replace_seed(
             list(merge[1]),
             [{column.lower(): kind for column, kind in columns}[name] for name in merge[1]],
         )
-    projection.extend(
-        f"CAST({values.get(name, 'NULL')} AS {kind}) AS {name}"
-        for name, kind in shape.items()
-        if name not in dict(columns)
-    )
-    shaped = session.create_scratch(
-        session.scratch("seed_shape"),
-        f"SELECT {', '.join(projection)} FROM {stage}",
+    projection = [name for name, _ in columns]
+    projection.extend(f"CAST({values.get(name, 'NULL')} AS {kind})" for name, kind in managed)
+    shaped = _declared_stage(session, "seed_shape", [*columns, *managed])
+    names = ", ".join(name for name, _ in (*columns, *managed))
+    session.run(
+        f"INSERT INTO {shaped} ({names}) SELECT {', '.join(projection)} FROM {stage}",
         step="stage the seed audit values",
     )
     replace_select(session, f"SELECT * FROM {shaped}", len(rows))
+
+
+def _declared_stage(session: Session, suffix: str, columns: Iterable[tuple[str, str]]) -> str:
+    """Create an empty stage with declared types; Databricks drops the length of a CAST."""
+    stage = session.scratch(suffix, persistent=True)
+    declared = ", ".join(f"{name} {kind}" for name, kind in columns)
+    session.run(
+        session.dialect.declared_table_ddl(stage, declared, session.params),
+        step=f"declare the {suffix} stage",
+    )
+    return stage

@@ -36,6 +36,7 @@ WHERE
         AND p.PROJECT_ID = :project_id
         AND r.STATUS IN ('SUCCESS', 'FAILED', 'SKIPPED', 'CANCELLED')
         AND r.END_DATE < :cutoff
+        AND NOT :runs_to_keep LIKE '%,' || r.PIPELINE_RUN_ID || ',%'
       LIMIT 1
       OFFSET 0
     )

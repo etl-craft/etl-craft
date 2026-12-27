@@ -3,8 +3,10 @@
 import pytest
 
 from etl_craft.config import ConnectionProfile, ConnectorConfig, SourceConfig
-from etl_craft.core.enums import SqlAction
+from etl_craft.core.enums import Handler, SqlAction
+from etl_craft.core.enums_positions import RunFilter
 from etl_craft.core.errors import HandlerError, MetadataError
+from etl_craft.core.run_filters import read_run_filter
 from etl_craft.handlers.registry import TaskContext
 from etl_craft.handlers.sql.spec import read_sql_task
 
@@ -237,12 +239,70 @@ def test_malformed_or_blank_sql_boolean_flags_are_refused(project):
         ("ALLOW_EMPTY", "N"),
         ("ALLOW_EMPTY", ""),
         ("ALLOW_EMPTY", "   "),
-        ("PIPELINE_RUN_ID_FILTER", ""),
     ):
         with pytest.raises(
             MetadataError, match=rf"CFG_TASK_PARAMETERS\.{name}=.*expected true or false"
         ):
             read_sql_task(context(project, **BASE, SELECT_QUERY="SELECT 1", **{name: value}))
+
+
+@pytest.mark.parametrize(
+    ("value", "condition"),
+    [
+        ("true", "pipeline_run_id = 42"),
+        ("TRUE", "pipeline_run_id = 42"),
+        ("SINCE_LAST_SUCCESS", "(pipeline_id = 1 AND pipeline_run_id BETWEEN 41 AND 42)"),
+    ],
+)
+def test_the_run_filter_selects_this_run_or_every_run_since_the_last_success(
+    project, value, condition
+):
+    task = read_sql_task(
+        context(
+            project,
+            **BASE,
+            SELECT_QUERY="SELECT id FROM t WHERE $$pipeline_run_id_filter",
+            PIPELINE_RUN_ID_FILTER=value,
+        ),
+        since_run_id=40,
+    )
+    assert task.select_sql == f"SELECT id FROM t WHERE {condition}"
+
+
+@pytest.mark.parametrize("value", ["true", "SINCE_LAST_SUCCESS"])
+def test_a_full_refresh_reads_every_row(project, value):
+    task = read_sql_task(
+        context(
+            project,
+            "FULL",
+            **BASE,
+            SELECT_QUERY="SELECT id FROM t WHERE $$pipeline_run_id_filter",
+            PIPELINE_RUN_ID_FILTER=value,
+        )
+    )
+    assert task.select_sql == "SELECT id FROM t WHERE 1=1"
+
+
+@pytest.mark.parametrize("value", ["", "since_last_success", "yes"])
+def test_an_unknown_run_filter_is_refused_with_the_values_it_takes(project, value):
+    with pytest.raises(
+        MetadataError,
+        match=rf"CFG_TASK_PARAMETERS\.PIPELINE_RUN_ID_FILTER='{value}'; "
+        "expected true, SINCE_LAST_SUCCESS, false; correct",
+    ):
+        read_sql_task(
+            context(project, **BASE, SELECT_QUERY="SELECT 1", PIPELINE_RUN_ID_FILTER=value)
+        )
+
+
+def test_a_rules_task_always_checks_some_runs_rows():
+    def read(**params):
+        return read_run_filter(params, task="P.rules", handler=Handler.BUSINESS_RULES)
+
+    assert read() == read(PIPELINE_RUN_ID_FILTER="True") == RunFilter.THIS_RUN
+    assert read(PIPELINE_RUN_ID_FILTER="SINCE_LAST_SUCCESS") == RunFilter.SINCE_LAST_SUCCESS
+    with pytest.raises(MetadataError, match=r"'false'; expected true, SINCE_LAST_SUCCESS; "):
+        read(PIPELINE_RUN_ID_FILTER="false")
 
 
 def test_execution_identity_tokens_have_distinct_named_values(project):

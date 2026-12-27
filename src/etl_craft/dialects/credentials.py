@@ -324,7 +324,7 @@ class S3Objects:
             raise ConfigurationError(
                 f"Object_stores.{self.name}, s3://{bucket}/{key}: log upload failed "
                 f"({type(error).__name__}); expected a writable log store; "
-                "restore store access and retry the ending report or restart the controller"
+                "restore store access, and the controller then publishes it by itself"
             ) from None
 
     def remove(self, bucket: str, key: str) -> None:

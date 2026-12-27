@@ -32,7 +32,8 @@ are ignored. Keys are cast to text. Repeated keys produce one flag. A NULL retur
 the rule, naming the rule, the number of NULL keys and the remedy.
 
 `$$rows_in_scope` expands to the target rows written by this pipeline run, restricted to active
-versions when the target has `ACTIVE_FLAG`. Under `--force` it includes every active target row.
+versions when the target has `ACTIVE_FLAG`. With `PIPELINE_RUN_ID_FILTER=SINCE_LAST_SUCCESS` it
+adds the rows of [failed runs](#what-a-run-does). Under `--force` it includes every active target row.
 For example, with `BUSINESS_RULE_KEY_COLUMN=ROW_ID`:
 
 ```sql
@@ -88,8 +89,8 @@ or `REPORT`. The query must return **exactly one row** with:
 | `OBSERVED` | optional text or NULL, at most 4,096 characters |
 | `DETAIL` | optional text or NULL, at most 4,096 characters |
 
-No other output column is allowed. Cast measurements to text explicitly (`STRING` instead
-of `VARCHAR` on Databricks). Both text fields
+No other output column is allowed. Cast measurements to text explicitly, and give the type a
+length: every warehouse takes `VARCHAR(40)`, and Databricks refuses a bare `VARCHAR`. Both text fields
 use a 4,096-character storage limit, consistent with bounded Engine DB error/reason evidence.
 An overlong value fails with its field, length, limit and remedy; it is never truncated.
 Malformed outputs are FAILED rule runs with the diagnostic in `DETAIL` and the attempt log.
@@ -106,7 +107,7 @@ At least one row this run (`REJECT`):
 
 ```sql
 SELECT CASE WHEN COUNT(*) > 0 THEN 'Y' ELSE 'N' END AS PASSED,
-       CAST(COUNT(*) AS VARCHAR) AS OBSERVED,
+       CAST(COUNT(*) AS VARCHAR(40)) AS OBSERVED,
        'At least one row is required' AS DETAIL
 FROM $$rows_in_scope
 ```
@@ -117,7 +118,7 @@ NULL rate under 5% (`REPORT`):
 SELECT CASE WHEN COUNT(*) > 0
                  AND SUM(CASE WHEN amount IS NULL THEN 1 ELSE 0 END) * 100.0
                      < COUNT(*) * 5 THEN 'Y' ELSE 'N' END AS PASSED,
-       CAST(SUM(CASE WHEN amount IS NULL THEN 1 ELSE 0 END) AS VARCHAR) AS OBSERVED,
+       CAST(SUM(CASE WHEN amount IS NULL THEN 1 ELSE 0 END) AS VARCHAR(40)) AS OBSERVED,
        'NULL amounts; limit is under 5 percent' AS DETAIL
 FROM $$rows_in_scope
 ```
@@ -128,7 +129,7 @@ Totals reconcile (whole-table form; `REJECT`):
 WITH actual AS (SELECT SUM(amount) AS total FROM sales.orders),
      expected AS (SELECT SUM(amount) AS total FROM landing.order_totals)
 SELECT CASE WHEN actual.total = expected.total THEN 'Y' ELSE 'N' END AS PASSED,
-       CAST(actual.total - expected.total AS VARCHAR) AS OBSERVED,
+       CAST(actual.total - expected.total AS VARCHAR(40)) AS OBSERVED,
        'Difference between order and landing totals' AS DETAIL
 FROM actual CROSS JOIN expected
 ```
@@ -169,12 +170,31 @@ WHERE t.PIPELINE_ID = :pipeline_id
 
 ## What a run does
 
-For each rule, the engine looks at the rows in scope: those written in the current run
-(`t.PIPELINE_RUN_ID` is the run's id), or every row when the task is run with `--force`. On a
-table with an `ACTIVE_FLAG` column, such as an `SCD2_MERGE` target, only the active versions
-(`t.ACTIVE_FLAG = 'Y'`) are in scope: a closed version is history, not a row to judge. Then it:
+For each rule, the engine looks at the rows in scope. The task's `PIPELINE_RUN_ID_FILTER` chooses
+them:
 
-1. flags every key whose row breaks the rule and is not flagged already (`ACTIVE_FLAG = 'Y'`);
+| Value | Rows in scope |
+|---|---|
+| `true` (the default) | those written in the current run |
+| `SINCE_LAST_SUCCESS` | also those that the pipeline's failed runs wrote since the last successful one |
+
+Use `SINCE_LAST_SUCCESS` when the tasks after the rules
+[read those rows too](sql-tasks.md#which-runs-rows-to-read); `validate` refuses the pipeline
+otherwise. A failed run's rows are then checked again in every run until one succeeds. In a
+[full refresh](run-control.md#full-refresh-once), and with `--force`, the task checks every row.
+
+`SINCE_LAST_SUCCESS` finds the rows of the pipeline's runs by the table's `PIPELINE_ID` column,
+which every table that etl-craft writes has. A table that a script or another tool fills may lack
+it. The rule is then refused with the table's name, unless it is a `TABLE` rule that does not use
+`$$rows_in_scope`.
+
+On a table with an `ACTIVE_FLAG` column, such as an `SCD2_MERGE` target, only the active versions
+(`t.ACTIVE_FLAG = 'Y'`) are in scope: a closed version is history, not a row to judge.
+
+For these rows, the task then:
+
+1. flags every key whose row breaks the rule (`ACTIVE_FLAG = 'Y'`). A key that an earlier run had
+   flagged gets a flag of this run, and the earlier one ends;
 2. clears the flag (`ACTIVE_FLAG = 'N'`, with `END_DATE`) of every flagged key whose row in scope
    no longer breaks it.
 
@@ -192,8 +212,10 @@ Use the exact pipeline/task and run identity for your project. Teams own schedul
 ordinary BR tasks and `CFG_PIPELINES.RUN_SCHEDULE`, time zone, catch-up, overlap, pause and
 deactivation controls. A schedule or pipeline re-parse does not imply a full check. No rules
 are automatically rechecked periodically; request `--force` explicitly for global reconciliation.
-`AUD_TASK_RUN_LOG` records the keys flagged as `INSERT_COUNT` and those cleared as
-`UPDATE_COUNT`. Each rule also reports `returned`, `flagged` (new flags), `cleared`,
+`AUD_TASK_RUN_LOG` records how many keys break a rule in this run as `INSERT_COUNT`, also those
+that an earlier run had flagged, and how many were cleared as `UPDATE_COUNT`. So a task that handles
+the rejected rows can have the condition `check_orders.INSERTED > 0`.
+Each rule also reports `returned`, `flagged` (new flags), `cleared`,
 `gone` (the subset of cleared keys with no remaining active row) and `dropped` counts in
 `BUSINESS_RULE_<id>` task values and the attempt log. Returned and dropped count output rows
 before deduplication. Flagged counts unique newly active keys.
@@ -219,7 +241,9 @@ naming every rule that failed with the step and the database's message:
 1 of 2 business rule(s) failed in wave SEQUENCE_NUMBER=1: broken on analytics.sales.orders: find the keys that break the rule failed: UndefinedTable: relation "sales.no_such_table" does not exist
 ```
 
-When the task runs again under the same run, rules that already succeeded are not run again.
+When the task runs again under the same run, rules that already succeeded are not run again. That
+try's `INSERT_COUNT` includes the keys they flagged; its `UPDATE_COUNT` leaves out what they cleared.
+`AUD_BUSINESS_RULES_RESULTS` keeps the flags of every rule.
 Before any rule runs, every rule of the task is checked: a key column that is not a plain name,
 a table without a schema, or rule SQL that is not a single read-only `SELECT` stops the task.
 

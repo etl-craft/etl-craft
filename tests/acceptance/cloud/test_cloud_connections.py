@@ -1,10 +1,12 @@
 """Databricks and Snowflake, connected through craft-connector.yml with separate fields.
 
-Each test creates a table in each table format the warehouse offers, reads it back and drops it.
+Each test creates a table in each table format the warehouse offers, reads it back and drops it,
+and leaves none of the driver's threads behind, which a task would warn about.
 The credentials come from ``fixtures.cloud``.
 """
 
 import os
+import threading
 import uuid
 
 import pytest
@@ -21,6 +23,7 @@ from fixtures.cloud import DATABRICKS_VARS, SNOWFLAKE_VARS, require_variables, w
 def create_read_drop(config, schema, params=None):
     dialect = warehouse_dialect(config)
     table = qualify(f"{schema}.etl_craft_{uuid.uuid4().hex[:10]}", active_catalog(config))
+    before = threading.enumerate()
     engine = build_warehouse_engine(config)
     try:
         with engine.connect() as conn:
@@ -32,6 +35,8 @@ def create_read_drop(config, schema, params=None):
             conn.commit()
     finally:
         engine.dispose()
+    left = [t.name for t in threading.enumerate() if t not in before and not t.daemon]
+    assert not left, f"the driver left {left} running"
     return dialect.spec.key
 
 

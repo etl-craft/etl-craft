@@ -10,7 +10,8 @@ remedy, so no action ever starts on a half-valid definition.
   read-only SELECT, inline or as a file under ``sql_scripts/``; exactly one of them.
 - ``PIPELINE_RUN_ID_SUBSTITUTION``: ``true`` replaces ``$$pipeline_run_id`` with the run id.
 - ``PIPELINE_RUN_ID_FILTER``: ``true`` replaces ``$$pipeline_run_id_filter`` with
-  ``pipeline_run_id = <id>``, or ``1=1`` on a FULL refresh.
+  ``pipeline_run_id = <id>``, ``SINCE_LAST_SUCCESS`` with the rows of this run and of every run
+  since the last successful one; both with ``1=1`` on a FULL refresh.
 - ``RUN_DATE_SUBSTITUTION``: ``true`` replaces ``$$run_date`` with the date the run runs as of,
   ``DATE 'YYYY-MM-DD'``: the day it started, or the date of a backfill run.
 - ``MERGE_KEY`` (``SCD1_MERGE``, ``SCD2_MERGE``, ``DELETE_ROWS``): ``|``-separated key columns.
@@ -49,11 +50,12 @@ from sqlglot import exp
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import sql_script
-from etl_craft.core.enums import WITHOUT_SELECT, Handler, OffsetType, SqlAction
+from etl_craft.core.enums import WITHOUT_SELECT, Handler, OffsetType, RefreshType, SqlAction
+from etl_craft.core.enums_positions import RunFilter
 from etl_craft.core.errors import MetadataError, SqlGuardError
+from etl_craft.core.run_filters import read_run_filter, rows_of
 from etl_craft.core.task_parameter_specs import (
     PIPELINE_ID_SUBSTITUTION_SPEC,
-    PIPELINE_RUN_ID_FILTER_SPEC,
     PIPELINE_RUN_ID_SUBSTITUTION_SPEC,
     RUN_DATE_SUBSTITUTION_SPEC,
     SQL_BOOL_SPECS,
@@ -164,10 +166,15 @@ class SqlTask:
     bounded: bool = False
 
 
-def read_sql_task(context: TaskContext, stored: StoredOffset | None = None) -> SqlTask:
-    """Read and check a SQL task's parameters, naming the task where rule scopes fail."""
+def read_sql_task(
+    context: TaskContext, stored: StoredOffset | None = None, *, since_run_id: int = 0
+) -> SqlTask:
+    """Read and check a SQL task's parameters, naming the task where rule scopes fail.
+
+    ``stored`` and ``since_run_id`` are where a watermark and ``SINCE_LAST_SUCCESS`` start.
+    """
     require_event_files_unchanged(context)
-    return _read_sql_task(context, stored)
+    return _read_sql_task(context, stored, since_run_id)
 
 
 def _refuse_select(params: Mapping[str, str], action: str) -> None:
@@ -185,7 +192,7 @@ def _refuse_select(params: Mapping[str, str], action: str) -> None:
         )
 
 
-def _read_sql_task(context: TaskContext, stored: StoredOffset | None = None) -> SqlTask:
+def _read_sql_task(context: TaskContext, stored: StoredOffset | None, since_run_id: int) -> SqlTask:
     """Read and check the SQL task's parameters; ``SqlGuardError`` or ``MetadataError`` if wrong."""
     params = context.task_params
     action = read_action(params)
@@ -211,7 +218,7 @@ def _read_sql_task(context: TaskContext, stored: StoredOffset | None = None) -> 
     if action in WITHOUT_SELECT:
         _refuse_select(params, action)
     else:
-        select_sql, source = _resolve_task_select(context, stored)
+        select_sql, source = _resolve_task_select(context, stored, since_run_id)
 
     merge_key = _columns(params, "MERGE_KEY", action, context) if action in KEYED else ()
     compare: tuple[str, ...] = ()
@@ -272,9 +279,8 @@ def rereads_on_full_refresh(params: Mapping[str, str]) -> bool:
     A task with ``WATERMARK_COLUMN`` or ``PIPELINE_RUN_ID_FILTER`` does; any other task reads
     the same rows in a full refresh as in an ordinary run.
     """
-    return "WATERMARK_COLUMN" in params or read_bool(
-        params, PIPELINE_RUN_ID_FILTER_SPEC, task="SQL task", handler=Handler.SQL
-    )
+    run_filter = read_run_filter(params, task="SQL task", handler=Handler.SQL)
+    return "WATERMARK_COLUMN" in params or run_filter != RunFilter.NONE
 
 
 def read_flag(
@@ -313,9 +319,27 @@ class _SelectRuntime:
     task_run_id: int = 0
     stored: StoredOffset | None = None
     event_values: Mapping[str, tuple[str, ...]] | None = None
+    since_run_id: int = 0
 
 
-def _resolve_task_select(context: TaskContext, stored: StoredOffset | None) -> tuple[str, str]:
+def _run_filter(params: Mapping[str, str], source: str, runtime: _SelectRuntime) -> str | None:
+    """Return what ``$$pipeline_run_id_filter`` becomes, or ``None`` when the task has none."""
+    chosen = read_run_filter(params, task=source, handler=Handler.SQL)
+    if chosen == RunFilter.NONE:
+        return None
+    if runtime.refresh_type == RefreshType.FULL:
+        return "1=1"
+    return rows_of(
+        chosen,
+        pipeline_id=runtime.pipeline_id,
+        since_run_id=runtime.since_run_id,
+        run_id=runtime.pipeline_run_id,
+    )
+
+
+def _resolve_task_select(
+    context: TaskContext, stored: StoredOffset | None, since_run_id: int
+) -> tuple[str, str]:
     raw, source = read_select(context.config, context.task_params)
     from etl_craft.core.rule_flags import placeholder, replace_scopes
 
@@ -337,6 +361,7 @@ def _resolve_task_select(context: TaskContext, stored: StoredOffset | None) -> t
                 "event_keys": context.event_keys,
                 "upload_ids": tuple(str(upload.upload_id) for upload in context.uploads),
             },
+            since_run_id=since_run_id,
         ),
     )
 
@@ -399,7 +424,7 @@ def _substitute_select(
     substituted = substitute_task_tokens(
         raw,
         pipeline_run_id=runtime.pipeline_run_id,
-        refresh_type=runtime.refresh_type,
+        run_filter=_run_filter(params, source, runtime),
         pipeline_run_id_substitution=read_bool(
             params, PIPELINE_RUN_ID_SUBSTITUTION_SPEC, task=source, handler=Handler.SQL
         ),
@@ -411,9 +436,6 @@ def _substitute_select(
         ),
         pipeline_id=runtime.pipeline_id,
         task_run_id=runtime.task_run_id,
-        filter_enabled=read_bool(
-            params, PIPELINE_RUN_ID_FILTER_SPEC, task=source, handler=Handler.SQL
-        ),
         source=source,
         run_date=runtime.run_date,
         run_date_substitution=read_bool(

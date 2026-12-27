@@ -15,7 +15,7 @@ from etl_craft.services.operations.actions import invoke
 from etl_craft.services.operations.retention import PurgeInput
 from etl_craft.services.retention import retaining
 from fixtures.metadata import add_pipeline, add_pipeline_dependency, add_task, insert, upstream_run
-from fixtures.retention import FUTURE, OLD, count
+from fixtures.retention import FUTURE, OLD, count, old_runs_of_a_reader, reads_on_from
 
 
 def test_purge_is_opt_in_and_dry_run_is_read_only(scene):
@@ -118,6 +118,33 @@ def test_retention_bounds_engine_db_by_pruning_expired_and_keeping_recent_rows(s
     assert remaining_runs == [recent_run] and expired_run not in remaining_runs
     assert remaining_tasks == [recent_task_run] and expired_task_run not in remaining_tasks
     assert remaining_attempts == [recent_attempt] and expired_attempt not in remaining_attempts
+
+
+def test_a_purge_keeps_the_run_that_a_task_reads_on_from(scene):
+    """Without it the task would read the pipeline's whole history again, and append it."""
+    ctx, pipeline, *_ = scene
+    task, complete = old_runs_of_a_reader(ctx, pipeline)
+    assert reads_on_from(ctx, pipeline, task) == complete
+    preview = invoke(ctx, ActionName.PURGE, PurgeInput(dry_run=True))
+    assert preview.counts["AUD_TASK_RUN_LOG"] == 2
+    invoke(ctx, ActionName.PURGE, PurgeInput())
+    assert count(ctx, "AUD_TASK_RUN_LOG") == 1
+    assert reads_on_from(ctx, pipeline, task) == complete
+
+
+def test_a_pauses_outcome_stays_told_apart_from_a_run_for_as_long_as_it_counts(scene):
+    """With the interventions purged first, a paused task would seem to have read that run."""
+    ctx, pipeline, *_ = scene
+    task, complete = old_runs_of_a_reader(ctx, pipeline)
+    first = replace(ctx, config=replace(ctx.config, retention=Retention(interventions_days=30)))
+    preview = invoke(first, ActionName.PURGE, PurgeInput(dry_run=True))
+    assert preview.counts["AUD_RUN_INTERVENTIONS"] == 0
+    invoke(first, ActionName.PURGE, PurgeInput())
+    assert reads_on_from(ctx, pipeline, task) == complete
+    both = Retention(interventions_days=30, run_history_days=90)
+    invoke(replace(ctx, config=replace(ctx.config, retention=both)), ActionName.PURGE, PurgeInput())
+    assert count(ctx, "AUD_RUN_INTERVENTIONS") == 0
+    assert reads_on_from(ctx, pipeline, task) == complete
 
 
 def test_retained_gate_decision_pins_selected_run_and_task(scene):

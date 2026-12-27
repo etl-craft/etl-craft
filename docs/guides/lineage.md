@@ -103,10 +103,29 @@ CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,COLUMN_NAME,DATA_TYPE,COLUMN_POSITION,IS_NUL
 Catalog absence is an empty CSV cell/SQL NULL, never a made-up catalog name. Components are
 separate values. Current source tracing retains its unquoted identifier requirement; the
 remaining object-reference conversion in S5.O.2b widens quoting support across consumers.
-`DATA_TYPE` is a type in the warehouse's SQL dialect. Equivalent SQL type names are normalized.
-String lengths and timestamp precisions are checked when explicitly declared; omitted ones
-are not asserted. Snowflake's generic `TIMESTAMP` alias does not assert an account-dependent
-timezone mapping; use `TIMESTAMP_NTZ`, `TIMESTAMP_LTZ` or `TIMESTAMP_TZ` to check it.
+`DATA_TYPE` is a type in the warehouse's SQL dialect. These names work on every warehouse, so one
+`columns.csv` can serve several: `BIGINT`, `INTEGER`, `DECIMAL(p,s)`, `VARCHAR`, `BOOLEAN`, `DATE`,
+`TIMESTAMP(6)` and `TIMESTAMP(6) WITH TIME ZONE`. Where a warehouse stores one under another name,
+`SETUP_TABLE` creates that type and drift checks compare with it:
+
+| Declared | DuckDB | Databricks | Snowflake | Snowflake Iceberg |
+| --- | --- | --- | --- | --- |
+| `VARCHAR` | as declared | `STRING` | as declared | as declared |
+| `TIMESTAMP(6)` | `TIMESTAMP` | `TIMESTAMP`, an instant | as declared | as declared |
+| `TIMESTAMP(6) WITH TIME ZONE` | `TIMESTAMP WITH TIME ZONE` | `TIMESTAMP` | `TIMESTAMP_TZ(6)` | `TIMESTAMP_LTZ(6)` |
+
+Snowflake reports a `BIGINT` or `INTEGER` column as `NUMBER(38,0)`, and in an Iceberg table as
+`NUMBER(19,0)` or `NUMBER(10,0)`; drift checks accept these. The timestamps of
+[cloned audit tables](../deploying/cloning.md) are `TIMESTAMP(6) WITH TIME ZONE` in this list.
+
+On Databricks, a text that a `CREATE_TABLE` query computes has no length: `CAST(code AS VARCHAR(10))`
+is stored as `STRING`. Declare that column as `VARCHAR`, or create the table with `SETUP_TABLE`, which
+keeps the length, as seed tables do.
+
+Equivalent SQL type names are normalized. String lengths and timestamp precisions are checked when
+explicitly declared; omitted ones are not asserted. Snowflake's generic `TIMESTAMP` alias does not
+assert an account-dependent timezone mapping; use `TIMESTAMP_NTZ`, `TIMESTAMP_LTZ` or
+`TIMESTAMP_TZ` to check it.
 `OBJECT_KIND` and `IS_NULLABLE` are optional declared expectations; warehouse comparisons
 report mismatches or unavailable observations when these are declared. Export seeds known
 kinds and nullability and keeps existing expectations when an observation is unavailable.

@@ -265,14 +265,14 @@ def control_effect(action: ControlAction) -> str:
     """Describe data effects in both capability previews and durable acceptance."""
     if action == ControlAction.RESTART:
         return (
-            "Create a new run; keep source history, current offsets/watermarks and "
-            "human locks. Actions such as APPEND may append again; inspect handler "
-            "effects before execution."
+            "Create a new run of the current project version; keep source history, current "
+            "offsets/watermarks and human locks. Actions such as APPEND may append again; "
+            "inspect handler effects before execution."
         )
     if action == ControlAction.RECOVER:
         return (
-            "Resume the same run; keep SUCCESS/SKIPPED, committed checkpoints, consumer "
-            "decisions and human locks."
+            "Resume the same run with the project version it started with; keep SUCCESS/SKIPPED, "
+            "committed checkpoints, consumer decisions and human locks."
         )
     if action == ControlAction.RUN_PAUSED:
         return "Permit this exact run while automatic execution remains paused."

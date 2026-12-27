@@ -1,10 +1,18 @@
 import io
+from types import SimpleNamespace
 
 import pytest
 
 from etl_craft.cli.output import Output
+from etl_craft.core.enums_agents import AgentStatus, SlotKind
+from etl_craft.services.operations.agents import AgentsView, PoolCapacity
 
 pytestmark = pytest.mark.unit
+
+
+class Terminal(io.StringIO):
+    def isatty(self):
+        return True
 
 
 def test_results_go_to_stdout_and_errors_to_stderr(capsys):
@@ -39,10 +47,6 @@ def test_given_streams_are_used_instead_of_the_process_streams(capsys):
 
 
 def test_terminal_rows_align_while_pipes_keep_their_contract():
-    class Terminal(io.StringIO):
-        def isatty(self):
-            return True
-
     terminal = Terminal()
     Output(stdout=terminal).rows([("Name", "Role"), ("a", "admin")])
     assert terminal.getvalue() == "Name  Role\na     admin\n"
@@ -85,3 +89,33 @@ def test_run_labels_follow_numeric_columns_and_are_shell_words():
     out.result(done, "json")
     assert json.loads(stdout.getvalue())["pipeline_run_id"] == 3
     assert "RUN_LABEL" not in stdout.getvalue()
+
+
+def test_the_agents_table_shows_slots_and_rounded_cpus_under_their_headers():
+    pool = PoolCapacity("load", 3, 32.400000000000006, 1140, 0, 0, 32.400000000000006, 1140)
+    agent = SimpleNamespace(
+        agent_id=5,
+        pool="load",
+        host="agent-01",
+        status=AgentStatus.ACTIVE,
+        used={SlotKind.PYTHON: 1, SlotKind.WAREHOUSE: 0},
+        free={SlotKind.PYTHON: 0, SlotKind.WAREHOUSE: 2},
+        advertised_cpu=10.8,
+        reserved_cpu=0.25,
+        free_cpu=10.55,
+        advertised_memory_mb=380,
+        reserved_memory_mb=128,
+        free_memory_mb=252,
+        heartbeat_at="2026-12-26 06:51:13+00:00",
+    )
+    stdout = Terminal()
+    Output(stdout=stdout).agents(AgentsView((agent,), (pool,)))
+    header, row, pools, total = stdout.getvalue().splitlines()
+    for name, value in {
+        "USED_SLOTS": "python=1 warehouse=0  ",
+        "FREE_SLOTS": "python=0 warehouse=2  ",
+        "CPU_FREE": "10.55  ",
+        "HEARTBEAT": "2026-12-26 06:51:13+00:00",
+    }.items():
+        assert row[header.index(name) :].startswith(value)
+    assert total[pools.index("CPU_FREE") :].startswith("32.4  ")

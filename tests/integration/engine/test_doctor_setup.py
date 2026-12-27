@@ -76,6 +76,23 @@ def test_setup_creates_the_engine_db_then_changes_nothing(config, empty_engine_d
     assert not again.created_tables and again.applied_migrations == []
 
 
+def test_doctor_warns_when_the_engine_db_is_too_far_for_agents(
+    config, empty_engine_db, monkeypatch
+):
+    from etl_craft.engine import connection
+
+    checks = found(run_checks(config))
+    if empty_engine_db.engine.dialect.name == "sqlite":
+        assert "Engine DB distance" not in checks
+        return
+    assert checks["Engine DB distance"][0] is Status.OK
+    monkeypatch.setattr(connection, "MAX_CALL_MS", 0)
+    status, detail = found(run_checks(config))["Engine DB distance"]
+    assert status is Status.WARN
+    assert "ms a call from this host; expected under 0 ms" in detail
+    assert "run the API, UI and controller near the Engine DB" in detail
+
+
 def test_setup_checks_the_proposed_budget_before_creating_tables(
     config, empty_engine_db, monkeypatch
 ):
@@ -445,6 +462,18 @@ def test_docs_site_publishing_is_only_warned_about(config, monkeypatch):
         Status.OK,
         "resolved from ETL_CRAFT_TEST_NGROK",
     )
+
+
+def test_doctor_warns_about_an_unset_variable_and_not_about_names_of_its_own(config):
+    names = ("CONTROLLER_AGENTS", "KEY_FILE", "TRANSIENT_AND_UNKNOWN", "AWS_SECRETS_MANAGER")
+    written = (*names, "AUD_UPLOADS", "ENGINE_USER")
+    config = replace(
+        config,
+        settings=tuple(SettingSource(f"Section.{name}", name) for name in written),
+        cloning=replace(config.cloning, tables=("AUD_UPLOADS",)),
+    )
+    warned = [check.detail for check in run_checks(config) if check.name.startswith("Setting used")]
+    assert len(warned) == 1 and warned[0].startswith("Section.ENGINE_USER is 'ENGINE_USER': no var")
 
 
 def test_relaxed_dependency_gates_are_warned_about(config):

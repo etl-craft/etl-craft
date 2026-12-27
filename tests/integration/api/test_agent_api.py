@@ -1523,10 +1523,9 @@ def test_failed_external_publication_is_audited_without_changing_the_committed_a
     root.parent.mkdir(exist_ok=True)
     root.write_text("unavailable store")
     ending = {"attempt_id": attempt, "operation": "END", "status": "SUCCESS"}
+    # The agent has nothing to repair: the controller publishes the log again by itself.
     response = post(agent_scene, "report", **ending)
-    assert response.status_code == 409, response.text
-    for part in (str(root), "upload failed", "expected a writable", "restore permissions"):
-        assert part in response.text
+    assert response.status_code == 200, response.text
     with db.engine.connect() as conn:
         row = conn.execute(
             text(
@@ -1535,14 +1534,15 @@ def test_failed_external_publication_is_audited_without_changing_the_committed_a
             ),
             {"id": attempt},
         ).one()
-        failed = conn.execute(
+        [failure] = conn.execute(
             text(
-                "SELECT COUNT(*) AS n FROM AUD_ACTIONS WHERE COMMAND='agent log' AND "
+                "SELECT ARGUMENTS AS arguments FROM AUD_ACTIONS WHERE COMMAND='agent log' AND "
                 "OUTCOME='FAILURE'"
             )
-        ).scalar_one()
+        ).scalars()
     assert row.status == "SUCCESS" and row.log_path is None
-    assert failed == 1
+    for part in (str(root), "upload failed", "expected a writable", "restore permissions"):
+        assert part in str(failure)
     url = f"/api/v1/projects/default/attempts/{attempt}/log"
     assert client.get(url, headers=person).content == b"complete\n"
     root.unlink()
@@ -1703,7 +1703,7 @@ def test_rule_publication_requires_its_own_live_rule_lock(agent_scene):
         "rule_id": own,
         "rule_run_id": binding.json()["data"]["business_rule_run_id"],
         "status": "SUCCESS",
-        "new_keys": ["11"],
+        "failing_keys": ["11"],
     }
     assert (
         post(
@@ -1735,6 +1735,29 @@ def test_rule_publication_requires_its_own_live_rule_lock(agent_scene):
             )
         ).one()
     assert row.rule == own and row.key == "11" and row.active == "Y"
+
+
+def test_an_agent_is_told_from_which_run_its_task_reads(agent_scene):
+    from fixtures.metadata import upstream_run
+
+    db, client, headers, _, _, _ = agent_scene
+    with db.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "P")
+        task = add_task(conn, pipeline, "T", "SQL", PIPELINE_RUN_ID_FILTER="SINCE_LAST_SUCCESS")
+        complete, _ = upstream_run(conn, pipeline, {task: ("SUCCESS",)})
+        upstream_run(conn, pipeline, {task: ("FAILED",)}, "FAILED")
+        run = transitions.create_run(conn, pipeline, SYSTEM_ACTOR)
+        summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
+        attempt = transitions.queue_attempt(conn, summary, SYSTEM_ACTOR)
+    claimed = client.post(
+        "/api/v1/agent/claim",
+        headers=headers,
+        json={"version": __version__, "free_kinds": ["warehouse"]},
+    )
+    assert claimed.json()["data"]["task"]["attempt_id"] == attempt
+    state = post(agent_scene, "report", attempt_id=attempt, operation="STATE")
+    assert state.status_code == 200, state.text
+    assert state.json()["data"]["since_run_id"] == complete
 
 
 @pytest.mark.parametrize("route", ["register", "claim", "renew"])
@@ -3177,29 +3200,29 @@ def test_agent_ending_refuses_a_foreign_process_identity(agent_scene):
         )
 
 
-@pytest.mark.parametrize("start_committed", [False, True])
+@pytest.mark.parametrize("start_committed", [False, True, None])
 def test_start_response_loss_ends_the_claim_and_keeps_observed_identity(
     agent_scene, tmp_path, monkeypatch, start_committed
 ):
     import sys
-    import tempfile
     from types import SimpleNamespace
 
-    from etl_craft.agent import loop
     from etl_craft.core.errors import ServerError
+    from etl_craft.execution import query_cancellation
     from etl_craft.execution.processes import ChildSpec, run_child
     from etl_craft.services.operations.agent_models import AgentReply
+    from fixtures.agents import agent_loop, running_task
 
-    db, _, headers, _, _, config = agent_scene
+    db, _, headers, _, _, _ = agent_scene
     attempt = claim(agent_scene, "PYTHON")
-    temporary = tempfile.TemporaryDirectory(dir=tmp_path)
-    task = loop.RunningTask(attempt, loop.SlotKind.PYTHON, tmp_path, temporary, 1000)
+    task = running_task(tmp_path, attempt, started_reported=False)
     calls = 0
 
-    def exchange(action, request):
+    def exchange(action, request, **_):
         nonlocal calls
         calls += 1
-        if calls == 1 and not start_committed:
+        never = start_committed is None and request.operation == "START"
+        if never or (calls == 1 and not start_committed):
             raise ServerError("START response lost; restore the API") from TimeoutError()
         response = post(agent_scene, "report", **encode(request))
         assert response.status_code == 200, response.text
@@ -3210,10 +3233,7 @@ def test_start_response_loss_ends_the_claim_and_keeps_observed_identity(
         return AgentReply(response.json().get("data"))
 
     client = SimpleNamespace(call=exchange, token=headers["Authorization"].removeprefix("Bearer "))
-    agent = SimpleNamespace(client=client, config=config)
-    agent._report_started = lambda task, pid, birth: loop.AgentLoop._report_started(
-        agent, task, pid, birth
-    )
+    agent = agent_loop(client, task)
     outcome = run_child(
         ChildSpec(
             (sys.executable, "-c", "import threading; threading.Event().wait()"),
@@ -3221,11 +3241,13 @@ def test_start_response_loss_ends_the_claim_and_keeps_observed_identity(
             log_path=tmp_path / "output",
         ),
         cancel=task.cancel,
-        on_started=lambda pid: loop.AgentLoop._started(agent, task, pid),
+        on_started=lambda pid: agent._started(task, pid),
     )
-    monkeypatch.setattr(loop, "process_local_queries", lambda config: False)
-    monkeypatch.setattr(loop, "confirm", lambda config, tag: None)
-    assert loop.AgentLoop._finish(agent, task, outcome)
+    monkeypatch.setattr(query_cancellation, "confirm_stopped", lambda *_, **__: None)
+    if start_committed is None:
+        with pytest.raises(ServerError):
+            agent._finish(task, outcome)
+    assert agent._finish(task, outcome)
     with db.engine.connect() as conn:
         row = conn.execute(
             text(
@@ -3245,10 +3267,10 @@ def test_start_response_loss_ends_the_claim_and_keeps_observed_identity(
         )
     assert row.status == AttemptStatus.FAILED
     assert row.failure_class == "TRANSIENT"
-    assert row.pid == outcome.pid and row.birth == outcome.process_start
+    started = (None, None) if start_committed is None else (outcome.pid, outcome.process_start)
+    assert (row.pid, row.birth) == started
     assert "START" in row.message
     assert set(kinds) == {"PROCESS", "QUERIES"}
-    temporary.cleanup()
 
 
 def test_an_agent_reads_and_decides_only_the_files_its_named_wait_admitted(agent_scene, tmp_path):
@@ -3760,6 +3782,105 @@ def test_trigger_owner_can_report_physical_exit_after_admitting_child(agent_scen
         assert transitions.finalize_pipeline_run(conn, run, RunStatus.FAILED).ended
         selected = runlog.select_run(conn, parent, runlog.RunSelector(run_id=run))
         check_recovery(conn, selected, ControlAction.RECOVER, None, project="default")
+
+
+@pytest.fixture
+def claimed_trigger(agent_scene):
+    """A trigger's attempt that the agent has claimed, and a way to read how it stands."""
+    from etl_craft.core.actor import Actor, ActorKind
+    from fixtures.auth import service_token
+
+    db = agent_scene[0]
+    service_token(db.engine, "trigger-owner")
+    actor = Actor("trigger-owner", ActorKind.SERVICE)
+    with db.engine.begin() as conn:
+        parent = add_pipeline(conn, "PARENT")
+        add_pipeline(conn, "CHILD")
+        task = add_task(conn, parent, "trigger", "RUN_PIPELINE", TRIGGER_PIPELINE_CODE="CHILD")
+        run = transitions.create_run(conn, parent, actor)
+        summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
+        attempt_id = transitions.queue_attempt(conn, summary, actor)
+    assert claim_available(agent_scene).data["task"]["attempt_id"] == attempt_id
+
+    def state():
+        with db.engine.connect() as conn:
+            status = conn.execute(
+                text("SELECT STATUS AS status FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:id"),
+                {"id": attempt_id},
+            ).scalar_one()
+            evidence = conn.execute(
+                text("SELECT KIND AS kind FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS WHERE ATTEMPT_ID=:id"),
+                {"id": attempt_id},
+            ).scalars()
+            return status, set(evidence)
+
+    process = {"attempt_id": attempt_id, "pid": 321, "process_start": "birth"}
+    return process, state
+
+
+@pytest.mark.parametrize(
+    ("start_arrived", "status"),
+    [
+        pytest.param(False, "FAILED", id="its start report never arrived"),
+        pytest.param(True, "HANDED_OFF", id="only the answer got lost"),
+    ],
+)
+def test_a_trigger_that_never_heard_of_its_start_ends_with_evidence_of_its_exit(
+    agent_scene, claimed_trigger, start_arrived, status
+):
+    process, state = claimed_trigger
+    if start_arrived:
+        assert post(agent_scene, "report", operation="START", **process).status_code == 200
+    ending = {"operation": "END", "status": "FAILED", "error_message": "no answer within 35 s"}
+    response = post(agent_scene, "report", queries_ended=True, **process, **ending)
+    assert response.status_code == 200, response.text
+    assert state() == (status, {"PROCESS", "QUERIES"})
+
+
+@pytest.mark.parametrize("reached", ["its start arrived", "its process ran", "it never ran"])
+def test_a_fenced_triggers_exit_is_recorded_however_far_it_got(
+    agent_scene, claimed_trigger, reached
+):
+    db, _, _, _, owner, _ = agent_scene
+    process, state = claimed_trigger
+    if reached == "it never ran":
+        process |= {"pid": None, "process_start": None}
+    if reached == "its start arrived":
+        assert post(agent_scene, "report", operation="START", **process).status_code == 200
+    else:
+        attempt = process["attempt_id"]
+        with db.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE AUD_TASK_ATTEMPTS SET LEASE_EXPIRES_AT=:past WHERE ATTEMPT_ID=:id"),
+                {"past": datetime.now(UTC) - timedelta(seconds=1), "id": attempt},
+            )
+            transitions.lose_attempt(conn, attempt, SYSTEM_ACTOR, owner=str(owner))
+    response = post(agent_scene, "report", operation="EXITED", queries_ended=True, **process)
+    assert response.status_code == 200, response.text
+    status = "HANDED_OFF" if reached == "its start arrived" else "LOST"
+    assert state() == (status, {"PROCESS", "QUERIES"})
+
+
+def test_a_stop_of_a_task_whose_process_never_started_completes(agent_scene):
+    """Its agent stopped it while it still waited for the process that had its slot before."""
+    from etl_craft.core.enums import ControlAction, ControlStatus
+    from etl_craft.engine import controls
+    from etl_craft.execution.control_flow import advance
+    from etl_craft.services.operations.requests import ControlRequest
+
+    db, _, _, _, _, config = agent_scene
+    attempt = claim(agent_scene)
+    stop = invoke(
+        OperationContext(db.engine, config, SYSTEM_ACTOR, role=ApiRole.ADMIN),
+        ActionName.CONTROL,
+        ControlRequest(pipeline_code="P", action=ControlAction.ABORT, reason="cancel owned work"),
+    )
+    ending = {"operation": "END", "status": "CANCELLED", "queries_ended": True}
+    response = post(agent_scene, "report", attempt_id=attempt, **ending)
+    assert response.status_code == 200, response.text
+    advance(db.engine, stop.pipeline_run_id, observed=True)
+    with db.engine.connect() as conn:
+        assert controls.get(conn, stop.control_id).status == ControlStatus.COMPLETED
 
 
 def test_a_trigger_start_sent_twice_admits_one_child(agent_scene):

@@ -3,11 +3,13 @@
 import pytest
 
 from etl_craft.core.enums import SqlAction
+from etl_craft.core.errors import HandlerError
 from etl_craft.services.catalog.collect import build_catalog
 from etl_craft.services.catalog.site import write_site
 from etl_craft.services.config_files import export_config, read_config_files, sync_config
 from etl_craft.services.source_columns import warehouse_columns
 from etl_craft.services.validate import validate
+from fixtures.declared_types import check_declared_types
 from fixtures.metadata import add_source_column, add_task
 from fixtures.sql_warehouse import warehouses
 
@@ -368,33 +370,22 @@ def test_a_merge_reading_engine_columns_of_a_contracted_stage_still_types_its_co
     assert not any("staged LOCKED" in message for message in messages), messages
 
 
-def test_a_bounded_varchar_contract_matches_the_table_setup_created_from_it(sql_world):
-    """Iceberg stores no VARCHAR bounds; the contract is compared as the type it is stored as."""
-    from etl_craft.core.enums import GapAttribute, GapState
-    from etl_craft.core.text import qualify
-    from etl_craft.services.catalog.gaps import gap_snapshot
+def test_a_contract_matches_the_table_setup_created_from_it(sql_world):
+    """One columns.csv serves every warehouse, whichever type each stores for a declared one."""
+    check_declared_types(sql_world, "portable")
 
-    world = sql_world
-    target = qualify(f"{world.schema}.bounded", world.catalog)
-    with world.engine_db.begin() as conn:
-        add_source_column(conn, target, "id", "BIGINT", 1)
-        add_source_column(conn, target, "name", "VARCHAR(30)", 2)
-    world.run(
-        "setup_bounded", SQL_ACTION="SETUP_TABLE", TARGET_OBJECT="bounded", SETUP_FOR="append_table"
-    )
-    drift = [
-        finding.message
-        for finding in validate(world.engine_db, world.config).findings
-        if "schema drift" in finding.message
-    ]
-    assert not drift, drift
-    catalog = build_catalog(world.engine_db, world.config, with_warehouse=True)
-    types = [
-        record
-        for record in gap_snapshot(catalog).records
-        if record.table.endswith(".bounded") and record.attribute == GapAttribute.TYPE
-    ]
-    assert types and all(record.state == GapState.MATCH for record in types), types
+
+@warehouses("duckdb")
+def test_a_type_the_warehouse_refuses_points_at_the_contract(sql_world):
+    """DuckDB keeps zoned timestamps in microseconds, so no other precision is stored for one."""
+    with sql_world.engine_db.begin() as conn:
+        add_source_column(
+            conn, f"{sql_world.schema}.built", "seen_at", "TIMESTAMP(3) WITH TIME ZONE", 1
+        )
+    with pytest.raises(HandlerError, match=r"correct the target's types in columns\.csv"):
+        sql_world.run(
+            "setup", SQL_ACTION="SETUP_TABLE", TARGET_OBJECT="built", SETUP_FOR="append_table"
+        )
 
 
 @warehouses("postgres")

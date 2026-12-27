@@ -258,6 +258,22 @@ actors, and `PUBLISHED_PART` (`BOTH`, `CODE`, or `CONNECTOR`; pre-migration `NUL
 `BOTH`, code and connector). See [pinned project bundles](project-bundles.md) for storage and
 upgrade behaviour.
 
+## Keep the Engine DB close
+
+Run the API, UI and controller in the same region as the Engine DB, managed or not. They call it
+constantly: starting one task takes about 55 calls, and a whole task about 400. Measured with the same
+project:
+
+| One call takes | What happens |
+|---|---|
+| 1 ms, in the same region | nobody notices |
+| 15 to 26 ms, in a region nearby | everything works; each task starts about 2 seconds later, and an agent now and then logs that it repeats a heartbeat |
+| 82 ms, in a region far away | not usable: a task of 13 seconds takes over a minute, agents lose contact with the API and attempts end `LOST` |
+
+`etl-craft doctor` measures one call from the host it runs on, and warns at 20 ms.
+
+Agents only talk to the API, so they can run elsewhere, for example next to the warehouse.
+
 ## Managed PostgreSQL on Snowflake and Databricks
 
 Set `Engine.<profile>.Managed_provider` to `SNOWFLAKE` or `DATABRICKS`. Omission means
@@ -292,10 +308,12 @@ instance, map the Postgres `User` to the issuing Snowflake identity, and grant i
 The Snowflake platform OAuth token itself is **not** a Postgres password. See
 [Snowflake Postgres token authentication](https://docs.snowflake.com/en/user-guide/snowflake-postgres/postgres-token-auth).
 
-Keep `Cloning.Enabled: False`: managed-platform audit tables are directly accessible from the
-platform. Enabled cloning fails configuration validation and doctor, with the setting to fix;
-it is never silently disabled. The managed-provider choice and issuer credentials remain
-host-local when projects use published bundles.
+Leave cloning off and let the platform share the audit tables: a Databricks warehouse reads them
+live, and Snowflake mirrors them. [Cloning](cloning.md#let-the-platform-share-the-tables-when-it-can)
+has the steps. With `DATABRICKS`, `Cloning.Enabled: true` fails configuration validation and
+`doctor`. With `SNOWFLAKE` you can turn it on, for an instance that cannot be mirrored. The
+managed-provider choice and issuer credentials remain host-local when projects use published
+bundles.
 
 Complete examples are in [Lakebase](../examples/lakebase-engine.yml) and
 [Snowflake Postgres](../examples/snowflake-postgres-engine.yml). Standard
@@ -347,7 +365,10 @@ counts visit the complete eligible category as an explicit maintenance operation
 Only terminal, old project-owned history is eligible. Live work, retained gate decisions,
 recorded consumption and incoming references prevent parent deletion. Current metadata,
 checkpoints, consumed event keys/files, active business-rule results, bundles and the latest
-scheduled run cursor remain. This can deliberately retain an old run's skeleton. Unscoped
+scheduled run cursor remain. So does the last successful run of every active task with
+[`PIPELINE_RUN_ID_FILTER=SINCE_LAST_SUCCESS`](../guides/sql-tasks.md#which-runs-rows-to-read), from
+which its next run reads on. A pause's record stays as long as the task run it ended.
+This can deliberately retain an old run's skeleton. Unscoped
 account, token, pool and other deployment history is outside a project purge. Set the separate
 consumption and intervention periods when those retained records would otherwise pin history.
 
@@ -506,5 +527,5 @@ alone does not remove a source row that S6.A retains. Dropping a mirror or addin
 requires a new full baseline. Tables are never dropped by cloning. Removed source columns stay
 in the mirror and are NULL on rows subsequently refreshed.
 
-Managed Engine DB cloning stays refused: set `Cloning.Enabled: false`, because platform tools
-can already read those audit tables directly.
+On Lakebase, cloning is refused: a Databricks warehouse
+[reads the audit tables live](cloning.md#databricks-lakebase).

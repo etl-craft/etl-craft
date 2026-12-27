@@ -42,6 +42,45 @@ def check_composite_merge(w, target, kind):
     assert (again.update_count, again.insert_count) == (0, 0)
 
 
+def check_later_try_counts(w, target, kind):
+    """A try can commit and be lost before it reports: the next one counts its rows, and once."""
+    from dataclasses import replace
+
+    from etl_craft.engine.repository.pipelines import selected_project
+    from etl_craft.handlers import sql
+
+    rows = (
+        "SELECT 1 AS id, CAST('{}' AS VARCHAR(20)) AS name "
+        "UNION ALL SELECT 2, CAST('same' AS VARCHAR(20))"
+    )
+    merge = {
+        "SQL_ACTION": kind,
+        "TARGET_OBJECT": target,
+        "MERGE_KEY": "id",
+        "MERGE_COMPARE_COLUMNS": "name",
+    }
+    w.setup(target, rows.format("old"), kind)
+    w.run(target, SELECT_QUERY=rows.format("old"), **merge)
+    w.new_run()
+    changed = rows.format("changed") + " UNION ALL SELECT 3, CAST('new' AS VARCHAR(20))"
+    delete = {"SQL_ACTION": "DELETE_ROWS", "TARGET_OBJECT": target, "MERGE_KEY": "id"}
+    # One key updated and one inserted; a history merge also writes the version it closes.
+    merged = (1, 1, None, 2 if kind == "SCD1_MERGE" else 3)
+    for code, params, expected in (
+        (target, {**merge, "SELECT_QUERY": changed}, merged),
+        (f"delete_{target}", {**delete, "SELECT_QUERY": "SELECT 1 AS id"}, (None, None, 1, 1)),
+    ):
+        first = w.task(code, **params)
+        for attempt in (1, 2, 3):
+            with selected_project(1):
+                result = sql.run(replace(first, attempt=attempt), w.engine_db)
+            counts = (result.insert_count, result.update_count, result.delete_count)
+            assert (*counts, result.rows_written) == expected, (code, attempt)
+            if attempt == 1:
+                committed = merge_rows(w, target)
+        assert merge_rows(w, target) == committed
+
+
 MERGE_FAULTS = [
     ("SCD1_MERGE", "sql.scd1.after_update"),
     ("SCD1_MERGE", "sql.scd1.after_insert"),

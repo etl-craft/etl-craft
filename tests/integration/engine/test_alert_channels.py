@@ -7,10 +7,13 @@ import pytest
 from sqlalchemy import text
 
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
-from etl_craft.core.enums import ApiRole, RunStatus
+from etl_craft.core.enums import ApiRole, AttemptStatus, ControlAction, RunStatus
+from etl_craft.core.errors import ConfigurationError
 from etl_craft.engine import transitions
+from etl_craft.execution.pools import HandleState
 from etl_craft.services.operations.context import OperationContext
 from fixtures.metadata import add_dependency, add_pipeline, add_task, start_run
+from fixtures.requests import refused_runs
 from fixtures.webhook import webhook as webhook
 
 
@@ -554,6 +557,271 @@ def test_end_alert_executes_over_tls_inside_its_paused_source(
                 == RunStatus.FAILED
             )
         assert admit_pending(ctx) == ()
+
+
+class RecordingPool:
+    """A pool with a free slot that only remembers what it was given."""
+
+    def __init__(self):
+        from collections import Counter
+
+        self.submitted = []
+        self.free = Counter(warehouse=1, python=1)
+
+    def capacity(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(free=self.free)
+
+    def submit(self, spec):
+        self.submitted.append(spec.pipeline_run_id)
+        return spec
+
+    def status(self, handle):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(state=HandleState.RUNNING, error=None)
+
+
+def deliveries(conn):
+    return conn.execute(
+        text(
+            "SELECT PIPELINE_RUN_ID AS run, TRIGGER AS trigger, STATUS AS status, "
+            "ERROR_CLASS AS error_class FROM AUD_ALERT_EVENT_DELIVERIES ORDER BY DELIVERY_ID"
+        )
+    ).all()
+
+
+def test_an_alert_of_an_aborted_run_fails_and_the_next_alert_goes_out(alerts, tmp_path, caplog):
+    from etl_craft.controller.alerts import AlertTasks
+    from etl_craft.engine.repository.pipelines import selected_project
+    from etl_craft.services.operations.alert_admission import admit_pending
+    from etl_craft.services.operations.controls import request_control
+    from etl_craft.services.operations.requests import ControlRequest
+
+    ctx, pipeline, source, _task, _channel, _data = alerts
+    path = tmp_path / "craft-connector.yml"
+    ctx = replace(ctx, config=replace(ctx.config, config_path=path))
+    pool, queue = RecordingPool(), AlertTasks()
+    with acting_as(SYSTEM_ACTOR):
+        with ctx.engine.begin() as conn:
+            transitions.mark_sla_breached(conn, source)
+        assert admit_pending(ctx) == (source,)
+        with selected_project(1):
+            request_control(
+                ctx,
+                ControlRequest(
+                    pipeline_code="ALERT_SOURCE",
+                    action=ControlAction.ABORT,
+                    run_id=source,
+                    reason="too slow",
+                ),
+            )
+        with ctx.engine.begin() as conn:
+            later = start_run(conn, pipeline)
+            transitions.finalize_pipeline_run(conn, later, RunStatus.FAILED)
+        queue.advance(ctx, pool)
+        queue.advance(ctx, pool)
+    assert pool.submitted == [later]
+    with ctx.engine.connect() as conn:
+        assert [tuple(row) for row in deliveries(conn)] == [
+            (source, "SLA_BREACH", "ADMITTED", None),
+            (later, "FAILURE", "ADMITTED", None),
+            (source, "SLA_BREACH", "FAILED", "PreflightError"),
+        ]
+        ended = conn.execute(
+            text(
+                "SELECT STATUS AS status, ERROR_MESSAGE AS error FROM AUD_TASK_RUN_LOG "
+                "WHERE PIPELINE_RUN_ID=:run"
+            ),
+            {"run": source},
+        ).one()
+    assert ended.status == RunStatus.FAILED and "fenced by ABORT" in ended.error
+    (said,) = [r.getMessage() for r in caplog.records if r.name == "etl_craft.controller.alerts"]
+    assert said.startswith(f"ALERT_SOURCE.notify: no SLA_BREACH alert for run {source}: could not")
+    assert "fenced by ABORT" in said
+
+
+def test_a_queued_alert_that_may_no_longer_start_ends_with_the_reason(alerts, tmp_path):
+    from etl_craft.controller.alerts import AlertTasks
+
+    ctx, source, _task = failed_source(alerts)
+    path = tmp_path / "craft-connector.yml"
+    ctx = replace(ctx, config=replace(ctx.config, config_path=path))
+    pool = RecordingPool()
+    with acting_as(SYSTEM_ACTOR):
+        AlertTasks().advance(ctx, pool)
+        assert pool.submitted == [source]
+        with ctx.engine.begin() as conn:
+            conn.execute(text("UPDATE CFG_POOLS SET ACTIVE_FLAG='N' WHERE POOL_NAME='default'"))
+        AlertTasks().advance(ctx, pool)  # The next controller finds the attempt still queued.
+        AlertTasks().advance(ctx, pool)
+    assert pool.submitted == [source]
+    with ctx.engine.connect() as conn:
+        assert [row.status for row in deliveries(conn)] == ["ADMITTED", "FAILED"]
+        attempt = conn.execute(
+            text("SELECT STATUS AS status, ERROR_MESSAGE AS error FROM AUD_TASK_ATTEMPTS")
+        ).one()
+    assert attempt.status == AttemptStatus.CANCELLED
+    assert "POOL='default' is ACTIVE_FLAG=N" in attempt.error
+
+
+@pytest.mark.parametrize("minutes,sent", [(1, True), (60, False)])
+def test_an_alert_waits_for_a_fault_that_may_pass(
+    alerts, tmp_path, monkeypatch, caplog, minutes, sent
+):
+    """The project's files cannot be read for a while: the alert goes out afterwards, or fails."""
+    from etl_craft.controller import alerts as controller_alerts
+
+    ctx, source, _task = failed_source(alerts)
+    with ctx.engine.begin() as conn:
+        later = start_run(conn, alerts[1])
+        transitions.finalize_pipeline_run(conn, later, RunStatus.FAILED)
+    ctx = replace(ctx, config=replace(ctx.config, config_path=tmp_path / "craft-connector.yml"))
+    admit, clock, pool = controller_alerts.admit_attempt, [0.0], RecordingPool()
+
+    def unreadable_at_first(engine, config, run):
+        if run.pipeline_run_id == source and clock[0] < minutes * 60:
+            raise OSError(28, "No space left on device")
+        if run.pipeline_run_id == source and not sent:
+            raise ConfigurationError("bundle: read failed (EndpointConnectionError)")
+        return admit(engine, config, run)
+
+    monkeypatch.setattr(controller_alerts, "admit_attempt", unreadable_at_first)
+    queue = controller_alerts.AlertTasks(lambda: clock[0])
+    with acting_as(SYSTEM_ACTOR):
+        for clock[0] in (0.0, 1.0, *(60.0 * n for n in range(1, minutes + 1))):
+            queue.advance(ctx, pool)
+    assert pool.submitted == ([later, source] if sent else [later])
+    with ctx.engine.connect() as conn:
+        assert [tuple(row) for row in deliveries(conn)][2:] == (
+            [] if sent else [(source, "FAILURE", "FAILED", "PreflightError")]
+        )
+    said = [r.getMessage() for r in caplog.records if r.name == "etl_craft.controller.alerts"]
+    assert said[0].startswith(f"ALERT_SOURCE.notify: an alert for run {source} cannot start yet: ")
+    assert "No space left on device; trying again every 60 s for 60 minutes" in said[0]
+    assert len(said) == (1 if sent else 2)
+
+
+def test_an_alert_that_an_agent_took_meanwhile_has_an_hour_again(alerts, tmp_path, monkeypatch):
+    """The hour of the first fault is long over when the agent's try is lost."""
+    from etl_craft.controller import alerts as controller_alerts
+
+    ctx, source, _task = failed_source(alerts)
+    ctx = replace(ctx, config=replace(ctx.config, config_path=tmp_path / "craft-connector.yml"))
+    clock, now = [0.0], datetime.now(UTC)
+
+    def unreadable(engine, config, run):
+        raise OSError(110, "Connection timed out")
+
+    monkeypatch.setattr(controller_alerts, "admit_attempt", unreadable)
+    queue = controller_alerts.AlertTasks(lambda: clock[0])
+    with acting_as(SYSTEM_ACTOR):
+        queue.advance(ctx, RecordingPool())
+        with ctx.engine.begin() as conn:
+            task_run = conn.execute(
+                text("SELECT TASK_RUN_ID AS id FROM AUD_ALERT_EVENT_DELIVERIES")
+            ).scalar_one()
+            attempt = transitions.queue_attempt(conn, task_run, SYSTEM_ACTOR)
+            transitions.claim_attempt(
+                conn, attempt, SYSTEM_ACTOR, owner="agent", lease_expires_at=now
+            )
+        queue.advance(ctx, RecordingPool())
+        with ctx.engine.begin() as conn:
+            transitions.lose_attempt(conn, attempt, SYSTEM_ACTOR, owner="agent")
+        clock[0] = 2 * controller_alerts.PATIENCE_SECONDS
+        queue.advance(ctx, RecordingPool())
+    with ctx.engine.connect() as conn:
+        assert [tuple(row) for row in deliveries(conn)] == [(source, "FAILURE", "ADMITTED", None)]
+
+
+def test_alerts_that_cannot_start_take_turns_after_those_not_tried_yet(
+    alerts, tmp_path, monkeypatch
+):
+    """Each failed start takes so long that the first alert is due again before the third's turn."""
+    from etl_craft.controller import alerts as controller_alerts
+
+    ctx, first, _task = failed_source(alerts)
+    runs = [first]
+    with ctx.engine.begin() as conn:
+        for _ in range(3):
+            runs.append(start_run(conn, alerts[1]))
+            transitions.finalize_pipeline_run(conn, runs[-1], RunStatus.FAILED)
+    ctx = replace(ctx, config=replace(ctx.config, config_path=tmp_path / "craft-connector.yml"))
+    admit, clock, pool = controller_alerts.admit_attempt, [0.0], RecordingPool()
+    *stuck, newest = runs
+
+    def unreadable(engine, config, run):
+        if run.pipeline_run_id in stuck:
+            clock[0] += 60.0
+            raise OSError(110, "Connection timed out")
+        return admit(engine, config, run)
+
+    monkeypatch.setattr(controller_alerts, "admit_attempt", unreadable)
+    monkeypatch.setattr(controller_alerts, "READ_AHEAD", 2)
+    queue = controller_alerts.AlertTasks(lambda: clock[0])
+    with acting_as(SYSTEM_ACTOR):
+        for _ in range(4):
+            queue.advance(ctx, pool)
+        assert pool.submitted == [newest]
+        later = stuck.pop()
+        for _ in range(2):
+            queue.advance(ctx, pool)
+    assert pool.submitted == [newest, later]
+
+
+@pytest.mark.parametrize(
+    "name,value,expected",
+    [
+        ("ALERT_CHANNEL", "missing", "ALERT_CHANNEL='missing' is missing"),
+        ("ALERT_ON", "SLA_BREACH|LATE", "ALERT_ON='LATE': expected"),
+    ],
+)
+def test_a_wrong_alert_task_is_reported_once_and_the_others_still_send(
+    alerts, caplog, name, value, expected
+):
+    from etl_craft.services.operations.alert_admission import admit_pending
+
+    ctx, pipeline, source, _task, _channel, _data = alerts
+    right = {"ALERT_CHANNEL": "ops", "ALERT_ON": "SLA_BREACH"}
+    parameters = right | {name: value}
+    reported = {}
+    with ctx.engine.begin() as conn:
+        wrong = add_pipeline(conn, "WRONG")
+        broken = add_task(conn, wrong, "broken", "ALERT", **parameters)
+        # Its own pipeline comes first, so its error would hide the alert that follows.
+        conn.execute(
+            text("UPDATE CFG_TASKS SET ACTIVE_FLAG='N' WHERE TASK_CODE='notify'"),
+        )
+        add_task(conn, pipeline, "tell", "ALERT", ALERT_CHANNEL="ops", ALERT_ON="SLA_BREACH")
+        transitions.mark_sla_breached(conn, source)
+    with acting_as(SYSTEM_ACTOR):
+        assert admit_pending(ctx, reported=reported) == (source,)
+        assert admit_pending(ctx, reported=reported) == ()
+    with ctx.engine.connect() as conn:
+        ((*refused, reason),) = refused_runs(conn)
+    assert refused == [wrong, broken] and expected in reason
+    (said,) = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert said.startswith("WRONG.broken: no alerts: ") and expected in said
+
+    def change(statement, **values):
+        with ctx.engine.begin() as conn:
+            conn.execute(text(statement), {"task": broken, **values})
+        with acting_as(SYSTEM_ACTOR):
+            admit_pending(ctx, reported=reported)
+        with ctx.engine.connect() as conn:
+            return len(refused_runs(conn))
+
+    # It is said again when it comes back after the task was right, or was switched off.
+    setting = (
+        f"UPDATE CFG_TASK_PARAMETERS SET PARAMETER_VALUE=:value "
+        f"WHERE TASK_ID=:task AND PARAMETER_NAME='{name}'"
+    )
+    switch = "UPDATE CFG_TASKS SET ACTIVE_FLAG=:flag WHERE TASK_ID=:task"
+    assert change(setting, value=right[name]) == 1
+    assert change(setting, value=value) == 2
+    assert change(switch, flag="N") == 2
+    assert change(switch, flag="Y") == 3
 
 
 @pytest.mark.parametrize(

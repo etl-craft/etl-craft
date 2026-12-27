@@ -174,7 +174,13 @@ allows relays and clients that deduplicate by Message-ID to collapse copies. Web
 carry the same `event_id` for receivers to deduplicate. A recorded `SENT` prevents another
 send for that event. A terminal delivery failure stays in audit history.
 
-Alerts use their own task capacity. A paused source pipeline can still send recorded alerts.
+Alerts use their own task capacity. A paused source pipeline can still send recorded alerts. An
+alert that may no longer start, for example because its run was aborted first, is recorded as
+`FAILED` with `PreflightError`. Its alert task and the controller's log say why. When the cause may
+pass, such as a bundle store that does not answer, the controller tries again every minute for an
+hour first; other alerts do not wait for those tries.
+An alert task whose settings are wrong
+[sends nothing](../deploying/troubleshooting.md#a-pipeline-does-not-start-by-itself-or-sends-no-alerts).
 
 ## Email
 

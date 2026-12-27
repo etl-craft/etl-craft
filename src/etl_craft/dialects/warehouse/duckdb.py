@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, CursorResult, Engine
@@ -25,10 +26,6 @@ class DuckDBWarehouse(WarehouseDialect):
 
     session_fencing = True
     """Embedded: a statement runs inside its own process, so that process ending stops it."""
-
-    def stop_tagged(self, conn: Connection, tag: str) -> int:
-        """Nothing runs outside a process; an expired holder's process has stopped writing."""
-        return 0
 
     def running_tagged(self, conn: Connection, tag: str) -> int:
         """No other process's statement can be running in an embedded database."""
@@ -104,6 +101,16 @@ class DuckDBWarehouse(WarehouseDialect):
             {"catalog": catalog, "schema": schema, "table": table},
         ).scalar_one()
         return None if value is None else str(value)
+
+    stored_types: ClassVar[Mapping[str, str]] = {
+        "TIMESTAMP(0)": "TIMESTAMP_S",
+        "TIMESTAMP(3)": "TIMESTAMP_MS",
+        "TIMESTAMP(6)": "TIMESTAMP",
+        "TIMESTAMP(6) WITHOUT TIME ZONE": "TIMESTAMP",
+        "TIMESTAMP(9)": "TIMESTAMP_NS",
+        "TIMESTAMP(6) WITH TIME ZONE": "TIMESTAMP WITH TIME ZONE",
+    }
+    """DuckDB refuses a precision on zoned timestamps, which hold microseconds."""
 
     def live_grants(self, conn: Connection, target: str) -> tuple[str, ...] | None:
         """DuckDB has no table privileges; file access is its boundary."""

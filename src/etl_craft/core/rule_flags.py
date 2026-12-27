@@ -26,6 +26,15 @@ class RuleScope:
         return f"$$rule_flags({self.task}, {', '.join(self.types)})"
 
 
+def too_many_keys(label: str, count: str) -> SqlGuardError:
+    """Refuse more flagged keys than one statement can list, with what to do instead."""
+    return SqlGuardError(
+        f"{label}: {count} flagged keys, and a statement can list {KEY_CAP}; remedy: correct or "
+        "delete the flagged rows, load the source in smaller runs, or repeat the rule's condition "
+        "in this SELECT instead of the token"
+    )
+
+
 def replace_scopes(
     sql: str, render: Callable[[RuleScope], str], *, owner: str | None = None
 ) -> str:

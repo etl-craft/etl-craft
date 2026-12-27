@@ -12,6 +12,7 @@ from etl_craft.core.enums import ActionName, ActionOutcome
 from etl_craft.core.faults import fault_point
 from etl_craft.engine.agent_receipts import RETRY_GRACE
 from etl_craft.engine.audit import ActionRequest
+from etl_craft.engine.complete_runs import runs_read_on_from
 from etl_craft.engine.project_scope import configured_project
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.pipelines import current_project_id
@@ -65,13 +66,15 @@ def plain_history(
     counts: dict[str, int] = {}
     with retaining():
         counts.update(retire_logs(engine, config, now, dry_run=dry_run))
+        with engine.connect() as conn:
+            kept = runs_read_on_from(conn)
         while True:
             progress = 0
             for table in TABLES:
                 days = getattr(config.retention, table.period)
                 if days is None:
                     continue
-                params = {"cutoff": now - timedelta(days=days)}
+                params = {"cutoff": now - timedelta(days=days), "runs_to_keep": kept}
                 with engine.begin() as conn:
                     if dry_run:
                         counts[table.table] = conn.execute(

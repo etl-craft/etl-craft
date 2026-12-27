@@ -45,6 +45,18 @@ def next_id_sql(target: str) -> str:
     )
 
 
+def written_rows_sql(target: str) -> str:
+    """Count the rows the writer inserted into ``target`` or last changed, and those it closed."""
+    inserted = "ROW_ID > :floor AND ROW_ID < :ceiling"
+    changed = "TASK_RUN_ID = :task_run_id"
+    return (
+        f"SELECT COUNT(*) AS written, "
+        f"COALESCE(SUM(CASE WHEN {inserted} THEN 1 ELSE 0 END), 0) AS inserted, "
+        f"COALESCE(SUM(CASE WHEN {changed} AND ACTIVE_FLAG = 'N' THEN 1 ELSE 0 END), 0) AS closed "
+        f"FROM {target} WHERE {changed} OR ({inserted})"
+    )
+
+
 def row_number(base: int | str, partition: str = "") -> str:
     """Return SQL numbering the rows of a materialized source after ``base``, per ``partition``."""
     return f"{base} + CAST(ROW_NUMBER() OVER ({partition}ORDER BY NULL) AS BIGINT)"

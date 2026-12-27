@@ -70,3 +70,33 @@ def test_snowflake_landing_publication_commits_as_one_statement():
     conn = Mock()
     for_key("snowflake").prepare_landing_publication(conn)
     conn.execution_options.assert_called_once_with(isolation_level="AUTOCOMMIT")
+
+
+@pytest.mark.parametrize(
+    "warehouse,stored",
+    [
+        ("snowflake", "TIMESTAMP_TZ(6)"),
+        ("snowflake_iceberg", "TIMESTAMP_LTZ(6)"),
+        ("databricks_iceberg", "TIMESTAMP"),
+        ("trino_iceberg", "TIMESTAMP(6) WITH TIME ZONE"),
+    ],
+)
+def test_a_landed_timestamp_is_cast_to_the_type_its_table_stores(warehouse, stored):
+    from etl_craft.core.landing import LandingContract, LandingWrite
+    from etl_craft.dialects.warehouse import for_key
+    from etl_craft.dialects.warehouse.landing import columns
+
+    contract = LandingContract(1, "safe.x", (("seen_at", "TIMESTAMP(6) WITH TIME ZONE"),))
+    write = LandingWrite(contract, 1, 1, 1, None)
+    assert columns(for_key(warehouse), write) == {"seen_at": stored}
+
+
+@pytest.mark.parametrize("kind", ["NOT A TYPE", "UNKNOWN"])
+def test_a_landing_column_of_no_sql_type_is_refused(kind):
+    from etl_craft.core.landing import LandingContract, LandingWrite
+    from etl_craft.dialects.warehouse import for_key
+    from etl_craft.dialects.warehouse.landing import columns
+
+    write = LandingWrite(LandingContract(1, "safe.x", (("id", kind),)), 1, 1, 1, None)
+    with pytest.raises(HandlerError, match=f"column id: invalid declared type '{kind}'"):
+        columns(for_key("duckdb"), write)

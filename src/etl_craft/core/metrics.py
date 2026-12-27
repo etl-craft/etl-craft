@@ -32,6 +32,7 @@ class Metrics:
         self.families: dict[str, Family] = {}
         self.leader = False
         self.heartbeat: float | None = None
+        self.progress: float | None = None
 
     def define(self, name: str, help: str, kind: str) -> None:
         """Declare a family once, including before its first event."""

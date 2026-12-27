@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import timedelta
 
+import pytest
 from sqlalchemy import text
 
 from etl_craft.controller.restarts import COOLDOWN, Restarts
@@ -11,6 +12,7 @@ from etl_craft.core.enums import ApiRole
 from etl_craft.core.time import as_utc
 from etl_craft.services.operations import OperationContext
 from fixtures.metadata import add_pipeline, finish_run, start_run
+from fixtures.requests import refused_runs
 
 
 def context(db, allowed="SCHEDULE|ALWAYS"):
@@ -146,11 +148,32 @@ def test_a_project_that_allows_no_automatic_start_is_not_restarted(engine_db):
     assert len(runs(engine_db, pipeline)) == 2
 
 
-def test_a_project_setting_the_controller_cannot_read_stops_that_project_without_an_error(
-    engine_db,
+@pytest.mark.parametrize(
+    "wrong,said",
+    [
+        ("UPDATE CFG_PROJECTS SET ALLOWED_AUTO_RESTARTS='FOO'", "no restart; project setting: "),
+        ("UPDATE CFG_PIPELINES SET AUTO_RESTART_CONDITION='FOO'", "no restart; "),
+    ],
+)
+def test_a_setting_the_controller_cannot_read_is_recorded_once_and_restarts_nothing(
+    engine_db, wrong, said
 ):
     pipeline, _, end = ended(engine_db, "SUCCESS", "SUCCESS")
     with engine_db.engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_PROJECTS SET ALLOWED_AUTO_RESTARTS='FOO'"))
-    Restarts().refresh(context(engine_db), end + COOLDOWN)  # must not raise
+        conn.execute(text(wrong))
+    restarts = Restarts()
+    for _ in range(2):
+        restarts.refresh(context(engine_db), end + COOLDOWN)  # must not raise
+    assert len(runs(engine_db, pipeline)) == 1
+    with engine_db.engine.connect() as conn:
+        ((refused, _, reason),) = refused_runs(conn)
+    assert refused == pipeline
+    assert reason.startswith(f"pipeline WATCH: {said}'FOO' has 'FOO', which is not one of NONE")
+    # It is recorded again when it comes back after the setting was right.
+    for value in ("FAILURE", "FOO"):
+        with engine_db.engine.begin() as conn:
+            conn.execute(text(wrong.replace("FOO", value)))
+        restarts.refresh(context(engine_db), end + COOLDOWN)
+    with engine_db.engine.connect() as conn:
+        assert len(refused_runs(conn)) == 2
     assert len(runs(engine_db, pipeline)) == 1

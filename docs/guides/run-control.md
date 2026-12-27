@@ -288,11 +288,14 @@ In a full refresh run:
   [`$$pipeline_run_id_filter`](sql-tasks.md#the-pipeline-id-tokens) is `1=1`, as if the pipeline's
   `REFRESH_TYPE` were `FULL`, for this run only.
 - A Python `INGESTION` task gets `task.offset` as `None` and `task.refresh_type` as `FULL`.
+- A `BUSINESS_RULES` task checks every row of its tables, not only this run's, because the tasks
+  after it read every row.
 - Every task stores the position it reaches **only when it succeeds**. A failed, lost or
   cancelled task leaves the stored position as it was, and a retry or `recover` continues the
   same refresh. The next run after a successful one is an ordinary incremental run.
 
 `--task-code TASK` refreshes that task only, and `--with-downstream` adds the tasks that read it.
+The business rules that a refreshed task waits on are refreshed with it.
 The run is still a run of the whole pipeline, so the other tasks run as they always do, in
 dependency order. Refresh a pipeline that another pipeline feeds by running the upstream pipeline
 first and then the full refresh: consumption and gates work as for any run. A full refresh needs a
@@ -426,11 +429,25 @@ or `run`, starts its own work and leaves the failed run's work where it stopped:
   does not wait for or read those files again;
 - offsets and watermarks a failed run committed have moved on, so a new run starts after them.
 
-A pipeline with [`COMMIT_POSITIONS=RUN`](pipelines-and-tasks.md#commit-positions) does this by
-itself: a failed run commits none of its offsets, watermarks or consumed events, so the next run,
-scheduled or not, reads its range again. Recovering it is optional; it is refused once another
-run has committed past its positions. The failed run's page lists the positions it did not
-commit.
+Two settings let the next run, scheduled or not, do that work instead, so that a failed run needs no
+recovery:
+
+- with [`COMMIT_POSITIONS=RUN`](pipelines-and-tasks.md#commit-positions) a failed run commits none
+  of its offsets, watermarks or consumed events, and the next run reads its range again. The failed
+  run's page lists the positions it did not commit. Recovery is refused once another run has
+  committed past them;
+- with [`PIPELINE_RUN_ID_FILTER=SINCE_LAST_SUCCESS`](sql-tasks.md#which-runs-rows-to-read) a task
+  also reads the rows of the failed runs since the last successful one.
+
+[Commit positions](pipelines-and-tasks.md#commit-positions) lists what each combination of the two
+does after a failure.
+
+A recovered run keeps the project version it started with. If it failed on SQL, a rule or a
+parameter that you have since corrected and deployed, recovering it fails the same way again. The
+next run uses the corrected version, and with `SINCE_LAST_SUCCESS` it also processes what the failed
+run left. Without that setting, run the pipeline with [`--full-refresh`](#full-refresh-once): a merge
+leaves the rows that the failed run already merged under that run's ID, where tasks with
+`PIPELINE_RUN_ID_FILTER=true` do not look.
 
 A bounded timestamp window pending when a run ends **FAILED** or **CANCELLED** is released.
 The run history records the release and retains the attempted bounds. The next run starts at
@@ -442,8 +459,9 @@ refused with the later run and its committed high mark.
 
 For run-scoped rows and already consumed files, recover failed runs in the
 order they ran: a later run may already have merged newer versions of the same keys, so check
-history targets (`SCD2_MERGE`) before recovering an older run. Mark the run instead only when
-you have decided its work will not be done.
+history targets (`SCD2_MERGE`) before recovering an older run. In a pipeline that reads
+`SINCE_LAST_SUCCESS`, leave the failed run ended once a later one has succeeded. Mark the run
+instead only when you have decided its work will not be done.
 
 In the browser, open the failed run and use **Recover → Recover failed tasks**; from the CLI:
 
