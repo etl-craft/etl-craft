@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from sqlalchemy.engine import Connection
 
 from etl_craft.core.actor import current_actor
-from etl_craft.core.alerts import FINAL_ALERT_TRIGGERS, AlertStatus
+from etl_craft.core.alerts import FINAL_ALERT_TRIGGERS, AlertErrorClass, AlertStatus
 from etl_craft.engine.alert_snapshot import require_ending_snapshot
 from etl_craft.engine.queries import statement
 
@@ -99,3 +99,15 @@ def append(
         },
     ).scalar_one()
     return DeliveryStamp(int(delivery_id), now)
+
+
+def refuse(conn: Connection, task_run_id: int, delivery: TaskDelivery) -> None:
+    """Record that an admitted alert failed before its first send."""
+    append(
+        conn,
+        delivery.event.source_run_id,
+        delivery.event,
+        AlertStatus.FAILED,
+        DeliveryAttempt(task_run_id=task_run_id, error_class=AlertErrorClass.PREFLIGHT),
+        ending_snapshot=delivery.ending_snapshot,
+    )

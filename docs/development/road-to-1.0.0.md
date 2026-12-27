@@ -259,17 +259,52 @@ item's text, or work done early under another item.
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
 | S8.K Production-shaped environments | In progress | #542, #548, #549 | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
-| S8.L Support Insights on every warehouse | In progress | support-insights#100, support-insights#102, support-insights#103; #667, #669, #670 | One sequential run of every demo check per warehouse, then teardown: PostgreSQL and DuckDB each alpha; Snowflake and Databricks for 0.9.0 on managed PostgreSQL with cloning off |
+| S8.L Support Insights on every warehouse | In progress | support-insights#100, support-insights#102, support-insights#103; #667, #669, #670, #673 | One sequential run of every demo check per warehouse, then teardown: PostgreSQL and DuckDB each alpha; Snowflake and Databricks for 0.9.0 on managed PostgreSQL with cloning off |
 
 ### Handover notes
 
-- **S8.L Acceptance availability.** The PostgreSQL run on 0.9.0a15 passed 27 of 29 checks.
-  `s8f-partitions` and `s8f-window` failed on the ended-session defect that #669 fixes, so
-  PostgreSQL runs again on the next alpha, then DuckDB. Snowflake and Databricks wait for the
-  0.9.0 candidate.
+- **S8.L Acceptance availability.** These runs used Support Insights with images built from #673,
+  so they are rehearsals; the runs that count use the released package. PostgreSQL passed all 31
+  checks. Two are new: the warehouse outage (S8.F's check 10, which did not exist), and a run
+  stopped after its merge, whose rows the next run has to publish. DuckDB passed the 30 that apply:
+  a file has no outage. Snowflake and Databricks passed the 29 older ones, some of them repeated
+  after a fix, and Databricks the outage too. Snowflake had everything hosted: managed Iceberg
+  tables, and the Engine DB on Snowflake Postgres, 15 ms away. Databricks used UniForm tables, with
+  the Engine DB moved to Lakebase for the six checks that read audit tables. #673's cloud tests pass
+  on both clouds, except the one that signs in to a managed Engine DB with OAuth, which waits for an
+  issuer. Set-up, migration, deploy and recovery from a killed run pass with the Engine DB on
+  Snowflake Postgres and on Lakebase, signing in with a password.
 - **S8.L Decisions.** The PostgreSQL and DuckDB runs use docker compose, not k3d (owner).
-  A queued run that another process admits first is driven under its run lease, and one that
-  another process ended is reported as it ended (#670).
+  The demo's database is `support_insights` on every warehouse, and its Engine DB is `etl_craft`
+  (owner). A queued run that another process admits first is driven under its run lease, and one that
+  another process ended is reported as it ended (#670). A contract keeps the type names every
+  warehouse takes, and each dialect maps the few it stores under another name; a declared type
+  is never replaced by one with another precision. An Engine DB lock lifts the server's limit on
+  idle transactions for its own transaction, because Lakebase ends one after five minutes and
+  Snowflake Postgres after ten (#673). A later try of a merge or soft delete counts the rows its
+  task run wrote, from their `TASK_RUN_ID` and `ROW_ID`, not only its own; a hard delete leaves
+  none to count, so the guide says to follow it with `SUCCESS` (#673).
+- **S8.L Choices that differ from the item text.** S5.I keeps cloning off with a managed Engine DB,
+  because the platform was thought to read its tables. Databricks does, through a Unity Catalog
+  registration. Snowflake cannot query ordinary Postgres tables, so cloning is allowed there
+  (#673), and the guide recommends the platform's own way on both (owner, 2026-12-26). The cloud
+  demo runs keep cloning off, as the item says: Snowflake mirrors its Postgres, and Databricks
+  reads Lakebase. One call from the workstation to Lakebase takes 223 ms, too slow to run tasks. So
+  the Databricks run keeps its Engine DB on the workstation until its tasks have ended, and moves
+  it to Lakebase for the six checks that read audit tables (owner, 2026-12-26). `doctor` now
+  measures that distance and warns (#673).
+  S3.D keeps a run owned while any of its attempts is live. Only a task process its supervisor
+  started holds it now: an agent's attempt has its own lease, and a queued one has no process, so
+  the next supervisor observes the first and dispatches the second (#673).
+  S7.CB kept `/health/live` and the controller's `/health` on the HTTP endpoint alone. A Trino that
+  stopped answering had stalled the controller's loop and heartbeat for hours while both stayed
+  green, so they now return 503 once the loop has stood still for five minutes plus
+  `Engine_db_outage_seconds` (owner, 2026-12-19; #673). The loop itself no longer waits for a
+  silent warehouse: whoever only admits a run goes on after 30 seconds, and whoever starts its
+  tasks waits until no answer can come any more, 15 minutes.
+  #474 (S7.BA) stopped counting a cancelled task when a run is judged, which the item does not say.
+  A task that was refused at its start is cancelled too, so a run could end `SUCCESS` without it. A
+  cancelled task counts as failed again, and `FAIL_PIPELINE_IF_FAILED` decides (#673).
 
 - **S7.BS Acceptance availability.** Local DuckDB, PostgreSQL and both Iceberg paths passed
   the erasure tests. Snowflake native SQL passed. Databricks refused the warehouse session
@@ -652,6 +687,18 @@ item's text, or work done early under another item.
   otherwise loses where they went. The state (`HELD`, `COMMITTED`, `NOT_COMMITTED`) is
   decided by the run read from the run's current status, so a recovered run that ends
   `SUCCESS` shows its positions committed.
+  The first "Done when" point held only as far as the merge. A run that failed after its merge
+  left the merged rows under its own `PIPELINE_RUN_ID`; the next run read the range again, found
+  them unchanged, and the tasks that read with `$$pipeline_run_id_filter` missed them. A Beta run
+  of the demo lost 675 records this way and ended `SUCCESS`. A task now chooses between its own
+  run's rows (`PIPELINE_RUN_ID_FILTER=true`) and those of every run since the last successful one
+  (`SINCE_LAST_SUCCESS`), with either commit mode, because reading data twice is better than losing
+  it (owner, 2026-12-26; #673). The range covers this pipeline's runs only and ends at the run
+  itself, so recovering an old run never publishes rows of a later one. `purge` keeps the run
+  where a task's range starts. `BUSINESS_RULES` tasks
+  take the same choice and `validate` holds them to it, so no row is published unchecked; in a full
+  refresh they check every row. `$$rule_flags` still reads what the rule found in this run (S8.B),
+  and now also excludes a row that an earlier run had already flagged.
 - **S7.BZ Acceptance availability.** SQLite and PostgreSQL integration tests ran locally, and
   slice 2's browser test ran locally in light and dark at 1440 and 390 px. Slice 3 ran on the
   demo with 0.9.0a8 (support-insights #90-#93). Alpha, Beta and Gamma use `RUN`. Trino was

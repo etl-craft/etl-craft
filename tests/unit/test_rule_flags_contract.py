@@ -54,7 +54,7 @@ def test_keys_are_typed_dialect_literals(dialect):
 
 
 def test_never_truncates_at_cap():
-    with pytest.raises(SqlGuardError, match=r"10001.*10000.*remedy"):
+    with pytest.raises(SqlGuardError, match=r"10001.*10000.*remedy: correct or delete"):
         key_set(for_key("duckdb"), tuple(str(x) for x in range(10001)))
 
 

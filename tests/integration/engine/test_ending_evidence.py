@@ -170,6 +170,26 @@ def test_attested_legacy_ending_advances_the_window_and_names_operator(
     assert after > before
 
 
+def test_agents_go_on_while_the_warehouse_is_asked_about_an_ending(legacy_writer, monkeypatch):
+    """Claims and heartbeats need the agent's registration, so no lock waits for the answer."""
+    from etl_craft.execution import ending_recovery
+
+    ctx, *_ = legacy_writer
+    connections = []
+    monkeypatch.setattr(
+        ending_recovery,
+        "require_absent",
+        lambda config, tag: connections.append(ctx.engine.pool.checkedout()),
+    )
+    result = invoke(
+        ctx,
+        ActionName.RECONCILE,
+        ReconcileInput(pipeline_code="SOURCE", attest_ended=True, reason="Deleted pod"),
+    )
+    assert "1 ending evidence" in result.message
+    assert connections == [0]
+
+
 def test_attestation_passes_over_attempts_cancelled_before_any_agent_claimed_them(legacy_writer):
     """A queued attempt cancelled before a claim ran nothing; it has no ending to attest."""
     ctx, attempt, source, task = legacy_writer

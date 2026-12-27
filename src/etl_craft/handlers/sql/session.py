@@ -291,11 +291,16 @@ class Session:
             error.hide_parameters = True
         cause = getattr(error, "orig", None) or error
         detail = str(cause).strip().splitlines()[0] if str(cause).strip() else repr(cause)
+        source = (
+            "the target's types in columns.csv or the schema or storage it names"
+            if self.action == SqlAction.SETUP_TABLE
+            else "the task's SQL or the objects it reads"
+        )
         remedy = (
             "the catalog or warehouse could not be read; check it, then recover the run"
             if catalog_read
-            else "the attempt log shows the statement: correct the task's SQL or the objects "
-            "it reads, or rerun if the warehouse was down"
+            else f"the attempt log shows the statement: correct {source}, or rerun if the "
+            "warehouse was down"
         )
         where = f" ({self.warehouse_label})" if self.warehouse_label else ""
         failure = HandlerError(

@@ -491,8 +491,8 @@ connector-profile-names = [
 
 agent-start-transport-outage = [
     "tests/integration/execution/test_retries.py::test_scheduler_observes_a_retry_agents_can_claim_before_dispatch",
-    "tests/unit/test_agent_start_report.py::test_child_exits_without_start_receipt_while_supervisor_lives",
     "tests/integration/api/test_agent_process.py::test_agent_start_transport_outage_retries_and_finishes_run",
+    "tests/integration/api/test_agent_process.py::test_a_start_the_engine_db_answers_slowly_still_runs_the_task_once",
     "tests/unit/test_agent_start_report.py::test_failed_start_report_stops_child_and_preserves_ending_evidence",
     "tests/integration/api/test_agent_api.py::test_start_response_loss_ends_the_claim_and_keeps_observed_identity",
 ]
@@ -541,7 +541,7 @@ remote-rename-deadline = [
 ]
 
 agent-trigger-exit-evidence = [
-    "tests/unit/test_agent_start_report.py::test_agent_reports_reaped_trigger_after_child_admission",
+    "tests/unit/test_agent_trigger_exit.py::test_a_handed_off_trigger_reports_its_reaped_process",
     "tests/integration/api/test_agent_api.py::test_trigger_owner_can_report_physical_exit_after_admitting_child",
 ]
 
@@ -648,4 +648,183 @@ duckdb-iceberg-demo-hang = [
 ]
 duckdb-iceberg-demo-wrong-rows = [
     "tests/e2e/test_demo.py::test_the_demo_runs_locally[pip-sqlite-duckdb_iceberg]",
+]
+
+merge-lost-after-commit-counts = [
+    "tests/integration/execution/test_chaos.py::test_a_merge_lost_after_its_commit_still_hands_on_its_rows",
+    "tests/integration/warehouse/test_sql_actions.py::test_a_later_try_counts_the_rows_its_lost_try_committed",
+]
+
+contract-types-per-warehouse = [
+    "tests/integration/warehouse/test_source_definitions.py::test_a_contract_matches_the_table_setup_created_from_it",
+]
+
+duckdb-erasure-after-agent-script = [
+    "tests/integration/api/test_agent_process.py::test_the_api_erases_what_an_agents_script_wrote_to_a_duckdb_file",
+]
+
+full-agent-stays-idle = [
+    "tests/integration/api/test_agent_process.py::test_a_one_slot_agent_starts_the_next_task_as_soon_as_its_slot_frees",
+]
+
+engine-db-server-vanished = [
+    "tests/integration/engine/test_dialects.py::test_a_connection_gives_up_on_a_server_that_vanished",
+    "tests/unit/test_process_reservations.py::test_a_refused_reconnect_is_retried_within_the_outage_budget",
+    "tests/integration/execution/test_chaos.py::test_a_connection_lost_while_admitting_a_task_repeats_the_step",
+]
+
+engine-db-idle-transaction-limit = [
+    "tests/integration/engine/test_dialects.py::test_a_lock_outlasts_the_servers_limit_on_idle_transactions",
+]
+
+lost-run-lease-stops-controller = [
+    "tests/integration/controller/test_server.py::test_a_run_that_loses_its_lease_does_not_stop_the_controller",
+]
+
+controller-stop-cancels-tasks = [
+    "tests/integration/api/test_agent_process.py::test_a_controller_restart_leaves_the_agents_tasks_running",
+    "tests/integration/controller/test_server.py::test_a_running_task_may_finish_within_the_shutdown_grace",
+]
+
+killed-supervisor-with-queued-task = [
+    "tests/integration/execution/test_chaos.py::test_a_supervisor_killed_while_a_task_waits_for_capacity_is_resumed",
+]
+
+refused-queued-attempt-loops = [
+    "tests/integration/execution/test_retries.py::test_a_queued_attempt_that_may_no_longer_start_ends_with_the_reason",
+    "tests/integration/execution/test_pipeline.py::test_a_claim_that_failed_is_repeated_only_if_the_fault_may_pass",
+]
+
+one-alert-stops-controller = [
+    "tests/integration/engine/test_alert_channels.py::test_an_alert_of_an_aborted_run_fails_and_the_next_alert_goes_out",
+    "tests/integration/engine/test_alert_channels.py::test_a_wrong_alert_task_is_reported_once_and_the_others_still_send",
+    "tests/integration/engine/test_alert_channels.py::test_an_alert_waits_for_a_fault_that_may_pass",
+    "tests/integration/engine/test_alert_channels.py::test_an_alert_that_an_agent_took_meanwhile_has_an_hour_again",
+]
+
+ended-task-admitted-again = [
+    "tests/integration/engine/test_transitions.py::test_queue_retries_keep_immutable_outcomes_and_all_counts",
+    "tests/integration/execution/test_chaos.py::test_a_task_another_process_ends_before_its_admission_is_not_run_again",
+    "tests/integration/execution/test_chaos.py::test_an_attempt_another_process_has_just_queued_is_left_to_run",
+]
+
+silent-warehouse-stalls-controller = [
+    "tests/integration/api/test_metrics_http.py::test_both_listeners_report_a_controller_loop_that_stands_still",
+    "tests/integration/controller/test_server.py::test_a_silent_warehouse_holds_up_only_the_runs_that_need_it",
+    "tests/integration/engine/test_ending_evidence.py::test_agents_go_on_while_the_warehouse_is_asked_about_an_ending",
+    "tests/integration/engine/test_timestamp_windows.py::test_a_silent_warehouse_holds_no_reader_up_and_its_late_answer_counts",
+    "tests/integration/execution/test_run_connections.py::test_a_silent_warehouse_is_named_once_and_holds_an_admission_up_only_so_long",
+    "tests/integration/execution/test_scoped_controls.py::test_a_dead_probe_on_a_silent_warehouse_keeps_the_stop_pending_and_says_why",
+    "tests/integration/warehouse/test_event_queries.py::test_a_wait_does_not_wait_for_ever_for_a_silent_warehouse",
+]
+
+one-schedule-stops-controller = [
+    "tests/integration/controller/test_schedules.py::test_a_wrong_schedule_stops_only_its_own_pipeline",
+]
+
+abandoned-copy-collects-changes = [
+    "tests/integration/controller/test_clone_schedule.py::test_changes_for_a_copy_nobody_refreshes_are_deleted_and_it_is_copied_in_full",
+    "tests/integration/controller/test_clone_schedule.py::test_deleting_recorded_changes_keeps_no_writer_waiting",
+    "tests/integration/controller/test_clone_schedule.py::test_deleting_recorded_changes_passes_over_what_another_transaction_holds",
+]
+
+ended-warehouse-session-reused = [
+    "tests/integration/warehouse/test_landing.py::test_a_script_lands_its_next_batch_after_one_is_refused",
+    "tests/integration/warehouse/test_landing.py::test_a_failed_item_leaves_its_retry_and_the_next_item_a_live_connection",
+]
+
+queued-run-admitted-twice = [
+    "tests/integration/execution/test_admission.py::test_an_initializer_and_a_driver_starting_one_run_together_finish_it_once",
+]
+
+corrected-sql-needs-a-restart = [
+    "tests/integration/execution/test_bundle_execution.py::test_only_a_restart_runs_the_sql_corrected_after_a_failure",
+]
+
+doctor-own-values-as-variables = [
+    "tests/integration/engine/test_doctor_setup.py::test_doctor_warns_about_an_unset_variable_and_not_about_names_of_its_own",
+]
+
+landed-time-zone-refused = [
+    "tests/unit/test_landing_contract.py::test_a_landed_timestamp_is_cast_to_the_type_its_table_stores",
+    "tests/unit/test_table_formats.py::test_an_added_column_has_the_type_its_table_stores",
+]
+
+databricks-driver-outlives-task = [
+    "tests/unit/test_warehouse_dialects.py::test_the_databricks_driver_sends_no_usage_reports",
+]
+
+failed-run-rows-left-behind = [
+    "tests/integration/execution/test_run_filter_runs.py::test_the_next_run_publishes_what_a_failed_run_merged",
+    "tests/integration/warehouse/test_rule_flags.py::test_the_next_run_checks_and_publishes_what_a_failed_run_merged",
+    "tests/unit/test_run_filter_findings.py::test_a_run_pipeline_misses_rows_that_a_failed_run_merged",
+]
+
+rejected-row-published-by-next-run = [
+    "tests/integration/warehouse/test_rule_flags.py::test_sql_excludes_explicit_rule_flags",
+]
+
+rejected-rows-in-full-refresh = [
+    "tests/integration/engine/test_full_refresh.py::test_the_rules_a_refreshed_task_waits_on_check_every_row_too",
+    "tests/integration/warehouse/test_rule_flags.py::test_the_next_run_checks_and_publishes_what_a_failed_run_merged",
+]
+
+snowflake-wildcard-rule-key = [
+    "tests/unit/test_business_rule_queries.py::test_a_wildcard_rules_key_is_quoted_as_the_warehouse_spells_it",
+]
+
+refused-task-in-successful-run = [
+    "tests/integration/execution/test_pipeline.py::test_a_task_refused_at_its_start_counts_as_failed",
+]
+
+rejected-rows-not-counted-again = [
+    "tests/integration/warehouse/test_rule_flags.py::test_sql_excludes_explicit_rule_flags",
+    "tests/integration/warehouse/test_business_rules.py::test_rules_flag_breaking_rows_and_a_rerun_or_a_forced_run_clears_fixed_ones",
+]
+
+agent-tasks-wait-for-one = [
+    "tests/unit/test_agent_supervision.py::test_a_report_without_an_answer_holds_up_only_its_own_task",
+    "tests/unit/test_agent_supervision.py::test_a_silent_warehouse_holds_up_only_the_task_that_waits_for_it",
+    "tests/unit/test_agent_supervision.py::test_a_stop_the_warehouse_cannot_confirm_yet_is_not_repeated_without_a_pause",
+    "tests/unit/test_agent_supervision.py::test_a_repeated_start_report_holds_the_other_tasks_up_only_briefly",
+    "tests/unit/test_agent_supervision.py::test_an_ending_goes_out_although_the_start_report_gets_no_answer",
+    "tests/unit/test_agent_claim.py::test_an_agent_asks_ever_less_often_while_a_stop_is_pending",
+]
+
+agent-stops-for-one-refusal = [
+    "tests/unit/test_agent_supervision.py::test_a_refused_report_ends_only_its_own_task",
+    "tests/unit/test_agent_supervision.py::test_a_refused_part_of_the_log_is_not_sent_again",
+    "tests/unit/test_agent_supervision.py::test_a_refused_start_report_is_not_repeated",
+    "tests/unit/test_agent_claim.py::test_an_agent_confirms_only_the_stops_it_does_not_supervise",
+    "tests/integration/api/test_agent_api.py::test_failed_external_publication_is_audited_without_changing_the_committed_agent_outcome",
+]
+
+stop-never-confirmed = [
+    "tests/unit/test_agent_supervision.py::test_a_task_given_up_before_its_process_started_is_reported_too",
+    "tests/unit/test_warehouse_questions.py::test_an_answer_that_came_too_late_goes_to_the_next_one_who_asks",
+    "tests/unit/test_warehouse_questions.py::test_a_question_without_a_thread_to_ask_it_fails_and_can_be_asked_again",
+    "tests/integration/api/test_agent_api.py::test_a_stop_of_a_task_whose_process_never_started_completes",
+]
+
+agent-silent-after-outage = [
+    "tests/unit/test_agent_supervision.py::test_an_agent_goes_on_after_an_outage_longer_than_its_leases",
+    "tests/unit/test_agent_supervision.py::test_the_next_renewal_comes_before_a_lease_that_was_renewed_late_runs_out",
+]
+
+agent-slot-used-twice = [
+    "tests/unit/test_agent_claim.py::test_a_full_agent_offers_a_slot_unless_an_abandoned_process_holds_it",
+    "tests/unit/test_agent_claim.py::test_an_abandoned_process_counts_beside_the_tasks_the_api_knows",
+    "tests/unit/test_agent_claim.py::test_a_claimed_task_starts_only_once_the_process_in_its_slot_has_exited",
+    "tests/unit/test_agent_claim.py::test_a_task_stopped_while_it_waits_for_its_slot_starts_no_process",
+    "tests/unit/test_agent_claim.py::test_two_claimed_tasks_never_wait_for_each_other",
+]
+
+agent-trigger-without-ending = [
+    "tests/unit/test_agent_trigger_exit.py::test_a_trigger_that_died_before_it_could_say_so_ends_with_the_reason",
+    "tests/unit/test_agent_trigger_exit.py::test_a_trigger_stopped_while_it_starts_ends_cancelled",
+    "tests/unit/test_agent_trigger_exit.py::test_a_fenced_trigger_leaves_it_to_the_api_whether_it_had_started",
+    "tests/unit/test_agent_trigger_exit.py::test_a_start_report_that_got_lost_may_be_retried",
+    "tests/integration/api/test_agent_api.py::test_a_trigger_that_never_heard_of_its_start_ends_with_evidence_of_its_exit",
+    "tests/integration/api/test_agent_api.py::test_a_fenced_triggers_exit_is_recorded_however_far_it_got",
+    "tests/integration/api/test_agent_process.py::test_a_trigger_whose_start_goes_wrong_still_starts_its_pipeline_once",
 ]

@@ -82,7 +82,10 @@ def test_the_command_copies_the_scope_and_says_what_it_did(engine_db, project, c
 def test_the_command_says_when_cloning_is_off(engine_db, project, capsys, cloning):
     write_config(engine_db, project, cloning)
     assert main(["clone"]) == ExitCode.CONFIGURATION
-    assert "set Cloning.Enabled: true and a Scope of cfg, aud or all" in capsys.readouterr().err
+    assert (
+        "set Cloning.Enabled: true and a Scope of CFG, AUD, ALL or a list of tables"
+        in capsys.readouterr().err
+    )
 
 
 @pytest.mark.engine_postgres

@@ -5,7 +5,6 @@ INSERT INTO AUD_TASK_ATTEMPTS
     QUEUED_AT,
     REQUESTED_BY,
     REQUESTED_BY_KIND,
-    LOG_PATH,
     NOT_BEFORE,
     RETRY_ON)
 SELECT TASK_RUN_ID,
@@ -14,7 +13,6 @@ SELECT TASK_RUN_ID,
     :now,
     :actor,
     :actor_kind,
-    :log_path,
     :not_before,
     'TRANSIENT'
 FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID = :row_id

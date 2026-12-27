@@ -42,6 +42,10 @@ def flags(w):
         return sorted(tuple(row) for row in rows)
 
 
+def standing(w):
+    return [(name, key) for name, key, active, _ in flags(w) if active == "Y"]
+
+
 def run_log(w):
     with w.engine_db.connect() as conn:
         rows = conn.execute(
@@ -93,24 +97,26 @@ def test_rules_flag_breaking_rows_and_a_rerun_or_a_forced_run_clears_fixed_ones(
         ("inactive_customer", "12", "Y", "REJECT"),
         ("negative_amount", "11", "Y", "REPORT"),
     ]
-    # A retry under the same task run does not run the rules again.
-    assert (run_rules(w).insert_count, run_rules(w).update_count) == (0, 0)
+    # A retry under the same task run does not run the rules again; what they flagged counts.
+    retry = run_rules(w)
+    assert (retry.insert_count, retry.update_count, retry.variables) == (3, 0, {})
 
     # Customer 2 becomes active; the task run again after it succeeded checks the run's rows
     # again and clears order 11.
     w.execute(f"UPDATE {w.name('customers')} SET active = 'Y' WHERE id = 2")
     rerun = run_rules(w, rerun=True)
-    assert (rerun.insert_count, rerun.update_count) == (0, 1)
+    assert (rerun.insert_count, rerun.update_count) == (2, 1)
 
     # Customer 3 becomes active; a forced run checks every row and clears order 12.
     w.execute(f"UPDATE {w.name('customers')} SET active = 'Y' WHERE id = 3")
     forced = run_rules(w, force=True)
-    assert (forced.insert_count, forced.update_count) == (0, 1)
-    assert flags(w) == [
-        ("inactive_customer", "11", "N", "REJECT"),
-        ("inactive_customer", "12", "N", "REJECT"),
-        ("negative_amount", "11", "Y", "REPORT"),
-    ]
+    assert (forced.insert_count, forced.update_count) == (1, 1)
+    assert standing(w) == [("negative_amount", "11")]
+    assert {flag[:2] for flag in flags(w)} == {
+        ("inactive_customer", "11"),
+        ("inactive_customer", "12"),
+        ("negative_amount", "11"),
+    }
 
 
 def test_a_failing_rule_fails_the_task_after_its_wave_finishes(world):
@@ -142,7 +148,7 @@ def test_a_failing_rule_fails_the_task_after_its_wave_finishes(world):
     w.execute(f"CREATE TABLE {w.name('no_such_table')} AS SELECT 11 AS id")
     retried = run_rules(w)
     assert run_log(w) == [("broken", "SUCCESS"), ("good", "SUCCESS"), ("later", "SUCCESS")]
-    assert retried.insert_count == 1 + 3
+    assert retried.insert_count == 3 + 1 + 3
 
 
 @pytest.mark.parametrize(
@@ -382,11 +388,7 @@ def test_outside_rows_keep_flags_until_forced(world):
         ("amount", "12", "Y", "REJECT"),
     ]
     assert run_rules(w, force=True).update_count == 1
-    assert flags(w) == [
-        ("amount", "10", "N", "REJECT"),
-        ("amount", "11", "N", "REJECT"),
-        ("amount", "12", "Y", "REJECT"),
-    ]
+    assert standing(w) == [("amount", "12")]
 
 
 def test_shared_cloud_rule_contract(sql_world):

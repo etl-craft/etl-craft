@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 import yaml
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from etl_craft.cli import main as cli_main
 from etl_craft.config import (
@@ -26,6 +27,7 @@ from etl_craft.core.enums import RunStatus
 from etl_craft.core.errors import (
     ConnectionTestError,
     ExitCode,
+    MetadataError,
     RunStateError,
 )
 from etl_craft.engine import runlog, transitions
@@ -511,6 +513,64 @@ def test_optional_failure_still_dispatches_its_failure_branch(config, engine_db)
             ).scalar_one()
             == outcome.pipeline_run_id
         )
+
+
+@pytest.mark.parametrize("optional", [False, True])
+def test_a_task_refused_at_its_start_counts_as_failed(config, engine_db, optional):
+    """Its attempt ends CANCELLED, and a run that lacks the task's work is no success."""
+    engine = engine_db.engine
+    with engine.begin() as conn:
+        pipeline = add_pipeline(conn, "REFUSED")
+        first = add_task(conn, pipeline, "first", BEHAVIOUR="succeed")
+        second = add_task(
+            conn,
+            pipeline,
+            "second",
+            BEHAVIOUR="succeed",
+            FAIL_PIPELINE_IF_FAILED="N" if optional else "Y",
+        )
+        add_dependency(conn, pipeline, second, first, "SUCCESS")
+    answers = iter([None, "ada may no longer run REFUSED"])
+    child = replace(CHILD, before_start=lambda conn, run_id: next(answers))
+    outcome = run_pipeline(engine, config, "REFUSED", child=child, clock=NO_WAIT)
+    tasks = statuses(engine, outcome.pipeline_run_id)
+    assert (tasks["first"][0], tasks["second"][0]) == (RunStatus.SUCCESS, RunStatus.CANCELLED)
+    if optional:
+        assert outcome.status == RunStatus.SUCCESS
+        assert "tolerated failure: second (FAIL_PIPELINE_IF_FAILED=N)" in outcome.message
+    else:
+        assert outcome.status == RunStatus.FAILED
+        assert "second (CANCELLED) [FAIL_PIPELINE_IF_FAILED=Y]" in outcome.message
+
+
+@pytest.mark.parametrize("passes", [False, True])
+def test_a_claim_that_failed_is_repeated_only_if_the_fault_may_pass(config, engine_db, passes):
+    """Otherwise the task would wait in its queue for ever, and be claimed again on every step."""
+    engine = engine_db.engine
+    with engine.begin() as conn:
+        add_task(conn, add_pipeline(conn, "CLAIM"), "load", BEHAVIOUR="succeed")
+    faults = [
+        OperationalError("claim", {}, Exception("server closed the connection unexpectedly"))
+        if passes
+        else MetadataError("account ada: SSO_GROUP_IDS='x' is not a list")
+    ]
+
+    def check(conn, run_id):
+        if faults:
+            raise faults.pop()
+        assert passes, "the task was claimed again"
+
+    child = replace(CHILD, before_start=check)
+    outcome = run_pipeline(engine, config, "CLAIM", child=child, clock=NO_WAIT)
+    with engine.connect() as conn:
+        task = conn.execute(
+            text("SELECT STATUS AS status, ERROR_MESSAGE AS error FROM AUD_TASK_RUN_LOG")
+        ).one()
+    if passes:
+        assert (outcome.status, task.status) == (RunStatus.SUCCESS, RunStatus.SUCCESS)
+    else:
+        assert (outcome.status, task.status) == (RunStatus.FAILED, RunStatus.CANCELLED)
+        assert "could not run: MetadataError: account ada: SSO_GROUP_IDS='x'" in task.error
 
 
 @pytest.mark.parametrize("lost", [False, True])

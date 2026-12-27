@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 from datetime import date
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from etl_craft.core.enums import RefreshType
 from etl_craft.core.errors import ConfigurationError, HandlerError
 
 # JDBC URLs
@@ -368,11 +367,9 @@ def substitute_task_tokens(
     sql: str,
     *,
     pipeline_run_id: int,
-    refresh_type: str,
     pipeline_run_id_substitution: bool,
-    filter_enabled: bool,
+    run_filter: str | None = None,
     source: str = "SELECT_QUERY",
-    force_all: bool = False,
     run_date: date = LINEAGE_RUN_DATE,
     run_date_substitution: bool = False,
     pipeline_id: int = 0,
@@ -387,9 +384,8 @@ def substitute_task_tokens(
     - ``$$pipeline_id``, ``$$pipeline_run_id`` and ``$$task_run_id`` become their named ids,
       enabled by ``PIPELINE_ID_SUBSTITUTION``, ``PIPELINE_RUN_ID_SUBSTITUTION`` and
       ``TASK_RUN_ID_SUBSTITUTION`` respectively.
-    - ``$$pipeline_run_id_filter`` becomes ``pipeline_run_id = <id>``, or ``1=1`` for a ``FULL``
-      refresh or when ``force_all`` asks for every row, when ``filter_enabled`` is on (the
-      task's ``PIPELINE_RUN_ID_FILTER``).
+    - ``$$pipeline_run_id_filter`` becomes ``run_filter``, the condition on the runs whose rows
+      the task's ``PIPELINE_RUN_ID_FILTER`` selects.
     - ``$$event_files`` becomes escaped SQL file literals from successful event waits.
     - ``$$watermark`` becomes the supplied typed SQL literal, when ``watermark_literals``
       is present; SQL task definitions supply it from the checked offset.
@@ -413,7 +409,7 @@ def substitute_task_tokens(
         PIPELINE_ID_TOKEN[2:]: pipeline_id_substitution,
         PIPELINE_RUN_ID_TOKEN[2:]: pipeline_run_id_substitution,
         TASK_RUN_ID_TOKEN[2:]: task_run_id_substitution,
-        PIPELINE_RUN_ID_FILTER_TOKEN[2:]: filter_enabled,
+        PIPELINE_RUN_ID_FILTER_TOKEN[2:]: run_filter is not None,
         RUN_DATE_TOKEN[2:]: run_date_substitution,
         "watermark": watermark_literals is not None,
         "watermark_max": watermark_literals is not None and "watermark_max" in watermark_literals,
@@ -432,13 +428,11 @@ def substitute_task_tokens(
         "event_keys": "a successful keyed EVENT_WAIT in this run",
     }
     check_task_tokens(found, known, switch, source)
-    run_id = int(pipeline_run_id)
-    full = force_all or refresh_type == RefreshType.FULL
     replacements = {
         PIPELINE_ID_TOKEN[2:]: str(int(pipeline_id)),
-        PIPELINE_RUN_ID_TOKEN[2:]: str(run_id),
+        PIPELINE_RUN_ID_TOKEN[2:]: str(int(pipeline_run_id)),
         TASK_RUN_ID_TOKEN[2:]: str(int(task_run_id)),
-        PIPELINE_RUN_ID_FILTER_TOKEN[2:]: "1=1" if full else f"pipeline_run_id = {run_id}",
+        PIPELINE_RUN_ID_FILTER_TOKEN[2:]: run_filter or "NULL",
         RUN_DATE_TOKEN[2:]: f"DATE '{run_date.isoformat()}'",
         **(watermark_literals or {}),
         **{name: literal or "NULL" for name, literal in events.items()},
@@ -647,6 +641,6 @@ def check_task_tokens(
             )
         if enabled and name not in found:
             raise HandlerError(
-                f"{switch[name]} is true, but {source} has no $${name} to replace; remove the "
+                f"{switch[name]} is set, but {source} has no $${name} to replace; remove the "
                 "parameter or add the token"
             )

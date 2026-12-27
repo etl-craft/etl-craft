@@ -74,6 +74,33 @@ def check_rule_flags(w):
         (3,),
     ]
 
+    def publish(run_id):
+        filter_again = w.task("filtered", run_id=run_id, **context.task_params)
+        sql.run(filter_again, w.engine_db)
+        return [row[0] for row in w.rows(f"SELECT order_id FROM {w.name(filtered)} ORDER BY 1")]
+
+    def order_two(amount):
+        return {
+            "SQL_ACTION": "CREATE_TABLE",
+            "TARGET_OBJECT": w.name(orders),
+            "SELECT_QUERY": f"SELECT 1 AS order_id, 5 AS amount UNION ALL SELECT 2, {amount} "
+            "UNION ALL SELECT 3, 99",
+        }
+
+    rejecting_run = w.new_run()
+    w.run("source", **order_two(-4))
+    # A row that breaks its rule again counts again, for a step that waits for `INSERTED > 0`.
+    assert run_rules(w).insert_count == 2
+    w.finish("rules")
+    assert publish(rejecting_run) == [1, 3]
+    accepting_run = w.new_run()
+    w.run("source", **order_two(4))
+    assert run_rules(w).update_count == 1
+    w.finish("rules")
+    assert publish(accepting_run) == [1, 2, 3]
+    # A run that is recovered later still follows what its own rules found.
+    assert publish(rejecting_run) == [1, 3]
+
     with w.engine_db.begin() as conn:
         conn.execute(
             text("UPDATE CFG_BUSINESS_RULES SET ACTIVE_FLAG='N' WHERE TASK_ID=:id"),

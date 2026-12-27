@@ -100,10 +100,7 @@ def test_protected_edits_reload_unlock_and_per_cell_writers(
         assert statements == []
         assert w.rows(f"SELECT name,amount FROM {w.name(target)} WHERE ACTIVE_FLAG='Y'") == rows
         check_mutation_boundaries(w, ctx, task, target, params, monkeypatch)
-        w.run(task, **params)
         check_outside_deletion(w, ctx, task, target)
-        # Restore through the source before checking the independently named legacy state.
-        w.run(task, **params)
         nested = target + "_nested"
         targets.append(nested)
         array = (

@@ -20,12 +20,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.targets import active_catalog
 from etl_craft.core.actor import Actor
-from etl_craft.core.enums import ActorKind, SqlAction
+from etl_craft.core.enums import ActorKind, RefreshType, SqlAction
 from etl_craft.core.enums_privacy import ErasureAction
 from etl_craft.core.erasure import ErasureFilter, HostErasure
 from etl_craft.core.errors import ConfigurationError, HandlerError, SqlGuardError
 from etl_craft.core.faults import fault_point
 from etl_craft.core.redaction import mask_text, registering
+from etl_craft.core.run_filters import reads_since
 from etl_craft.core.text import qualify as qualify
 from etl_craft.dialects.warehouse import WarehouseDialect
 from etl_craft.dialects.warehouse.uploads import writer_parameters
@@ -43,6 +44,7 @@ from etl_craft.handlers.sql.protection import (
     for_task,
     refuse_evidence_target,
 )
+from etl_craft.handlers.sql.row_ids import task_run_counts
 from etl_craft.handlers.sql.session import Session
 from etl_craft.handlers.sql.spec import MERGES as MERGES
 from etl_craft.handlers.sql.spec import SqlTask, lifecycle_conflict, read_sql_task
@@ -80,7 +82,7 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
         open_warehouse(config, store) as warehouse,
     ):
         state = _read_state(task, context, store)
-        task = _watermarked_task(task, context, store, state)
+        task = _positioned_task(task, context, store, state)
         task = _rule_filtered_task(task, context, state, dialect)
         if context.started_at is None:
             raise SqlGuardError(
@@ -116,6 +118,8 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
             )
             with registering(*erased):
                 outcome = _apply(session, action)
+            if context.attempt > 1 and isinstance(outcome, HandlerResult):
+                outcome = task_run_counts(session, task, outcome)
             conn.commit()
         from etl_craft.handlers.protection_recovery import committed
 
@@ -291,6 +295,7 @@ def _read_state(task: SqlTask, context: TaskContext, store: TaskStore) -> TaskSt
     needed = (
         bool(parse_scopes(raw))
         or task.watermark is not None
+        or reads_since(context.task_params)
         or task.action
         in {SqlAction.SETUP_TABLE, SqlAction.DROP_TABLE, SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE}
     )
@@ -503,12 +508,22 @@ def _uploaded_counts(results: list[HandlerResult], guard: Protection) -> Handler
     )
 
 
-def _watermarked_task(
+def _positioned_task(
     task: SqlTask, context: TaskContext, store: TaskStore, state: TaskState | None
 ) -> SqlTask:
-    """Freeze the run cursor before executing or staging its managed SELECT."""
+    """Freeze where the managed SELECT starts to read before executing or staging it."""
+    since = reads_since(context.task_params)
+    if task.watermark is None and not since:
+        return task
+    assert state is not None
+    if since and context.refresh_type != RefreshType.FULL:
+        logger.info(
+            "$$pipeline_run_id_filter reads the rows of this pipeline's runs %d to %d",
+            state.since_run_id + 1,
+            context.pipeline_run_id,
+        )
+    stored = None
     if task.watermark is not None:
-        assert state is not None
         stored = None if context.backfill or context.full_refresh else state.offset
         if task.bounded:
             mark = task.watermark.start
@@ -531,5 +546,4 @@ def _watermarked_task(
             stored = StoredOffset(
                 mark.datatype, window.low.isoformat(), context.task_run_id, window.high
             )
-        task = read_sql_task(context, stored)
-    return task
+    return read_sql_task(context, stored, since_run_id=state.since_run_id)

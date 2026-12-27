@@ -135,7 +135,9 @@ task again or without its dependencies, or relax dependency gates), see
 ## Initialize for the controller
 
 `etl-craft run --pipeline-code SALES_DAILY --init-only` tests connections, checks pipeline
-dependencies and creates or resumes the selected run. A running controller picks it up.
+dependencies and creates or resumes the selected run. A running controller picks it up. If the
+warehouse accepts the connection but has not answered after 30 seconds, the run is created all the
+same, and the controller starts its tasks once the warehouse answers.
 Another scheduler can [submit a run over HTTP](../deploying/http-api.md#starting-runs-from-another-scheduler).
 
 ## Inspecting runs and tasks in the browser

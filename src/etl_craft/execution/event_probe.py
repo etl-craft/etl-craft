@@ -7,8 +7,10 @@ import os
 import signal
 import threading
 import time
+from concurrent.futures import wait
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from multiprocessing.connection import Connection
 from typing import Any, cast
 from uuid import uuid4
@@ -22,6 +24,7 @@ from etl_craft.dialects.engine import build_engine
 from etl_craft.engine.resource_locks import Holder, current_holder, holder_scope, holder_tag
 from etl_craft.handlers.event_wait import Event, probe
 from etl_craft.warehouse.fencing import cancellation_scope, confirm_stopped, stop_current_queries
+from etl_craft.warehouse.questions import LOST_SECONDS, ask
 
 PROBE_LIMIT_SECONDS = 30
 
@@ -77,12 +80,19 @@ def probe_sql(
                 process.join()
             process.close()
             if not completed:
-                try:
-                    confirm_stopped(config, holder_tag(holder.holder_id))
-                except LockTimeoutError as error:
-                    raise TransientError(
-                        f"EVENT_SQL could not confirm probe cancellation: {error}"
-                    ) from error
+                _require_stopped(config, holder_tag(holder.holder_id), cancel)
+
+
+def _require_stopped(config: ConnectorConfig, tag: str, cancel: threading.Event | None) -> None:
+    """Confirm that an unfinished probe's queries ended; a wait being stopped waits less long."""
+    stopped = ask(("stopped", tag), tag, partial(confirm_stopped, config, tag))
+    while stopped.waited() < LOST_SECONDS and not (cancel and cancel.is_set()):
+        if wait([stopped.answer], timeout=0.1).done:
+            break
+    try:
+        stopped.result()
+    except LockTimeoutError as error:
+        raise TransientError(f"EVENT_SQL could not confirm probe cancellation: {error}") from error
 
 
 def _query(
@@ -112,6 +122,9 @@ def _query(
     except Exception as error:
         send.send((FailureClass.TRANSIENT, f"{type(error).__name__}: {mask_text(str(error))}"))
     finally:
+        # Threads of the driver can keep this process open, and its parent then stops it. Without
+        # a query left to cancel, that is no interruption to report.
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
         if engine is not None:
             engine.dispose()
         send.close()

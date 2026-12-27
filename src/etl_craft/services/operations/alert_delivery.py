@@ -49,6 +49,7 @@ from etl_craft.engine.alert_deliveries import (
     DeliveryStamp,
     TaskDelivery,
     append,
+    refuse,
     task_event,
 )
 from etl_craft.engine.alert_figures import RunFigures, figures
@@ -212,16 +213,7 @@ def deliver(ctx: OperationContext, task: TaskContext) -> HandlerResult:
         if admission is not None and task.attempt_id is not None:
             with acting_as(ctx.actor), ctx.engine.begin() as conn:
                 _check_fence(conn, ctx, task)
-                append(
-                    conn,
-                    task.pipeline_run_id,
-                    admission.event,
-                    AlertStatus.FAILED,
-                    DeliveryAttempt(
-                        task_run_id=task.task_run_id, error_class=AlertErrorClass.PREFLIGHT
-                    ),
-                    ending_snapshot=admission.ending_snapshot,
-                )
+                refuse(conn, task.task_run_id, admission)
         raise
     if isinstance(prepared, HandlerResult):
         return prepared

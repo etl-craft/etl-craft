@@ -218,6 +218,13 @@ class DatabricksWarehouse(WarehouseDialect):
     qualified_rename = True
     enforces_primary_keys = False
     string_type = "STRING"
+    stored_types: ClassVar[Mapping[str, str]] = {
+        "VARCHAR": "STRING",
+        "TIMESTAMP(6)": "TIMESTAMP",
+        "TIMESTAMP WITH TIME ZONE": "TIMESTAMP",
+        "TIMESTAMP(6) WITH TIME ZONE": "TIMESTAMP",
+    }
+    """Databricks refuses VARCHAR without a length; its TIMESTAMP is an instant in microseconds."""
     token_username = "token"
     view_replacement = "alter"
 
@@ -354,7 +361,10 @@ class DatabricksWarehouse(WarehouseDialect):
         return f"REPLACE(DATE_FORMAT({utc}, 'yyyy-MM-dd HH:mm:ss.SSSSSS'), ' ', 'T')"
 
     session_connect_args: ClassVar[Mapping[str, Any]] = {
-        "session_configuration": {"timezone": "UTC"}
+        "session_configuration": {"timezone": "UTC"},
+        # The driver's usage reports take a second per connection, and the thread that sends
+        # them outlives the task.
+        "enable_telemetry": False,
     }
 
     def replacement_ddl(

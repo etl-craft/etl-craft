@@ -11,7 +11,7 @@ from etl_craft.core.errors import ArchiveError
 from etl_craft.services.operations.actions import invoke
 from etl_craft.services.operations.retention import PurgeInput
 from etl_craft.warehouse.connection import build_warehouse_engine
-from fixtures.retention import count
+from fixtures.retention import count, old_runs_of_a_reader, reads_on_from
 
 
 @pytest.fixture
@@ -58,6 +58,16 @@ def test_verified_archive_preserves_complete_rows_before_purge(archived):
     assert row.attempt_id == ids[-1]
     assert row.status == RunStatus.SUCCESS
     assert row.version == "baseline-0.9.0"
+
+
+def test_an_archive_leaves_the_run_that_a_task_reads_on_from(archived):
+    ctx, warehouse, (pipeline, *_) = archived
+    task, complete = old_runs_of_a_reader(ctx, pipeline)
+    invoke(ctx, ActionName.PURGE, PurgeInput(archive_to="history"))
+    assert reads_on_from(ctx, pipeline, task) == complete
+    with warehouse.connect() as conn:
+        moved = conn.execute(text("SELECT PIPELINE_RUN_ID AS id FROM history.AUD_TASK_RUN_LOG"))
+        assert complete not in moved.scalars().all()
 
 
 def test_archive_dry_run_never_creates_destination_tables(archived):

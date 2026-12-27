@@ -18,7 +18,9 @@ SQLite supports all-in-one only; `ui` refuses it with the PostgreSQL remedy.
 
 The controller, all-in-one server, and standalone UI expose unsigned probes on the internal port:
 
-- `GET /health/live` reports that the process can answer HTTP. It does not open an Engine DB session.
+- `GET /health/live` reports that the process can answer HTTP and, on the controller, that its loop
+  still turns. It returns 503 once the loop has stood still for five minutes longer than
+  `Orchestration.Engine_db_outage_seconds`. It does not open an Engine DB session.
 - `GET /health/ready` checks the Engine DB and the installed package's schema. Overlapping
   probes share the result. It returns 503 during a database or schema failure and recovers when
   the database is ready again.

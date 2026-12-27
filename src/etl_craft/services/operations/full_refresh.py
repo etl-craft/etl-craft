@@ -164,15 +164,25 @@ def _action(detail: TaskExecutionDetail, params: Mapping[str, str]) -> SqlAction
 
 
 def _scope(conn: Connection, pipeline_id: int, request: RunRequest) -> list[_Task]:
-    """Return the tasks the refresh re-reads: all, or one and optionally what reads it."""
+    """Return the tasks the refresh re-reads: all, or one and optionally what reads it.
+
+    The rules a chosen task waits on come along: it reads every row, so they check every row.
+    """
     if request.task_code is None:
         return _tasks(conn, _active_ids(conn, pipeline_id))
     task_id = resolve_task_id(conn, pipeline_id, request.task_code)
+    data = fetch_pipeline_graph(conn, pipeline_id)
+    graph = build_graph(data.tasks, data.same_pipeline_edges)
     ids = {task_id}
     if request.with_downstream:
-        data = fetch_pipeline_graph(conn, pipeline_id)
-        ids |= build_graph(data.tasks, data.same_pipeline_edges).downstream_of(task_id)
-    return _tasks(conn, tuple(sorted(ids)))
+        ids |= graph.downstream_of(task_id)
+    before = {edge.depends_on_task_id for chosen in ids for edge in graph.dependencies_of(chosen)}
+    rules = [
+        task
+        for task in _tasks(conn, tuple(sorted(before - ids)))
+        if task.handler == Handler.BUSINESS_RULES
+    ]
+    return [*_tasks(conn, tuple(sorted(ids))), *rules]
 
 
 def _refuse_shared_targets(

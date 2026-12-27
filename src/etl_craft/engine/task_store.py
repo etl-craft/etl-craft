@@ -25,11 +25,13 @@ from etl_craft.core.protection import (
     ProtectionPage,
     ProtectionReport,
 )
+from etl_craft.core.run_filters import reads_since
 from etl_craft.core.text import qualify
 from etl_craft.core.time import as_utc
 from etl_craft.core.uploads import UploadFile
 from etl_craft.engine import controls, items, locks, resource_locks, transitions
 from etl_craft.engine.agent_state import fence
+from etl_craft.engine.complete_runs import last_complete_run
 from etl_craft.engine.event_files import (
     AdmittedFile,
     Decision,
@@ -357,8 +359,15 @@ class LocalTaskStore:
                         None,
                         managed_targets=self._managed_targets(conn),
                     )
+                since = (
+                    last_complete_run(
+                        conn, identity.pipeline_id, identity.task_id, identity.pipeline_run_id
+                    )
+                    if reads_since(self.parameters)
+                    else 0
+                )
                 if sql_action in frozenset(SqlAction):
-                    state = self._sql_state(conn, sql_action)
+                    state = replace(self._sql_state(conn, sql_action), since_run_id=since)
                     if sql_action == SqlAction.SETUP_TABLE:
                         state = replace(state, declared=self._declared(conn, state.target))
                     return (
@@ -373,6 +382,7 @@ class LocalTaskStore:
                     {},
                     None,
                     landing=self._landing_contract(conn),
+                    since_run_id=since,
                 )
 
     def _managed_targets(self, conn: Connection) -> tuple[tuple[str, str, str], ...]:
@@ -672,7 +682,7 @@ class LocalTaskStore:
                     f"{self.identity.task_run_id}; use the binding returned to this attempt"
                 )
             if rule.business_rule_level == BusinessRuleLevel.TABLE:
-                if ending.new_keys or ending.passing_keys:
+                if ending.failing_keys or ending.passing_keys:
                     raise HandlerError(
                         f"rule {rule.business_rule_name!r}: TABLE publication contains row keys; "
                         "expected only PASSED/OBSERVED/DETAIL; publish a table result"
@@ -715,6 +725,8 @@ class LocalTaskStore:
                     "expected row keys; publish the row-rule result"
                 )
             if ending.status == RunStatus.SUCCESS:
-                flag_rule_keys(conn, rule, ending.rule_run_id, ending.new_keys, now)
-                clear_rule_keys(conn, ending.rule_id, ending.passing_keys, now)
+                # A row that fails again gets this run's flag, so the one it has ends first.
+                judged = (*ending.passing_keys, *ending.failing_keys)
+                clear_rule_keys(conn, ending.rule_id, judged, now)
+                flag_rule_keys(conn, rule, ending.rule_run_id, ending.failing_keys, now)
             finish_rule_run(conn, ending.rule_run_id, ending.status, now)

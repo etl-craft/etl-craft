@@ -70,6 +70,9 @@ and project migration filename. `--since` accepts an ISO date or timestamp; a da
 without an offset uses UTC. Pipeline filtering includes its task metadata, even after a task is
 deleted, and dependency edges involving that pipeline.
 
+The controller records here too, as a `run` it `REFUSED`, a schedule, restart condition or alert
+setting that it cannot use, with the reason.
+
 An action is complete when the request is recorded: `REQUESTED` does not promise that a flow
 ran or succeeded. Use `history` for execution outcomes. See [Actors and write guards](../deploying/engine-db.md#actors-and-write-guards)
 for identity configuration and why metadata changes go through migrations.

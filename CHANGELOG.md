@@ -22,6 +22,139 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- A merge or soft delete that commits and is lost before it reports, when its process is killed for
+  example, no longer reports 0 rows on its next try. Tasks that waited for its `HAS_DATA` were
+  skipped, so its rows never moved on, and the run still ended `SUCCESS`. The next try now counts
+  every row its task run wrote.
+- An agent with every slot in use starts its next task as soon as one ends. It used to stay idle
+  for up to 30 seconds first. An agent told to stop reports `DRAINING` at once, so it takes no
+  further task.
+- One `columns.csv` can serve several warehouses. `SETUP_TABLE` creates `TIMESTAMP(6) WITH TIME
+  ZONE` columns on DuckDB, Databricks and Snowflake, and `VARCHAR` columns without a length on
+  Databricks; the warehouses refused those statements. `validate` no longer reports drift for
+  `TIMESTAMP(6)` on DuckDB, or for `BIGINT` and `INTEGER` in Snowflake Iceberg tables. "Lineage and
+  documentation versions" lists the types.
+- Python scripts and seeds can load `TIMESTAMP(6) WITH TIME ZONE` columns into Snowflake Iceberg
+  tables. Snowflake refused every such row ("expecting TIMESTAMP_LTZ(6) but got TIMESTAMP_TZ(6)").
+  It also refused the length of the `item_key` column that a script's first load adds to a table
+  made without it.
+- On Databricks, `validate` and `deploy` no longer report drift for a table column `VARCHAR(255)`
+  that `columns.csv` declares as `VARCHAR`. As on every other warehouse, a length you leave out is
+  not checked.
+- Seed tables on Databricks keep the text lengths that they declare. They were created without any,
+  so `validate`, `deploy` and the catalog reported drift for them.
+- On Snowflake, the timestamps of cloned tables have the type that `TIMESTAMP(6) WITH TIME ZONE` in
+  `columns.csv` stands for, as on every other warehouse. Another one made `deploy` refuse a project
+  that describes its cloned tables. If you have such tables, drop them, and the next clone creates
+  them again.
+- A `SQL_SCRIPT` can change a managed table's settings on Snowflake and Databricks, for example
+  how long it keeps its history. `ALTER TABLE ... SET` was refused there as a write to the table,
+  although the same maintenance passes on Trino.
+- When the warehouse refuses a `SETUP_TABLE` statement, the error points at the target's types in
+  `columns.csv`. It used to say to correct the task's SQL, which `SETUP_TABLE` does not have.
+- On DuckDB, a Python task that an agent runs succeeds when its target has a registered erasure.
+  The agent's process kept the file open, so the API could not delete the erased rows and the task
+  failed.
+- The Engine DB no longer collects changes without end for copies that cloning stopped refreshing,
+  for example after you turn cloning off or point it at another schema. The controller deletes them
+  after two weeks, and a copy that was not refreshed for seven days is copied in full next time.
+- Cloning works with Iceberg tables on Snowflake-managed storage, where every other table already
+  goes by default. It demanded an `External_volume` and a `Base_location`, and Snowflake refuses a
+  base location there. Set both only for a volume of your own.
+- `init-db`, `migrate`, `deploy` and cloning work on a PostgreSQL server that ends idle
+  transactions, as Lakebase and Snowflake Postgres do. The server used to end the transaction that
+  held their lock: another command could then start alongside, and the long one failed as it ended.
+- A lock timeout on DuckDB gives its own cause. Every lock's timeout used to start with "the
+  warehouse allows only one writing process at a time", and one advised granting rights that DuckDB
+  does not have.
+- The controller, the API and tasks notice within 30 seconds that a PostgreSQL Engine DB is gone
+  when its connections stay open, as when a managed failover or resize moves it to another address.
+  They could hang for 15 minutes or more, although `Orchestration.Engine_db_outage_seconds` promises
+  to ride out such an outage. One attempt to connect now takes up to 10 seconds. A statement waiting
+  for a PostgreSQL warehouse notices within 40 seconds; it could wait two hours. Settings in
+  `Jdbc_url` win.
+- The controller and the API ride out an Engine DB outage when a reconnect fails too. At the second
+  failure they stopped with "connection reservation ... lost; stopping process".
+- An Engine DB connection that drops while a task is being admitted repeats that step. The run used
+  to end `FAILED` with "never started", or stayed `IN-PROGRESS` with a task nobody would start.
+- One run that loses its lease no longer stops the whole controller. An Engine DB outage longer than
+  a lease (60 seconds) did that, with exit code 0, so a service manager that restarts only on
+  failure left the controller down.
+- A warehouse that accepts connections but does not answer no longer stops the controller for every
+  project. Every run, schedule and heartbeat waited for its connection test, until the warehouse was
+  restarted. Now only the runs that need it wait, and the log names them once. A run whose warehouse
+  refuses the connection is tested again at growing intervals of up to a minute; it used to be tried
+  every second, with a traceback each time. "When the warehouse is away" in the controller guide
+  describes both.
+- On the controller, `GET /health/live` returns 503 once its loop has stood still for five minutes
+  longer than `Orchestration.Engine_db_outage_seconds`, so a liveness probe restarts a controller
+  that hangs. It used to report only that the listener answers.
+- One wrong alert or schedule no longer stops the controller for every project, again after each
+  restart. It happened when a run was aborted while its `SLA_BREACH` alert waited, and when direct
+  SQL gave an alert task a wrong `ALERT_CHANNEL` or `ALERT_ON`, or a pipeline a wrong schedule or
+  time zone. That alert and its task now end `FAILED` with the reason, or the log and
+  `etl-craft audit` name the wrong setting each time it appears, and all other work goes on. The
+  audit names a wrong `AUTO_RESTART_CONDITION` too, which only the log did. An alert that a fault
+  such as an unreachable bundle store holds up is tried again every minute for an hour, while other
+  alerts go out.
+- An agent gives the API 35 seconds to confirm that a task has started. It used to stop the task
+  after 5 seconds, so most tasks failed when one Engine DB call took 80 ms. It also repeats its
+  question about leftover scratch tables, and gives a slow API more time with each repeat.
+- One stuck task on an agent no longer keeps the logs and endings of its other tasks waiting. It
+  did so for as long as the API could not take that task's report, or the warehouse did not answer
+  whether its statements were gone.
+- A `RUN_PIPELINE` task whose process dies or is stopped while it starts fails, or ends as
+  cancelled, and follows its retry settings. On an agent, its run used to wait for ever. A lost
+  answer to such a task's start report no longer stops the agent and every task it runs.
+- After an API outage longer than a task's lease, an agent reports the exits of the processes it
+  stopped and takes new work again, unless the controller has withdrawn it meanwhile. It used to
+  send nothing more until it was withdrawn and restarted. A lease renewal that takes long no longer
+  makes an agent stop its tasks although the API has renewed them.
+- A report that the API refuses ends only the task it is about: that task fails with the reason. The
+  agent used to stop, with every task it ran.
+- While the store for task logs cannot be written, agents go on. An agent used to stop as soon as one
+  of its tasks ended, with every other task it ran. The task keeps its outcome, `etl-craft audit`
+  names the failed upload, and the controller uploads the log once the store works again.
+- Stopping the controller no longer cancels the tasks its agents are running. It used to cancel them
+  all, and the next controller started each one from the beginning. The next controller now takes
+  the runs over while their tasks run: at once after a clean stop, and after a crash as soon as the
+  old lease expires.
+- Stopping the controller gives tasks on its own host the time that
+  `Orchestration.Shutdown_grace_seconds` promises, 60 seconds by default. It used to stop them at
+  once. Ctrl-C can therefore take that long; set 0 to stop them at once. The systemd unit's
+  `TimeoutStopSec` is now 75.
+- A run can be resumed when its controller or its `etl-craft run` was killed while one of its tasks
+  waited for capacity. Every later try was refused with "is supervised by", so the pipeline could
+  not run again.
+- A task that fails on its agent after the controller was replaced gets only the retries its
+  settings allow. It used to run once more.
+- A queued task or retry that may no longer start, because its request exceeds a lowered limit for
+  example, ends `CANCELLED` with the reason. It used to be refused again on every step, so its run
+  never ended.
+- A task runs once when another process, such as a second `etl-craft run --run-id`, ends it at the
+  moment the run is about to start it. It could run a second time.
+- On a single host, the automatic retry of a forced task or of a rerun keeps that option, as it does
+  with agents. A business-rule rerun whose first try failed used to skip the rules that had
+  succeeded before.
+- `etl-craft run --recover` says that the run keeps the project version it started with. A run that
+  failed on SQL or a rule fails again when you recover it after deploying the correction; "After a
+  failure" in the run-control guide says what to do instead.
+- When the API answers an agent too late, the message says how long the agent waited and points at
+  `etl-craft doctor`. It used to say only that the API was unavailable.
+- `etl-craft status`, `doctor` and `agents` show an agent's slots as `python=0 warehouse=1`,
+  round its CPUs, and line the values up with their headers. The slots were Python text such as
+  `{<SlotKind.PYTHON: 'python'>: 0}`.
+- `etl-craft doctor` no longer reports `Topology: CONTROLLER_AGENTS`, `Auth_mode: KEY_FILE` and other
+  values of etl-craft's own as variables that are not set.
+- On Databricks, an `EVENT_SQL` wait no longer logs a traceback ending in
+  `KeyboardInterrupt: SIGTERM` after a check that worked.
+- On Databricks, a task's log no longer ends with a warning about a thread that is still running, and
+  each connection opens about a second sooner. The driver was sending usage reports to Databricks;
+  etl-craft now switches them off.
+- On Snowflake, a business rule that selects `*` finds its key column. It failed with `invalid
+  identifier`, because the column was looked up in lower case.
+- With a SQLite Engine DB on Python 3.12 or later, etl-craft no longer uses the date conversion that
+  Python has deprecated.
 - `docs/deploying/Dockerfile` stops when `BASE_IMAGE` and `ETL_CRAFT_REQUIREMENT` name different
   versions. The build used to succeed, and the image reported the base image's version while it
   ran the other version's code. If you copied the file, take the new one, and see "The project
@@ -38,14 +171,59 @@ All notable changes are recorded here. The format follows
   ended, instead of `another process started pipeline_run_id=None`.
 - On a PostgreSQL Engine DB, a process that claims a run at the same moment as another is told
   which supervisor holds it, instead of `expected status IN-PROGRESS (unowned)`.
+- A pipeline with `COMMIT_POSITIONS=RUN` can no longer leave a failed run's rows behind unnoticed.
+  The next run read them again, but a merge leaves the rows that the failed run already merged under
+  the failed run's ID, so a later task with `PIPELINE_RUN_ID_FILTER=true` missed them and the run
+  still ended `SUCCESS`. `validate` and `deploy` now warn about such a task; set its parameter to the
+  new `SINCE_LAST_SUCCESS` (under Added). To bring back rows missed earlier, run the pipeline once
+  with `--full-refresh`.
+- `$$rule_flags` excludes every row that the rules rejected in this run. A row that an earlier run
+  had already rejected got no new flag, so when a later run read it again, the row was published. A
+  rule run now records a flag for every key that breaks the rule and ends the earlier run's flag;
+  the `flagged` count still names only the newly flagged keys. A run that is recovered later keeps
+  its own decisions, whatever a later run found.
+- A task that handles rejected rows on a condition such as `check_orders.INSERTED > 0` also runs when
+  an earlier run had already flagged them, or when only a second try of the rules succeeded. A rules
+  task's `INSERT_COUNT` now counts every key that breaks a rule in the run. It counted only new flags.
+- A full refresh no longer publishes rows that the rules rejected in an earlier run. Its tasks read
+  every row, but its business rules checked only the rows that the refresh itself wrote. They now
+  check every row, and `--full-refresh --task-code` includes the rules that the task waits on.
+- When more than 10,000 rows break a rule, the refusal of `$$rule_flags` names the table and says how
+  to get past the limit. It only advised smaller runs, which a full refresh cannot have.
+- A run no longer ends `SUCCESS` when one of its tasks never ran because it was refused at its start:
+  its pool had been switched off, or the person who started the run had lost the permission. The run
+  then committed its positions and released the pipelines that wait for it. A cancelled task now
+  counts as failed, as its `FAIL_PIPELINE_IF_FAILED` says.
 - Documentation: `Cluster layouts` said an Engine DB created by an alpha upgrades in place. It is
-  refused; create a new one.
+  refused; create a new one. The business-rule examples cast to `VARCHAR(40)`, because Databricks
+  refuses a bare `VARCHAR`.
+
+### Changed
+
+- Cloning can be turned on with `Managed_provider: SNOWFLAKE`. It was refused on the grounds that
+  Snowflake reads the audit tables itself, but Snowflake cannot query ordinary Postgres tables.
+  "Cloning the Engine DB into the warehouse" now recommends letting the platform share them:
+  Snowflake's data mirroring, or on Databricks a Unity Catalog registration, which reads them live.
 
 ### Added
 
+- `PIPELINE_RUN_ID_FILTER=SINCE_LAST_SUCCESS`: a SQL task or a business-rules task reads the rows
+  that every run of its pipeline wrote since the last successful one, so the next run processes what
+  a failed run left behind. `true` keeps reading the current run's rows only. Either works with
+  `COMMIT_POSITIONS=TASK` and `RUN`; "Commit positions" lists what each combination does after a
+  failure. `validate` and `deploy` refuse a task that reads failed runs' rows after rules that check
+  only the current run's. `etl-craft purge` keeps the last successful run of each such task.
+- `Cloning.Scope` also takes a list of tables, such as
+  `[AUD_PIPELINES_RUN_LOG, AUD_TASK_RUN_LOG]`, so a project copies only the tables its reports
+  read. `CFG`, `AUD`, `ALL` and `NONE` work as before.
+- `etl-craft doctor` measures how long one call to a PostgreSQL Engine DB takes, and warns at 20 ms
+  or more: one task start takes about 55 calls, so each task then starts more than a second later.
 - Documentation: "Troubleshooting a first deployment" also covers the legacy Docker builder
-  warning, `--api` sign-ins, production commands without a terminal, schedules that never start
-  and Engine DBs created by an alpha.
+  warning, `--api` sign-ins, production commands without a terminal, runs another process still
+  supervises, recovered runs that fail on the old SQL, schedules that never start, column types
+  the warehouse refuses, a DuckDB file another program has open, merges that wait after a crash on
+  Snowflake, servers that end idle transactions, mirrored Engine DBs that refuse updates and Engine
+  DBs created by an alpha.
 
 ## [0.9.0a15] - 2026-12-25
 

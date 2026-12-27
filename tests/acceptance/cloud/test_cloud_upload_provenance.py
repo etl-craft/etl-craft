@@ -15,7 +15,10 @@ from integration.warehouse.test_upload_attribution import (
     test_two_uploads_retain_identity_until_their_merges_stamp_ods as check_chain,
 )
 
-pytestmark = [pytest.mark.timeout(1200), pytest.mark.usefixtures("engine_actor")]
+pytestmark = [
+    pytest.mark.timeout(1200),
+    pytest.mark.usefixtures("engine_actor", "selected_default_project"),
+]
 
 
 @pytest.mark.parametrize(
@@ -36,6 +39,6 @@ def test_cloud_upload_staging_and_ods(tmp_path, vendor, variables):
             for declared in (True, False):
                 check_staging(w, action, declared)
         check_chain(w)
-        check_omitted_seed_columns(w, tmp_path / "seed")
+        check_omitted_seed_columns(w)
     finally:
         close_world(w)

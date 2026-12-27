@@ -12,6 +12,7 @@ from etl_craft.core.enums import ArchiveKind
 from etl_craft.core.errors import ArchiveError
 from etl_craft.dialects.engine import for_engine
 from etl_craft.dialects.engine.archive import candidate_query, projected, read_part
+from etl_craft.engine.complete_runs import runs_read_on_from
 from etl_craft.engine.repository.pipelines import current_project_id
 
 
@@ -62,10 +63,13 @@ def capture_query(
     typed = projected(query, [c.name for c in columns]).columns(
         *(column(c.name.lower(), c.sql_type) for c in columns)
     )
+    params = {"project_id": current_project_id(), "cutoff": cutoff}
+    if ":runs_to_keep" in query.text:
+        params["runs_to_keep"] = runs_read_on_from(conn)
     values: list[tuple[Scalar, ...]] = []
     size = 0
     conn.execution_options(stream_results=True, yield_per=1)
-    result = conn.execute(typed, {"project_id": current_project_id(), "cutoff": cutoff})
+    result = conn.execute(typed, params)
     try:
         for row in result:
             value = tuple(encoded(c.archive, v) for c, v in zip(columns, row, strict=True))

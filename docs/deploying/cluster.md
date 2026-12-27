@@ -106,7 +106,8 @@ at ingress. S7.I reads `controller_tick_duration_seconds` from the headless cont
 ## Sizing and systemd
 
 Start with at least 1.5 times an agent's memory for the controller. Its supervision tick runs in
-one thread. Favor a fast core, memory for active graphs and low latency to PostgreSQL. Scale the
+one thread. Favor a fast core, memory for active graphs and
+[low latency to PostgreSQL](engine-db.md#keep-the-engine-db-close). Scale the
 UI copies for request demand and add independent agents for task capacity. See [sizing](sizing.md)
 for connection ceilings and task slot budgets.
 

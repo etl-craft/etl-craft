@@ -4,7 +4,7 @@ from sqlalchemy.engine import Connection
 
 from etl_craft.core.enums import BusinessRuleLevel, EdgeKind, Handler, RunStatus
 from etl_craft.core.errors import SqlGuardError
-from etl_craft.core.rule_flags import KEY_CAP, RuleScope
+from etl_craft.core.rule_flags import KEY_CAP, RuleScope, too_many_keys
 from etl_craft.core.text import split_object_ref
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.business_rules import BusinessRule, fetch_business_rules_for_task
@@ -81,9 +81,10 @@ def keys(conn: Connection, task_id: int, run_id: int, scope: RuleScope) -> tuple
             for row in result:
                 found.add(str(row.rule_key))
                 if len(found) > KEY_CAP:
-                    raise SqlGuardError(
-                        f"{scope.token}: key count {len(found)} exceeds cap {KEY_CAP}; "
-                        "remedy: reduce the source batch or split it into smaller runs"
+                    raise too_many_keys(
+                        f"{task.pipeline_code}.{task.task_code}: {scope.token} on "
+                        f"{rule.target_table}",
+                        f"more than {KEY_CAP}",
                     )
         finally:
             result.close()

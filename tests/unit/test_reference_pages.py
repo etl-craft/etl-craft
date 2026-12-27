@@ -19,6 +19,7 @@ GUIDE_FILES = {
     "SQL_SCRIPT": "sql-scripts.md",
     "PYTHON": "python-scripts.md",
     "FILE_VALIDATION": "stewardship.md",
+    "BUSINESS_RULES": "business-rules.md",
     "ALERT": "alerts.md",
     "EVENT_WAIT": "event-waits.md",
     "RUN_PIPELINE": "pipeline-triggers.md",
@@ -186,3 +187,14 @@ def test_every_action_documents_its_request_and_response():
         assert is_dataclass(cls) and isinstance(cls.SCHEMA, str), name
         assert f"\n`{cls.SCHEMA}`\n" in documents, name
         assert f"JSON output of `etl-craft {name} --json`" in actions, name
+
+
+def test_the_guide_mirrors_only_tables_that_have_a_primary_key():
+    """Snowflake blocks updates on a mirrored table without one, which stops etl-craft."""
+    schema = (SCHEMAS / "postgres" / "schema.sql").read_text(encoding="utf-8")
+    tables = dict(re.findall(r"^CREATE TABLE (\w+) \((.*?)^\)", schema, re.MULTILINE | re.DOTALL))
+    without_key = {name for name, body in tables.items() if "PRIMARY KEY" not in body}
+    guide = (pages.REPO / "docs/deploying/cloning.md").read_text(encoding="utf-8")
+    mirrored = {name.upper() for name in re.findall(r"'etl_craft\.(aud_\w+)'", guide)}
+    assert without_key == {"AUD_GATE_WAITS"}, "name every other one in the guide's warning too"
+    assert mirrored and mirrored <= tables.keys() - without_key

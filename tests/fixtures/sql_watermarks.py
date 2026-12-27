@@ -191,7 +191,7 @@ def check_bounded_race(w, db):
     )
     w.setup("dm", combined, "SCD2_MERGE")
 
-    def context(code, target, select, *, bounded=False):
+    def context(code, target, select, *, bounded=False, again=False):
         w.pipeline_id, w.pipeline_run_id = pipelines[code], runs[code]
         params = {
             "SQL_ACTION": "SCD2_MERGE" if bounded else "SCD1_MERGE",
@@ -209,7 +209,9 @@ def check_bounded_race(w, db):
             )
         task = w.task(code.lower(), **params)
         with db.engine.begin() as conn:
-            attempt = transitions.queue_attempt(conn, task.task_run_id, current_actor())
+            attempt = transitions.queue_attempt(
+                conn, task.task_run_id, current_actor(), again=again
+            )
             transitions.claim_attempt(
                 conn,
                 attempt,
@@ -288,7 +290,7 @@ def check_bounded_race(w, db):
             {"id": 2, "value": "initial", "active": "Y"},
         ]
 
-    repaired = context("ALPHA", "alpha", source.replace("'initial'", "'corrected'"))
+    repaired = context("ALPHA", "alpha", source.replace("'initial'", "'corrected'"), again=True)
     execute(repaired)
     with db.engine.begin() as conn:
         transitions.finish_run(conn, runs["DM"], RunStatus.SUCCESS, current_actor())

@@ -184,7 +184,8 @@ def _renewing(
                         )
                     owner.deadline = monotonic() + allocation.lease_seconds
                 except TRANSIENT_ERRORS as error:
-                    owner.connection.invalidate()
+                    if not owner.connection.closed:  # It is when the reconnect itself failed.
+                        owner.connection.invalidate()
                     delay = outage.failed("renewing connection reservation", error)
                     continue
                 outage.recovered("renewing connection reservation")

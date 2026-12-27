@@ -11,7 +11,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -294,9 +294,11 @@ def sqlite_creator(database: str) -> Callable[[], Any]:
             f"the SQLite library is {sqlite3.sqlite_version}; the Engine DB needs "
             f"{'.'.join(map(str, MIN_SQLITE_VERSION))} or newer"
         )
-    # Process-wide and idempotent registrations.
+    # Process-wide and idempotent registrations. Python 3.12 deprecated its own.
     sqlite3.register_adapter(datetime, _adapt_datetime)
     sqlite3.register_converter("TIMESTAMP", _convert_timestamp)
+    sqlite3.register_adapter(date, date.isoformat)
+    sqlite3.register_converter("DATE", lambda value: date.fromisoformat(value.decode()))
 
     def connect() -> Any:
         folder = Path(database).parent

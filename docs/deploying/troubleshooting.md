@@ -145,6 +145,24 @@ same host. Put TLS in front of the UI server ([Behind a load balancer](load-bala
 point `ETL_CRAFT_API` at the `https://` address. With a private certificate authority, give
 the agent its certificate through `SSL_CERT_FILE`.
 
+## Agents give up on an API that is running
+
+```text
+WARNING etl_craft.agent.client: agent retry agent renew attempt_id=None after TimeoutError: no answer
+within 5 s
+WARNING etl_craft.execution.reconcile: attempt_id=6: attempt 1 was lost: owner 7 stopped renewing its
+lease at 2026-12-26 06:28:12+00:00
+```
+
+The first line is in an agent's log, the second in the controller's. The API answers too late. It
+makes hundreds of Engine DB calls for every task, so an Engine DB in a region far away is the usual
+cause. Run `etl-craft doctor` on the API's host. If `Engine DB distance` warns,
+[move the server processes closer](engine-db.md#keep-the-engine-db-close). If it does not, look for an
+overloaded API or Engine DB. A few such repeats, without lost attempts, do no harm.
+
+Up to 0.9.0a15, an agent waited 5 seconds for the API to start a task and then stopped the task
+(`agent START report failed`). It now waits 35 seconds; upgrade.
+
 ## An agent's token is bound to another pool
 
 ```text
@@ -155,6 +173,53 @@ a token created with --role agent --pool default
 An agent token is created for one pool (`etl-craft token create --role agent --pool
 warehouse`), and the agent must ask for that pool: `etl-craft agent --pool warehouse`. Without
 `--pool` an agent asks for `default`. See [Agents and the queue](agents.md).
+
+## A run is still supervised by another process
+
+```text
+error: run 12 is supervised by host-a:1422771:...:e435ffb4 (lease until 2026-12-26
+03:43:02.833611+00:00); wait for its supervisor, or reconcile an expired lease before resuming
+```
+
+A controller or another `etl-craft run` is working on this run, or was killed less than a minute
+ago. Its name starts with its host and process id. When that process is gone, repeat your command
+after the time in the message (UTC): it releases the run and resumes it.
+
+## A recovered run fails again on SQL that you corrected
+
+```text
+SI_CLIENT_BETA: pipeline_run_id=9 ... status=FAILED
+... newer_metadata_available=True
+```
+
+A run keeps the project version it started with, also when you recover it, so it ran the old SQL
+again. `etl-craft status` shows that a newer version exists. Start a new run, which uses the current
+version. If the pipeline's tasks read by run with `PIPELINE_RUN_ID_FILTER=SINCE_LAST_SUCCESS`, an
+ordinary run also processes what the failed run left. Otherwise make it a full refresh:
+
+```bash
+etl-craft run --pipeline-code SI_CLIENT_BETA --full-refresh --reason "the rule is corrected"
+```
+
+[After a failure](../guides/run-control.md#after-a-failure-recover-the-run-dont-start-a-new-one)
+explains why an ordinary run can leave rows behind.
+
+## More rows break a rule than a task can exclude
+
+```text
+SqlGuardError: SI_CLIENT_BETA.publish: $$rule_flags(check_rows, REJECT) on mart.orders: more than
+10000 flagged keys, and a statement can list 10000; remedy: correct or delete the flagged rows, load
+the source in smaller runs, or repeat the rule's condition in this SELECT instead of the token
+```
+
+`$$rule_flags` writes the rejected keys into the task's statement, and a statement has a limited
+length. The task stopped before it wrote anything. In an ordinary run, so many rejected rows usually
+mean that the source or the rule is wrong. A full refresh checks every row of the table, so it also
+finds what earlier runs rejected over months. To get past the limit:
+
+- correct or delete the rejected rows. `AUD_BUSINESS_RULES_RESULTS` lists their keys;
+- or repeat the rule's condition in the task's SELECT, for example `AND amount >= 0`, and drop the
+  token.
 
 ## Scheduled pipelines never start
 
@@ -173,6 +238,22 @@ variable in `--env-file` or `.env`; `docker compose config --environment` prints
 uses. When automatic starts are allowed again, each pipeline's `CATCHUP` decides which missed
 ticks run (see [Running the controller](controller.md)).
 
+## A pipeline does not start by itself, or sends no alerts
+
+```text
+ERROR etl_craft.services.operations.recording: pipeline SALES: no scheduled runs; RUN_SCHEDULE='at
+noon': expected five fields; use five-field cron or a supported macro
+```
+
+The controller cannot use the pipeline's schedule, `AUTO_RESTART_CONDITION` or alert task. It leaves
+that one out, and everything else goes on. `deploy` refuses such a value, so it usually comes from a
+direct SQL change in a [`RELAXED` project](project-layout.md). `etl-craft audit --pipeline-code SALES`
+shows the message as a refused `run`. The controller records it once, and again when it comes back
+after a correction or the controller restarts.
+
+Correct the setting. The controller reads it again within seconds and runs the ticks it missed as
+the pipeline's `CATCHUP` says. It sends no alerts for events from before the correction.
+
 ## A SQL script writes a managed table
 
 ```text
@@ -185,7 +266,148 @@ A table that a managed SQL task writes changes only through managed SQL actions,
 columns, hashes and lineage stay true. Write the change as a managed task on the same target:
 a SELECT that returns the corrected rows, under `SQL_ACTION=OVERWRITE_TABLE`, `SCD1_MERGE` or
 `DELETE_ROWS`. `SQL_SCRIPT` may still run statements that change no rows, such as `ANALYZE`,
-`VACUUM` or `GRANT`.
+`VACUUM` or `GRANT`, and change a table's settings with `ALTER TABLE ... SET`. Up to 0.9.0a15,
+such a setting was refused too on Snowflake and Databricks; upgrade.
+
+## The warehouse refuses a declared column type
+
+```text
+SETUP_TABLE warehouse.ods.interactions: create the target failed: ParserException: Parser Error:
+TIMESTAMP WITH TIME ZONE does not take a precision (...); the attempt log shows the statement:
+correct the target's types in columns.csv or the schema or storage it names, or rerun if the
+warehouse was down
+```
+
+`SETUP_TABLE` creates each column with the type that `columns.csv` declares, and the warehouse does
+not have that one. Declare a type it has. DuckDB keeps a timestamp with a time zone in microseconds,
+so it takes `TIMESTAMP(6) WITH TIME ZONE` and no other precision.
+[Source definitions](../guides/lineage.md#source-definitions-and-stars) lists the types that work on
+every warehouse. Up to 0.9.0a15, DuckDB, Databricks and Snowflake also refused
+`TIMESTAMP(6) WITH TIME ZONE`, and Databricks refused `VARCHAR` without a length; upgrade.
+
+## Snowflake refuses a timestamp for an Iceberg table
+
+```text
+002023 (22000): SQL compilation error: Expression type does not match column data type, expecting
+TIMESTAMP_LTZ(6) but got TIMESTAMP_TZ(6) for column SOURCE_TIMESTAMP
+```
+
+An Iceberg table stores a `TIMESTAMP(6) WITH TIME ZONE` column as `TIMESTAMP_LTZ(6)`, and Snowflake
+does not convert another timestamp type to it. Cast the value in the task's SELECT, for example
+`CAST(updated_at AS TIMESTAMP_LTZ(6))`. Rows from a Python script or a seed need no cast. Up to
+0.9.0a15 they were refused too; upgrade.
+
+## Databricks reports drift for a length nobody declared
+
+```text
+source info.data_dictionary: schema drift: column description has warehouse type VARCHAR(255),
+defined as STRING; restore its type or update columns.csv
+```
+
+`columns.csv` declares this column as `VARCHAR`, and the table has `VARCHAR(255)`. A length you leave
+out is not checked, so this is no drift: up to 0.9.0a15, Databricks reported it by mistake. Upgrade.
+
+The other way round, `has warehouse type string, defined as VARCHAR(100)`, is real: the table has no
+length. Databricks gives none to a text that a `CREATE_TABLE` query computes, so declare the column as
+`VARCHAR` or create the table with `SETUP_TABLE`. Up to 0.9.0a15, seed tables had this gap too. Such a
+table gets its lengths when its seed is loaded again, which `deploy` does once either of its files
+changes.
+
+## Snowflake reports drift for the timestamps of a cloned table
+
+```text
+source aud_mirror.aud_uploads: schema drift: column taken_at has warehouse type TIMESTAMP_NTZ(6),
+defined as TIMESTAMP_LTZ(6); restore its type or update columns.csv
+```
+
+`columns.csv` declares `TIMESTAMP(6) WITH TIME ZONE`, which describes a cloned timestamp on every
+warehouse, but up to 0.9.0a15 cloning created another type on Snowflake. Upgrade, then drop the
+cloned tables: the next clone creates and fills them again.
+
+## The daily purge fails on one of the project's warehouses
+
+```text
+log/retention maintenance failed: sales.aud_mirror.aud_uploads: expire_snapshots is unsupported by
+Postgres; expected a supported Iceberg maintenance dialect; unset this table policy or use Trino
+over Iceberg
+```
+
+`tables.csv` serves every warehouse the project runs on, and only Trino can apply its
+`SNAPSHOT_RETENTION_DAYS` and `ORPHAN_RETENTION_DAYS`. On any other warehouse one such period stops
+the whole purge, so no run history expires and the controller tries again every minute. Clear both
+columns, and expire snapshots from a maintenance task with a
+[script for each warehouse](project-layout.md#warehouse-variants-of-sql-files). `etl-craft doctor`
+names every table that has one.
+
+## The warehouse was away
+
+```text
+target support_insights.prs.client_alpha_cs_data: the lock stays with attempt:90:a1ac734e..., whose
+warehouse statements are not confirmed stopped: ... failed to resolve host 'warehouse'
+```
+
+A task that loses its warehouse cannot confirm that its statements stopped, so it ends `FAILED` and
+its target stays locked. There is nothing to unlock: once the warehouse answers, the next task that
+writes the target confirms the stop and takes the lock over. Meanwhile:
+
+- Retries go on until `RETRIES` is spent, so give important tasks enough of them to outlast the
+  outages you expect ([Retries](../guides/running-tasks.md#retries-and-force)).
+- `etl-craft run` starts no new run: `a connection test failed, so no run was started`. The
+  controller's runs [wait for the warehouse](controller.md#when-the-warehouse-is-away) instead, and
+  its log says so for each.
+- A task that reads the target by a timestamp window stops before the rows of the lost writer. Its
+  log says that the window `is held back by ended source attempt 90`, and its next run reads them.
+- An `EVENT_SQL` wait ends `FAILED` after three failed probes in a row. Start its pipeline again, or
+  add `FAILED` to its `AUTO_RESTART_CONDITION`.
+
+When the warehouse is back, recover the runs that failed; see
+[After a failure](../guides/run-control.md#after-a-failure-recover-the-run-dont-start-a-new-one).
+
+## Another program has the DuckDB file open
+
+```text
+load: FAILED — python_scripts/load.py failed: OperationalError: (_duckdb.IOException) IO Error:
+Could not set lock on file "/warehouse/sales.duckdb": Conflicting lock is held in /usr/bin/duckdb
+(PID 4242) by user analyst. See also https://duckdb.org/docs/current/connect/concurrency
+```
+
+DuckDB opens a file for writing in one process at a time. Tasks queue for the file, but a DuckDB
+shell, a notebook or a reporting tool is not in that queue. Close the program the message names,
+then recover the run. Up to 0.9.0a15, a Python task that an agent runs failed this way in every run
+once its target had a registered erasure; upgrade.
+
+## A merge waits for minutes after a crash on Snowflake
+
+A task that was killed in the middle of a merge leaves its transaction open, and the transaction
+keeps its lock on the table. The merge of the next try waits for it. Snowflake
+[rolls such a transaction back](https://docs.snowflake.com/en/sql-reference/transactions) when it has
+been idle for five minutes and blocks another one, and the merge then goes on by itself. To end the
+wait sooner, find the transaction with `SHOW TRANSACTIONS` and end it with
+`SELECT SYSTEM$ABORT_TRANSACTION(<id>)`, as the user your tasks run as or as an account
+administrator.
+
+## The Engine DB server ends an idle transaction
+
+```text
+terminating connection due to idle-in-transaction timeout
+```
+
+The server limits how long a transaction may wait (`idle_in_transaction_session_timeout`), as
+Lakebase and Snowflake Postgres do. Up to 0.9.0a15, `init-db`, `migrate`, `deploy` and cloning held
+their lock in a transaction that waited while they worked, so a long one failed as it ended;
+upgrade. Its work was already saved: after an `init-db` that failed this way, continue with
+`etl-craft migrate`.
+
+## A mirrored Engine DB refuses updates
+
+```text
+cannot update table "aud_gate_waits" because it does not have a replica identity and publishes updates
+```
+
+Snowflake's data mirroring, or another change-data-capture tool, tracks the whole Engine DB schema.
+PostgreSQL then refuses updates on a table without a primary key, and pipelines that wait update this
+one. Take `AUD_GATE_WAITS` out of the mirror, and mirror only the tables your reports read: see
+[Snowflake Postgres](cloning.md#snowflake-postgres).
 
 ## The Engine DB was created by an alpha
 
@@ -224,8 +446,20 @@ the release notes list it.
 
 ## Probes restart a healthy server, or agents exit at start
 
-The controller and UI answer `/health/live` while the process runs and `/health/ready` once the
+The controller and UI answer `/health/live` while the process works and `/health/ready` once the
 Engine DB is reachable and migrated ([Cluster layouts](cluster.md)). Point liveness probes at
 `/health/live`: a liveness probe on `/health/ready` restarts the server whenever the Engine DB is
 briefly away. An agent exits when the API does not answer, so start agents after the UI server
 reports ready, or let the supervisor restart them.
+
+## The controller has stood still
+
+```text
+the controller has stood still for 431 s, expected at most 420; read its last log lines, then restart it
+```
+
+`/health/live` answers this with a 503 when the controller's loop hangs, so a liveness probe
+restarts it and the next controller takes its runs up again. The limit is five minutes longer than
+`Orchestration.Engine_db_outage_seconds`, so an Engine DB outage that the controller is allowed to
+wait out never causes it. A warehouse that is away doesn't either. If it comes back, report the last
+log lines from before the restart.

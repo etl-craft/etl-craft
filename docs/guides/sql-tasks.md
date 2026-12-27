@@ -56,7 +56,7 @@ the current pipeline definition, pipeline execution and task execution:
 | `$$pipeline_id` | `PIPELINE_ID_SUBSTITUTION = true` | the pipeline definition's `pipeline_id` |
 | `$$pipeline_run_id` | `PIPELINE_RUN_ID_SUBSTITUTION = true` | the run's `pipeline_run_id`, such as `97` |
 | `$$task_run_id` | `TASK_RUN_ID_SUBSTITUTION = true` | this task execution's `task_run_id`, shared by its retries |
-| `$$pipeline_run_id_filter` | `PIPELINE_RUN_ID_FILTER = true` | `pipeline_run_id = 97`, or `1=1` when the pipeline's `REFRESH_TYPE` is `FULL` or the run is a [full refresh](run-control.md#full-refresh-once) |
+| `$$pipeline_run_id_filter` | `PIPELINE_RUN_ID_FILTER = true` or `SINCE_LAST_SUCCESS` | a condition on [the runs whose rows to read](#which-runs-rows-to-read), or `1=1` when the pipeline's `REFRESH_TYPE` is `FULL` or the run is a [full refresh](run-control.md#full-refresh-once) |
 | `$$run_date` | `RUN_DATE_SUBSTITUTION = true` | the date the run runs as of, as `DATE '2026-09-01'`: the day it started (UTC), the `--run-date` it was given, or the date of a [backfill](run-control.md#backfill-over-dates) run |
 
 A task that reads by date follows the run's date, so a backfill of a past day reads that day:
@@ -73,13 +73,50 @@ FROM staging.orders
 WHERE $$pipeline_run_id_filter
 ```
 
-A token is replaced only when its parameter is `true`. The task fails before anything runs, naming
-the problem, when the SELECT uses a token whose parameter is not `true`, when a parameter is `true`
-but its token is missing, or when the SELECT holds any other `$$` token outside quotes and
+A token is replaced only when its parameter enables it. The task fails before anything runs, naming
+the problem, when the SELECT uses a token that is not enabled, when a parameter enables a token
+that is missing, or when the SELECT holds any other `$$` token outside quotes and
 comments. String literals, quoted identifiers and comments are preserved: `'$$pipeline_run_id'`
 is literal text and does not require a substitution switch. Tokens inside dollar-quoted
 strings are also preserved; tagged delimiters such as `$literal$...$literal$` distinguish
 literal bodies from adjacent bare substitution tokens.
+
+### Which runs' rows to read
+
+`PIPELINE_RUN_ID_FILTER` decides what happens to the rows that a failed run wrote before it failed:
+
+| Value | `$$pipeline_run_id_filter` becomes | The task reads |
+|---|---|---|
+| `true` | `pipeline_run_id = 97` | the rows this run wrote. A failed run's rows wait until you recover that run |
+| `SINCE_LAST_SUCCESS` | `(pipeline_id = 4 AND pipeline_run_id BETWEEN 91 AND 97)` | the rows this run wrote, and those of every run of the pipeline since the last successful one, here run 90. The next run reads what a failed run left |
+
+Both work with either way to [commit positions](pipelines-and-tasks.md#commit-positions), which
+lists what each combination does after a failure. With `SINCE_LAST_SUCCESS`:
+
+- The last successful run is the newest earlier run of the whole pipeline that ended `SUCCESS` and
+  in which this task and every later task with the same setting succeeded. When a later one was
+  skipped or failed, the tasks before it prepare its rows again in the next run. A task that has
+  never succeeded reads every run of the pipeline.
+  [Purging history](../deploying/engine-db.md#retaining-project-history) keeps that run, however old
+  it is.
+- A task that an operator [marks](run-control.md#mark-a-task) `SUCCESS` counts as
+  succeeded. One that a [task pause](run-control.md#standing-task-pauses) gave its `SUCCESS` does
+  not, because it never ran: it reads the rows of those runs after the pause.
+- Rows that another pipeline wrote to the same table are not read. The table needs a `pipeline_id`
+  column as well as `pipeline_run_id`; every table that etl-craft writes has both.
+- A row can be read twice. A merge leaves a row it already has unchanged. An `APPEND_TABLE` writes
+  it again unless a `DELETE_ROWS` task clears the target first, and `validate` warns about that.
+- When the table that a merge reads keeps the rows of several runs, one key can come from more than
+  one of them. Set `MERGE_DEDUPE_ORDER` to keep the newest; `validate` warns when it is missing.
+- Set it on every task that reads by run, from the first one on, and on the
+  [business rules](business-rules.md#what-a-run-does) between them. `validate` refuses a task that
+  reads failed runs' rows after rules that check only the current run's.
+- Let the task wait for `<task>.SUCCESS` rather than `<task>.HAS_DATA`. When the next run writes
+  nothing new, `HAS_DATA` skips the task, and the failed run's rows wait for a run that does.
+- Do not set it on a task that an ordinary run skips: until that task succeeds, every run reads the
+  same rows again.
+- Once a later run has succeeded, do not recover the failed one: its rows have been read, and it
+  would write them over newer ones.
 
 ## Recorded business-rule flags
 
@@ -88,7 +125,7 @@ In a managed SELECT, use `$$rule_flags(rules_task, REJECT)` as a text-key subque
 ```sql
 SELECT source_system_identifier, customer_id
 FROM pre_ods.customer_support_stage
-WHERE CAST(ROW_ID AS VARCHAR) NOT IN ($$rule_flags(check_rows, REJECT))
+WHERE CAST(ROW_ID AS VARCHAR(40)) NOT IN ($$rule_flags(check_rows, REJECT))
 ```
 
 Name explicit unique row-rule types: `REJECT`, `INCOMPLETE`, `REPORT`. There is no default.
@@ -97,11 +134,17 @@ The selected ROW rules must share one active target table/key column. Validation
 refuse missing/incorrect edges and ambiguous contracts; execution also verifies the upstream
 is SUCCESS in this exact run. `ANY` does not bypass that requirement.
 
-Only active `AUD_BUSINESS_RULES_RESULTS` flags published by that task in the current pipeline
-run and matching the admitted target are included. Another run's flags are never used.
+Only the `AUD_BUSINESS_RULES_RESULTS` flags that the task recorded in the current pipeline run,
+when it last checked the rows, are included, and only for the admitted target. Another run's flags
+are never used, and what another run finds later does not change them. So read only rows that the
+rules check in the same run: through `$$pipeline_run_id_filter`, or from a table that each run fills
+again. A task that reads a merged table whole, or belongs to a pipeline with `REFRESH_TYPE=FULL`,
+also reads the rows that an earlier run rejected and that have not changed since.
 The subquery returns typed text keys (cast the compared column to the warehouse's text type,
 `STRING` on Databricks). An empty set stays typed and excludes no rows. More than 10,000 distinct
-keys fails before a target write; split the source batch into smaller runs. No keys are truncated.
+keys fails before a target write; no keys are truncated. A full refresh is the likeliest to reach
+that limit, because its rules check every row. See
+[More rows break a rule than a task can exclude](../deploying/troubleshooting.md#more-rows-break-a-rule-than-a-task-can-exclude).
 Attempt statement logs record the named task, selected types and expanded key count. The
 ordinary task dependency appears in catalog and lineage. Cloned audit tables remain suitable
 for reporting; they are not used to gate this run's writes.
@@ -304,8 +347,9 @@ it, as when another pipeline or a script fills the table: then set `SETUP_FOR` t
 action.
 
 `SETUP_TABLE` builds the table only from its contract, the target's active rows in
-`columns.csv`: in `COLUMN_POSITION` order, each with its `DATA_TYPE`, and `NOT NULL` where
-`IS_NULLABLE` is `N`. Then come `PIPELINE_RUN_ID`, the writing action's audit columns and
+`columns.csv`: in `COLUMN_POSITION` order, each with its `DATA_TYPE`
+([types that work on every warehouse](lineage.md#source-definitions-and-stars)), and `NOT NULL`
+where `IS_NULLABLE` is `N`. Then come `PIPELINE_RUN_ID`, the writing action's audit columns and
 `ROW_ID`, which etl-craft adds itself. It fails before any DDL, naming the target and the fix,
 when the target has no contract, or when the contract lists a column etl-craft adds (such as
 `PIPELINE_RUN_ID` or `CREATED_BY`); `etl-craft validate` reports both too. To adopt an existing
@@ -606,6 +650,12 @@ again completes it. Scratch tables the action creates (`etl_stage_<task_run_id>_
 with a token of its own per attempt) are dropped even when it fails. Where the warehouse has no
 temporary tables (Trino, Databricks) they are created in the target's schema.
 
+A try can also commit its rows and be lost before it reports them, when its process is killed for
+example. A later try of a merge or a soft `DELETE_ROWS` finds nothing left to change, so it counts
+every row its task run wrote: the counts stay right, and tasks that wait for `HAS_DATA` still run.
+The same holds when you rerun one that already succeeded. A hard delete leaves no row to count, so
+its later try reports only what it deleted itself. Give a task that must follow a `HARD_DELETE` the
+`SUCCESS` condition.
 
 ### Retrying an append
 

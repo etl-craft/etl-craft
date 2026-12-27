@@ -169,6 +169,72 @@ def _probe_in_parent(config, query):
         probe_sql(config, event, 60, None)
 
 
+def _query_with_a_driver_thread(*args):
+    import threading
+    import time
+
+    from etl_craft.execution import event_probe
+
+    threading.Thread(target=time.sleep, args=(30,)).start()
+    event_probe._query(*args)
+
+
+@warehouses("duckdb")
+def test_a_finished_probe_ends_quietly_although_its_driver_keeps_a_thread(
+    sql_world, monkeypatch, capfd
+):
+    """The Databricks driver does; the parent then stops the probe, which reported a traceback."""
+    from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
+    from etl_craft.execution import event_probe
+    from etl_craft.handlers.event_wait import read_event
+
+    monkeypatch.setattr(event_probe, "_query", _query_with_a_driver_thread)
+    event = read_event(sql_world.config, {"EVENT_SQL": "SELECT 1 AS ready"})
+    with acting_as(SYSTEM_ACTOR):
+        assert event_probe.probe_sql(sql_world.config, event, 30, None)
+    assert "Traceback" not in capfd.readouterr().err
+
+
+@warehouses("duckdb")
+@pytest.mark.parametrize("ended_by", ["a stop", "a lost answer"])
+def test_a_wait_does_not_wait_for_ever_for_a_silent_warehouse(sql_world, monkeypatch, ended_by):
+    """An unfinished probe is confirmed stopped until the wait is, or no answer comes any more."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+
+    from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
+    from etl_craft.core.errors import TransientError
+    from etl_craft.execution import event_probe
+    from etl_craft.handlers.event_wait import read_event
+    from etl_craft.warehouse import questions
+
+    asked, answer, cancel = (threading.Event() for _ in range(3))
+
+    def silent(config, tag):
+        asked.set()
+        assert answer.wait(20)
+
+    monkeypatch.setattr(event_probe, "confirm_stopped", silent)
+    monkeypatch.setattr(questions, "ANSWER_SECONDS", 0, raising=False)
+    event = read_event(sql_world.config, {"EVENT_SQL": "SELECT 1 AS ready"})
+    with acting_as(SYSTEM_ACTOR), ThreadPoolExecutor(1) as pool:
+        probe = pool.submit(
+            copy_context().run, event_probe.probe_sql, sql_world.config, event, 0, cancel
+        )
+        try:
+            assert asked.wait(20)
+            assert not probe.done()
+            if ended_by == "a stop":
+                cancel.set()
+            else:
+                monkeypatch.setattr(event_probe, "LOST_SECONDS", 0, raising=False)
+            with pytest.raises(TransientError, match="could not confirm probe cancellation"):
+                probe.result(timeout=5)
+        finally:
+            answer.set()
+
+
 @warehouses("postgres")
 def test_sql_probe_exits_when_its_supervisor_is_killed(sql_world):
     import multiprocessing

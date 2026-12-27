@@ -68,7 +68,9 @@ def admit_attempt(
                         statement(conn, "trigger_wait_reset"),
                         {"pipeline_run_id": task.pipeline_run_id, "task_id": task.task_id},
                     )
-                attempt_id = transitions.queue_attempt(conn, binding.task_run_id, current_actor())
+                attempt_id = transitions.queue_attempt(
+                    conn, binding.task_run_id, current_actor(), again=rerun or task.force
+                )
                 transitions.set_attempt_retry_policy(conn, attempt_id, policy.retry_on)
             if active is None or active.status != AttemptStatus.QUEUED:
                 from etl_craft.engine.dispatch import dispatch_options
@@ -93,7 +95,8 @@ def admit_attempt(
             handler=handler,
             timeout_seconds=timeout,
             lease_seconds=leases.LEASE_SECONDS,
-            force=task.force,
-            rerun=rerun,
+            # A reused attempt keeps the options it was admitted with.
+            force=task.force or active.force,
+            rerun=rerun or active.rerun,
             pool=detail.pool,
         )

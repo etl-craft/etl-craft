@@ -135,9 +135,9 @@ files and unfinished file staging when retention wins before an upload retry.
 An agent ending first commits its outcome, summary, checkpoint and consumption. A store upload
 failure cannot change that result. Its message and exit code are recorded separately in
 `AUD_ACTIONS` as a failed `agent log` action with the exact attempt/project identity; controller
-maintenance also logs the failure. Restore access and repeat the same ending report, or let
-controller maintenance retry within a minute, including after controller restart. Chunks remain
-the durable source until retention, including when publication was interrupted after writing
+maintenance also logs the failure. The agent goes on with its other tasks. Restore access, and
+controller maintenance publishes the log within a minute, also after a controller restart. Chunks
+remain the durable source until retention, including when publication was interrupted after writing
 the file but before acknowledgment. A killed agent is reconciled as `LOST` before its available
 partial chunks are published; bytes never acknowledged by the API cannot be recovered from a
 lost agent host.

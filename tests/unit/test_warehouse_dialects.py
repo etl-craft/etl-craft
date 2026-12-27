@@ -1,5 +1,6 @@
 """Warehouse dialects and connections without a warehouse: registry, SQL fragments, auth."""
 
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from etl_craft.config.targets import parse_warehouse_url
 from etl_craft.core.enums import TableFormat
 from etl_craft.core.errors import ConfigurationError, HandlerError
 from etl_craft.dialects import credentials
+from etl_craft.dialects.engine.postgres import KEEPALIVES
 from etl_craft.dialects.warehouse import all_dialects, for_key, resolve
 from etl_craft.warehouse import connection
 
@@ -224,6 +226,30 @@ def test_audit_column_types():
     assert for_key("snowflake_iceberg").audit_column_type("HASH_KEY") == "VARCHAR(32)"
 
 
+@pytest.mark.parametrize(
+    ("key", "declared", "stored"),
+    [
+        ("duckdb", "TIMESTAMP(6) WITH TIME ZONE", "TIMESTAMP WITH TIME ZONE"),
+        ("duckdb_iceberg", "timestamp(6) with time zone", "TIMESTAMP WITH TIME ZONE"),
+        ("duckdb", "timestamp(6) without time zone", "TIMESTAMP"),
+        ("duckdb", "TIMESTAMP(3)", "TIMESTAMP_MS"),
+        # DuckDB refuses this one, rather than etl-craft storing a precision nobody declared.
+        ("duckdb", "TIMESTAMP(3) WITH TIME ZONE", "TIMESTAMP(3) WITH TIME ZONE"),
+        ("databricks", "VARCHAR", "STRING"),
+        ("databricks", "VARCHAR(20)", "VARCHAR(20)"),
+        ("databricks_iceberg", "TIMESTAMP(6) WITH TIME ZONE", "TIMESTAMP"),
+        ("databricks", "TIMESTAMP(3) WITH TIME ZONE", "TIMESTAMP(3) WITH TIME ZONE"),
+        ("postgres", "TIMESTAMP(6) WITH TIME ZONE", "TIMESTAMP(6) WITH TIME ZONE"),
+        ("snowflake", "TIMESTAMP(6) WITH TIME ZONE", "TIMESTAMP_TZ(6)"),
+        ("snowflake_iceberg", "TIMESTAMP(6) WITH TIME ZONE", "TIMESTAMP_LTZ(6)"),
+        ("snowflake_iceberg", "VARCHAR(20)", "VARCHAR"),
+        ("trino_iceberg", "VARCHAR(20)", "VARCHAR"),
+    ],
+)
+def test_a_declared_type_becomes_the_one_its_warehouse_stores(key, declared, stored):
+    assert for_key(key).evolution_column_type(declared) == stored
+
+
 def test_alter_keywords():
     assert for_key("snowflake_iceberg").alter_table_keyword() == "ALTER ICEBERG TABLE"
     assert for_key("snowflake").alter_table_keyword() == "ALTER TABLE"
@@ -320,18 +346,39 @@ def test_trino_mirrors_delete_old_metadata_files():
     )
 
 
-def test_snowflake_iceberg_mirrors_need_both_cloning_settings():
-    dialect = for_key("snowflake_iceberg")
-    cloning = CloningConfig(external_volume="VOL", base_location="clones")
-    assert dialect.mirror_table_ddl("m", "id INT", cloning) == (
-        "CREATE ICEBERG TABLE m (id INT) EXTERNAL_VOLUME = 'VOL' CATALOG = 'SNOWFLAKE' "
-        "BASE_LOCATION = 'clones/m'"
+@pytest.mark.parametrize(
+    "cloning,storage",
+    [
+        (CloningConfig(), "'SNOWFLAKE_MANAGED' ICEBERG_VERSION = 2 CATALOG = 'SNOWFLAKE'"),
+        (
+            CloningConfig(external_volume="VOL", base_location="clones"),
+            "'VOL' ICEBERG_VERSION = 2 CATALOG = 'SNOWFLAKE' BASE_LOCATION = 'clones/m'",
+        ),
+    ],
+)
+def test_snowflake_iceberg_mirrors_use_managed_storage_or_a_named_volume(cloning, storage):
+    assert for_key("snowflake_iceberg").mirror_table_ddl("m", "id INT", cloning) == (
+        f"CREATE ICEBERG TABLE m (id INT) EXTERNAL_VOLUME = {storage}"
     )
-    assert dialect.cloning_storage_problem(CloningConfig()) is not None
-    with pytest.raises(ConfigurationError, match="Cloning External_volume, Cloning Base_location"):
-        dialect.mirror_table_ddl("m", "id INT", CloningConfig())
-    with pytest.raises(ConfigurationError, match="must not contain a quote"):
-        dialect.mirror_table_ddl("m", "id INT", replace(cloning, base_location="c'"))
+
+
+@pytest.mark.parametrize(
+    "cloning,problem",
+    [
+        (CloningConfig(external_volume="VOL"), "Base_location='': expected both"),
+        (CloningConfig(base_location="clones"), "External_volume='' and Base_location='clones'"),
+        (
+            CloningConfig(external_volume="SNOWFLAKE_MANAGED", base_location="clones"),
+            "or neither, for Snowflake-managed storage",
+        ),
+        (CloningConfig(external_volume="VOL", base_location="c'"), "must not contain a quote"),
+    ],
+)
+def test_snowflake_iceberg_mirrors_refuse_half_a_volume(cloning, problem):
+    dialect = for_key("snowflake_iceberg")
+    assert problem in dialect.cloning_storage_problem(cloning)
+    with pytest.raises(ConfigurationError, match=re.escape(problem)):
+        dialect.mirror_table_ddl("m", "id INT", cloning)
 
 
 # Profile validation belongs to configuration parsing.
@@ -369,15 +416,24 @@ def test_a_databricks_token_is_sent_as_the_literal_user_token(captured):
     assert url.query["http_path"] == "/sql/1.0/w/1"
 
 
+def test_the_databricks_driver_sends_no_usage_reports(captured):
+    connect("TOKEN", DATABRICKS, "dapi-secret", user="")
+    assert captured["args"]["enable_telemetry"] is False
+
+
 def test_the_postgres_warehouse_authenticates_like_the_engine_db(captured, minted):
     connect("OAUTH", POSTGRES, "csecret", client_id="cid", token_url="https://idp/token")
-    assert captured["args"] == {"password": "access-token-1"}
+    assert captured["args"] == {**KEEPALIVES, "password": "access-token-1"}
     assert captured["url"].password is None
     connect("KEY_FILE", POSTGRES, "pp", key_file="/k.pem", cert_file="/c.pem")
-    assert captured["args"] == {"sslkey": "/k.pem", "sslpassword": "pp", "sslcert": "/c.pem"}
+    key = {"sslkey": "/k.pem", "sslpassword": "pp", "sslcert": "/c.pem"}
+    assert captured["args"] == {**KEEPALIVES, **key}
     # sslmode is in the URL's query, so an sts token's default does not override it.
     connect("PASSWORD", POSTGRES, "pw")
-    assert captured["args"] == {"password": "pw"}
+    assert captured["args"] == {**KEEPALIVES, "password": "pw"}
+    connect("PASSWORD", f"{POSTGRES}&keepalives_idle=60", "pw")
+    assert "keepalives_idle" not in captured["args"]
+    assert captured["url"].query["keepalives_idle"] == "60"
 
 
 def trino_auth(url: URL):

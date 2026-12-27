@@ -24,12 +24,12 @@ from etl_craft.core.enums import ActionName, ActionOutcome, CloningScope
 from etl_craft.core.errors import CloningError, ConfigurationError, LockTimeoutError
 from etl_craft.core.faults import fault_point
 from etl_craft.core.redaction import public_parameters
-from etl_craft.core.text import parse_jdbc_url, qualify, sha256_hex
+from etl_craft.core.text import parse_jdbc_url, qualify, sha256_hex, suggest
 from etl_craft.core.time import as_utc
 from etl_craft.dialects.engine import for_engine
 from etl_craft.dialects.engine.cloning import INTERNAL, changed_statement, source_keys
 from etl_craft.dialects.engine.metadata import CREDENTIAL_COLUMNS
-from etl_craft.dialects.engine.tables import CONFIG_TABLES
+from etl_craft.dialects.engine.tables import AUDIT_TABLES, CONFIG_TABLES
 from etl_craft.dialects.warehouse import WarehouseDialect
 from etl_craft.dialects.warehouse.cloning import replace_keys, write_rows
 from etl_craft.engine import locks, resource_locks
@@ -55,6 +55,9 @@ PREFIXES: Mapping[CloningScope, tuple[str, ...]] = {
 }
 """The table-name prefixes each scope copies."""
 
+UNCOPIED = INTERNAL | {"CFG_API_TOKENS"}
+"""Tables no scope copies: cloning's own state, and credentials."""
+
 
 @dataclass(frozen=True)
 class ClonedTable:
@@ -70,11 +73,19 @@ class ClonedTable:
 def cloning_problem(config: ConnectorConfig) -> str | None:
     """Return why cloning cannot run with this configuration, or ``None``.
 
-    Nothing connects: this is the Warehouse section, the storage the mirrors need, and whether
-    the warehouse schema is the Engine DB's own.
+    Nothing connects: this is the Warehouse section, the tables ``Scope`` names, the storage the
+    mirrors need, and whether the warehouse schema is the Engine DB's own.
     """
     if problem := managed_cloning_problem(config.engine, config.cloning):
         return problem
+    copied = (CONFIG_TABLES | AUDIT_TABLES) - UNCOPIED
+    if unknown := [table for table in config.cloning.tables if table not in copied]:
+        near = ", ".join(name for table in unknown for name in suggest(table, sorted(copied)))
+        return (
+            f"Cloning.Scope names {', '.join(unknown)}, which cloning does not copy; expected "
+            f"names of Engine DB tables{f', such as {near}' if near else ''}; correct Scope in "
+            "craft-connector.yml"
+        )
     if config.warehouse is None:
         return "Cloning is enabled, but there is no Warehouse section to copy the tables into"
     problem = warehouse_dialect(config).cloning_storage_problem(config.cloning)
@@ -125,7 +136,10 @@ def clone(engine: Engine, config: ConnectorConfig) -> list[ClonedTable]:
     cloned: list[ClonedTable] = []
     requested = datetime.now(UTC)
     cycle = CloneState(
-        sha256_hex(f"{current_project_id()}:{config.warehouse}:{cloning.scope}:cycle".encode()), "*"
+        sha256_hex(
+            f"{current_project_id()}:{config.warehouse}:{cloning.scope}:{cloning.tables}:cycle".encode()
+        ),
+        "*",
     )
     locker = LocalLocker(engine, config)
     waiting = time.monotonic()
@@ -161,6 +175,8 @@ def clone(engine: Engine, config: ConnectorConfig) -> list[ClonedTable]:
         cycle = replace(cycle, holder=resource_locks.current_holder(locker.identity))
         cycle.register(engine)
         for table, columns in _engine_tables(engine, config, PREFIXES[cloning.scope]):
+            if cloning.tables and table not in cloning.tables:
+                continue
             mirror = qualify(f"{schema}.{table}", catalog)
             cloned.append(_clone_table(engine, warehouse, dialect, config, table, mirror, columns))
         cycle.complete(engine)
@@ -187,7 +203,7 @@ def _engine_tables(
     for name in sorted(inspector.get_table_names(schema=schema), key=str.upper):
         if (
             name.upper().startswith(prefixes)
-            and name.upper() not in INTERNAL | {"CFG_API_TOKENS"}
+            and name.upper() not in UNCOPIED
             and (not name.upper().startswith("CFG_") or name.upper() in CONFIG_TABLES)
         ):
             columns = [
@@ -200,7 +216,11 @@ def _engine_tables(
 
 
 def mirror_type(column_type: TypeEngine[Any], dialect: WarehouseDialect) -> str:
-    """Return the warehouse type a mirror gives an Engine DB column."""
+    """Return the warehouse type a mirror gives an Engine DB column.
+
+    ``columns.csv`` can name the same type on every warehouse: a timestamp is stored as this
+    warehouse stores a declared ``TIMESTAMP(6) WITH TIME ZONE``.
+    """
     try:
         python_type: type | None = column_type.python_type
     except NotImplementedError:
@@ -212,7 +232,7 @@ def mirror_type(column_type: TypeEngine[Any], dialect: WarehouseDialect) -> str:
     if python_type in (float, Decimal):
         return "DECIMAL(38, 10)"
     if python_type is datetime:
-        return dialect.audit_column_type("CREATE_DATE")
+        return dialect.evolution_column_type("TIMESTAMP(6) WITH TIME ZONE")
     if python_type is date:
         return "DATE"
     return dialect.string_type

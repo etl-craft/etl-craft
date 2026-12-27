@@ -200,8 +200,10 @@ It covers controller execution, WAIT/DETACH modes and explicit rerun generations
 - `lakebase-engine.yml`: Lakebase OAuth database credentials, with a local DuckDB warehouse.
 - `snowflake-postgres-engine.yml`: Snowflake-issued Postgres tokens, with a local DuckDB warehouse.
 
-Both require TLS and keep cloning disabled. Replace the local Warehouse section with the team's
-warehouse definition as needed. See [managed Engine DB setup](../deploying/engine-db.md#managed-postgresql-on-snowflake-and-databricks)
+Both require TLS and leave cloning off, because
+[the platform can share the audit tables](../deploying/cloning.md#let-the-platform-share-the-tables-when-it-can).
+Replace the local Warehouse section with the team's warehouse definition as needed. See
+[managed Engine DB setup](../deploying/engine-db.md#managed-postgresql-on-snowflake-and-databricks)
 for provider permissions and live acceptance.
 
 ## Project history retention

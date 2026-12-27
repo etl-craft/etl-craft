@@ -591,13 +591,12 @@ def _record_end(
 def _observe_trigger_exit(
     conn: Connection, ctx: OperationContext, request: AgentTask, row: Row[tuple[object, ...]] | None
 ) -> bool:
-    """Record a trigger's reaped process after its dispatch has already completed."""
+    """Record a dispatched trigger's reaped process, whether or not it heard of its dispatch."""
     if (
         row is None
         or row.owner_id != str(ctx.credential_token_id)
         or ctx.credential_attempt_id is not None
         or row.status not in {AttemptStatus.HANDED_OFF, AttemptStatus.SUCCESS}
-        or request.status != AttemptStatus.SUCCESS
     ):
         return False
     from etl_craft.services.operations.triggers import trigger_context_handler
@@ -614,18 +613,23 @@ def _observe_trigger_exit(
 
 
 def _ending_identity(row: Row[tuple[object, ...]] | None, request: AgentTask) -> bool:
-    """Admit only an observation of the recorded task's PID and birth identity."""
+    """Admit only an observation of the recorded PID and birth.
+
+    Without a recorded one the agent's word counts that its process has ended, or never started.
+    A cancellation can concern a process that an earlier agent started, so it has to name it.
+    """
     supplied = request.pid is not None or request.process_start is not None
-    matches = (
-        row is not None and request.pid == row.pid and request.process_start == row.process_start
-    )
-    if supplied and not matches:
+    if row is not None and row.pid is None:
+        return supplied or request.operation != AgentReport.CANCEL
+    if not supplied:
+        return False
+    if row is None or (request.pid, request.process_start) != (row.pid, row.process_start):
         raise PermissionDeniedError(
             f"attempt {request.attempt_id}: ending process identity differs from its "
             "recorded PID/birth; expected the admitted task process; report only the "
             "process this supervisor started and observed"
         )
-    return supplied and matches and request.pid is not None and request.process_start is not None
+    return request.process_start is not None
 
 
 def _cancel(ctx: OperationContext, request: AgentTask) -> AgentReply:
@@ -634,10 +638,7 @@ def _cancel(ctx: OperationContext, request: AgentTask) -> AgentReply:
     with ctx.engine.begin() as conn:
         row = conn.execute(
             statement(conn, "agent_control_owner"),
-            {
-                "attempt_id": request.attempt_id,
-                "owner": owner,
-            },
+            {"attempt_id": request.attempt_id, "owner": owner},
         ).one_or_none()
         if row is None:
             raise PermissionDeniedError(

@@ -127,6 +127,19 @@ count and original estimate. Task `MEMORY_REQUEST_MB` still defaults to 512; set
 existing task's request to its measured requirement (for example 128 MB) to fit this agent.
 The count does not bypass task resource reservations or increase the container limit.
 
+Tasks need more memory on some warehouses: DuckDB runs inside each task's own process, and the
+drivers of Databricks and Snowflake are large. In the Support Insights demo, with batches of about
+1,000 rows, one task peaked at:
+
+| Warehouse | Peak memory of one task |
+|---|---|
+| DuckDB | 190 to 370 MiB |
+| Databricks | 180 to 200 MiB |
+| Snowflake | 135 to 150 MiB |
+
+On Databricks, tasks that run together share about 50 MiB of that. Give an agent on these
+warehouses 512 MB, and set `MEMORY_REQUEST_MB` from `PEAK_RSS_BYTES` in `AUD_TASK_ATTEMPTS`.
+
 A task killed by SIGKILL, including a container OOM kill, fails with the agent, allocation
 limit and Python-slot setting in its attempt message and log. It is a permanent failure;
 reduce memory use or concurrency, or increase the limit before explicitly recovering it.

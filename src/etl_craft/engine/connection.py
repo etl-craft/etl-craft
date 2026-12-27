@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from timeit import repeat
 from typing import Any
 
 from sqlalchemy import text
@@ -15,6 +16,9 @@ from etl_craft.config import ConnectorConfig
 from etl_craft.core.errors import ConfigurationError
 from etl_craft.dialects.engine import build_engine, for_engine
 from etl_craft.engine.audit import register_engine
+from etl_craft.engine.queries import statement
+
+MAX_CALL_MS = 20
 
 
 def engine_db(config: ConnectorConfig, **engine_kwargs: Any) -> Engine:
@@ -51,6 +55,21 @@ def check_reachable(engine: Engine, schema: str = "") -> None:
         raise ConfigurationError(f"could not connect to the Engine DB: {error}") from error
     if problem is not None:
         raise ConfigurationError(problem)
+
+
+def distance(engine: Engine) -> tuple[bool, str]:
+    """Time one PostgreSQL call, and tell whether it is short enough not to slow every task."""
+    with engine.connect() as conn:
+        clock = statement(conn, "engine_clock")
+        conn.execute(clock)
+        took = min(repeat(lambda: conn.execute(clock).scalar_one(), number=1)) * 1000
+    if took < MAX_CALL_MS:
+        return True, f"{took:.1f} ms a call"
+    return False, (
+        f"{took:.0f} ms a call from this host; expected under {MAX_CALL_MS} ms, because one task "
+        f"start takes about 55 calls, {55 * took / 1000:.1f} s here; "
+        "run the API, UI and controller near the Engine DB"
+    )
 
 
 @contextmanager

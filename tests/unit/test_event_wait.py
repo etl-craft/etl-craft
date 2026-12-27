@@ -69,9 +69,7 @@ def test_file_tokens_escape_paths_and_leave_strings_and_comments_untouched():
     sql = substitute_task_tokens(
         "SELECT $$event_files, '$$event_files' -- $$event_files\n",
         pipeline_run_id=1,
-        refresh_type="INCREMENTAL",
         pipeline_run_id_substitution=False,
-        filter_enabled=False,
         event_literals={"event_files": "'/tmp/a''b.csv', '/tmp/c.csv'"},
     )
     assert sql == "SELECT '/tmp/a''b.csv', '/tmp/c.csv', '$$event_files' -- $$event_files\n"
@@ -82,9 +80,7 @@ def test_runtime_file_token_without_evidence_is_refused():
         substitute_task_tokens(
             "SELECT $$event_files",
             pipeline_run_id=1,
-            refresh_type="INCREMENTAL",
             pipeline_run_id_substitution=False,
-            filter_enabled=False,
             event_literals={"event_files": ""},
         )
 

@@ -11,10 +11,9 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from types import FrameType, TracebackType
-from typing import NoReturn
 
 from etl_craft import __version__
-from etl_craft.agent.client import AgentClient
+from etl_craft.agent.client import START_SECONDS, AgentClient
 from etl_craft.agent.task_store import RemoteTaskStore
 from etl_craft.config import ConnectorConfig, load_config
 from etl_craft.config.loader_helpers import selected_agent_profiles
@@ -30,7 +29,7 @@ from etl_craft.core.enums import (
     Handler,
 )
 from etl_craft.core.error_anchors import capture_errors, recorded_errors
-from etl_craft.core.errors import ConfigurationError, EtlCraftError, ExitCode, TransientError
+from etl_craft.core.errors import ConfigurationError, EtlCraftError, ExitCode, ServerError
 from etl_craft.core.failures import Failure
 from etl_craft.core.text import mask_arguments
 from etl_craft.core.time import as_utc
@@ -47,7 +46,6 @@ from etl_craft.warehouse.fencing import cancellation_scope, confirm_stopped, sto
 
 # Named explicitly: this module runs as ``python -m``, where ``__name__`` is ``"__main__"``.
 logger = logging.getLogger("etl_craft.agent.child")
-START_RECEIPT_SECONDS = 6
 
 
 def _interrupt(signum: int, frame: FrameType | None) -> None:
@@ -98,47 +96,31 @@ def _watch_attempt(folder: Path, parent: int, birth: str) -> None:
 def _start_receipt(folder: Path, handler: str, store: RemoteTaskStore) -> object:
     """Only trigger children report their own START to execute the controller-side trigger."""
     if handler == Handler.RUN_PIPELINE:
-        return store.call(
-            replace(
-                store.request(AgentReport.START),
-                pid=os.getpid(),
-                process_start=process_start(os.getpid()),
-            )
+        start = replace(
+            store.request(AgentReport.START),
+            pid=os.getpid(),
+            process_start=process_start(os.getpid()),
         )
-    waiting = threading.Event()
+        return store.client.call(ActionName.AGENT_REPORT, start, timeout=START_SECONDS).data
+    # The supervisor writes the receipt or stops this process; the lease watchdog ends it when
+    # the supervisor is gone.
     receipt = folder / "started"
-    deadline = time.monotonic() + START_RECEIPT_SECONDS
-    while (remaining := deadline - time.monotonic()) > 0:
-        if receipt.is_file():
-            return json.loads(receipt.read_text(encoding="utf-8"))
-        waiting.wait(min(0.05, remaining))
-    _start_timeout(folder, store.attempt_id)
+    while not receipt.is_file():
+        time.sleep(0.05)
+    return json.loads(receipt.read_text(encoding="utf-8"))
 
 
 def _write_result(folder: Path, result: AgentTask) -> None:
     payload = encode(result)
     assert isinstance(payload, dict)
-    (folder / "result").write_text(json.dumps(mask_arguments(payload)), encoding="utf-8")
+    _publish(folder, mask_arguments(payload))
 
 
-def _start_timeout(folder: Path, attempt_id: int) -> NoReturn:
-    error = TransientError(
-        f"attempt {attempt_id}: supervisor START was not acknowledged within "
-        f"{START_RECEIPT_SECONDS:g}s; restore the agent API and retry the attempt"
-    )
-    _write_result(
-        folder,
-        AgentTask(
-            version=__version__,
-            attempt_id=attempt_id,
-            operation=AgentReport.END,
-            status=AttemptStatus.FAILED,
-            error_message=str(error),
-            failure=Failure(FailureClass.TRANSIENT, type(error).__name__),
-            exit_code=error.exit_code,
-        ),
-    )
-    raise error
+def _publish(folder: Path, result: object) -> None:
+    """Write the result in one step: this process can be killed at any moment."""
+    pending = folder / "result.new"
+    pending.write_text(json.dumps(result), encoding="utf-8")
+    pending.replace(folder / "result")
 
 
 def _run() -> int:
@@ -164,7 +146,7 @@ def _run() -> int:
     )
     started = _start_receipt(folder, context.handler, store)
     if isinstance(started, dict) and started.get("trigger"):
-        (folder / "result").write_text(json.dumps({"trigger": True}), encoding="utf-8")
+        _publish(folder, {"trigger": True})
         return ExitCode.SUCCESS
     context = started_context(context, started)
     result = AgentTask(
@@ -250,6 +232,10 @@ def escaped_ending(args: argparse.Namespace, error: EtlCraftError) -> None:
             status=AttemptStatus.FAILED,
             error_message=f"{type(error).__name__}: {error}",
             exit_code=error.exit_code,
+            # A trigger's start report got lost: another attempt finds the same child run.
+            failure=Failure(FailureClass.TRANSIENT, type(error).__name__)
+            if isinstance(error, ServerError)
+            else None,
         ),
     )
 

@@ -2,9 +2,12 @@
 
 import re
 import sqlite3
+import warnings
+from datetime import date
 from pathlib import Path
 
 import pytest
+from sqlalchemy import text
 
 from etl_craft.config import ConnectionProfile, parse_config
 from etl_craft.core.errors import ConfigurationError
@@ -12,6 +15,7 @@ from etl_craft.dialects.engine import all_dialects, build_engine, for_jdbc_url, 
 from etl_craft.dialects.engine import sqlite as sqlite_dialect
 from etl_craft.dialects.engine.base import SHARED_QUERIES
 from etl_craft.dialects.engine.postgres import (
+    ENGINE_DB_LIMITS,
     PostgresEngineDialect,
     parse_postgres_url,
     postgres_creator,
@@ -251,6 +255,21 @@ def test_sqlite_connections_enforce_foreign_keys_and_use_wal(tmp_path):
         engine.dispose()
 
 
+def test_sqlite_dates_need_nothing_that_python_deprecated(tmp_path):
+    """From 3.12 on, Python warns when its own adapter or converter handles a date."""
+    profile = ConnectionProfile("ENGINE", "dev", "jdbc:sqlite:e.db", "", "NONE")
+    engine = build_engine(engine_config(profile, tmp_path / "craft-connector.yml"))
+    day = date(2026, 1, 31)
+    try:
+        with warnings.catch_warnings(), engine.begin() as conn:
+            warnings.simplefilter("error", DeprecationWarning)
+            conn.execute(text("CREATE TABLE days (day DATE)"))
+            conn.execute(text("INSERT INTO days VALUES (:day)"), {"day": day})
+            assert conn.execute(text("SELECT day FROM days")).scalar_one() == day
+    finally:
+        engine.dispose()
+
+
 def test_an_old_sqlite_library_is_refused(monkeypatch):
     monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 30, 0))
     with pytest.raises(ConfigurationError, match=r"needs 3\.35\.0 or newer"):
@@ -327,7 +346,14 @@ def test_password_and_token_are_the_password(psycopg_calls):
         "dbname": "etl",
         "user": "etl",
         "password": None,
+        **ENGINE_DB_LIMITS,
     }
+
+
+def test_the_url_can_change_when_a_vanished_server_is_noticed(psycopg_calls):
+    connect("PASSWORD", "pw", "jdbc:postgresql://db/etl?tcp_user_timeout=90000")
+    assert psycopg_calls[0]["tcp_user_timeout"] == "90000"
+    assert psycopg_calls[0]["connect_timeout"] == 10
 
 
 def test_the_url_query_reaches_the_driver_and_wins(psycopg_calls):

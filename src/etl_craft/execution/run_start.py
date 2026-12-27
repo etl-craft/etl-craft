@@ -35,7 +35,7 @@ from etl_craft.engine.repository.pipelines import (
 from etl_craft.engine.repository.tasks import fetch_task_codes
 from etl_craft.engine.run_definitions import for_admission, for_run
 from etl_craft.execution.attempt_records import run_cancelled
-from etl_craft.execution.connections import check_run_connections
+from etl_craft.execution.connections import connection_steps
 from etl_craft.execution.gates import (
     Clock,
     PipelineGateResult,
@@ -88,6 +88,7 @@ def init_pipeline_run(
                 run_date=run_date,
                 selector=selector,
                 before_admission=hooks.before_admission,
+                starts_tasks=False,
             ),
         ),
         selected_clock,
@@ -138,7 +139,7 @@ def prepare(
     *,
     selector: runlog.RunSelector = runlog.ACTIVE_RUN,
 ) -> tuple[int, PipelineDetail, ConnectorConfig]:
-    """Resolve the pipeline and test the connections its run uses."""
+    """Resolve the pipeline and the configuration its run uses."""
     with engine.connect() as conn:
         pipeline_id = resolve_pipeline_id(conn, pipeline_code)
         candidates = runlog.run_candidates(conn, pipeline_id)
@@ -156,7 +157,6 @@ def prepare(
         )
         with definition_scope as definition:
             detail = fetch_pipeline_detail(conn, pipeline_id)
-            handlers = fetch_pipeline_handlers(conn, pipeline_id)
         if run_id is None and definition is not None and definition.bundle_id is not None:
             from etl_craft.engine.bundles import Bundle
 
@@ -165,7 +165,6 @@ def prepare(
         from etl_craft.execution.bundle_files import run_config
 
         config = run_config(engine, config, run_id)
-    check_run_connections(engine, config, pipeline_code, handlers)
     return pipeline_id, detail, config
 
 
@@ -178,6 +177,8 @@ class StartOptions:
     backfill: str | None = None
     selector: runlog.RunSelector = runlog.ACTIVE_RUN
     before_admission: Callable[[Connection, int], str | None] | None = None
+    # Whoever starts the run's tasks waits for a warehouse that takes long to answer.
+    starts_tasks: bool = True
 
 
 def start_steps(
@@ -194,10 +195,10 @@ def start_steps(
     backfill, makes it a backfill run, which assumes delivery by other pipelines. A run in
     progress is resumed, unless it runs as of another date than ``run_date``. A gate
     ``Dependency_gates`` bypassed, or evaluated against assumed delivery, is recorded against the
-    new run.
+    new run. The connections the run uses are tested first.
     """
     reconcile(engine, pipeline_id=pipeline_id)
-    selected, kind = _select_run(engine, pipeline_code, pipeline_id, options)
+    selected, kind = yield from _select_tested(engine, config, pipeline_code, pipeline_id, options)
     if selected is not None and kind is not None:
         return _resume_run(pipeline_code, selected.pipeline_run_id, kind, options)
     queued = selected.pipeline_run_id if selected is not None else None
@@ -259,6 +260,31 @@ def start_steps(
     if options.backfill is not None:
         _record_backfill(engine, pipeline_id, pipeline_run_id, logical_date, options.backfill)
     return pipeline_run_id, reason
+
+
+def _select_tested(
+    engine: Engine,
+    config: ConnectorConfig,
+    pipeline_code: str,
+    pipeline_id: int,
+    options: StartOptions,
+) -> Generator[float, None, tuple[runlog.RunIdentity | None, runlog.RunKind | None]]:
+    """Select the run to use once the connections its tasks need are tested."""
+    selected, kind = _select_run(engine, pipeline_code, pipeline_id, options)
+    with engine.connect() as conn:
+        definition = (
+            for_run(conn, selected.pipeline_run_id)
+            if selected is not None
+            else for_admission(conn, pipeline_id)
+        )
+        with definition:
+            handlers = fetch_pipeline_handlers(conn, pipeline_id)
+    yield from connection_steps(
+        engine, config, pipeline_code, handlers, starts_tasks=options.starts_tasks
+    )
+    if selected is None:  # Another process may have started one while the warehouse was asked.
+        return _select_run(engine, pipeline_code, pipeline_id, options)
+    return selected, kind
 
 
 def _record_backfill(
@@ -346,10 +372,6 @@ def _wait_gate(
     from etl_craft.execution.bundle_files import run_config
 
     config = run_config(engine, config, queued)
-    with engine.connect() as conn, for_run(conn, queued):
-        handlers = fetch_pipeline_handlers(conn, pipeline_id)
-        detail = fetch_pipeline_detail(conn, pipeline_id)
-    check_run_connections(engine, config, detail.pipeline_code, handlers)
     while True:
         if run_cancelled(engine, queued):
             return None

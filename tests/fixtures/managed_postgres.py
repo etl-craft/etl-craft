@@ -80,7 +80,7 @@ def run_and_recover(project, *, timeout=30):
         "P",
         fault="connections.after_reservation:kill",
     )
-    assert killed.wait() == 137, killed.output
+    assert killed.wait(timeout) == 137, killed.output
     code, output = project.run(
         "run",
         "--reason",

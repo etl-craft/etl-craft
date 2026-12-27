@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 
 from sqlalchemy.engine import Connection
 
-from etl_craft.core.enums import AttemptStatus, FailureClass, RetryOn
+from etl_craft.core.enums import AttemptStatus, FailureClass, RetryOn, YesNo
 from etl_craft.core.error_anchors import ErrorAnchors
 from etl_craft.core.errors import StaleTransitionError
 from etl_craft.core.failures import Failure
@@ -19,6 +19,8 @@ class ActiveAttempt:
     attempt_number: int
     owner: str | None
     status: str
+    force: bool
+    rerun: bool
 
 
 def active_attempt(conn: Connection, task_run_id: int) -> ActiveAttempt | None:
@@ -29,7 +31,14 @@ def active_attempt(conn: Connection, task_run_id: int) -> ActiveAttempt | None:
     return (
         None
         if row is None
-        else ActiveAttempt(int(row.attempt_id), int(row.attempt_number), row.owner_id, row.status)
+        else ActiveAttempt(
+            int(row.attempt_id),
+            int(row.attempt_number),
+            row.owner_id,
+            row.status,
+            force=row.force_flag == YesNo.YES,
+            rerun=row.rerun_flag == YesNo.YES,
+        )
     )
 
 

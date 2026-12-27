@@ -54,6 +54,8 @@ class TaskState:
     target: str | None = None
     contract: TargetState | None = None
     rule_flags: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    since_run_id: int = 0
+    """For ``SINCE_LAST_SUCCESS``: the last run whose rows the task is done with; 0: none."""
     landing: LandingContract | None = None
     declared: tuple[DeclaredColumn, ...] = ()
     """For ``SETUP_TABLE``: the target's active contract columns (name, type, nullable)."""
@@ -86,7 +88,7 @@ class RuleEnding:
     rule_id: int
     rule_run_id: int
     status: RunStatus
-    new_keys: tuple[str, ...] = ()
+    failing_keys: tuple[str, ...] = ()
     passing_keys: tuple[str, ...] = ()
     passed: YesNo | None = None
     observed: str | None = None

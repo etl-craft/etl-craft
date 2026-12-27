@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
@@ -149,53 +149,46 @@ class SnowflakeIcebergWarehouse(SnowflakeWarehouse):
         return None
 
     def mirror_table_ddl(self, name: str, column_ddl: str, cloning: CloningConfig) -> str | None:
-        """Mirror into an Iceberg table on the volume the Cloning section names.
-
-        A mirror nothing else in the lakehouse could read would defeat its purpose, so both
-        settings are required rather than falling back to an ordinary table.
-        """
+        """Mirror into an Iceberg table, on Snowflake's storage unless Cloning names a volume."""
         problem = self.cloning_storage_problem(cloning)
         if problem:
             raise ConfigurationError(problem)
-        for value, label in (
-            (cloning.external_volume, "Cloning External_volume"),
-            (cloning.base_location, "Cloning Base_location"),
-        ):
-            if "'" in value:
-                raise ConfigurationError(f"{label} must not contain a quote: {value!r}")
-        return (
-            f"CREATE ICEBERG TABLE {name} ({column_ddl}) "
-            f"EXTERNAL_VOLUME = '{cloning.external_volume}' CATALOG = 'SNOWFLAKE' "
-            f"BASE_LOCATION = '{cloning.base_location}/{name}'"
+        base = cloning.base_location
+        storage = self._storage(
+            {
+                "EXTERNAL_VOLUME": cloning.external_volume,
+                "BASE_LOCATION": f"{base}/{name}" if base else "",
+            }
         )
+        return f"CREATE ICEBERG TABLE {name} ({column_ddl}) {storage}".rstrip()
 
     def cloning_storage_problem(self, cloning: CloningConfig) -> str | None:
-        """Require both External_volume and Base_location for Iceberg cloning mirrors."""
-        missing = [
-            label
-            for label, value in (
-                ("Cloning External_volume", cloning.external_volume),
-                ("Cloning Base_location", cloning.base_location),
-            )
-            if not value
-        ]
-        if missing:
+        """Refuse one of ``External_volume`` and ``Base_location`` alone, or a quote in either."""
+        volume, base = cloning.external_volume, cloning.base_location
+        if (volume in {"", SNOWFLAKE_MANAGED_VOLUME}) == bool(base):
             return (
-                "Cloning is enabled and mirrors would be Iceberg tables, but "
-                f"{', '.join(missing)} is not set in craft-connector.yml"
+                f"Cloning External_volume={volume!r} and Base_location={base!r}: expected both, "
+                "for copies on a volume of your own, or neither, for Snowflake-managed storage; "
+                "correct them in craft-connector.yml"
             )
+        for value, label in ((volume, "External_volume"), (base, "Base_location")):
+            if "'" in value:
+                return f"Cloning {label} must not contain a quote: {value!r}"
         return None
 
     def alter_table_keyword(self) -> str:
         """Return ALTER ICEBERG TABLE: Snowflake refuses plain ALTER TABLE on an Iceberg table."""
         return "ALTER ICEBERG TABLE"
 
+    stored_types: ClassVar[Mapping[str, str]] = {"TIMESTAMP(6) WITH TIME ZONE": "TIMESTAMP_LTZ(6)"}
+    """Iceberg keeps a zoned timestamp as an instant, which Snowflake names TIMESTAMP_LTZ."""
+
     def evolution_column_type(self, data_type: str) -> str:
         """Iceberg strings have no bounds; native stages can report different VARCHAR limits."""
-        return unbounded_varchar(data_type)
+        return unbounded_varchar(super().evolution_column_type(data_type))
 
     def audit_column_type(self, column: str) -> str:
-        """Use TIMESTAMP_NTZ(6) for audit instants: Iceberg tables here take no zoned timestamp.
+        """Use TIMESTAMP_NTZ(6) for audit instants: an Iceberg table refuses TIMESTAMP_TZ.
 
         The engine writes only UTC instants, so storing them without a zone loses nothing.
         """

@@ -30,8 +30,11 @@ def add_rule(
         )
 
 
-def run_rules(w, *, force=False, rerun=False):
-    context = replace(w.task("rules"), handler="BUSINESS_RULES", force=force, rerun=rerun)
+def run_rules(w, *, force=False, rerun=False, full_refresh=False, **params):
+    task = w.task("rules", **params)
+    context = replace(
+        task, handler="BUSINESS_RULES", force=force, rerun=rerun, full_refresh=full_refresh
+    )
     return business_rules.run(context, w.engine_db)
 
 

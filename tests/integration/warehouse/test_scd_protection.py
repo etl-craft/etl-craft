@@ -683,12 +683,17 @@ def test_pre15_transactional_fallback_carries_in_row_columns(
     w.run("load", **params)
     assert current(w)[0]["name"] == "Source"
 
-    from fixtures.protection_acceptance import check_locked_deletion, check_mutation_boundaries
+    from fixtures.protection_acceptance import (
+        check_locked_deletion,
+        check_mutation_boundaries,
+        check_outside_deletion,
+    )
 
     check_locked_deletion(w, ctx, "load", "protected", params)
     check_mutation_boundaries(w, ctx, "load", "protected", params, monkeypatch)
     if engine_kind == "postgresql":
         check_mutation_boundaries(w, ctx, "load", "protected", params, monkeypatch, agent=True)
+    check_outside_deletion(w, ctx, "load", "protected")
 
 
 @warehouses("duckdb", "postgres", "trino_iceberg", "duckdb_iceberg")

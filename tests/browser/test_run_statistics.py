@@ -99,7 +99,7 @@ def _attempt(conn, ctx, run, task, code, number, status, duration):
             "IntegrityError: duplicate key value violates unique constraint\n"
         )
     path.write_text(log)
-    attempt = transitions.queue_attempt(conn, task_run, SYSTEM_ACTOR, log_path=str(path))
+    attempt = transitions.queue_attempt(conn, task_run, SYSTEM_ACTOR)
     now = datetime.now(UTC)
     transitions.claim_attempt(
         conn, attempt, SYSTEM_ACTOR, owner="browser", lease_expires_at=now + timedelta(seconds=120)
@@ -108,10 +108,15 @@ def _attempt(conn, ctx, run, task, code, number, status, duration):
     started = now - timedelta(seconds=duration)
     conn.execute(
         text(
-            "UPDATE AUD_TASK_ATTEMPTS SET STARTED_AT=:started, QUEUED_AT=:queued "
+            "UPDATE AUD_TASK_ATTEMPTS SET STARTED_AT=:started, QUEUED_AT=:queued, LOG_PATH=:log "
             "WHERE ATTEMPT_ID=:attempt"
         ),
-        {"started": started, "queued": started - timedelta(seconds=2), "attempt": attempt},
+        {
+            "started": started,
+            "queued": started - timedelta(seconds=2),
+            "log": str(path),
+            "attempt": attempt,
+        },
     )
     if status == "RUNNING":
         return attempt

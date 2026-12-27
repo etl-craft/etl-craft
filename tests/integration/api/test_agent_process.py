@@ -1,6 +1,7 @@
 """Real agents execute project files through HTTP without Engine DB credentials."""
 
 import json
+import os
 import signal
 import threading
 import time
@@ -11,6 +12,7 @@ from sqlalchemy import text
 from etl_craft.config import load_config
 from etl_craft.core.actor import SYSTEM_ACTOR
 from etl_craft.core.enums import ActionName, ApiRole
+from etl_craft.engine.queries import statement
 from etl_craft.services.operations import OperationContext
 from etl_craft.services.operations.actions import invoke
 from fixtures.cluster import publish_project
@@ -122,12 +124,111 @@ def test_agent_runs_its_pinned_bundle_without_engine_or_store_credentials(
         assert order == sorted(order) and order[-1] < text_log.index("PYTHON handler, on host ")
         assert "task succeeded in " in text_log
         agent.signal(signal.SIGTERM)
+        # Sooner than its next ten-second renewal, so a slot that frees now takes no new task.
+        p.wait_for("SELECT STATUS FROM AUD_AGENTS", expected="DRAINING", timeout=3)
         assert agent.wait(timeout=40) == 0, agent.output
         p.wait_for("SELECT STATUS FROM AUD_AGENTS", expected="GONE")
     except AssertionError as error:
         raise AssertionError(
             f"{error}\nagent:\n{agent.output}\ncontroller:\n{controller.output}"
         ) from error
+
+
+def test_a_one_slot_agent_starts_the_next_task_as_soon_as_its_slot_frees(cluster, monkeypatch):
+    from datetime import timedelta
+
+    from fixtures.metadata import add_task
+
+    p, url, token, agent_dir = cluster
+    with p.engine.begin() as conn:
+        add_task(conn, p.pipeline_id, "next", "PYTHON", SCRIPT_FILE="python_scripts/load.py")
+    publish_project(p, agent_dir)
+    p.start("controller", "--no-ui")
+    run = ("run", "--reason", "one slot", "--pipeline-code", "P", "--init-only", "--run-key", "one")
+    code, output = p.run(*run)
+    assert code == 0, output
+    p.wait_for("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS WHERE STATUS='QUEUED'", expected=2)
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", token.token)
+    one_slot = ("--python-slots", "1", "--drain-seconds", "0")
+    p.start("agent", "--api", url, "--project-dir", str(agent_dir), *one_slot)
+
+    p.wait_for(
+        "SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS WHERE STATUS='SUCCESS'", expected=2, timeout=60
+    )
+    with p.engine.connect() as conn:
+        first, second = conn.execute(
+            text(
+                "SELECT CLAIMED_AT AS claimed, ENDED_AT AS ended FROM AUD_TASK_ATTEMPTS "
+                "ORDER BY CLAIMED_AT"
+            )
+        ).all()
+    # A claim poll lasts 30 seconds; the end of a task must answer the one already open.
+    assert timedelta(0) <= second.claimed - first.ended < timedelta(seconds=10)
+
+
+@pytest.fixture
+def privacy_key(monkeypatch):
+    """Set before ``cluster`` starts the API, which deletes erased rows for its agents."""
+    monkeypatch.setenv("ERASURE_HMAC", "test-hmac-secret")
+
+
+@pytest.mark.usefixtures("privacy_key")
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_api_erases_what_an_agents_script_wrote_to_a_duckdb_file(cluster, monkeypatch, fails):
+    import duckdb
+    import yaml
+
+    from fixtures.actions import act
+    from fixtures.metadata import add_pipeline, add_task
+
+    p, url, token, agent_dir = cluster
+    for path in (p.config.config_path, agent_dir / "craft-connector.yml"):
+        raw = yaml.safe_load(path.read_text()) | {"Privacy": {"Hmac_secret": "ERASURE_HMAC"}}
+        path.write_text(yaml.safe_dump(raw, sort_keys=False))
+    p.config = load_config(p.config.config_path)
+    warehouse = p.config.warehouse.jdbc_url.removeprefix("jdbc:duckdb:")
+    with duckdb.connect(warehouse) as conn:
+        conn.execute("CREATE TABLE people (person VARCHAR, n INTEGER)")
+    (agent_dir / "python_scripts" / "load.py").write_text(
+        "from sqlalchemy import text\n"
+        "from etl_craft.scripting import ScriptResult\n"
+        "ROWS = \"('erased', 1), ('kept', 2)\"\n"
+        "def run(task):\n"
+        "    with task.warehouse() as engine, engine.begin() as conn:\n"
+        "        conn.execute(text('INSERT INTO people VALUES ' + ROWS))\n"
+        + ("    raise RuntimeError('source closed mid-load')\n" if fails else "")
+        + "    return ScriptResult(2)\n"
+    )
+    with p.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "RESENDING")
+        script = {"SCRIPT_FILE": "python_scripts/load.py", "TARGET_OBJECT": "main.people"}
+        add_task(conn, pipeline, "land", "PYTHON", **script)
+    publish_project(p, agent_dir)
+    ctx = OperationContext(p.engine, p.config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
+    entry = {"table": "main.people", "column": "person", "value": "erased"}
+    act(ctx, ActionName.ERASE, **entry, reason="request received")
+    p.start("controller", "--no-ui")
+    run = ("--pipeline-code", "RESENDING", "--init-only", "--run-key", "resend")
+    code, output = p.run("run", "--reason", "an erased key is sent again", *run)
+    assert code == 0, output
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", token.token)
+    agent = p.start("agent", "--api", url, "--project-dir", str(agent_dir), "--drain-seconds", "0")
+
+    ended = "SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS WHERE ENDED_AT IS NOT NULL"
+    p.wait_for(ended, expected=1, timeout=30)
+    with p.engine.connect() as conn:
+        attempt = conn.execute(
+            text(
+                "SELECT STATUS AS status, ERROR_MESSAGE AS error, DELETE_COUNT AS deleted "
+                "FROM AUD_TASK_ATTEMPTS"
+            )
+        ).one()
+    if fails:
+        assert attempt.status == "FAILED" and "source closed mid-load" in attempt.error
+    else:
+        assert (attempt.status, attempt.deleted) == ("SUCCESS", 1), (attempt.error, agent.output)
+    with duckdb.connect(warehouse) as conn:
+        assert conn.execute("SELECT person FROM people").fetchall() == [("kept",)]
 
 
 @pytest.mark.chaos
@@ -366,6 +467,82 @@ def test_agent_killed_after_upload_leaves_chunks_for_a_restarted_controller(clus
     )
     restarted.signal(signal.SIGTERM)
     assert restarted.wait(timeout=20) == 0, restarted.output
+
+
+def test_a_controller_restart_leaves_the_agents_tasks_running(cluster, monkeypatch):
+    import os
+
+    from fixtures.cancellation import wait_for
+
+    p, url, token, agent_dir = cluster
+    controller_token = os.environ["ETL_CRAFT_TOKEN"]
+    (agent_dir / "python_scripts" / "load.py").write_text(
+        "import pathlib, time\n"
+        "from etl_craft.scripting import ScriptResult\n"
+        "def run(task):\n"
+        f"    pathlib.Path({str(agent_dir / 'ready')!r}).touch()\n"
+        f"    while not pathlib.Path({str(agent_dir / 'release')!r}).exists():\n"
+        "        time.sleep(0.05)\n"
+        "    return ScriptResult(1)\n",
+        encoding="utf-8",
+    )
+    publish_project(p, agent_dir)
+    controller = p.start("controller", "--no-ui")
+    code, output = p.run("run", "--reason", "held", "--pipeline-code", "P", "--init-only")
+    assert code == 0, output
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", token.token)
+    agent = p.start("agent", "--api", url, "--project-dir", str(agent_dir), "--drain-seconds", "0")
+    try:
+        wait_for((agent_dir / "ready").exists)
+        controller.signal(signal.SIGTERM)
+        assert controller.wait(timeout=20) == 0, controller.output
+        with p.engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT STATUS AS status, CANCEL_REQUESTED_AT AS requested "
+                    "FROM AUD_TASK_ATTEMPTS"
+                )
+            ).one()
+        assert (row.status, row.requested) == ("RUNNING", None)
+        monkeypatch.setenv("ETL_CRAFT_TOKEN", controller_token)
+        controller = p.start("controller", "--no-ui")
+        (agent_dir / "release").touch()
+        p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=30)
+        p.wait_for("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS", expected=1)
+    except AssertionError as error:
+        raise AssertionError(
+            f"{error}\nagent:\n{agent.output}\ncontroller:\n{controller.output}"
+        ) from error
+
+
+def test_a_start_the_engine_db_answers_slowly_still_runs_the_task_once(cluster, monkeypatch):
+    p, url, token, agent_dir = cluster
+    publish_project(p, agent_dir)
+    controller = p.start("controller", "--no-ui")
+    code, output = p.run("run", "--reason", "slow", "--pipeline-code", "P", "--init-only")
+    assert code == 0, output
+    p.wait_for("SELECT STATUS FROM AUD_TASK_ATTEMPTS", expected="QUEUED")
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", token.token)
+    with p.engine.connect() as holder:
+        # A start takes this lock, so it can answer only once the test lets go of it.
+        holder.execute(statement(holder, "window_lock"))
+        agent = p.start(
+            "agent", "--api", url, "--project-dir", str(agent_dir), "--drain-seconds", "0"
+        )
+        p.wait_for(
+            "SELECT MAX(clock_timestamp() - query_start) > interval '7 seconds' "
+            "FROM pg_stat_activity WHERE datname = current_database() "
+            "AND wait_event_type = 'Lock' AND query LIKE '%pg_advisory_xact_lock%'",
+            expected=True,
+            timeout=40,
+        )
+    try:
+        p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=30)
+        p.wait_for("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS", expected=1)
+    except AssertionError as error:
+        raise AssertionError(
+            f"{error}\nagent:\n{agent.output}\ncontroller:\n{controller.output}"
+        ) from error
 
 
 def test_children_never_receive_agent_token(cluster, monkeypatch):
@@ -826,9 +1003,7 @@ def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypa
                         f"controller:\n{controller.output}"
                     ) from error
                 assert agent.process.poll() is None
-                from etl_craft.core.errors import ExitCode
-
-                assert (tmp_path / "child-exit").read_text() == str(int(ExitCode.TRANSIENT))
+                assert (tmp_path / "child-exit").read_text() == "None"
                 with p.engine.connect() as conn:
                     rows = conn.execute(
                         text(
@@ -850,7 +1025,6 @@ def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypa
                 assert "START report failed" in failed.message and "TimeoutError" in failed.message
                 assert retried.status == "SUCCESS"
                 first_log = "".join(row.content for row in logs if row.number == 1)
-                assert "START was not acknowledged within 6s" in first_log
                 assert "project copy ran" not in first_log
                 assert (
                     "".join(row.content for row in logs if row.number == 2).count(
@@ -862,3 +1036,96 @@ def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypa
                 agent.close()
     finally:
         controller.close()
+
+
+FAILING_TRIGGER_STARTS = """
+import json, os, signal
+from pathlib import Path
+from urllib.error import URLError
+from etl_craft.agent import client
+original, sent = client.open_request, Path({sent!r})
+def open_request(request, timeout):
+    report = json.loads(request.data) if request.full_url.endswith('/agent/report') else {{}}
+    if report.get('operation') != 'START' or report.get('pid') != os.getpid():
+        return original(request, timeout)
+    number = len(list(sent.iterdir()))
+    (sent / str(number)).touch()
+    if number == 0:
+        original(request, timeout)
+        raise TimeoutError('timed out')
+    if number == 1:
+        os.kill(os.getpid(), signal.SIGKILL)
+    if number == 3:
+        raise URLError('refused')
+    return original(request, timeout)
+client.open_request = open_request
+"""
+"""A trigger's process reports its own start: these get no answer, no sender and no connection."""
+
+
+@pytest.mark.chaos
+def test_a_trigger_whose_start_goes_wrong_still_starts_its_pipeline_once(
+    cluster, monkeypatch, tmp_path
+):
+    from fixtures.metadata import add_dependency, add_pipeline, add_task
+
+    p, url, token, agent_dir = cluster
+    # What a retry needs: none after a lost answer, and a start that never arrived is transient.
+    retried = (("unanswered", "NONE"), ("killed", "ANY"), ("unsent", "TRANSIENT"))
+    before = None
+    with p.engine.begin() as conn:
+        parent = add_pipeline(conn, "PARENT")
+        for code, retry_on in retried:
+            retry = {"RETRIES": "1", "RETRY_ON": retry_on, "RETRY_DELAY_SECONDS": "0"}
+            task = add_task(conn, parent, code, "RUN_PIPELINE", TRIGGER_PIPELINE_CODE="P", **retry)
+            if before is not None:
+                add_dependency(conn, parent, task, before)
+            before = task
+    publish_project(p, agent_dir)
+    controller = p.start("controller", "--no-ui")
+    run = ("run", "--pipeline-code", "PARENT", "--init-only", "--run-key", "failing-starts")
+    code, output = p.run(*run, "--reason", "test triggers whose start goes wrong")
+    assert code == 0, output
+    sent = tmp_path / "sent"
+    sent.mkdir()
+    (tmp_path / "sitecustomize.py").write_text(FAILING_TRIGGER_STARTS.format(sent=str(sent)))
+    paths = [str(tmp_path), *filter(None, [os.environ.get("PYTHONPATH")])]
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(paths))
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", token.token)
+    agent = p.start("agent", "--api", url, "--project-dir", str(agent_dir), "--drain-seconds", "0")
+    try:
+        # An agent that stopped after one of them would never start the next.
+        p.wait_for(
+            "SELECT r.STATUS FROM AUD_PIPELINES_RUN_LOG r JOIN CFG_PIPELINES c "
+            "ON c.PIPELINE_ID=r.PIPELINE_ID WHERE c.PIPELINE_CODE='PARENT'",
+            expected="SUCCESS",
+            timeout=60,
+        )
+        assert agent.process.poll() is None
+    except AssertionError as error:
+        raise AssertionError(
+            f"{error}\nagent:\n{agent.output}\ncontroller:\n{controller.output}"
+        ) from error
+    with p.engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT k.TASK_CODE AS code, a.STATUS AS status FROM AUD_TASK_ATTEMPTS a "
+                "JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=a.TASK_RUN_ID "
+                "JOIN CFG_TASKS k ON k.TASK_ID=t.TASK_ID "
+                "WHERE k.HANDLER='RUN_PIPELINE' ORDER BY a.ATTEMPT_ID"
+            )
+        ).all()
+        started = conn.execute(
+            text(
+                "SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG r JOIN CFG_PIPELINES c "
+                "ON c.PIPELINE_ID=r.PIPELINE_ID WHERE c.PIPELINE_CODE='P' AND r.STATUS='SUCCESS'"
+            )
+        ).scalar_one()
+    assert [(row.code, row.status) for row in rows] == [
+        ("unanswered", "HANDED_OFF"),
+        ("killed", "FAILED"),
+        ("killed", "HANDED_OFF"),
+        ("unsent", "FAILED"),
+        ("unsent", "HANDED_OFF"),
+    ]
+    assert started == 3

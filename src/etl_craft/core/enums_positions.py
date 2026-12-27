@@ -1,4 +1,4 @@
-"""When a pipeline commits the source positions its tasks read up to."""
+"""When a pipeline commits its source positions, and which runs' rows its tasks read."""
 
 from enum import StrEnum
 
@@ -8,6 +8,15 @@ class CommitPositions(StrEnum):
 
     TASK = "TASK"
     RUN = "RUN"
+
+
+class RunFilter(StrEnum):
+    """``PIPELINE_RUN_ID_FILTER``: which runs' rows a SQL task reads or a rules task checks."""
+
+    THIS_RUN = "true"
+    SINCE_LAST_SUCCESS = "SINCE_LAST_SUCCESS"
+    """This run, and every earlier run of the pipeline since the last successful one."""
+    NONE = "false"
 
 
 class HeldPositionKind(StrEnum):

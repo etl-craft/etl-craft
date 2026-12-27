@@ -1,13 +1,35 @@
 """Durable per-mirror baselines and exact-version dirty-key acknowledgements."""
 
+import threading
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.engine import Connection, Engine
 
 from etl_craft.core.time import as_utc
 from etl_craft.engine import locks, resource_locks
 from etl_craft.engine.queries import statement
+
+TRACKED = timedelta(days=7)
+"""A mirror last refreshed longer ago is copied in full, so its recorded changes can go."""
+
+FORGOTTEN_AT_ONCE = 10_000
+"""Changes deleted per transaction, which every writer of the same audit rows waits for."""
+
+
+def forget_changes(engine: Engine, now: datetime, stop: threading.Event) -> None:
+    """Delete the changes recorded for mirrors that cloning stopped refreshing.
+
+    Cloning was turned off, moved, or no longer names the table. Waiting twice ``TRACKED`` keeps
+    this away from a clone that is still copying and from clocks that differ.
+    """
+    deleted = limit = FORGOTTEN_AT_ONCE
+    while deleted == limit and not stop.is_set():
+        with engine.begin() as conn:
+            deleted = conn.execute(
+                statement(conn, "clone_forget_changes"),
+                {"cutoff": now - 2 * TRACKED, "limit": limit},
+            ).rowcount
 
 
 @dataclass(frozen=True)
@@ -30,11 +52,18 @@ class CloneState:
 
     def register(self, engine: Engine) -> bool:
         """Register before reading a full baseline so concurrent changes stay pending."""
+        now = datetime.now(UTC)
         with engine.begin() as conn:
             self.fence(conn)
             conn.execute(
                 statement(conn, "clone_register"),
-                {**self.parameters(), "signature": self.signature},
+                {
+                    **self.parameters(),
+                    "signature": self.signature,
+                    # The whole cycle has no changes to track; its time means it finished.
+                    "registered_at": None if self.table_name == "*" else now,
+                    "since": now - TRACKED,
+                },
             )
             row = conn.execute(statement(conn, "clone_state"), self.parameters()).one()
             return bool(row.initialized)

@@ -693,6 +693,75 @@ def test_tagged_server_controls_request_cancellation_without_claiming_completion
     assert observed.acknowledged is None
 
 
+@pytest.fixture
+def silent_probe(ctx, monkeypatch):
+    """A run whose event probe died holding its lock, on a warehouse that stays silent."""
+    from etl_craft.engine import locks
+    from etl_craft.execution import query_cancellation
+    from etl_craft.handlers import resources
+    from etl_craft.warehouse import questions
+
+    answer = threading.Event()
+
+    def silent(config, tag, observed=None):
+        assert answer.wait(10)
+
+    monkeypatch.setattr(resources, "confirm_stopped", silent)
+    monkeypatch.setattr(query_cancellation, "confirm_stopped", silent)
+    monkeypatch.setattr(questions, "ANSWER_SECONDS", 0, raising=False)
+    monkeypatch.setattr(questions, "_open", {})  # The probe has the same name in every test.
+    pipeline, _, _, _ = seed(ctx, admit=False)
+    past = datetime.now(UTC) - timedelta(minutes=5)
+    with ctx.engine.begin() as conn:
+        wait = add_task(conn, pipeline, "wait", "EVENT_WAIT", EVENT_SQL="SELECT 1 AS ready")
+        run = start_run(conn, pipeline)
+        conn.execute(
+            text(
+                "INSERT INTO AUD_GATE_WAITS (PIPELINE_RUN_ID,TASK_ID,FIRST_CHECK_AT,LOOKS,"
+                "WAIT_KIND) VALUES (:run,:task,:past,1,'EVENT')"
+            ),
+            {"run": run, "task": wait, "past": past},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO AUD_RESOURCE_LOCKS (LOCK_KEY,RESOURCE_NAME,HOLDER_ID,OWNER_ID,ACTOR,"
+                "ACTOR_KIND,ACQUIRED_AT,LEASE_EXPIRES_AT,UPDATED_AT) VALUES "
+                "(:key,'event wait',:holder,'dead','system','SYSTEM',:past,:past,:past)"
+            ),
+            {
+                "key": locks.event(wait).key,
+                "holder": f"action:e:{run:x}:{wait:x}:dead",
+                "past": past,
+            },
+        )
+    warehouse = ConnectionProfile(
+        "WAREHOUSE", "remote", "jdbc:postgresql://localhost/warehouse", "", "NONE"
+    )
+    yield replace(ctx, config=replace(ctx.config, warehouse=warehouse)), run, answer
+    answer.set()
+
+
+def test_a_dead_probe_on_a_silent_warehouse_keeps_the_stop_pending_and_says_why(
+    silent_probe, caplog
+):
+    """The controller observes the stop again on every pass; it neither waits nor repeats itself."""
+    ctx, run, answer = silent_probe
+    pending = ask(ctx, run, ControlAction.STOP)
+    assert pending.status == ControlStatus.ACKNOWLEDGED and pending.completed_at is None
+    assert "the warehouse has not answered within" in pending.message
+    caplog.clear()
+    for _ in range(3):
+        control_flow.advance(ctx.engine, run, config=ctx.config)
+    assert "Traceback" not in caplog.text and len(caplog.messages) <= 1
+    answer.set()
+
+    def stopped():
+        control_flow.advance(ctx.engine, run, config=ctx.config)
+        return act(ctx, ActionName.CONTROL_REQUEST, control_id=pending.control_id).completed_at
+
+    wait_for(stopped)
+
+
 def test_capability_inspection_never_cancels_an_event_probe(ctx, monkeypatch):
     from etl_craft.services.operations import controls as operations
 

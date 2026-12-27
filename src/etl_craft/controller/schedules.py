@@ -14,7 +14,7 @@ from etl_craft.controller.catalog import CatalogSchedule
 from etl_craft.core.actor import acting_as, current_actor
 from etl_craft.core.calendars import Tick
 from etl_craft.core.enums import InterventionAction, RunStatus, TriggerKind, YesNo
-from etl_craft.core.errors import MetadataFileError, RunRefusedError
+from etl_craft.core.errors import MetadataError, MetadataFileError, RunRefusedError
 from etl_craft.core.restart import schedule_allowed
 from etl_craft.engine import standing_pauses
 from etl_craft.engine.queries import statement
@@ -25,6 +25,7 @@ from etl_craft.engine.schedule_ticks import cursor as schedule_cursor
 from etl_craft.engine.schedule_ticks import schedule as pipeline_schedule
 from etl_craft.engine.schedule_ticks import schedule_key
 from etl_craft.services.operations import OperationContext
+from etl_craft.services.operations.recording import report_wrong_setting
 
 logger = logging.getLogger("etl_craft.controller.schedules")
 
@@ -36,19 +37,7 @@ class Schedules:
         """Start with no deadlines until the Engine DB has been read."""
         self.catalog = CatalogSchedule()
         self.deadlines: dict[int, tuple[tuple[object, ...], datetime]] = {}
-        self.reported: set[int] = set()
-
-    def _project_allows(self, row: Row[tuple[object, ...]]) -> bool:
-        """Whether the project's setting lets ticks start runs; a value that is not one stops it."""
-        try:
-            return schedule_allowed(str(row.project_allowed))
-        except MetadataFileError as error:
-            if row.pipeline_id not in self.reported:
-                self.reported.add(row.pipeline_id)
-                logger.error(
-                    "pipeline %s: no scheduled runs; project setting: %s", row.pipeline_code, error
-                )
-            return False
+        self.reported: dict[int, str] = {}
 
     def refresh(
         self, ctx: OperationContext, now: datetime, stop: threading.Event | None = None
@@ -69,47 +58,70 @@ class Schedules:
             ).all()
         active = {r.pipeline_id for r in rows if r.run_schedule is not None}
         self.deadlines = {p: v for p, v in self.deadlines.items() if p in active}
+        self.reported = {p: v for p, v in self.reported.items() if p in active}
         with ctx.engine.connect() as conn:
             paused = set(conn.execute(statement(conn, "schedule_paused_ids")).scalars())
         for row in rows:
             if stop is not None and stop.is_set():
                 return
-            if (
-                row.run_schedule is None
-                or row.pipeline_id in paused
-                or not self._project_allows(row)
-            ):
+            if row.run_schedule is None or row.pipeline_id in paused:
                 continue
-            zone, cursor = schedule_cursor(row._mapping, row.project_timezone, now)
-            with ctx.engine.connect() as conn:
-                plan = pipeline_schedule(conn, row._mapping, zone)
-            signature = (plan, row.schedule_start_date, row.last_run_key, row.resumed_at)
-            cached = self.deadlines.get(row.pipeline_id)
-            if cached is not None and cached[0] == signature and cached[1] > now:
-                continue
-            tick = plan.next_tick(cursor)
-            retained: deque[Tick] = deque()
-            count = row.max_catchup_runs if row.catchup == YesNo.YES else 1
-            with acting_as(ctx.actor), selected_project(int(row.project_id)):
-                while tick.instant <= now:
-                    if stop is not None and stop.is_set():
-                        return
-                    if tick.skipped is not None:
-                        _create_tick(ctx.engine, row.pipeline_id, tick, tick.skipped)
-                    else:
-                        if len(retained) == count:
-                            # Beyond the catch-up count: no run row; Monitor shows it missed.
-                            _skip_tick(
-                                ctx.engine,
-                                row.pipeline_id,
-                                retained.popleft(),
-                                "missed while no controller was running",
-                            )
-                        retained.append(tick)
-                    tick = plan.next_tick(tick.instant)
-                if not _admit_retained(ctx.engine, row, retained, stop):
+            try:
+                if _project_allows(row) and not self._enqueue(ctx, row, now, stop):
                     return
-            self.deadlines[row.pipeline_id] = (signature, tick.instant)
+            except MetadataError as error:
+                message = f"pipeline {row.pipeline_code}: no scheduled runs; {error}"
+                report_wrong_setting(ctx, row, message, self.reported)
+            else:
+                self.reported.pop(row.pipeline_id, None)
+
+    def _enqueue(
+        self,
+        ctx: OperationContext,
+        row: Row[tuple[object, ...]],
+        now: datetime,
+        stop: threading.Event | None,
+    ) -> bool:
+        """Queue one pipeline's due ticks and remember its next one. Return False when stopped."""
+        zone, cursor = schedule_cursor(row._mapping, row.project_timezone, now)
+        with ctx.engine.connect() as conn:
+            plan = pipeline_schedule(conn, row._mapping, zone)
+        signature = (plan, row.schedule_start_date, row.last_run_key, row.resumed_at)
+        cached = self.deadlines.get(row.pipeline_id)
+        if cached is not None and cached[0] == signature and cached[1] > now:
+            return True
+        tick = plan.next_tick(cursor)
+        retained: deque[Tick] = deque()
+        count = row.max_catchup_runs if row.catchup == YesNo.YES else 1
+        with acting_as(ctx.actor), selected_project(int(row.project_id)):
+            while tick.instant <= now:
+                if stop is not None and stop.is_set():
+                    return False
+                if tick.skipped is not None:
+                    _create_tick(ctx.engine, row.pipeline_id, tick, tick.skipped)
+                else:
+                    if len(retained) == count:
+                        # Beyond the catch-up count: no run row; Monitor shows it missed.
+                        _skip_tick(
+                            ctx.engine,
+                            row.pipeline_id,
+                            retained.popleft(),
+                            "missed while no controller was running",
+                        )
+                    retained.append(tick)
+                tick = plan.next_tick(tick.instant)
+            if not _admit_retained(ctx.engine, row, retained, stop):
+                return False
+        self.deadlines[row.pipeline_id] = (signature, tick.instant)
+        return True
+
+
+def _project_allows(row: Row[tuple[object, ...]]) -> bool:
+    """Whether the project's setting lets ticks start runs."""
+    try:
+        return schedule_allowed(str(row.project_allowed))
+    except MetadataFileError as error:
+        raise MetadataError(f"project setting: {error}") from error
 
 
 def _admit_retained(

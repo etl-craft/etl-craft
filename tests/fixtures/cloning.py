@@ -7,20 +7,12 @@ from sqlalchemy import text
 
 from etl_craft.config import CloningConfig
 from etl_craft.core.enums import CloningScope
-from etl_craft.services import cloning
 
 
-def only_table(monkeypatch, table):
-    inventory = cloning._engine_tables
-    monkeypatch.setattr(
-        cloning,
-        "_engine_tables",
-        lambda *args: [(name, columns) for name, columns in inventory(*args) if name == table],
-    )
-
-
-def configured(world):
-    return replace(world.config, cloning=CloningConfig(enabled=True, scope=CloningScope.AUD))
+def configured(world, *tables):
+    """Copy ``tables``, or every audit table."""
+    scope = CloningScope.ALL if tables else CloningScope.AUD
+    return replace(world.config, cloning=CloningConfig(enabled=True, scope=scope, tables=tables))
 
 
 def insert_pause(conn, pipeline, reason, *, closed=True):

@@ -17,16 +17,17 @@ from sqlalchemy import text
 from etl_craft.config import load_config, profile_needs_secret
 from etl_craft.core.actor import current_actor
 from etl_craft.core.enums import RunStatus
+from etl_craft.core.erasure import ErasureReport
 from etl_craft.core.errors import HandlerError, MetadataError
 from etl_craft.core.redaction import mask_log
-from etl_craft.engine import runlog, transitions
+from etl_craft.engine import resource_locks, runlog, transitions
 from etl_craft.engine.repository.offsets import fetch_task_offset
 from etl_craft.engine.repository.pipelines import selected_project
 from etl_craft.execution.attempt_types import ChildOptions
 from etl_craft.execution.context import build_task_context
 from etl_craft.execution.runner import run_task
-from etl_craft.handlers import python_scripts
-from etl_craft.warehouse.connection import build_warehouse_engine
+from etl_craft.handlers import erasure, python_scripts
+from etl_craft.warehouse.connection import WAREHOUSE_LOCK_KEY, build_warehouse_engine
 from fixtures.auth import service_token
 from fixtures.cli_project import CliProcess
 from fixtures.metadata import add_pipeline, add_task, start_run
@@ -658,7 +659,7 @@ def test_an_offset_reset_sets_adds_and_removes_partitions_and_is_audited(project
     with engine.begin() as conn:
         run_id = runlog.fetch_active_pipeline_run_id(conn, pipeline)
         binding = transitions.find_or_create_task_run(conn, task, run_id)
-        transitions.queue_attempt(conn, binding.task_run_id, current_actor())
+        transitions.queue_attempt(conn, binding.task_run_id, current_actor(), again=True)
     with pytest.raises(RunRefusedError, match="active attempt"):
         reset('{"0": 4}')
     assert stored_offset(engine, task) == ("PARTITIONS", '{"0":3,"9":0}')
@@ -712,6 +713,29 @@ def run(task):
 """)
     outcome = run_task(engine, config, "P", "load")
     assert outcome.status == RunStatus.SUCCESS, outcome.message
+
+
+def test_a_script_keeps_the_warehouse_until_erased_keys_are_out_of_what_it_wrote(
+    project, monkeypatch
+):
+    """Another writer in between could keep it for so long that the erasure gives up."""
+    engine, config, *ids = project
+    held = []
+
+    def erase(store, target):
+        held.append(resource_locks.currently_holds(WAREHOUSE_LOCK_KEY))
+        return ErasureReport()
+
+    monkeypatch.setattr(erasure, "store_erase_written", erase)
+    script = """
+def run(task):
+    with task.warehouse() as engine, engine.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE main.people AS SELECT 'erased' AS person")
+    return ScriptResult(1)
+"""
+    private = replace(config, privacy_hmac_secret="ERASURE_HMAC")
+    run_in_process((engine, private, *ids), RESULT + script, TARGET_OBJECT="main.people")
+    assert held == [True]
 
 
 def test_fan_out_retry_keeps_item_rows_and_commits_the_offset_only_on_success(project):

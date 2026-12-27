@@ -42,10 +42,14 @@ def fetch_business_rules_for_task(conn: Connection, task_id: int) -> list[Busine
 
 @dataclass(frozen=True)
 class RuleRunBinding:
-    """A rule's run-log row under a task run, and whether it already succeeded there."""
+    """A rule's run-log row under a task run, and whether it already succeeded there.
+
+    ``flagged`` is how many keys break the rule in that case.
+    """
 
     business_rule_run_id: int
     already_succeeded: bool
+    flagged: int = 0
 
 
 def begin_rule_run(
@@ -61,7 +65,7 @@ def begin_rule_run(
         run_id = transitions.create_rule_run(conn, business_rule_id, task_run_id)
         return RuleRunBinding(int(run_id), False)
     if row.status == RunStatus.SUCCESS:
-        return RuleRunBinding(int(row.business_rule_run_id), True)
+        return RuleRunBinding(int(row.business_rule_run_id), True, int(row.flagged))
     transitions.restart_rule_run(conn, int(row.business_rule_run_id), now)
     return RuleRunBinding(int(row.business_rule_run_id), False)
 

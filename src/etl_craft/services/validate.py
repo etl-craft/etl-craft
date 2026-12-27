@@ -35,6 +35,7 @@ from etl_craft.core.errors import ConditionError, EtlCraftError
 from etl_craft.core.graph import build_graph
 from etl_craft.core.landing import DeclaredColumn
 from etl_craft.core.placement import ResourceRequest, resource_request
+from etl_craft.core.run_filters import read_run_filter
 from etl_craft.core.script_kinds import script_kind
 from etl_craft.core.task_parameter_specs import POOL_SPEC
 from etl_craft.core.task_parameters import read_str
@@ -43,7 +44,6 @@ from etl_craft.dialects.business_rules import expand_scope, output_key
 from etl_craft.dialects.query_analysis import managed_select_problem, output_columns, read_query
 from etl_craft.engine.condition_edges import problem as condition_problem
 from etl_craft.engine.connection import read_snapshot
-from etl_craft.engine.held_positions import position_findings
 from etl_craft.engine.privacy import problems as privacy_problems
 from etl_craft.engine.project_scope import configured_project
 from etl_craft.engine.queries import statement
@@ -84,6 +84,7 @@ from etl_craft.handlers.sql.creation import contract_problem, writer_action
 from etl_craft.handlers.sql.spec import MERGES, WRITERS, SqlTask, lifecycle_conflict, read_sql_task
 from etl_craft.handlers.sql.tables import ENGINE_COLUMNS
 from etl_craft.handlers.sql.watermarks import source_pipelines
+from etl_craft.services import run_filters
 from etl_craft.services.calendar_checks import schedule_findings
 from etl_craft.services.condition_safety import PipelineVisibility, broken_conditions
 from etl_craft.services.doctor import Status
@@ -428,9 +429,13 @@ def _task(
         _script_overlap(context, data, report)
     for warning in _unread_sql(conn, context):
         report.warn(where, warning)
-    before = [data.params[i] for i in data.always_before.get(task.label, [])]
-    mode = data.commit_positions.get(task.pipeline_id)
-    for failed, finding in position_findings(mode, params, before):
+    pipeline = run_filters.PipelineTasks(
+        data.commit_positions.get(task.pipeline_id),
+        [other for other in data.tasks if other.pipeline_id == task.pipeline_id],
+        data.params,
+        data.always_before.get(task.label, ()),
+    )
+    for failed, finding in run_filters.findings(conn, context, pipeline):
         (report.fail if failed else report.warn)(where, finding)
 
 
@@ -602,6 +607,7 @@ def _business_rules(conn: Connection, context: TaskContext, data: _Metadata) -> 
     config = context.config
     if config.warehouse is None:
         return ["a BUSINESS_RULES task needs a Warehouse section in craft-connector.yml"]
+    read_run_filter(context.task_params, task=context.task_code, handler=Handler.BUSINESS_RULES)
     rules = fetch_business_rules_for_task(conn, context.task_id)
     if not rules:
         return [

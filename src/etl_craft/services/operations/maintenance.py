@@ -97,7 +97,7 @@ def require_cloning(ctx: OperationContext) -> None:
     if not ctx.config.cloning.enabled:
         raise ConfigurationError(
             "Cloning is off in craft-connector.yml: set Cloning.Enabled: true and a Scope of "
-            "cfg, aud or all"
+            "CFG, AUD, ALL or a list of tables"
         )
 
 

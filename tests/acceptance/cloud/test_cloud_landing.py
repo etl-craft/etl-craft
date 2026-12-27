@@ -9,7 +9,12 @@ from etl_craft.core.enums import TableFormat
 from fixtures.cloud import DATABRICKS_VARS, SNOWFLAKE_VARS, require_variables
 from fixtures.landing_crashes import check_landing_exit, check_landing_inflight
 
-pytestmark = [pytest.mark.timeout(900), pytest.mark.usefixtures("engine_actor")]
+pytestmark = [
+    pytest.mark.timeout(900),
+    pytest.mark.usefixtures("engine_actor"),
+    # Each case checks that the shared schema holds no staging table, so none may run alongside.
+    pytest.mark.xdist_group("cloud-landing"),
+]
 
 
 @pytest.mark.parametrize(

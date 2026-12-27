@@ -7,7 +7,8 @@ import logging
 import threading
 import time
 from collections.abc import Generator
-from dataclasses import dataclass, field
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -19,8 +20,14 @@ from etl_craft.controller.retention import RetentionSchedule
 from etl_craft.controller.schedules import Schedules
 from etl_craft.core.actor import ActorKind, acting_as
 from etl_craft.core.definitions import Definition, using
-from etl_craft.core.enums import RunStatus, YesNo
-from etl_craft.core.errors import ConfigurationError, EngineDbError, EtlCraftError
+from etl_craft.core.enums import DeploymentTopology, YesNo
+from etl_craft.core.errors import (
+    ConfigurationError,
+    ConnectionTestError,
+    EngineDbError,
+    EtlCraftError,
+)
+from etl_craft.core.metrics import Metrics
 from etl_craft.core.outage import OutageBudget
 from etl_craft.core.restart import schedule_allowed
 from etl_craft.engine.metrics import install
@@ -29,7 +36,7 @@ from etl_craft.engine.repository import controllers
 from etl_craft.engine.repository.dependencies import PipelineGraphData, fetch_pipeline_graph
 from etl_craft.engine.repository.pipelines import selected_project
 from etl_craft.engine.retry import TRANSIENT_ERRORS
-from etl_craft.engine.runlog import RunSelector, fetch_pipeline_run_status
+from etl_craft.engine.runlog import RunSelector
 from etl_craft.execution import pipeline, run_types
 from etl_craft.execution.pools.local import LocalPool
 from etl_craft.execution.pools.provider import create_pool
@@ -92,6 +99,12 @@ class WorkingSet:
 RunJob = tuple[Generator[float, None, run_types.PipelineOutcome], contextvars.Context]
 
 
+def _close(job: RunJob | None) -> None:
+    assert job is not None
+    steps, context = job
+    context.run(steps.close)
+
+
 @dataclass
 class _Supervisor:
     """The controller's working state: cached graphs, schedules and the runs it advances."""
@@ -107,19 +120,27 @@ class _Supervisor:
     jobs: dict[int, RunJob | None] = field(default_factory=dict)
     next_heartbeat: float = 0.0
     retry_after: dict[int, tuple[float, float]] = field(default_factory=dict)
+    metrics: Metrics = field(default_factory=Metrics)
 
     def advance(self, run_id: int) -> None:
-        """Advance a run or keep its ID pending after an outage closes its generator."""
+        """Advance a run, or keep its ID pending after an outage closes its generator."""
         job = self.jobs[run_id]
         assert job is not None
         steps, context = job
+        self.metrics.progress = time.monotonic()
         try:
             context.run(next, steps)
         except StopIteration as done:
             del self.jobs[run_id]
             self.retry_after.pop(run_id, None)
             logger.info("%s", done.value.message)
-        except (EngineDbError, SQLAlchemyError, ConnectionError, TimeoutError) as error:
+        except (
+            ConnectionTestError,
+            EngineDbError,
+            SQLAlchemyError,
+            ConnectionError,
+            TimeoutError,
+        ) as error:
             self._defer(run_id, error)
         except (EtlCraftError, InterruptedError, OSError):
             del self.jobs[run_id]
@@ -146,13 +167,14 @@ class _Supervisor:
 
     def supervise_once(self, controller_id: int) -> None:
         """Heartbeat, reconcile, admit due schedules and restarts, advance and adopt runs."""
+        self.metrics.progress = time.monotonic()
         if time.monotonic() >= self.next_heartbeat:
             controllers.heartbeat(self.ctx.engine, controller_id)
             self.next_heartbeat = time.monotonic() + 15
         reconcile(self.ctx.engine)
         from etl_craft.services.operations.alert_admission import admit_pending
 
-        admit_pending(self.ctx)
+        admit_pending(self.ctx, reported=self.alerts.reported)
         cascade_children(self.ctx)
         settle_ended_parent_waits(self.ctx.engine, datetime.now(UTC))
         self.schedules.refresh(self.ctx, datetime.now(UTC), self.stop)
@@ -196,7 +218,8 @@ class _Supervisor:
             run.pipeline_code,
             selector=RunSelector(run_id=run.pipeline_run_id),
             backfill="controller resumes backfill" if run.backfill else None,
-            child=self.ctx.child,
+            # A run that loses its lease stops its own tasks, never this process.
+            child=replace(self.ctx.child, cancel=None),
             hooks=run_hooks(self.ctx.config, self.ctx.engine),
             stop_dispatch=self.stop,
             graph_data=run.graph_data,
@@ -209,27 +232,31 @@ class _Supervisor:
     def drain(self, controller_id: int) -> None:
         """Stop admitting, let running work end within the grace period, then record the stop."""
         self.stop.set()
-        deadline = time.monotonic() + self.ctx.config.limits.shutdown_grace_seconds
-        # Queued admissions have no child or lease to drain.
+        grace = self.ctx.config.limits.shutdown_grace_seconds
+        if self.ctx.config.deployment == DeploymentTopology.CONTROLLER_AGENTS:
+            grace = 0  # Agents own the running tasks; the next controller observes them.
+        deadline = time.monotonic() + grace
+        # A run that waits for its admission or its warehouse has no lease and no task to drain.
         for run_id, job in list(self.jobs.items()):
-            if job is None:
+            if job is None or self._unowned(run_id):
+                if job is not None:
+                    _close(job)
                 del self.jobs[run_id]
-                continue
-            steps, context = job
-            with self.ctx.engine.connect() as conn:
-                status = fetch_pipeline_run_status(conn, run_id)
-            if status == RunStatus.QUEUED:
-                context.run(steps.close)
-                del self.jobs[run_id]
+        if self.jobs and grace:
+            logger.info(
+                "controller_id=%s: stopping; running tasks may finish within %d s "
+                "(Orchestration.Shutdown_grace_seconds)",
+                controller_id,
+                grace,
+            )
         while self.jobs and time.monotonic() < deadline:
             for run_id in list(self.jobs):
                 self.advance(run_id)
             if self.jobs:
                 time.sleep(0.1)
-        for job in self.jobs.values():
-            assert job is not None
-            steps, context = job
-            context.run(steps.close)
+        # Together, because each waits for its own tasks to stop.
+        with ThreadPoolExecutor(max(1, len(self.jobs))) as closing:
+            list(closing.map(_close, self.jobs.values()))
         self.pool.close()
         controllers.heartbeat(self.ctx.engine, controller_id, stopped=True)
         logger.info("controller_id=%s: controller stopped", controller_id)
@@ -242,8 +269,10 @@ def serve(ctx: OperationContext, stop: threading.Event) -> None:
             f"controller account={ctx.actor.name!r}, kind={ctx.actor.kind}; expected SERVICE; "
             "set ETL_CRAFT_TOKEN to an administrator service account token"
         )
-    supervisor = _Supervisor(ctx, stop, create_pool(ctx.engine, ctx.config, guarded_children(ctx)))
     metrics = install(ctx.engine)
+    supervisor = _Supervisor(
+        ctx, stop, create_pool(ctx.engine, ctx.config, guarded_children(ctx)), metrics=metrics
+    )
     outage = OutageBudget(ctx.config.limits.engine_db_outage_seconds)
     try:
         with acting_as(ctx.actor), leadership(ctx.engine, ctx.config) as leader:
@@ -292,6 +321,7 @@ def serve(ctx: OperationContext, stop: threading.Event) -> None:
         ) from error
     finally:
         metrics.leader = False
+        metrics.progress = None
         supervisor.schedules.catalog.close()
         supervisor.retention.close()
         supervisor.pool.close()

@@ -58,6 +58,15 @@ def warehouse_task() -> Iterator[None]:
             _TASK_ENGINES.reset(token)
 
 
+def release_task_warehouse() -> None:
+    """Dispose this task's connections and release its reservations now, before the task ends."""
+    scope = _TASK_ENGINES.get()
+    if scope is not None:
+        stack, engines = scope
+        stack.close()
+        engines.clear()
+
+
 def discard_task_connections(tag: str) -> None:
     """Drop this task's pooled connections labelled ``tag`` once their sessions were ended.
 
@@ -269,13 +278,14 @@ def single_writer_lock(
     if locks is None or not is_single_writer(config):
         yield
         return
-    try:
-        with locks.hold(WAREHOUSE_LOCK_KEY, "warehouse", wait_seconds):
-            yield
-    except LockTimeoutError as error:
-        raise LockTimeoutError(
-            f"the warehouse allows only one writing process at a time; {error}"
-        ) from error
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(locks.hold(WAREHOUSE_LOCK_KEY, "warehouse", wait_seconds))
+        except LockTimeoutError as error:
+            raise LockTimeoutError(
+                f"the warehouse allows only one writing process at a time; {error}"
+            ) from error
+        yield
 
 
 @contextmanager

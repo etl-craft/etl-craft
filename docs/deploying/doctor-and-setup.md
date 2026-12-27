@@ -33,6 +33,7 @@ It exits 1 when any check fails, so it can gate a deployment. It checks:
 | Secrets | a profile's secret variable is not set | |
 | Auth | | an `Auth_mode` has not been verified against a live service |
 | Engine DB connection | the database cannot be reached, or its `Schema` does not exist | — |
+| Engine DB distance | | one call to PostgreSQL takes 20 ms or more from this host, which delays every task; [run the API, UI and controller near the Engine DB](engine-db.md#keep-the-engine-db-close) |
 | Engine DB tables and migrations | there are no Engine DB tables, a migration is pending, or an applied migration file has changed | |
 | Active admin | no active admin exists; run setup interactively with writer credentials | |
 | Engine DB write access | PostgreSQL grants writes to another login or PUBLIC | the SQLite file is writable by group or others |

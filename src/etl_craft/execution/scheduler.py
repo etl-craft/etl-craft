@@ -16,12 +16,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.enums import (
     SETTLED_STATUSES,
+    AttemptStatus,
     ControlAction,
     DeploymentTopology,
     Handler,
     RunStatus,
 )
-from etl_craft.core.errors import DrainRefusedError, EtlCraftError
+from etl_craft.core.errors import DrainRefusedError, EtlCraftError, StaleTransitionError
 from etl_craft.core.graph import DependencyGraph, TaskRunState
 from etl_craft.core.outage import OutageBudget
 from etl_craft.dialects.engine import for_engine
@@ -32,7 +33,7 @@ from etl_craft.engine.repository.intervention_rows import resolve_rerun
 from etl_craft.engine.repository.tasks import fetch_task_execution_detail, fetch_task_parameters
 from etl_craft.engine.retry import TRANSIENT_ERRORS
 from etl_craft.execution import control_flow, leases
-from etl_craft.execution.attempt_records import run_cancelled
+from etl_craft.execution.attempt_records import refuse_attempt, run_cancelled
 from etl_craft.execution.attempt_types import ChildOptions, TaskRun
 from etl_craft.execution.events import EventCheck, check_event
 from etl_craft.execution.file_events import FileEvents
@@ -91,17 +92,18 @@ class Scheduler:
         self.pool: Pool = pool
         self.handlers: dict[int, str] = {}
         self.jobs: dict[int, ExecutionHandle] = (
-            restore(engine, pipeline_run_id)
+            {t: h for t, h in restore(engine, pipeline_run_id).items() if t in task_codes}
             if config.deployment == DeploymentTopology.CONTROLLER_AGENTS
             else {}
         )
+        self.unclaimed: set[int] = set()
         self.event_stops: dict[int, threading.Event] = {}
         self.sql_events: dict[int, bool] = {}
         self.event_due: dict[int, EventCheck] = {}
         self.file_events = FileEvents()
         self.event_checks: dict[int, Future[EventCheck]] = {}
         self.event_executor: ThreadPoolExecutor | None = None
-        self.attempted: set[int] = set()
+        self.attempted: set[int] = set(self.jobs)
         self.reruns: set[int] = set()
         self.completed: set[int] = set()
         self.failures_final = False
@@ -163,7 +165,7 @@ class Scheduler:
         skipped = [] if self.force else self.settle(self.failures_final, self.jobs.keys())
         if self.failures_final:
             self.after_failure.extend(skipped)
-        state, backfill = self._load_state()
+        state, backfill = self._load_state(retries)
         pending = [
             t
             for t in self.graph.task_ids
@@ -198,11 +200,13 @@ class Scheduler:
             self.attempted.add(task_id)
             self.failures_final = False
             logger.info("%s: dispatch %s", self.pipeline_code, self.task_codes[task_id])
-            self._dispatch(task_id, decisions)
+            self._dispatch(
+                task_id, decisions, queued=task_id in self.unclaimed or task_id in retries
+            )
         self.next_check_at = min(waiting) if waiting else None
         return self._settled(pending, waiting, bool(fences), bool(skipped or ready))
 
-    def _load_state(self) -> tuple[dict[int, TaskRunState], bool]:
+    def _load_state(self, retries: Collection[int]) -> tuple[dict[int, TaskRunState], bool]:
         """Read the run as the graph sees it, with this scheduler's jobs in progress."""
         with self.engine.connect() as conn:
             state = runlog.fetch_run_state(conn, self.pipeline_run_id, self.graph.task_ids)
@@ -210,9 +214,29 @@ class Scheduler:
             self.reruns = runlog.fetch_rerun_requests(
                 conn, self.pipeline_run_id, self.graph.task_ids
             )
-        # An operator asked these to run again: they read as not run until admitted.
-        self.attempted -= self.reruns - self.jobs.keys()
-        self.completed -= self.reruns - self.jobs.keys()
+        # Queued by a supervisor that ended, by this one as it lost the Engine DB, or by another
+        # process that has yet to claim it: one claim wins, and the others observe its outcome.
+        self.unclaimed = {
+            t
+            for t, task in state.items()
+            if task.attempt_status == AttemptStatus.QUEUED
+            and t not in self.jobs
+            and t not in retries
+        }
+        # These, and tasks an operator asked to run again, read as not run until dispatched.
+        self._observe_claimed(
+            {
+                t
+                for t, task in state.items()
+                if task.attempt_status in {AttemptStatus.CLAIMED, AttemptStatus.RUNNING}
+                and t not in self.jobs
+            }
+        )
+        again = self.unclaimed | (self.reruns - self.jobs.keys())
+        self.attempted -= again
+        self.completed -= again
+        for task_id in self.unclaimed:
+            del state[task_id]
         state.update({t: TaskRunState(status=RunStatus.IN_PROGRESS) for t in self.jobs})
         return state, backfill
 
@@ -225,7 +249,7 @@ class Scheduler:
         waiting: list[datetime],
     ) -> tuple[trackers.GateDecision, ...] | None:
         """Check gates and preflight; return the decisions that admit the task, or ``None``."""
-        if self.force:
+        if self.force or task_id in self.unclaimed:  # An unclaimed attempt keeps its admission.
             return ()
         admission = CrossPipelineCheck()
         if (
@@ -335,13 +359,21 @@ class Scheduler:
             if task_id not in self.jobs:
                 self.attempted.discard(task_id)
                 self.completed.discard(task_id)
-        if retries and self.config.deployment == DeploymentTopology.CONTROLLER_AGENTS:
-            # An agent can claim a queued retry before the next dispatch pass.
-            live = restore(self.engine, self.pipeline_run_id)
-            for task_id in retries.keys() & live.keys():
-                self.jobs[task_id] = live[task_id]
-                self.attempted.add(task_id)
+        self._observe_claimed(retries.keys())
         return retries
+
+    def _observe_claimed(self, task_ids: Collection[int]) -> None:
+        """Observe attempts that an agent can claim before this scheduler has dispatched them.
+
+        A retry is queued ahead of its dispatch, and an admission that lost the Engine DB may have
+        committed all the same.
+        """
+        if task_ids and self.config.deployment == DeploymentTopology.CONTROLLER_AGENTS:
+            for task_id, handle in restore(self.engine, self.pipeline_run_id).items():
+                if task_id in task_ids:
+                    self.jobs[task_id] = handle
+                    self.attempted.add(task_id)
+                    self.completed.discard(task_id)
 
     def _ready(
         self, state: dict[int, TaskRunState], pending: list[int], retries: dict[int, datetime]
@@ -441,8 +473,14 @@ class Scheduler:
             self.pipeline_code, self.task_codes[task_id], task_id, self.pipeline_run_id, self.force
         )
 
-    def _dispatch(self, task_id: int, decisions: tuple[trackers.GateDecision, ...]) -> None:
-        """Admit the task's attempt and submit it; a task that cannot be admitted is logged."""
+    def _dispatch(
+        self, task_id: int, decisions: tuple[trackers.GateDecision, ...], *, queued: bool
+    ) -> None:
+        """Admit the task's attempt and submit it; a task that cannot be admitted is logged.
+
+        ``queued`` says that the step found an attempt of the task waiting: a refusal ends that
+        one, and never one that another process has queued since.
+        """
         code = self.task_codes[task_id]
         try:
             reconcile(self.engine, pipeline_id=self.pipeline_id)
@@ -459,13 +497,20 @@ class Scheduler:
                 ),
             )
         except TRANSIENT_ERRORS:
+            self.attempted.discard(task_id)  # The step repeats once the Engine DB answers.
             raise
         except DrainRefusedError as error:
             logger.info("%s: held by DRAIN: %s", code, error)
             self.attempted.discard(task_id)
             return
+        except StaleTransitionError as error:
+            # Another process took or ended the task since this step read the run.
+            logger.info("%s: not dispatched: %s", code, error)
+            self.completed.add(task_id)
+            return
         except (EtlCraftError, OSError, SQLAlchemyError) as error:
-            logger.error("%s: could not run: %s: %s", code, type(error).__name__, error)
+            reason = f"could not run: {type(error).__name__}: {error}"
+            logger.error("%s: %s", code, reason)
             if task_id in self.reruns:
                 self._resolve_rerun(
                     task_id, f"refused at admission: {type(error).__name__}: {error}"
@@ -475,9 +520,27 @@ class Scheduler:
             if None in fences or task_id in fences:
                 self.attempted.discard(task_id)
             else:
+                if queued:
+                    self._refuse_queued(task_id, reason)
                 self.completed.add(task_id)
             return
         self.jobs[task_id] = self.pool.submit(spec)
+
+    def _refuse_queued(self, task_id: int, reason: str, only: int | None = None) -> None:
+        """End the attempt a refused task was waiting with, or every step would refuse it again."""
+        with self.engine.begin() as conn:
+            controls.lock_run(conn, self.pipeline_run_id)
+            for attempt in controls.scope_attempts(conn, self.pipeline_run_id, task_id):
+                if attempt.status == AttemptStatus.QUEUED and only in {None, attempt.attempt_id}:
+                    refuse_attempt(conn, attempt.attempt_id, reason, self.config.logs.tail_bytes)
+
+    def _may_pass(self, error: Exception) -> bool:
+        """Whether an attempt whose claim failed can wait for the next try."""
+        if isinstance(error, EtlCraftError):
+            return error.retryable
+        return isinstance(error, TRANSIENT_ERRORS) and not for_engine(
+            self.engine
+        ).deterministic_statement_error(error)
 
     def _resolve_rerun(self, task_id: int, why: str) -> None:
         """Answer a rerun request that will not run, so it is not tried again every step."""
@@ -510,12 +573,10 @@ class Scheduler:
             del self.jobs[task_id]
             self.completed.add(task_id)
             if isinstance(status.error, (EtlCraftError, OSError, SQLAlchemyError)):
-                logger.error(
-                    "%s: could not run: %s: %s",
-                    self.task_codes[task_id],
-                    type(status.error).__name__,
-                    status.error,
-                )
+                reason = f"could not run: {type(status.error).__name__}: {status.error}"
+                logger.error("%s: %s", self.task_codes[task_id], reason)
+                if not self._may_pass(status.error):
+                    self._refuse_queued(task_id, reason, handle.attempt_id)
             elif status.error is not None:
                 raise status.error
         return ended
@@ -535,16 +596,16 @@ class Scheduler:
         return fences
 
     def _stop_running(self) -> None:
+        """Stop event checks and local tasks; agents own theirs, which the run's next owner sees."""
         for stopped in self.event_stops.values():
             stopped.set()
+        if self.config.deployment == DeploymentTopology.CONTROLLER_AGENTS:
+            self.jobs.clear()
         for handle in self.jobs.values():
             self.pool.cancel(handle, self.grace_seconds)
 
     def close(self, *, interrupted: bool = False) -> None:
         """Stop the run's task processes on interruption, then wait for every attempt to end."""
-        if interrupted and self.config.deployment == DeploymentTopology.CONTROLLER_AGENTS:
-            self.jobs.clear()
-            interrupted = False
         if interrupted:
             self.cancel.set()
             self._stop_running()

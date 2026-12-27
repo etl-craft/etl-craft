@@ -76,6 +76,44 @@ def test_table_rule_types_and_scopes_store_one_result_without_row_flags(
     assert row.status == ("FAILED" if passed == "N" and rule_type == "REJECT" else "SUCCESS")
 
 
+COUNT_ROWS = "SELECT 'Y' AS PASSED, CAST(COUNT(*) AS VARCHAR) AS OBSERVED FROM "
+
+
+def fill_without_pipeline_id(w):
+    """Fill ``orders`` as a script may: row 11 by this run, row 10 by an earlier one."""
+    w.execute(
+        f"CREATE TABLE {w.name('orders')} AS SELECT 11 AS order_id, "
+        f"{w.pipeline_run_id} AS pipeline_run_id UNION ALL SELECT 10, {w.pipeline_run_id - 1}"
+    )
+    w.task("rules")
+
+
+def test_rows_of_several_runs_need_the_pipelines_column(sql_world):
+    w, wide = sql_world, {"PIPELINE_RUN_ID_FILTER": "SINCE_LAST_SUCCESS"}
+    fill_without_pipeline_id(w)
+    add_rule(w, "whole_table", COUNT_ROWS + w.name("orders"), level="TABLE", key=None)
+    assert [v["observed"] for v in run_rules(w, **wide).variables.values()] == ["2"]
+    add_rule(w, "row_rule", "SELECT order_id FROM $$rows_in_scope", sequence=2)
+    add_rule(w, "scoped", COUNT_ROWS + "$$rows_in_scope", level="TABLE", key=None, sequence=2)
+    with pytest.raises(HandlerError) as failure:
+        run_rules(w, rerun=True, **wide)
+    message = str(failure.value)
+    assert "2 of 2 business rule(s) failed" in message
+    assert message.count(f"{w.name('orders')} has no PIPELINE_ID column") == 2
+    assert "or run the task with --force" in message
+    assert run_rules(w, force=True, **wide).insert_count == 2
+
+
+def test_a_full_refresh_checks_a_whole_table_without_the_pipelines_column(sql_world):
+    w = sql_world
+    fill_without_pipeline_id(w)
+    add_rule(w, "row_rule", "SELECT order_id FROM $$rows_in_scope")
+    scoped = add_rule(w, "scoped", COUNT_ROWS + "$$rows_in_scope", level="TABLE", key=None)
+    result = run_rules(w, full_refresh=True)
+    assert result.insert_count == 2
+    assert result.variables[f"BUSINESS_RULE_{scoped}"]["observed"] == "2"
+
+
 def test_table_output_failures_are_recorded_and_logged(table_world, caplog):
     w = table_world
     outputs = [
@@ -317,7 +355,7 @@ def test_table_publication_refuses_row_flags(table_world):
                     rule,
                     binding.business_rule_run_id,
                     RunStatus.SUCCESS,
-                    new_keys=("forged",),
+                    failing_keys=("forged",),
                     passed=YesNo.YES,
                 )
             )

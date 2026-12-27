@@ -17,6 +17,7 @@ from etl_craft.execution.run_start import init_pipeline_run
 from etl_craft.services.operations import OperationContext
 from etl_craft.services.validate import validate
 from fixtures.metadata import add_pipeline, start_run
+from fixtures.requests import refused_runs
 
 NOW = datetime(2026, 1, 4, 12, tzinfo=UTC)
 
@@ -61,6 +62,91 @@ def test_three_missed_ticks_keep_two_and_leave_no_row_for_the_third_across_resta
     assert all(r.actor_kind == "SERVICE" for r in rows)
     assert reasons == ["scheduled tick", "scheduled tick"]
     assert len(WorkingSet().refresh(ctx)) == 1
+
+
+@pytest.mark.parametrize(
+    "column,value,expected",
+    [
+        ("RUN_SCHEDULE", "at noon", "RUN_SCHEDULE='at noon': expected five fields"),
+        ("SCHEDULE_TIMEZONE", "Mars/Base", "timezone='Mars/Base': expected an IANA name"),
+    ],
+)
+def test_a_wrong_schedule_stops_only_its_own_pipeline(engine_db, caplog, column, value, expected):
+    with engine_db.engine.begin() as conn:
+        wrong = add_pipeline(conn, "WRONG")
+        conn.execute(
+            text("UPDATE CFG_PIPELINES SET RUN_SCHEDULE='@daily' WHERE PIPELINE_ID=:id"),
+            {"id": wrong},
+        )
+        conn.execute(
+            text(f"UPDATE CFG_PIPELINES SET {column}=:value WHERE PIPELINE_ID=:id"),
+            {"value": value, "id": wrong},
+        )
+    pipeline, ctx = configure(engine_db)
+    schedules = Schedules()
+    schedules.refresh(ctx, NOW)
+    schedules.refresh(ctx, NOW)
+    with ctx.engine.connect() as conn:
+        runs = conn.execute(text("SELECT PIPELINE_ID FROM AUD_PIPELINES_RUN_LOG")).scalars()
+        assert set(runs) == {pipeline}
+        ((refused, _, reason),) = refused_runs(conn)
+    assert refused == wrong and expected in reason
+    (said,) = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert said.startswith("pipeline WRONG: no scheduled runs; ") and expected in said
+
+
+def test_a_wrong_schedule_that_comes_back_is_recorded_again(engine_db):
+    pipeline, ctx = configure(engine_db)
+    schedules = Schedules()
+
+    def recorded(table, column, value):
+        with ctx.engine.begin() as conn:
+            conn.execute(text(f"UPDATE {table} SET {column}=:value"), {"value": value})
+        for _ in range(2):
+            schedules.refresh(ctx, NOW)
+        with ctx.engine.connect() as conn:
+            refused = refused_runs(conn)
+        assert {row[0] for row in refused} <= {pipeline}
+        return len(refused)
+
+    schedule = "CFG_PIPELINES", "RUN_SCHEDULE"
+    allowed = "CFG_PROJECTS", "ALLOWED_AUTO_RESTARTS"
+    counts = [
+        recorded(*setting, value)
+        for setting, value in [
+            (schedule, "at noon"),
+            (schedule, "@daily"),
+            (schedule, "at noon"),
+            (schedule, None),
+            (schedule, "at noon"),
+            (allowed, "FOO"),
+            (allowed, "NONE"),
+            (allowed, "FOO"),
+        ]
+    ]
+    assert counts == [1, 1, 2, 2, 3, 4, 4, 5]
+
+
+def second_project(conn):
+    return conn.execute(
+        text(
+            "INSERT INTO CFG_PROJECTS (PROJECT_CODE,PROJECT_NAME,DEFAULT_POOL) "
+            "VALUES ('second','Second','default') RETURNING PROJECT_ID AS project_id"
+        )
+    ).scalar_one()
+
+
+def test_the_same_wrong_schedule_in_two_projects_is_recorded_for_each(engine_db):
+    with engine_db.engine.begin() as conn:
+        wrong = [
+            add_pipeline(conn, "WRONG"),
+            add_pipeline(conn, "WRONG", project_id=second_project(conn)),
+        ]
+        conn.execute(text("UPDATE CFG_PIPELINES SET RUN_SCHEDULE='at noon'"))
+    _, ctx = configure(engine_db)
+    Schedules().refresh(ctx, NOW)
+    with ctx.engine.connect() as conn:
+        assert [pipeline for pipeline, _, _ in refused_runs(conn)] == wrong
 
 
 def test_skip_overlap_starts_nothing_and_does_not_fire_the_tick_late(engine_db):
@@ -272,13 +358,15 @@ def test_a_project_that_allows_no_automatic_start_starts_no_scheduled_runs(engin
 
 
 def test_a_project_setting_the_controller_cannot_read_starts_no_scheduled_runs(engine_db):
-    _, ctx = configure(engine_db)
+    pipeline, ctx = configure(engine_db)
     with ctx.engine.begin() as conn:
         conn.execute(text("UPDATE CFG_PROJECTS SET ALLOWED_AUTO_RESTARTS='FOO'"))
     Schedules().refresh(ctx, NOW)  # must not raise
     with ctx.engine.connect() as conn:
         count = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
+        ((refused, _, reason),) = refused_runs(conn)
     assert count == 0
+    assert refused == pipeline and "FOO" in reason
 
 
 def test_schedule_refresh_selects_each_projects_tick(engine_db):
@@ -286,12 +374,7 @@ def test_schedule_refresh_selects_each_projects_tick(engine_db):
 
     _, ctx = configure(engine_db)
     with engine_db.engine.begin() as conn:
-        other = conn.execute(
-            text(
-                "INSERT INTO CFG_PROJECTS (PROJECT_CODE,PROJECT_NAME,DEFAULT_POOL) "
-                "VALUES ('second','Second','default') RETURNING PROJECT_ID AS project_id"
-            )
-        ).scalar_one()
+        other = second_project(conn)
         pipeline = add_pipeline(conn, "SECOND", project_id=other)
         conn.execute(
             text(

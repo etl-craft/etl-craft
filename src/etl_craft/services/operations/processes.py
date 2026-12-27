@@ -2,6 +2,7 @@
 
 import logging
 import threading
+import time
 from collections.abc import Iterator
 from concurrent.futures import Future
 from contextlib import contextmanager
@@ -16,6 +17,7 @@ from etl_craft.core.enums import ProcessRole
 from etl_craft.core.errors import ConfigurationError, EtlCraftError, MigrationError
 from etl_craft.dialects.engine import for_engine
 from etl_craft.dialects.engine.guards import require_guards
+from etl_craft.engine.metrics import state
 from etl_craft.engine.notifications import check_notifications
 from etl_craft.engine.process_reservations import (
     Allocation,
@@ -66,16 +68,29 @@ def check_package_schema(
             require_guards(conn)
 
 
-def probe() -> Health:
-    """Return process liveness without accessing the Engine DB."""
-    return Health()
-
-
 @dataclass(frozen=True)
 class NotReady:
-    """An operator-safe reason the Engine DB cannot serve requests."""
+    """An operator-safe reason this process cannot do its work."""
 
     message: str
+
+
+STALLED_SECONDS = 300
+"""How long the controller's loop may stand still, beyond an Engine DB outage it waits out."""
+
+
+def probe(ctx: OperationContext) -> Health | NotReady:
+    """Return process liveness, and that of a controller's loop, without the Engine DB."""
+    metrics = state(ctx.engine)
+    if metrics is not None and metrics.progress is not None:
+        stalled = time.monotonic() - metrics.progress
+        allowed = STALLED_SECONDS + ctx.config.limits.engine_db_outage_seconds
+        if stalled > allowed:
+            return NotReady(
+                f"the controller has stood still for {stalled:.0f} s, expected at most "
+                f"{allowed}; read its last log lines, then restart it"
+            )
+    return Health()
 
 
 class ReadinessProbe:
@@ -137,7 +152,7 @@ class ReadinessProbe:
                 error,
                 "could not check the Engine DB schema; check database logs and configuration",
             )
-        return probe()
+        return Health()
 
     @staticmethod
     def _refused(error: Exception, cause: str) -> NotReady:

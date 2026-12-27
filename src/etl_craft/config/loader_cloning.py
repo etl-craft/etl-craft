@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from etl_craft.config.loader_helpers import (
+    Profiled,
     parse_bool,
     profiled_settings,
     reject_unknown,
@@ -20,6 +21,25 @@ CLONING_KEYS = frozenset(
 )
 
 
+def _scope(profiled: Profiled, path: Path) -> tuple[CloningScope, tuple[str, ...]]:
+    """Read a group of tables, or the tables themselves as a list or comma-separated text."""
+    written = profiled.value("Scope")
+    if written is None:
+        return CloningScope.CFG, ()
+    items = written if isinstance(written, list) else str(written).split(",")
+    tables = sorted({str(item).strip().upper() for item in items})
+    if tables and all(table.startswith(("CFG_", "AUD_")) for table in tables):
+        return CloningScope.ALL, tuple(tables)
+    return enum_value(
+        CloningScope,
+        str(written),
+        ConfigurationError(
+            f"{path}: Cloning.Scope must be one of {', '.join(CloningScope)}, or a list of CFG_ "
+            f"and AUD_ table names, got {written!r}{profiled.hint('Scope')}"
+        ),
+    ), ()
+
+
 def parse_cloning(
     raw: dict[str, object], global_profile: str | None, path: Path, resolver: Resolver
 ) -> CloningConfig:
@@ -33,19 +53,12 @@ def parse_cloning(
         "Cloning",
         path,
     )
-    scope = profiled.text("Scope") or CloningScope.CFG
-    scope = enum_value(
-        CloningScope,
-        scope,
-        ConfigurationError(
-            f"{path}: Cloning.Scope must be one of {', '.join(CloningScope)}, got {scope!r}"
-            f"{profiled.hint('Scope')}"
-        ),
-    )
+    scope, tables = _scope(profiled, path)
     enabled = parse_bool(profiled.value("Enabled"), profiled.where("Enabled"), path, default=False)
     return CloningConfig(
         enabled=enabled and scope != CloningScope.NONE,
         scope=scope,
+        tables=tables,
         external_volume=profiled.text("External_volume") or "",
         base_location=profiled.text("Base_location") or "",
         every_minutes=whole_number(

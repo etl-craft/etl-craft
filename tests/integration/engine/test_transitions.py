@@ -159,7 +159,7 @@ def test_wrong_owner_cannot_change_attempt(engine_db, operation):
 def test_queue_retries_keep_immutable_outcomes_and_all_counts(engine_db):
     with engine_db.engine.begin() as conn:
         _, _, run, task = scene(conn)
-        first = tr.queue_attempt(conn, task, ACTOR, log_path="attempt-1.log")
+        first = tr.queue_attempt(conn, task, ACTOR)
         with pytest.raises(StaleTransitionError):
             tr.queue_attempt(conn, task, ACTOR)
         apply(conn, "claim_attempt", first)
@@ -173,7 +173,9 @@ def test_queue_retries_keep_immutable_outcomes_and_all_counts(engine_db):
             )
         ).one()
         assert tuple(summary) == (10, 7, 2, 1, 9, 3, 2, "values")
-        second = tr.queue_attempt(conn, task, ACTOR)
+        with pytest.raises(StaleTransitionError, match=r"not SUCCESS or SKIPPED.*'SUCCESS'"):
+            tr.queue_attempt(conn, task, ACTOR)
+        second = tr.queue_attempt(conn, task, ACTOR, again=True)
         assert second != first
         assert runlog.fetch_task_run_result(conn, task).attempt_count == 2
         with pytest.raises(StaleTransitionError):
@@ -380,7 +382,7 @@ def test_old_parent_cannot_append_logs_to_a_new_attempt(engine_db):
         first = seed_attempt(conn, task, "RUNNING")
         apply(conn, "finish_attempt", first)
         tr.set_task_log(conn, task, first, OWNER, "captured output")
-        second = tr.queue_attempt(conn, task, ACTOR)
+        second = tr.queue_attempt(conn, task, ACTOR, again=True)
         with pytest.raises(StaleTransitionError):
             tr.set_task_log(conn, task, first, OWNER, "old parent's output")
         with pytest.raises(StaleTransitionError):
@@ -463,7 +465,7 @@ def test_attempt_number_preserves_legacy_summary_history(engine_db, status, coun
             text("UPDATE AUD_TASK_RUN_LOG SET STATUS=:status, ATTEMPT_COUNT=:count"),
             {"status": status, "count": count},
         )
-        attempt = tr.queue_attempt(conn, task, ACTOR)
+        attempt = tr.queue_attempt(conn, task, ACTOR, again=True)
         assert tr.active_attempt(conn, task).attempt_number == expected
         assert runlog.fetch_task_run_result(conn, task).attempt_count == expected
         assert tr.active_attempt(conn, task).attempt_id == attempt

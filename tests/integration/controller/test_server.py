@@ -5,22 +5,27 @@ import signal
 import sys
 import threading
 import time
+from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 import yaml
 from sqlalchemy import text
 
+from etl_craft.config import load_config
 from etl_craft.controller.leadership import leadership
-from etl_craft.controller.supervisor import WorkingSet, _Supervisor
-from etl_craft.core.actor import SYSTEM_ACTOR
-from etl_craft.core.enums import ActionName, ApiRole, ControlAction, RunStatus
+from etl_craft.controller.supervisor import WorkingSet, _Supervisor, serve
+from etl_craft.core.actor import SYSTEM_ACTOR, Actor
+from etl_craft.core.enums import ActionName, ActorKind, ApiRole, ControlAction, RunStatus
 from etl_craft.core.errors import RunRefusedError
 from etl_craft.engine import transitions
 from etl_craft.engine.repository import controllers
+from etl_craft.execution import leases
 from etl_craft.services.operations import OperationContext
 from etl_craft.services.operations.actions import invoke
 from etl_craft.services.operations.requests import ControlRequest
+from fixtures.cancellation import wait_for
 from fixtures.engine_db import engine_db_cut_off, postgres_admin
 from fixtures.metadata import add_pipeline, add_task, start_run
 
@@ -393,6 +398,108 @@ def released_script(project):
         "    return ScriptResult(1)\n"
     )
     assert project.run("deploy")[0] == 0
+
+
+@contextmanager
+def controller_holding_a_task(project):
+    """Serve in this process, as the controller command does, while its run's task waits."""
+    p = project
+    released_script(p)
+    code, output = p.run("run", "--reason", "held", "--pipeline-code", "P", "--init-only")
+    assert code == 0, output
+    stop, actor = threading.Event(), Actor("test-admin", ActorKind.SERVICE)
+    ctx = OperationContext(p.engine, load_config(p.config.config_path), actor, role=ApiRole.ADMIN)
+    ctx = replace(ctx, shutdown=stop, child=replace(ctx.child, cancel=stop))
+    server = threading.Thread(target=contextvars.copy_context().run, args=(serve, ctx, stop))
+    server.start()
+    try:
+        wait_for((p.config.project_dir / "started").exists)
+        yield server, stop
+    finally:
+        stop.set()
+        (p.config.project_dir / "release").touch()
+        server.join(timeout=30)
+        assert not server.is_alive()
+
+
+def test_a_silent_warehouse_holds_up_only_the_runs_that_need_it(cli_project, monkeypatch, caplog):
+    """The controller goes on with its other runs, and starts the held one once it can."""
+    from etl_craft.engine.metrics import state
+    from etl_craft.execution import connections
+
+    p, asked, answer = cli_project, threading.Event(), threading.Event()
+    with p.engine.begin() as conn:
+        needs = add_pipeline(conn, "NEEDS_IT")
+        add_task(
+            conn,
+            needs,
+            "load",
+            SQL_ACTION="CREATE_TABLE",
+            TARGET_OBJECT="main.loaded",
+            SELECT_QUERY="SELECT 1 AS id",
+        )
+    released_script(p)
+    with p.engine.begin() as conn:
+        held = transitions.create_run(conn, needs, SYSTEM_ACTOR, status=RunStatus.QUEUED)
+
+    def silent(config, engine_db=None, *, schema=False):
+        asked.set()
+        assert answer.wait(60)
+
+    # A DuckDB file is not tested; the test stands in for a server that accepts and stays silent.
+    monkeypatch.setattr(connections, "is_single_writer", lambda config: False)
+    monkeypatch.setattr(connections, "probe_warehouse", silent)
+    monkeypatch.setattr(connections, "ANSWER_SECONDS", 0, raising=False)
+    status = "SELECT STATUS FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID="
+    with caplog.at_level("WARNING", "etl_craft"), controller_holding_a_task(p) as (_, stop):
+        try:
+            assert asked.is_set()
+            (p.config.project_dir / "release").touch()
+            p.wait_for(status + str(held + 1), expected="SUCCESS", timeout=30)
+            p.wait_for(status + str(held), expected="QUEUED")
+            assert state(p.engine).progress is not None
+        finally:
+            answer.set()
+        p.wait_for(status + str(held), expected="SUCCESS", timeout=30)
+        stop.set()
+    assert state(p.engine).progress is None
+    told = [line for line in caplog.messages if "has not answered the connection test" in line]
+    assert len(told) == 1 and told[0].startswith("NEEDS_IT: ")
+
+
+def test_a_run_that_loses_its_lease_does_not_stop_the_controller(cli_project, monkeypatch):
+    """An Engine DB outage longer than a lease fences each run, not the process around it."""
+    p = cli_project
+    monkeypatch.setattr(leases, "HEARTBEAT_SECONDS", 0.05)
+    with controller_holding_a_task(p) as (server, stop):
+        past = datetime.now(UTC) - timedelta(seconds=1)
+        with p.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE AUD_PIPELINES_RUN_LOG SET LEASE_EXPIRES_AT=:past"), {"past": past}
+            )
+        (p.config.project_dir / "release").touch()
+        p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=30)
+        assert server.is_alive() and not stop.is_set()
+
+
+def test_a_running_task_may_finish_within_the_shutdown_grace(cli_project, monkeypatch):
+    p, advance, steps = cli_project, _Supervisor.advance, []
+
+    def counted(supervisor, run_id):
+        advance(supervisor, run_id)
+        if supervisor.stop.is_set():
+            steps.append(run_id)
+
+    monkeypatch.setattr(_Supervisor, "advance", counted)
+    with controller_holding_a_task(p) as (server, stop):
+        stop.set()
+        wait_for(lambda: len(steps) >= 10)
+        (p.config.project_dir / "release").touch()
+        server.join(timeout=30)
+        assert not server.is_alive()
+    with p.engine.connect() as conn:
+        statuses = conn.execute(text("SELECT STATUS AS status FROM AUD_TASK_ATTEMPTS")).scalars()
+        assert statuses.all() == ["SUCCESS"]
 
 
 @POSTGRES_ONLY

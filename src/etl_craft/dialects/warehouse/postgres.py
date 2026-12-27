@@ -12,7 +12,7 @@ from etl_craft.config.auth import warehouse_by_key
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.failures import Failure
 from etl_craft.dialects.business_rules import quote_output_key
-from etl_craft.dialects.engine.postgres import DEFAULT_PORT, psycopg_auth_kwargs
+from etl_craft.dialects.engine.postgres import DEFAULT_PORT, KEEPALIVES, psycopg_auth_kwargs
 from etl_craft.dialects.warehouse.base import Presented, ReplaceStrategy, WarehouseDialect
 from etl_craft.dialects.warehouse.metadata import declarable_source, describe_result
 
@@ -137,7 +137,7 @@ class PostgresWarehouse(WarehouseDialect):
     def present(self, profile: ConnectionProfile, secret: str, url: WarehouseUrl) -> Presented:
         """Authenticate through psycopg's own arguments, exactly as the Engine DB does.
 
-        A setting the URL's query already names (sslmode) is left to the URL.
+        A setting the URL's query already names (sslmode, a keepalive) is left to the URL.
         """
         kwargs = psycopg_auth_kwargs(
             profile.auth_mode,
@@ -147,6 +147,7 @@ class PostgresWarehouse(WarehouseDialect):
             host=str(url.host),
             port=int(url.port or DEFAULT_PORT),
         )
+        kwargs = {**KEEPALIVES, **kwargs}
         connect_args = {name: value for name, value in kwargs.items() if name not in url.query}
         return Presented(username=profile.user or None, connect_args=connect_args)
 

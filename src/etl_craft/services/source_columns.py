@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
-from sqlglot import exp
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.targets import active_catalog
 from etl_craft.core.enums import WITHOUT_SELECT, Handler, RefreshType, SqlAction
 from etl_craft.core.errors import MetadataError
 from etl_craft.core.text import is_safe_object_ref, qualify
+from etl_craft.dialects.warehouse.metadata import same_type
 from etl_craft.engine.repository.source_columns import (
     SourceColumn,
     fetch_source_columns,
@@ -79,55 +79,6 @@ def warehouse_columns(conn: Connection, config: ConnectorConfig, table: str) -> 
         )
         for position, row in enumerate(rows, 1)
     ]
-
-
-def _type(value: str, dialect: str | None) -> exp.DataType:
-    kind = exp.DataType.build(value, dialect=dialect)
-    if dialect == "snowflake":
-        if kind.this in (
-            exp.DataType.Type.INT,
-            exp.DataType.Type.BIGINT,
-            exp.DataType.Type.SMALLINT,
-            exp.DataType.Type.TINYINT,
-        ):
-            return exp.DataType.build("NUMBER(38,0)", dialect=dialect)
-        if kind.this == exp.DataType.Type.DECIMAL and not kind.expressions:
-            return exp.DataType.build("NUMBER(38,0)", dialect=dialect)
-    if kind.this == exp.DataType.Type.DECIMAL and len(kind.expressions) == 1:
-        kind.append("expressions", exp.DataTypeParam(this=exp.Literal.number(0)))
-    return exp.DataType.build(kind.sql(dialect=dialect), dialect=dialect)
-
-
-def same_type(declared: str, deployed: str, dialect: str | None) -> bool:
-    """Compare declared and observed SQL types using warehouse aliases and precision."""
-    before, after = _type(declared, dialect), _type(deployed, dialect)
-    if (
-        dialect == "snowflake"
-        and before.this == exp.DataType.Type.TIMESTAMP
-        and after.this
-        in (
-            exp.DataType.Type.TIMESTAMPNTZ,
-            exp.DataType.Type.TIMESTAMPTZ,
-            exp.DataType.Type.TIMESTAMPLTZ,
-        )
-    ):
-        before.set("this", after.this)
-    if (
-        before.this == after.this
-        and not before.expressions
-        and before.this
-        in (
-            exp.DataType.Type.VARCHAR,
-            exp.DataType.Type.TEXT,
-            exp.DataType.Type.CHAR,
-            exp.DataType.Type.TIMESTAMP,
-            exp.DataType.Type.TIMESTAMPNTZ,
-            exp.DataType.Type.TIMESTAMPTZ,
-            exp.DataType.Type.TIMESTAMPLTZ,
-        )
-    ):
-        after.set("expressions", [])
-    return before == after
 
 
 def drift(

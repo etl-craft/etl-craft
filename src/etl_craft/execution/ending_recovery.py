@@ -1,9 +1,11 @@
 """Explicit, attributed recovery of missing terminal attempt evidence."""
 
 import logging
+from collections.abc import Sequence
+from functools import partial
 
 from sqlalchemy import bindparam
-from sqlalchemy.engine import Engine, Row
+from sqlalchemy.engine import Connection, Engine, Row
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.core.enums import (
@@ -20,6 +22,7 @@ from etl_craft.engine.queries import statement
 from etl_craft.engine.resource_locks import holder_tag
 from etl_craft.execution.control_flow import process_ended, process_local_queries
 from etl_craft.warehouse.fencing import require_absent
+from etl_craft.warehouse.questions import ask
 
 logger = logging.getLogger(__name__)
 
@@ -45,55 +48,67 @@ def recover_endings(
         )
     recovered = []
     for attempt_id in attempts:
-        with engine.begin() as conn:
-            row = conn.execute(
-                statement(conn, "reconcile_ending_identity"), {"attempt_id": attempt_id}
-            ).one()
-            if attest_ended:
-                _fenced(row)
-            if row.token_digest is not None:
-                conn.execute(
-                    statement(conn, "agent_registration_lock"), {"agent_id": int(row.owner_id)}
-                ).all()
-                row = conn.execute(
-                    statement(conn, "reconcile_ending_identity"), {"attempt_id": attempt_id}
-                ).one()
-            if not reason or not reason.strip():
-                raise UsageError(
-                    f"attempt {attempt_id}: ending evidence is missing; expected an operator "
-                    "reason; rerun reconcile --reason REASON, adding --attest-ended only "
-                    "when the original instance is gone"
-                )
-            observed = bool(row.process_observed) or process_ended(
-                controls.affected(conn, (attempt_id,))[0]
+        if not reason or not reason.strip():
+            raise UsageError(
+                f"attempt {attempt_id}: ending evidence is missing; expected an operator "
+                "reason; rerun reconcile --reason REASON, adding --attest-ended only "
+                "when the original instance is gone"
             )
-            _fenced(row, require_expiry=attest_ended or not observed)
-            if not observed and not attest_ended:
-                raise RunRefusedError(
-                    f"attempt {attempt_id}: process ending cannot be verified on host {row.host}; "
-                    "expected verified exit or explicit operator attestation; restore its "
-                    "original agent or use reconcile --attest-ended --reason REASON"
-                )
-            checks = ("attempt_fenced", *_query_checks(config, row, observed))
+        with engine.connect() as conn:
+            row, observed = _ended(conn, attempt_id, attest_ended)
+        # Asked before the lock: an agent's claims and renewals wait for its registration.
+        queries = ask(
+            (engine, "ending", attempt_id),
+            f"attempt {attempt_id}",
+            partial(_query_checks, config, row, observed),
+        ).result()
+        with engine.begin() as conn:
+            row, observed = _ended(conn, attempt_id, attest_ended, lock=True)
+            checks = ("attempt_fenced", *queries)
             if row.lease_expires_at is not None and as_utc(row.lease_expires_at) < as_utc(
                 row.observed_now
             ):
                 checks += ("lease_expired",)
-            evidence = EndingEvidenceKind.VERIFIED
             if not observed:
-                _instance_gone(row)
-                evidence = EndingEvidenceKind.ATTESTED
                 checks += ("original_instance_not_registered",)
             controls.observe_exit(
                 conn,
                 attempt_id,
                 queries_ended=True,
-                evidence=evidence,
+                evidence=EndingEvidenceKind.VERIFIED if observed else EndingEvidenceKind.ATTESTED,
                 reason=reason,
                 checks=checks,
             )
             recovered.append(attempt_id)
     return tuple(recovered)
+
+
+def _ended(
+    conn: Connection, attempt_id: int, attest_ended: bool, *, lock: bool = False
+) -> tuple[Row[tuple[object, ...]], bool]:
+    """Return an attempt whose ending may be recorded, and whether its process was seen to end."""
+    query, params = statement(conn, "reconcile_ending_identity"), {"attempt_id": attempt_id}
+    row = conn.execute(query, params).one()
+    if attest_ended:
+        _fenced(row)
+    if lock and row.token_digest is not None:
+        conn.execute(
+            statement(conn, "agent_registration_lock"), {"agent_id": int(row.owner_id)}
+        ).all()
+        row = conn.execute(query, params).one()
+    observed = bool(row.process_observed) or process_ended(
+        controls.affected(conn, (attempt_id,))[0]
+    )
+    _fenced(row, require_expiry=attest_ended or not observed)
+    if not observed and not attest_ended:
+        raise RunRefusedError(
+            f"attempt {attempt_id}: process ending cannot be verified on host {row.host}; "
+            "expected verified exit or explicit operator attestation; restore its "
+            "original agent or use reconcile --attest-ended --reason REASON"
+        )
+    if not observed:
+        _instance_gone(row)
+    return row, observed
 
 
 def confirm_source_queries(
@@ -103,26 +118,43 @@ def confirm_source_queries(
 
     An attempt that ended while its warehouse was unreachable keeps the timestamp fence of
     every reader of its pipeline until its tagged queries are confirmed absent. A check that
-    still cannot verify absence leaves the attempt as it was for the next reader.
+    still cannot verify absence leaves the attempt as it was for the next reader. A warehouse
+    that does not answer holds no reader up either; its late answers are still recorded.
     """
     with engine.connect() as conn:
         query = statement(conn, "window_unconfirmed_sources").bindparams(
             bindparam("pipeline_ids", expanding=True)
         )
         attempts = conn.execute(query, {"pipeline_ids": pipeline_ids}).scalars().all()
+    if not attempts:
+        return ()
+    try:
+        return ask(
+            (engine, "source endings", pipeline_ids),
+            f"ended source attempts {attempts}",
+            partial(_confirm_sources, engine, config, attempts),
+        ).result()
+    except LockTimeoutError as error:
+        logger.warning("%s", error)
+        return ()
+
+
+def _confirm_sources(
+    engine: Engine, config: ConnectorConfig, attempts: Sequence[int]
+) -> tuple[int, ...]:
+    """Ask for each attempt with no Engine DB transaction open, and record what is confirmed."""
     confirmed = []
     for attempt_id in attempts:
-        with engine.begin() as conn:
+        with engine.connect() as conn:
             row = conn.execute(
                 statement(conn, "reconcile_ending_identity"), {"attempt_id": attempt_id}
             ).one()
-            try:
-                checks = _query_checks(config, row, observed=True)
-            except LockTimeoutError as error:
-                logger.warning(
-                    "attempt_id=%s: queries not confirmed stopped: %s", attempt_id, error
-                )
-                continue
+        try:
+            checks = _query_checks(config, row, observed=True)
+        except LockTimeoutError as error:
+            logger.warning("attempt_id=%s: queries not confirmed stopped: %s", attempt_id, error)
+            continue
+        with engine.begin() as conn:
             controls.acknowledge(
                 conn,
                 attempt_id,
@@ -130,7 +162,7 @@ def confirm_source_queries(
                 reason="reader confirmed the ended source attempt's tagged queries absent",
                 checks=checks,
             )
-            confirmed.append(attempt_id)
+        confirmed.append(attempt_id)
     return tuple(confirmed)
 
 

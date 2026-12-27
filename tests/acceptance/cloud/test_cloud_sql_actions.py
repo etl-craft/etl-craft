@@ -20,13 +20,14 @@ from etl_craft.core.enums import TableFormat
 from etl_craft.core.errors import HandlerError
 from etl_craft.warehouse.connection import build_warehouse_engine, warehouse_dialect
 from fixtures.cloud import DATABRICKS_VARS, SNOWFLAKE_VARS, require_variables, write_config
+from fixtures.declared_types import check_declared_types
 from fixtures.engine_db import apply_schema, sqlite_engine_db
 from fixtures.metadata import add_pipeline, add_source_column, start_run
 from fixtures.round_trips import count_round_trips
 from fixtures.scd_lifecycle import check_scd_lifecycle
 from fixtures.single_merge import check_single_merge
 from fixtures.sql_evolution import check_evolution, check_interrupted_evolution
-from fixtures.sql_merges import check_composite_merge
+from fixtures.sql_merges import check_composite_merge, check_later_try_counts
 from fixtures.sql_rejects import check_dedupe_counts, check_rejects
 from fixtures.sql_replacement import check_replacement_failure
 from fixtures.sql_row_ids import check_row_id_generation
@@ -790,7 +791,8 @@ def walk_source_definitions(w, folder):
         assert any("id has warehouse type" in message for message in findings)
         compared = build_catalog(w.engine_db, w.config, with_warehouse=True).tables[source]
         assert compared.warehouse_checked and len(compared.warehouse_findings) == 3
-        assert compared.columns["id"].declared_type == "VARCHAR"
+        stored = warehouse_dialect(w.config).evolution_column_type("VARCHAR")
+        assert compared.columns["id"].declared_type == stored
         assert compared.columns["id"].warehouse_type != "VARCHAR"
     finally:
         w.execute(f"DROP TABLE IF EXISTS {w.name(target + '_ddl')}")
@@ -843,20 +845,46 @@ def test_source_definitions_on_snowflake(tmp_path, table_format):
     ],
 )
 @pytest.mark.parametrize("table_format", [TableFormat.NATIVE, TableFormat.ICEBERG])
+def test_declared_types(tmp_path, name, variables, table_format):
+    """SETUP_TABLE creates the types a shared columns.csv declares, and reports no drift."""
+    prefix = name.upper()
+    require_variables(prefix, variables)
+    fields = {key.lower(): f"ETL_CRAFT_TEST_{prefix}_{key}" for key in variables}
+    schema = os.environ[f"ETL_CRAFT_TEST_{prefix}_SCHEMA"]
+    w = cloud_world(tmp_path, name, fields, table_format, schema, isolated=True)
+    target = f"etl_craft_types_{uuid.uuid4().hex[:8]}"
+    try:
+        check_declared_types(w, target)
+    finally:
+        w.execute(f"DROP TABLE IF EXISTS {w.name(target)}")
+        close_world(w)
+
+
+@pytest.mark.parametrize(
+    "name,variables",
+    [
+        pytest.param("Databricks", DATABRICKS_VARS, marks=pytest.mark.cloud_databricks),
+        pytest.param("Snowflake", SNOWFLAKE_VARS, marks=pytest.mark.cloud_snowflake),
+    ],
+)
+@pytest.mark.parametrize("table_format", [TableFormat.NATIVE, TableFormat.ICEBERG])
 def test_composite_merges(tmp_path, name, variables, table_format):
-    """Both merges match on every key column with the vendor's own merge SQL."""
+    """Both merges match on every key column, and count a lost try's rows, on the vendor."""
     prefix = name.upper()
     require_variables(prefix, variables)
     fields = {key.lower(): f"ETL_CRAFT_TEST_{prefix}_{key}" for key in variables}
     schema = os.environ[f"ETL_CRAFT_TEST_{prefix}_SCHEMA"]
     w = cloud_world(tmp_path, name, fields, table_format, schema)
     suffix = uuid.uuid4().hex[:8]
-    targets = [f"etl_joined_{kind}_{suffix}" for kind in ("scd1", "scd2", "atomic1", "atomic2")]
+    kinds = ("scd1", "scd2", "atomic1", "atomic2", "later1", "later2")
+    targets = [f"etl_joined_{kind}_{suffix}" for kind in kinds]
     try:
         check_composite_merge(w, targets[0], "SCD1_MERGE")
         check_composite_merge(w, targets[1], "SCD2_MERGE")
         check_single_merge(w, "SCD1_MERGE", targets[2])
         check_single_merge(w, "SCD2_MERGE", targets[3])
+        check_later_try_counts(w, targets[4], "SCD1_MERGE")
+        check_later_try_counts(w, targets[5], "SCD2_MERGE")
     finally:
         for target in targets:
             w.execute(f"DROP TABLE IF EXISTS {w.name(target)}")
@@ -945,5 +973,33 @@ def test_rule_flags_on_snowflake(tmp_path):
     try:
         check_rule_flags(w)
         check_literal_keys(w)
+    finally:
+        close_world(w)
+
+
+@pytest.mark.cloud_databricks
+def test_rows_since_the_last_success_on_databricks(tmp_path):
+    from fixtures.run_filters import check_rows_since_last_success
+
+    require_variables("DATABRICKS", DATABRICKS_VARS)
+    fields = {name.lower(): f"ETL_CRAFT_TEST_DATABRICKS_{name}" for name in DATABRICKS_VARS}
+    schema = os.environ["ETL_CRAFT_TEST_DATABRICKS_SCHEMA"]
+    w = cloud_world(tmp_path, "Databricks", fields, TableFormat.NATIVE, schema)
+    try:
+        check_rows_since_last_success(w)
+    finally:
+        close_world(w)
+
+
+@pytest.mark.cloud_snowflake
+def test_rows_since_the_last_success_on_snowflake(tmp_path):
+    from fixtures.run_filters import check_rows_since_last_success
+
+    require_variables("SNOWFLAKE", SNOWFLAKE_VARS)
+    fields = {name.lower(): f"ETL_CRAFT_TEST_SNOWFLAKE_{name}" for name in SNOWFLAKE_VARS}
+    schema = os.environ["ETL_CRAFT_TEST_SNOWFLAKE_SCHEMA"]
+    w = cloud_world(tmp_path, "Snowflake", fields, TableFormat.NATIVE, schema)
+    try:
+        check_rows_since_last_success(w)
     finally:
         close_world(w)

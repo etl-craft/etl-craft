@@ -665,6 +665,46 @@ def _sqlglot_quiet() -> Iterator[None]:
         logger.setLevel(kept)
 
 
+def _only_settings(tree: exp.Expr) -> bool:
+    """Whether an ALTER only sets properties, such as a retention period; a location holds rows."""
+    actions = tree.args.get("actions") if isinstance(tree, exp.Alter) else None
+    return bool(actions) and all(
+        isinstance(action, (exp.AlterSet, exp.Set)) and not action.args.get("location")
+        for action in actions or ()
+    )
+
+
+def _script_statements(
+    statements: Iterable[str], config: ConnectorConfig
+) -> Iterator[tuple[int, str, exp.Expr | None, list[exp.Table]]]:
+    """Yield each statement's 1-based index, SQL, tree and the tables it writes.
+
+    The tree is ``None`` when SQLGlot cannot read the statement. One that only changes table
+    settings is left out: it touches no row or column.
+    """
+    dialect, catalog = dialect_and_catalog(config)
+    for index, sql in enumerate(statements, 1):
+        try:
+            with _sqlglot_quiet():
+                tree = sqlglot.parse_one(sql, read=dialect, error_message_context=0)
+            if config.warehouse is not None:
+                tree = qualify_tables(tree, db=config.warehouse.schema or None, catalog=catalog)
+        except SqlglotError:
+            yield index, sql, None, []
+            continue
+        if _only_settings(tree):
+            continue
+        written = (
+            [tree.this]
+            if isinstance(tree, (exp.DDL, exp.DML, exp.Drop, exp.Alter, exp.Copy)) and tree.this
+            else tree.expressions or tree.args.get("tables") or []
+            if isinstance(tree, (exp.TruncateTable, exp.Drop))
+            else []
+        )
+        targets = (target.this if isinstance(target, exp.Schema) else target for target in written)
+        yield index, sql, tree, [table for table in targets if isinstance(table, exp.Table)]
+
+
 def script_write_targets(
     statements: Iterable[str], config: ConnectorConfig
 ) -> list[tuple[int, str, str]]:
@@ -673,71 +713,37 @@ def script_write_targets(
     Non-row-writing maintenance and privilege commands (``VACUUM``, ``OPTIMIZE``, ``ANALYZE``,
     ``GRANT``, ``REVOKE``, ``ALTER TABLE ... EXECUTE ...``) are excluded.
     """
-    dialect, catalog = dialect_and_catalog(config)
-    writes: list[tuple[int, str, str]] = []
-    for index, statement_sql in enumerate(statements, 1):
-        try:
-            with _sqlglot_quiet():
-                tree = sqlglot.parse_one(statement_sql, read=dialect, error_message_context=0)
-            if config.warehouse is not None:
-                tree = qualify_tables(tree, db=config.warehouse.schema or None, catalog=catalog)
-        except SqlglotError:
-            continue
-        target = (
-            tree.this
-            if isinstance(tree, (exp.DDL, exp.DML, exp.Drop, exp.Alter, exp.Copy))
-            else None
-        )
-        target = target.this if isinstance(target, exp.Schema) else target
-        if isinstance(target, exp.Table):
-            written = table_name((p.name for p in target.parts), catalog)
-            writes.append((index, statement_sql, written))
-        elif isinstance(tree, (exp.TruncateTable, exp.Drop)):
-            for table in tree.expressions or tree.args.get("tables") or []:
-                if isinstance(table, exp.Table):
-                    written = table_name((p.name for p in table.parts), catalog)
-                    writes.append((index, statement_sql, written))
-    return writes
+    _, catalog = dialect_and_catalog(config)
+    return [
+        (index, sql, table_name((part.name for part in table.parts), catalog))
+        for index, sql, _, written in _script_statements(statements, config)
+        for table in written
+    ]
 
 
 def script_lineage(sql: str, name: str, config: ConnectorConfig) -> TaskLineage:
     """Best-effort unmanaged lineage; procedure effects cannot be inferred."""
-    dialect, catalog = dialect_and_catalog(config)
+    _, catalog = dialect_and_catalog(config)
     targets: set[str] = set()
     sources: set[str] = set()
     edges: list[Edge] = []
     unparsed: list[str] = []
-    for index, statement_sql in enumerate(split_statements(sql), 1):
-        try:
-            with _sqlglot_quiet():
-                tree = sqlglot.parse_one(statement_sql, read=dialect, error_message_context=0)
-            if config.warehouse is not None:
-                tree = qualify_tables(tree, db=config.warehouse.schema or None, catalog=catalog)
-        except SqlglotError:
+    for index, _, tree, written in _script_statements(split_statements(sql), config):
+        if tree is None or isinstance(tree, exp.Command):
             unparsed.append(str(index))
             continue
-        target = (
-            tree.this
-            if isinstance(tree, (exp.DDL, exp.DML, exp.Drop, exp.Alter, exp.Copy))
-            else None
-        )
-        target = target.this if isinstance(target, exp.Schema) else target
-        if isinstance(target, exp.Table):
-            written = table_name((part.name for part in target.parts), catalog)
-            targets.add(written)
+        for table in written:
+            target = table_name((part.name for part in table.parts), catalog)
+            targets.add(target)
             try:
-                edges.extend(_script_columns(tree.expression, written, name, config))
+                edges.extend(_script_columns(tree.expression, target, name, config))
             except EtlCraftError:
                 unparsed.append(str(index))
-        elif isinstance(tree, (exp.TruncateTable, exp.Drop)):
-            for table in tree.expressions or tree.args.get("tables") or []:
-                if isinstance(table, exp.Table):
-                    targets.add(table_name((part.name for part in table.parts), catalog))
-        elif isinstance(tree, exp.Command):
-            unparsed.append(str(index))
         ctes = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
         for table in tree.find_all(exp.Table):
-            if table is not target and (table.db or table.name.lower() not in ctes):
+            if all(table is not own for own in written) and (
+                table.db or table.name.lower() not in ctes
+            ):
                 sources.add(table_name((part.name for part in table.parts), catalog))
     reason = "unmanaged"
     if unparsed:

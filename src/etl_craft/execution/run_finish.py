@@ -249,16 +249,17 @@ def _judge_run(conn: Connection, run: PipelineRun) -> _Judgement:
         if status not in TERMINAL_STATUSES:
             failures.append(f"{code} ({status or 'never started'})")
             continue
-        if status in {RunStatus.SUCCESS, RunStatus.CANCELLED}:
+        if status == RunStatus.SUCCESS:
             continue
         if status == RunStatus.FAILED and state.attempt_status == AttemptStatus.LOST:
             failures.append(f"{code} ({AttemptStatus.LOST})")
             continue
         params = fetch_admitted_parameters(conn, task_id, run.pipeline_run_id)
         fail_failed, fail_skipped = pipeline_fail_options(params, task=code)
-        if status == RunStatus.FAILED:
+        # A cancelled task was stopped or refused at its start: its work is missing all the same.
+        if status in {RunStatus.FAILED, RunStatus.CANCELLED}:
             if fail_failed:
-                failures.append(f"{code} ({RunStatus.FAILED}) [FAIL_PIPELINE_IF_FAILED=Y]")
+                failures.append(f"{code} ({status}) [FAIL_PIPELINE_IF_FAILED=Y]")
             else:
                 tolerated.append(f"{code} (FAIL_PIPELINE_IF_FAILED=N)")
         if status == RunStatus.SKIPPED and fail_skipped and task_id in condition_skips:

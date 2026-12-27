@@ -11,8 +11,8 @@ from sqlglot.errors import SqlglotError
 from etl_craft.core.enums import WITHOUT_SELECT, GapAttribute, GapState, Handler, SqlAction, YesNo
 from etl_craft.core.enums_catalog import WarehouseFindingKind
 from etl_craft.core.errors import SqlGuardError
+from etl_craft.dialects.warehouse.metadata import same_type
 from etl_craft.handlers.sql.spec import read_action
-from etl_craft.services.source_columns import same_type
 
 if TYPE_CHECKING:
     from etl_craft.services.catalog.collect import Catalog, Column, TableAsset, TaskAsset

@@ -156,6 +156,10 @@ def test_controller_restart_preserves_the_run_and_does_not_duplicate_live_work(p
         expected=1,
     )
     old = provider.row(spec.attempt_id)
+    with provider.project.engine.connect() as conn:
+        dead = conn.execute(
+            text("SELECT OWNER_ID AS owner_id FROM AUD_PIPELINES_RUN_LOG")
+        ).scalar_one()
     controller.descendants()
     controller.signal(signal.SIGKILL)
     assert controller.wait() == -signal.SIGKILL
@@ -174,7 +178,13 @@ def test_controller_restart_preserves_the_run_and_does_not_duplicate_live_work(p
     else:
         provider.expire(spec)
     replacement = provider.project.start("controller", "--no-ui")
-    if not provider.queued:
+    if provider.queued:  # It supervises the run again while the agent's task still runs.
+        provider.project.wait_for(
+            "SELECT COUNT(*) AS taken FROM AUD_PIPELINES_RUN_LOG "
+            f"WHERE OWNER_ID IS NOT NULL AND OWNER_ID<>'{dead}'",
+            expected=1,
+        )
+    else:
         until(lambda: len(provider.evidence) == 2)
     provider.release()
     provider.project.wait_for(

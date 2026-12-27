@@ -82,7 +82,7 @@ Cloning:
   Lock_wait_seconds: 60                # value — skip a cycle if another clone remains active
   dev:
     Enabled: false                     # value — default false
-    Scope: CFG                         # value — CFG | AUD | ALL | NONE
+    Scope: CFG                         # value — CFG | AUD | ALL | NONE, or a list of tables
   sit:
     Enabled: true                      # value
     Scope: NONE                        # value

@@ -37,15 +37,16 @@ def serve_health(ctx: OperationContext, stop: threading.Event) -> None:
                 self.wfile.write(body)
                 return
             if self.path in {"/health", "/health/live"}:
-                self._json(200, to_json(probe()))
+                health = probe(ctx)
             elif self.path == "/health/ready":
-                readiness_result = readiness()
-                if isinstance(readiness_result, NotReady):
-                    self._json(503, {"message": readiness_result.message})
-                else:
-                    self._json(200, to_json(readiness_result))
+                health = readiness()
             else:
                 self.send_error(404)
+                return
+            if isinstance(health, NotReady):
+                self._json(503, {"message": health.message})
+            else:
+                self._json(200, to_json(health))
 
         def _json(self, status: int, payload: object) -> None:
             body = json.dumps(payload).encode()

@@ -1126,7 +1126,11 @@ def test_run_page_shows_retry_error_and_events(site, scheme, width):
             * 430,
             encoding="utf-8",
         )
-        attempt(conn, summary, fail="connection refused", log_path=str(log))
+        failed = attempt(conn, summary, fail="connection refused")
+        conn.execute(
+            text("UPDATE AUD_TASK_ATTEMPTS SET LOG_PATH=:path WHERE ATTEMPT_ID=:id"),
+            {"path": str(log), "id": failed},
+        )
         transitions.finish_task_run(
             conn, summary, status=RunStatus.FAILED, error_message="connection refused"
         )

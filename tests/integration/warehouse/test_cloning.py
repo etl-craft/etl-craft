@@ -14,9 +14,12 @@ from etl_craft.core.counts import Counts
 from etl_craft.core.enums import CloningScope, FailureClass
 from etl_craft.core.errors import CloningError, ConfigurationError
 from etl_craft.core.failures import Failure
+from etl_craft.dialects.warehouse.metadata import same_type
 from etl_craft.engine import transitions
 from etl_craft.services.cloning import clone, run_hooks
+from etl_craft.warehouse.connection import warehouse_dialect
 from fixtures.metadata import add_pipeline, add_task, finalize_pipeline
+from fixtures.sql_warehouse import warehouses
 
 
 def cloning(world, scope=CloningScope.ALL):
@@ -98,6 +101,44 @@ def test_a_mirror_gains_new_columns_and_keeps_old_ones(sql_world):
     assert again["CFG_PIPELINES"].added == ()
     assert set(tables) == set(engine_tables(world, ("CFG_",)))
     assert not any(name.startswith("aud_") for name in world.tables())
+
+
+def test_only_the_named_tables_are_copied(sql_world):
+    world = sql_world
+    named = ("AUD_PIPELINES_RUN_LOG", "CFG_PIPELINES")
+    config = replace(world.config, cloning=CloningConfig(True, CloningScope.ALL, tables=named))
+    before = set(world.tables())
+    assert [t.table for t in clone(world.engine_db, config)] == list(named)
+    assert set(world.tables()) - before == {"aud_pipelines_run_log", "cfg_pipelines"}
+    # A longer list adds copies; the ones already there stay incremental.
+    wider = replace(config.cloning, tables=(*named, "AUD_TASK_RUN_LOG"))
+    again = {t.table: t.created for t in clone(world.engine_db, replace(config, cloning=wider))}
+    assert again == {
+        "AUD_PIPELINES_RUN_LOG": False,
+        "AUD_TASK_RUN_LOG": True,
+        "CFG_PIPELINES": False,
+    }
+
+
+def test_the_declared_type_of_a_copied_timestamp_is_no_drift(sql_world):
+    world = sql_world
+    named = CloningConfig(True, CloningScope.ALL, tables=("CFG_PIPELINES",))
+    clone(world.engine_db, replace(world.config, cloning=named))
+    dialect = warehouse_dialect(world.config)
+    with world.warehouse.connect() as conn:
+        copied = dialect.full_column_types(conn, world.name("CFG_PIPELINES"))["create_date"]
+    declared = dialect.evolution_column_type("TIMESTAMP(6) WITH TIME ZONE")
+    assert same_type(declared, copied, dialect.sqlglot_dialect)
+
+
+@warehouses("duckdb")
+@pytest.mark.parametrize("name", ["AUD_TASK_RUN_LOGS", "CFG_API_TOKENS", "AUD_CLONE_STATE"])
+def test_a_named_table_that_cloning_does_not_copy_is_refused(sql_world, name):
+    named = CloningConfig(True, CloningScope.ALL, tables=("CFG_PIPELINES", name))
+    message = f"names {name}, which cloning does not copy; .*craft-connector.yml"
+    with pytest.raises(ConfigurationError, match=message):
+        clone(sql_world.engine_db, replace(sql_world.config, cloning=named))
+    assert "cfg_pipelines" not in sql_world.tables()
 
 
 def test_no_clone_runs_when_a_run_ends(sql_world):

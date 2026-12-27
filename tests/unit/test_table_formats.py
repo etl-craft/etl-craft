@@ -140,6 +140,20 @@ def test_an_iceberg_tasks_native_stage_uses_native_alter():
     )
 
 
+@pytest.mark.parametrize(
+    ("key", "kind", "added"),
+    [
+        ("snowflake_iceberg", "VARCHAR(512)", "VARCHAR"),
+        ("snowflake_iceberg", "TIMESTAMP(6) WITH TIME ZONE", "TIMESTAMP_LTZ(6)"),
+        ("snowflake", "VARCHAR(512)", "VARCHAR(512)"),
+    ],
+)
+def test_an_added_column_has_the_type_its_table_stores(key, kind, added):
+    """Snowflake refuses a text length on an Iceberg table's new column."""
+    sql = for_key(key).add_column_sql("target", "item_key", kind, target=True)
+    assert sql.endswith(f" target ADD COLUMN item_key {added}")
+
+
 def test_databricks_view_metadata_needs_no_table_provider():
     dialect = for_key("databricks")
     conn = Mock()

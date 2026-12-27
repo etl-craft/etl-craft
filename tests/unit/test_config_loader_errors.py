@@ -110,6 +110,8 @@ def postgres_warehouse(**fields):
             r"Warehouse\.dev: DuckDB warehouse file",
         ),
         (config(Cloning={"Scope": "everything"}), "Cloning.Scope must be one of"),
+        (config(Cloning={"Scope": []}), r"or a list of CFG_ and AUD_ table names, got \[\]"),
+        (config(Cloning={"Scope": ["AUD_TASK_RUN_LOG", "orders"]}), "table names, got"),
         (config(Cloning={"Enabled": "maybe"}), "Cloning.Enabled must be true or false"),
         (config(Orchestration={"Enforce_sla": 3}), "must be true or false"),
     ],

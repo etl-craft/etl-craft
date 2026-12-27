@@ -47,6 +47,8 @@ DEFAULT_LOG_DIR = "logs"
 # What a missing variable usually looks like when it is used as written: upper case with an
 # underscore (ENGINE_USER), unlike an ordinary value (dev, local).
 _LOOKS_LIKE_A_VARIABLE = re.compile(r"^[A-Z][A-Z0-9]*_[A-Z0-9_]+$")
+# Values of etl-craft's own. The settings that take them refuse anything else.
+_OWN_VALUES = frozenset({*AuthMode, *DeploymentTopology, *RetryOn, *SecretsSource})
 
 
 @dataclass(frozen=True)
@@ -67,7 +69,11 @@ class SettingSource:
     @property
     def looks_like_a_missing_variable(self) -> bool:
         """Whether the text was used as written although it reads like a variable name."""
-        return self.variable is None and bool(_LOOKS_LIKE_A_VARIABLE.match(self.written))
+        return (
+            self.variable is None
+            and self.written not in _OWN_VALUES
+            and bool(_LOOKS_LIKE_A_VARIABLE.match(self.written))
+        )
 
 
 @dataclass(frozen=True)
@@ -129,8 +135,9 @@ class SourceConfig:
 class CloningConfig:
     """Copying Engine DB tables into the warehouse.
 
-    ``external_volume`` and ``base_location`` place the copies' Iceberg storage on warehouses
-    that name it explicitly (Snowflake).
+    ``tables`` narrows ``scope`` to the tables it names; empty means every table in it.
+    ``external_volume`` and ``base_location`` put Snowflake Iceberg copies on a customer volume;
+    ``base_location`` alone makes Databricks copies external tables.
 
     Inputs are the typed fields in the constructor signature; returns a configuration
     record with those fields. Construction performs no connection or credential resolution
@@ -143,6 +150,7 @@ class CloningConfig:
     base_location: str = ""
     every_minutes: int = 15
     lock_wait_seconds: int = 60
+    tables: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

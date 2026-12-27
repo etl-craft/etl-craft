@@ -66,8 +66,11 @@ def advance(
     with engine.connect() as conn:
         rows = conn.execute(statement(conn, "control_pending"), {"run_id": run_id}).all()
     for row in rows:
-        if config is not None:
+        pending = (
             _clear_stale_probes(engine, config, row.pipeline_run_id, row.task_id)
+            if config is not None
+            else None
+        )
         with engine.begin() as conn:
             controls.lock_run(conn, row.pipeline_run_id)
             current = controls.get(conn, row.control_id)
@@ -86,34 +89,26 @@ def advance(
             attempts = controls.affected(conn, current.attempt_ids)
             probes = controls.event_probes(conn, row.pipeline_run_id, row.task_id)
             if probes:
-                controls.update(
+                if pending is not None and pending != current.message:
+                    logger.warning("run %s: %s", row.pipeline_run_id, pending)
+                _keep_waiting(
                     conn,
-                    row.control_id,
-                    ControlStatus.ACKNOWLEDGED,
-                    reason
-                    or (
-                        current.message
-                        if current.status == ControlStatus.ACKNOWLEDGED
-                        else f"waiting for probe process/query endings {probes}; "
-                        "inspect the warehouse before retrying"
-                    ),
+                    current,
+                    reason or pending,
+                    f"waiting for probe process/query endings {probes}; "
+                    "inspect the warehouse before retrying",
                 )
                 continue
             waiting = [a.attempt_id for a in attempts if _awaiting_endings(a)]
             if waiting and not observed:
                 continue
             if waiting:
-                controls.update(
+                _keep_waiting(
                     conn,
-                    row.control_id,
-                    ControlStatus.ACKNOWLEDGED,
-                    reason
-                    or (
-                        current.message
-                        if current.status == ControlStatus.ACKNOWLEDGED
-                        else f"waiting for process/query endings of attempts {waiting}; "
-                        "a request or expired lease is not completion evidence"
-                    ),
+                    current,
+                    reason,
+                    f"waiting for process/query endings of attempts {waiting}; "
+                    "a request or expired lease is not completion evidence",
                 )
                 continue
             _cancel_event_tasks(conn, row.pipeline_run_id, row.task_id)
@@ -134,6 +129,14 @@ def advance(
 
         if config is not None:
             finish_run_files(engine, config, row.pipeline_run_id)
+
+
+def _keep_waiting(
+    conn: Connection, control: controls.ControlView, reason: str | None, waiting_for: str
+) -> None:
+    """Acknowledge a control that waits, with the newest reason or else the one it already has."""
+    told = control.message if control.status == ControlStatus.ACKNOWLEDGED else waiting_for
+    controls.update(conn, control.control_id, ControlStatus.ACKNOWLEDGED, reason or told)
 
 
 def after_exit(
@@ -195,8 +198,8 @@ def _cancel_event_tasks(conn: Connection, run_id: int, task_id: int | None) -> N
 
 def _clear_stale_probes(
     engine: Engine, config: ConnectorConfig, run_id: int, task_id: int | None
-) -> None:
-    """Recover dead probe holders only through the same confirmed resource takeover."""
+) -> str | None:
+    """Recover dead probe holders through a confirmed takeover; return why one is still held."""
     from etl_craft.core.errors import LockTimeoutError
     from etl_craft.handlers.resources import LocalLocker
 
@@ -209,10 +212,12 @@ def _clear_stale_probes(
             ).one_or_none()
         if current is not None and current.stale and current.holder_id == probe.holder_id:
             try:
-                with LocalLocker(engine, config).hold(probe.lock_key, current.resource_name, 0.1):
+                locker = LocalLocker(engine, config, supervising=True)
+                with locker.hold(probe.lock_key, current.resource_name, 0.1):
                     pass
-            except LockTimeoutError:
-                logger.exception("run %s: probe cancellation remains pending", run_id)
+            except LockTimeoutError as error:
+                return f"probe cancellation remains pending: {error}"
+    return None
 
 
 def _awaiting_endings(attempt: controls.ControlAttempt) -> bool:

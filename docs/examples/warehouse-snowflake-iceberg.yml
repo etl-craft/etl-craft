@@ -2,8 +2,8 @@
 #
 # CREATE ICEBERG TABLE on Snowflake-managed storage by default — no bucket to
 # provision. A task can name its own EXTERNAL_VOLUME (with BASE_LOCATION) in
-# CFG_TASK_PARAMETERS. Cloning mirrors have no task, so their volume and base
-# location are set in Cloning; both are required when cloning is enabled.
+# CFG_TASK_PARAMETERS. Cloning mirrors have no task: to put them on your own
+# volume, set both External_volume and Base_location in Cloning.
 #
 # Each setting is marked `# variable` or `# value`. A variable is looked up in
 # the secrets source (here: the process environment); when it is not set, the

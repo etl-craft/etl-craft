@@ -1,7 +1,8 @@
 """Run complete row and table checks, publishing serialized evidence per rule.
 
-Normal checks judge current-run active rows and retire flags for absent keys. Forced checks
-also clear flags for corrected rows outside the run.
+Normal checks judge the active rows of the runs that ``PIPELINE_RUN_ID_FILTER`` selects, this
+run's unless it says otherwise, and retire flags for absent keys. A forced check judges every row,
+and so does a one-time full refresh, in which the tasks after the rules read every row.
 """
 
 from __future__ import annotations
@@ -28,8 +29,10 @@ from etl_craft.core.business_rules import (
     table_columns_problem,
     table_result,
 )
-from etl_craft.core.enums import BusinessRuleLevel, RunStatus
+from etl_craft.core.enums import BusinessRuleLevel, Handler, RunStatus
+from etl_craft.core.enums_positions import RunFilter
 from etl_craft.core.errors import ConfigurationError, EtlCraftError, HandlerError, SqlGuardError
+from etl_craft.core.run_filters import read_run_filter, rows_of
 from etl_craft.core.text import (
     as_subquery,
     is_safe_identifier,
@@ -62,12 +65,17 @@ FLAGGED_KEYS_LOGGED = 20
 
 @dataclass(frozen=True)
 class RuleOutcome:
-    """What one rule did: the keys it flagged and cleared, or that it had already run."""
+    """What one rule did: the keys it flagged and cleared, or that it had already run.
+
+    ``flagged`` counts the keys that had no flag yet, ``failing`` all that break the rule in this
+    run.
+    """
 
     rule_id: int = 0
     returned: int = 0
     dropped: int = 0
     flagged: int = 0
+    failing: int = 0
     cleared: int = 0
     gone: int = 0
     skipped: bool = False
@@ -92,7 +100,8 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
     if config.warehouse is None:
         raise ConfigurationError("a BUSINESS_RULES task needs a Warehouse section")
     store = task_store(context, engine_db)
-    rules = list(store.state().rules)
+    state = store.state()
+    rules = list(state.rules)
     if not rules:
         raise HandlerError(
             f"task {context.task_code} has HANDLER=BUSINESS_RULES but no active row in "
@@ -101,15 +110,15 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
     catalog = active_catalog(config)
     sqlglot_dialect = warehouse_dialect(config).sqlglot_dialect
     checked = [check_rule(rule, catalog, sqlglot_dialect) for rule in rules]
-    scope = "1=1" if context.force else f"t.PIPELINE_RUN_ID = {int(context.pipeline_run_id)}"
+    scope, checked_rows = _run_scope(context, state.since_run_id)
     string_type = warehouse_dialect(config).string_type
     logger.info(
         "%d business rule(s) in %d wave(s), over %s",
         len(checked),
         len({rule.sequence_number for rule in rules}),
-        "every row (forced)" if context.force else f"pipeline_run_id={context.pipeline_run_id}",
+        checked_rows,
     )
-    flagged = cleared = 0
+    failing = cleared = 0
     values: dict[str, object] = {}
     with open_warehouse(
         config,
@@ -137,10 +146,29 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
                         "observed": outcome.result.observed,
                         "detail": outcome.result.detail,
                     }
-            flagged += sum(outcome.flagged for outcome in outcomes)
+            failing += sum(outcome.failing for outcome in outcomes)
             cleared += sum(outcome.cleared for outcome in outcomes)
-    logger.info("business rules done: %d key(s) flagged, %d cleared", flagged, cleared)
-    return HandlerResult(insert_count=flagged, update_count=cleared, variables=values)
+    logger.info("business rules done: %d key(s) break a rule, %d cleared", failing, cleared)
+    return HandlerResult(insert_count=failing, update_count=cleared, variables=values)
+
+
+def _run_scope(context: TaskContext, since_run_id: int) -> tuple[str, str]:
+    """Return the condition on the rows the rules check, and what the log calls them."""
+    task = f"{context.pipeline_code}.{context.task_code}"
+    chosen = read_run_filter(context.task_params, task=task, handler=Handler.BUSINESS_RULES)
+    if context.force or context.full_refresh:
+        return "1=1", f"every row ({'forced' if context.force else 'full refresh'})"
+    run_id = int(context.pipeline_run_id)
+    rows = rows_of(
+        chosen,
+        pipeline_id=context.pipeline_id,
+        since_run_id=since_run_id,
+        run_id=run_id,
+        alias="t.",
+    )
+    if chosen == RunFilter.THIS_RUN:
+        return rows, f"pipeline_run_id={run_id}"
+    return rows, f"this pipeline's runs {since_run_id + 1} to {run_id}"
 
 
 def check_rule(rule: BusinessRule, catalog: str, dialect: str | None = None) -> _Rule:
@@ -235,7 +263,9 @@ def check_output(checked: _Rule, context: TaskContext, warehouse: Engine) -> str
                 },
             ) as result,
         ):
-            columns = list(result.keys())
+            assert result.cursor is not None
+            # As the warehouse spells them: keys() gives Snowflake's ORDER_ID as order_id.
+            columns = [column[0] for column in result.cursor.description]
     except SQLAlchemyError as error:
         raise SqlGuardError(
             f"business rule {rule.business_rule_name!r}: could not verify BUSINESS_RULE_SQL "
@@ -313,7 +343,7 @@ class _RuleRunner:
                 "rule %s already succeeded under this task run; not run again",
                 rule.business_rule_name,
             )
-            return RuleOutcome(skipped=True)
+            return RuleOutcome(failing=binding.flagged, skipped=True)
         if rule.business_rule_level == BusinessRuleLevel.TABLE:
             return self._table(checked, binding.business_rule_run_id)
         started = time.monotonic()
@@ -327,7 +357,8 @@ class _RuleRunner:
             new = sorted(failing - active)
             step = "find the flagged keys that now pass"
             outside = active - in_scope
-            gone = outside if self.context.force else self._gone(checked, versions, outside)
+            every_row = self.context.force or self.context.full_refresh
+            gone = outside if every_row else self._gone(checked, versions, outside)
             passing = sorted(((active & in_scope) - failing) | gone)
             step = "record the flags"
             self.store.end_rule(
@@ -335,7 +366,7 @@ class _RuleRunner:
                     rule.business_rule_id,
                     binding.business_rule_run_id,
                     RunStatus.SUCCESS,
-                    tuple(new),
+                    tuple(sorted(failing)),
                     tuple(passing),
                 )
             )
@@ -375,7 +406,13 @@ class _RuleRunner:
                 ", ".join(str(key) for key in new[:FLAGGED_KEYS_LOGGED]),
             )
         return RuleOutcome(
-            rule.business_rule_id, returned, dropped, len(new), len(passing), len(gone)
+            rule.business_rule_id,
+            returned,
+            dropped,
+            len(new),
+            len(failing),
+            len(passing),
+            len(gone),
         )
 
     def _table(self, checked: _Rule, run_id: int) -> RuleOutcome:
@@ -385,7 +422,8 @@ class _RuleRunner:
             f"{self.context.pipeline_code}.{self.context.task_code}"
         )
         try:
-            scope, _ = self._scopes(checked)
+            scoped = expand_scope(rule.business_rule_sql, "") != rule.business_rule_sql
+            scope = self._scopes(checked)[0] if scoped else "1=0"
             result = table_query(checked, self.context, self.warehouse, scope)
             assert result is not None
             rejected = result.run_status(rule.business_rule_type) == RunStatus.FAILED
@@ -401,7 +439,10 @@ class _RuleRunner:
             )
         except Exception as error:
             # The worker boundary records malformed outputs and warehouse failures before failing.
-            message = f"{label}: query failed: {error}; correct BUSINESS_RULE_SQL and retry"
+            message = (
+                f"{label}: query failed: {error}; correct BUSINESS_RULE_SQL or {checked.table} "
+                "and retry"
+            )
             logger.error("%s", message)
             recorded = (
                 message
@@ -465,7 +506,15 @@ class _RuleRunner:
             checked.table, warehouse_dialect(self.context.config).sqlglot_dialect
         )
         rows = self._query(f"SELECT * FROM {table} WHERE 1 = 0", keys=True)
-        if any(str(name).lower() == "active_flag" for name in rows):
+        columns = {str(name).lower() for name in rows}
+        if "pipeline_id" in self.scope and "pipeline_id" not in columns:
+            raise HandlerError(
+                f"{checked.table} has no PIPELINE_ID column; PIPELINE_RUN_ID_FILTER="
+                f"{RunFilter.SINCE_LAST_SUCCESS} finds the rows of this pipeline's runs by it; "
+                "add the column and fill it with $$pipeline_id, or run the task with --force "
+                "to check every row"
+            )
+        if "active_flag" in columns:
             versions = "t.ACTIVE_FLAG = 'Y'"
             return f"{self.scope} AND {versions}", versions
         return self.scope, "1=1"

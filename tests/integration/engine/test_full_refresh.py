@@ -100,6 +100,15 @@ def test_a_task_scope_covers_that_task_and_optionally_what_reads_it(scene):
     assert plan(ctx, confirmed) == FullRefresh(("load", "merge", "report"), ("mart.orders",))
 
 
+def test_the_rules_a_refreshed_task_waits_on_check_every_row_too(scene):
+    ctx, pipeline, tasks = scene
+    with ctx.engine.begin() as conn:
+        checks = add_task(conn, pipeline, "checks", "BUSINESS_RULES")
+        add_dependency(conn, pipeline, tasks["merge"], checks)
+        add_dependency(conn, pipeline, checks, tasks["ingest"])
+    assert plan(ctx, refresh(task_code="merge")).tasks == ("checks", "merge")
+
+
 def test_a_refresh_of_tasks_that_read_everything_anyway_is_refused(scene):
     ctx, _, _ = scene
     with pytest.raises(UsageError, match="refresh of report has nothing to refresh"):

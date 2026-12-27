@@ -156,7 +156,7 @@ def finish_task_run(
     offset: StoredOffset | None = None,
     retryable: bool = True,
 ) -> None:
-    """Record the current attempt's outcome on its row; each attempt writes only its own counts."""
+    """Record the current attempt's outcome and counts, fenced by its owner."""
     if attempt_id is not None:
         assert_attempt(conn, attempt_id, task_run_id, owner)
         if owner is None:
@@ -398,27 +398,30 @@ def queue_attempt(
     task_run_id: int,
     actor: Actor,
     *,
-    log_path: str | None = None,
     not_before: datetime | None = None,
     previous_attempt_id: int | None = None,
+    again: bool = False,
 ) -> int:
-    """Queue one attempt, serializing admission through its task summary."""
+    """Queue one attempt, serializing admission through its task summary.
+
+    A task that already ended ``SUCCESS`` or ``SKIPPED`` is refused, unless it is to run ``again``.
+    """
     controls.guard_task(conn, task_run_id)
     try:
         with conn.begin_nested():
             params = {
                 **actor_parameters(actor),
                 "row_id": task_run_id,
-                "log_path": log_path,
                 "not_before": not_before,
                 "previous_attempt_id": previous_attempt_id,
+                "again": again,
             }
             guard(
                 conn,
                 "reserve_attempt",
                 "task",
                 task_run_id,
-                "no active attempt; active run",
+                "not SUCCESS or SKIPPED; no active attempt; active run",
                 None,
                 params,
             )
