@@ -1,13 +1,10 @@
 """Whole runs of a pipeline that reads every run since the last successful one."""
 
-import pytest
 from sqlalchemy import text
 
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.warehouse.connection import open_warehouse
 from fixtures.metadata import add_dependency, add_pipeline, add_source_column, add_task
-
-pytestmark = pytest.mark.harness
 
 FILTER = "$$pipeline_run_id_filter"
 SINCE = {"PIPELINE_RUN_ID_FILTER": "SINCE_LAST_SUCCESS"}
