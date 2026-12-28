@@ -255,11 +255,13 @@ item's text, or work done early under another item.
 | S7.CC Declare code renames in config | In progress | #619, #624, #625, #628 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
 | S7.CD Warehouse variants of project scripts | Done | #635 | One project runs on several warehouses: a script resolves to its warehouse's variant file, or deploy refuses |
 | S7.CE The 0.9.0 schema baseline | Done | #665 | Fold `0001`..`000N` into the 0.9.0 `schema.sql` baseline per dialect, land schema cleanups blocked by the additive rule, drop alpha upgrade support, and reset S7.G to post-0.9.0 migrations |
+| S7.CF Load rules | Planned | | `load_rules.csv` says per task, column and problem what happens to a value that does not fit: fail, set the row aside, cut the text or store NULL; the same on every warehouse, for SQL tasks and for rows a script lands |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
 | S8.K Production-shaped environments | In progress | #542, #548, #549 | DEV, SIT, UAT and PROD profiles and isolated environments, one promoted release, per-environment access, and the README's Environments section |
 | S8.L Support Insights on every warehouse | In progress | support-insights#100, support-insights#102, support-insights#103; #667, #669, #670, #673 | One sequential run of every demo check per warehouse, then teardown: PostgreSQL and DuckDB each alpha; Snowflake and Databricks for 0.9.0 on managed PostgreSQL with cloning off |
+| S8.M Every option in the demo | Planned | | Support Insights sets every optional setting at least once, a test keeps it so, and its normal traffic carries values that do not fit |
 
 ### Handover notes
 
@@ -12477,6 +12479,123 @@ through the alphas.
   - [ ] S7.G additive scan and `tests/fixtures/schemas/0.9.0/` are reset to 0.9.0; docs,
         `AGENTS.md`, and `CHANGELOG.md` are updated.
 
+### S7.CF Load rules
+
+Owner, 2026-12-27. After 0.9.0a16 and before 0.9.0, because it adds two tables to the baseline.
+
+- *Problem.*
+  1. What happens to a value that does not fit its column depends on the warehouse. Tried on
+     2026-12-27:
+
+     | Value, column type | PostgreSQL | Snowflake | Databricks | DuckDB |
+     |---|---|---|---|---|
+     | 60 characters, `VARCHAR(40)` | cut to 40 when a script lands it | refused | refused | kept whole |
+     | `05/06/2026`, `DATE` | 6 May | 6 May | refused | refused |
+     | `05/06/26`, `DATE` | 6 May 2026 | 6 May of the year 26 | refused | 26 June of the year 5 |
+     | `1735320300`, `TIMESTAMP` | refused | read as seconds since 1970 | refused | refused |
+     | `9.19877E+11`, `BIGINT` | refused | 919877000000 | refused | 919877000000 |
+     | 20 digits, `BIGINT` | refused | loaded | refused | refused |
+     | `00441234567890`, `BIGINT` | loses its zeros | loses its zeros | loses its zeros | loses its zeros |
+     | `1.239`, `DECIMAL(10,2)` | 1.24 | 1.24 | 1.24 | 1.24 |
+
+  2. `REJECT_LIMIT` (S5.K) is one number for every kind of problem, and it works on four SQL
+     actions only. A row that a Python script lands has no reject route: one bad value fails the
+     batch.
+  3. A date in the source's own format needs SQL that differs on every warehouse. The demo keeps
+     five versions of three scripts for that alone.
+- *Owner decisions.* The choices get their own config table, because task parameters would become
+  bloated. They cover every kind of problem, dates and long numbers such as phone numbers included.
+- *Change.*
+  1. **The file.** `config/load_rules.csv` is deployed, exported and kept in typed history as every
+     config file is (`CFG_LOAD_RULES`). One row per task, column and problem:
+
+     | Column | Holds |
+     |---|---|
+     | `PIPELINE_CODE`, `TASK_CODE` | the task that writes the table |
+     | `COLUMN_NAME` | a column of that table; empty means every column. A row that names the column wins |
+     | `PROBLEM`, `ACTION` | see below |
+     | `ROW_LIMIT` | the most rows the rule may act on, as a number or `N%`; more fail the task. Required for every action but `FAIL` and `LOAD`; `100%` allows all |
+     | `DATE_FORMAT` | with `BAD_DATE`: how the source writes the value |
+     | `TIME_ZONE` | with `BAD_DATE`: the zone of values that name none |
+     | `ACTIVE_FLAG` | as in every file |
+
+  2. **The problems:**
+
+     | Problem | Example | Without a rule | A rule can choose |
+     |---|---|---|---|
+     | `TEXT_TOO_LONG` | 60 characters for `VARCHAR(40)` | `FAIL` | `REJECT`, `TRIM` |
+     | `BAD_DATE` | `31/02/2026`, `25:61`, or not in the rule's format | `FAIL` | `REJECT`, `SET_NULL` |
+     | `BAD_NUMBER` | `abc`, `N/A`, or more digits than the type holds | `FAIL` | `REJECT`, `SET_NULL` |
+     | `BAD_VALUE` | what any other type refuses: `maybe` for a `BOOLEAN`, a broken UUID or JSON | `FAIL` | `REJECT`, `SET_NULL` |
+     | `EMPTY_TEXT` | an empty cell for a date, a number or a `BOOLEAN` | `FAIL` | `REJECT`, `SET_NULL` |
+     | `VALUE_CHANGES` | `0044…` becomes `44…`, `1.239` becomes `1.24`, a `DATE` column drops the time | `LOAD` | `REJECT`, `FAIL` |
+     | `NULL_VALUE` | NULL in a `NOT NULL` column | `FAIL` | `REJECT` |
+     | `NULL_KEY` | NULL in a `MERGE_KEY` column | `FAIL` | `REJECT` |
+     | `DUPLICATE_KEY` | a merge key twice, without `MERGE_DEDUPE_ORDER` | `FAIL` | `REJECT` |
+
+     An `EMPTY_TEXT` rule reaches a text column only when it names that column.
+  3. **Several problems in one row.** `FAIL` wins over `REJECT`, and `REJECT` over `TRIM` and
+     `SET_NULL`. A row that is set aside counts for the first problem it meets. Required columns and
+     keys are checked on the values the table would store, so `0044` and `44` are the same `BIGINT`
+     key.
+  4. **Over a limit** the task fails and the table is not written. The rows are still set aside,
+     unless `SKIP_REJECTS_OVER_LIMIT`, which stays a task parameter: it is about the failed task as
+     a whole. A limit also stops a rule that would turn a whole column into NULL after the source
+     changed its format.
+  5. **Dates.** `DATE_FORMAT` is written like `DD/MM/YYYY HH24:MI:SS`, or is `EPOCH_SECONDS` or
+     `EPOCH_MILLIS`; etl-craft translates it for each warehouse. Without one, only ISO 8601 loads
+     (`2026-12-27`, `2026-12-27T14:05:00+05:30`), and nothing is guessed. Three feeds that write
+     three formats into one table each have a rule on their own task. A value that already is a date
+     is not read again.
+  6. **The same on every warehouse.** The type in `columns.csv` decides, or the table's own where the
+     contract has none, not a wider type that the warehouse stores. A text gives the same value
+     everywhere or is refused everywhere. `BOOLEAN` takes true/false, t/f, yes/no, y/n and 1/0 in any
+     case. Whole-number and decimal columns refuse an exponent, because Excel writes one after it has
+     dropped digits.
+  7. **Rows that a script lands** (`task.replace_landing`) go through the same checks and into the
+     landing table's own `__rejects`. A file or item that is landed again replaces its own rejects.
+  8. **What it costs.** A task without rules runs no extra statement where the warehouse refuses such
+     values itself. Only after a refusal does it ask which columns and rows were at fault, so that the
+     error names them.
+  9. **Evidence.** `AUD_LOAD_RULE_COUNTS` holds, per attempt, how many rows each problem and action
+     had in each column. `status`, `explain`, the task's panel and alerts show it. `REJECT_COUNT` stays
+     the total of rows set aside. `REJECT_REASON` starts with the problem's name.
+  10. **`validate` refuses** an unknown column, a problem that cannot occur there, an action the
+      problem does not offer, `TRIM` or `SET_NULL` on a merge key, `SET_NULL` on a required column, a
+      missing limit, an unknown format element or time zone, and a rule on a task that fills no
+      managed table.
+  11. **`REJECT_LIMIT` leaves `task_parameters.csv`.** A project that still sets it is refused with
+      the rows to write instead. `--param TASK.ROW_LIMIT=5%` replaces every limit of a task for one
+      run, as `REJECT_LIMIT` does today.
+  12. **Excel.** A workbook number stored with an exponent is read as a whole number when it is one:
+      a phone number lands today as `919876543210.0` in a text column on DuckDB.
+- *What stays as it is.*
+  - Seeds and values that a steward types always fail, naming the row and column. That now includes a
+    text that is too long, which PostgreSQL cut.
+  - A row with a missing or unknown column, a file in the wrong encoding and a row over the size
+    limit fail the task: the file is not what was agreed.
+  - A `CHECK`, `UNIQUE` or foreign key that only the warehouse enforces fails the task. Write it as a
+    business rule to set rows aside.
+  - What every warehouse writes the same stays in the SELECT or the script: `NULLIF(x, 'N/A')`,
+    `REPLACE` for a decimal comma, `TRIM`.
+  - A value that fits but is wrong, such as an unknown agent, is for business rules.
+- *In the guide.* Phone numbers, postcodes and account numbers belong in text columns; `VALUE_CHANGES`
+  finds the ones that are not. A rejected row comes back when the source sends it again, by a steward's
+  upload, or through a task that reads `__rejects`.
+- *Slices.* (1) The table, `validate`, SQL tasks, dates and the move of `REJECT_LIMIT`. (2) Rows that
+  scripts land, the Excel numbers, and the counts in the UI and alerts.
+- *Tests.* One list of values, types and expected outcomes runs on every local warehouse and on both
+  clouds. A limit of one rule fails the task while another still has room. A retry and a repeated file
+  replace only their own rejects. A task without rules runs no extra statement where the warehouse
+  refuses by itself.
+- *Done when.*
+  - [ ] Each problem has each of its actions tested on every warehouse, with the same outcome.
+  - [ ] Bad rows from a SQL task and from a script are in `__rejects` with the problem, the column and
+        the task run, and the counts are in `AUD_LOAD_RULE_COUNTS`, `status` and the UI.
+  - [ ] Every refusal names the task, the column, the value found, what was expected and the remedy.
+  - [ ] The demo reads its three date formats through rules, and the date-only script versions are
+        gone.
+
 ## Release candidate: the Support Insights example
 
 **Goal.** Prove 1.0.0 on a real project before it is released. The
@@ -13149,6 +13268,44 @@ by running a real project.
       off, and record their warehouse and Engine DB cost in the manifest.
 - [ ] The README says which warehouses the demo runs on and how to run the profile.
 
+### S8.M Every option in the demo
+
+Owner, 2026-12-27: the demo shows every option, even one that would have the same value without being
+set. After S7.CF.
+
+- *Problem.* People learn what etl-craft can do from the demo. On 2026-12-27 it left out:
+  - 30 of 68 task parameters: `ALLOW_EMPTY`, `BASE_LOCATION`, `CATALOG`, `EMAIL_PIPELINES`,
+    `EMAIL_TEMPLATE`, `EMAIL_TEMPLATE_TEXT`, `ENCODING`, `EVENT_FILE`, `EVENT_ON_TIMEOUT`,
+    `EVENT_POLL_SECONDS`, `EVENT_SETTLE_SECONDS`, `EXTERNAL_LOCATION`, `EXTERNAL_VOLUME`,
+    `FAIL_PIPELINE_IF_FAILED`, `FAIL_PIPELINE_IF_NOT_RUN`, `INPUT_PARAMS`,
+    `PIPELINE_ID_SUBSTITUTION`, `PRESERVE_TARGET`, `RETRY_BACKOFF`, `RUN_DATE_SUBSTITUTION`,
+    `SCHEMA_EVOLUTION`, `SECURE_VIEW`, `SELECT_QUERY`, `SHEET_NAME`, `SKIP_REJECTS_OVER_LIMIT`,
+    `SOURCE_EVENT`, `TABLE_FORMAT`, `TARGET_OBJECT`, `TASK_RUN_ID_SUBSTITUTION`,
+    `TRIGGER_TIMEOUT_MINUTES`;
+  - 5 columns of `pipelines.csv` (`SCHEDULE_START_DATE`, `START_CONDITION`, `CONSUME_REPAIRS`,
+    `CALENDAR_CODE`, `NON_BUSINESS_DAY`), the three retention columns of `tables.csv`, and every row of
+    `calendars.csv` and `calendar_holidays.csv`;
+  - dozens of connector settings, such as `Session_hours`, `Lockout_after`, `Gate_wait_minutes`,
+    `Shutdown_grace_seconds`, `Sensitive_patterns` and `Max_warehouse_queries`.
+
+  No bad value reaches the demo's reject route either: its ingestion set aside 0 of 17,349 rows,
+  because the generators send none.
+- *Change.*
+  1. Every optional setting is set at least once, not on every task.
+  2. A demo test compares the project with the installed package's own lists of settings. It fails for
+     a new one that the demo does not set, unless a short list of exceptions names it with its reason:
+     only one warehouse accepts it, or it needs a service the demo does not run.
+  3. The README has one table: each option, where the demo sets it, and what it shows there.
+  4. The generators' normal traffic carries a few values of each load problem. A check compares
+     `__rejects` and the counts with what the generators say they sent.
+  5. In the package: a retention period that a warehouse cannot apply is reported and skipped there.
+     Today it fails that warehouse's daily purge, so a project that runs on two warehouses cannot set
+     it.
+- *Done when.*
+  - [ ] The test passes with no exception that lacks a reason, and fails when a setting is removed.
+  - [ ] The demo's checks pass on PostgreSQL and DuckDB, the new one for load rules included.
+  - [ ] The README's table covers every option.
+
 ## Path to 0.9.0
 
 Owner, 2026-12-06. The release waits for evidence, not features: the checklist below is the
@@ -13176,6 +13333,8 @@ defect.
    `SQL_SCRIPT` unmasking), S7.BT (task panels by handler), S7.BV (active run duration and
    date+time everywhere), plus S7.P and S7.R.2's remaining two non-reproduced DuckDB Iceberg
    demo rows under S7.AA. (S7.CA, S7.BZ, S7.BO, S7.BR and S7.CD are done.)
+   Then S7.CF (load rules), which adds tables to the baseline, and S8.M (every option in the
+   demo), so the evidence runs cover both.
 4. **Produce the evidence.** First land **S7.CE** (the 0.9.0 schema baseline: fold alpha
    migrations, land schema cleanups, drop alpha upgrade support, and rebuild Support Insights
    with a fresh Engine DB on the 0.9.0 candidate) so every evidence run certifies the exact
