@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+from etl_craft.core.enums import SqlAction
+
 
 class LoadProblem(StrEnum):
     """A value or key problem a load rule can govern."""
@@ -67,3 +69,13 @@ VALUE_PROBLEMS: frozenset[LoadProblem] = frozenset(
         LoadProblem.VALUE_CHANGES,
     }
 )
+
+SCREENED = frozenset(
+    {
+        SqlAction.APPEND_TABLE,
+        SqlAction.OVERWRITE_TABLE,
+        SqlAction.SCD1_MERGE,
+        SqlAction.SCD2_MERGE,
+    }
+)
+"""The actions that take load rules: they write into a target whose types already exist."""

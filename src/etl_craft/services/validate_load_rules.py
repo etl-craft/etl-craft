@@ -11,6 +11,7 @@ from etl_craft.core.enums import Handler, SqlAction
 from etl_craft.core.enums_load_rules import (
     ALLOWED_ACTIONS,
     LIMIT_REQUIRED_ACTIONS,
+    SCREENED,
     LoadAction,
     LoadProblem,
 )
@@ -27,7 +28,7 @@ from etl_craft.engine.repository.load_rules import fetch_load_rules
 from etl_craft.engine.repository.source_columns import SourceColumn, fetch_source_columns
 from etl_craft.engine.repository.validation import ActiveTask
 from etl_craft.handlers.parameters import parameter_problems
-from etl_craft.handlers.sql.spec import MERGES, SCREENED, read_action
+from etl_craft.handlers.sql.spec import MERGES, read_action
 
 
 def check_task_load_rules(

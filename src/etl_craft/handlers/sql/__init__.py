@@ -414,8 +414,8 @@ def _apply(session: Session, action: ActionContext) -> HandlerResult | SqlGuardE
         return error
     except HandlerError as error:
         from etl_craft.core.enums import FailureClass
+        from etl_craft.core.enums_load_rules import SCREENED
         from etl_craft.handlers.sql.rejects import diagnose_write_failure
-        from etl_craft.handlers.sql.spec import SCREENED
 
         evidence = error.failure_evidence or session.dialect.classify_failure(
             error.__cause__ or error

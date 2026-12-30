@@ -47,6 +47,7 @@ from sqlglot import exp
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import sql_script
 from etl_craft.core.enums import WITHOUT_SELECT, Handler, OffsetType, RefreshType, SqlAction
+from etl_craft.core.enums_load_rules import SCREENED
 from etl_craft.core.enums_positions import RunFilter
 from etl_craft.core.errors import MetadataError, SqlGuardError
 from etl_craft.core.landing import DeclaredColumn
@@ -103,9 +104,6 @@ def lifecycle_conflict(target: str, writers: tuple[str, ...]) -> str:
         "tasks the same SQL_ACTION, or write them to separate TARGET_OBJECTs"
     )
 
-
-SCREENED = MERGES | {SqlAction.APPEND_TABLE, SqlAction.OVERWRITE_TABLE}
-"""The actions that take load rules: they write into a target whose types already exist."""
 
 # Each yes/no parameter, and the actions it applies to.
 FLAGS: dict[str, frozenset[SqlAction]] = {

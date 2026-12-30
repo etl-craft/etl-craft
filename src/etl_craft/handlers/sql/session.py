@@ -366,7 +366,11 @@ class Session:
         """Drop a table if it exists."""
         if name in self._temporary_scratch:
             return
-        self.run(f"DROP TABLE IF EXISTS {name}", step=f"drop {name}")
+        try:
+            self.run(f"DROP TABLE IF EXISTS {name}", step=f"drop {name}")
+        except HandlerError:
+            self.stage_built = False  # A failed drop is no refused write; restage nothing.
+            raise
         if name in self.scratch_tables:
             self.scratch_tables.remove(name)
 

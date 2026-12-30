@@ -9,7 +9,7 @@ from sqlalchemy.engine import Connection
 
 from etl_craft.core.definitions import Definition, using
 from etl_craft.core.enums import Handler, RunStatus, YesNo
-from etl_craft.core.enums_load_rules import LIMIT_REQUIRED_ACTIONS, LoadAction
+from etl_craft.core.enums_load_rules import LIMIT_REQUIRED_ACTIONS, SCREENED, LoadAction
 from etl_craft.core.errors import EtlCraftError, UsageError
 from etl_craft.core.load_rules import parse_row_limit, reject_limit_migration_message
 from etl_craft.core.text import is_secret_name, sha256_hex
@@ -20,7 +20,7 @@ from etl_craft.engine.repository.tasks import admitted_parameters
 from etl_craft.engine.run_definitions import for_admission
 from etl_craft.execution.manual import select_tasks
 from etl_craft.handlers.python_scripts import parse_input_params
-from etl_craft.handlers.sql.spec import FLAGS, MERGES, SCREENED, read_action, read_flag
+from etl_craft.handlers.sql.spec import FLAGS, MERGES, read_action, read_flag
 from etl_craft.handlers.sql.watermarks import read_watermark
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.requests import RunRequest

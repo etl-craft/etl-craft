@@ -274,8 +274,11 @@ item's text, or work done early under another item.
   → stored-key `DUPLICATE_KEY`), keeping `base.py` and `validate.py` under 800 lines by placing new
   logic in `dialects/warehouse/load_rules.py` and `services/validate_load_rules.py`. Slice 2 covers
   Python landing (`replace_landing`), Excel exponent handling, and UI/alert counts.
-- **S7.CF Choices that differ from the item text.** None for Slice 1. Two-digit `YY` years use the
-  standard SQL `RR` pivot (`00`–`49` → `2000`–`2049`, `50`–`99` → `1950`–`1999`) identically on
+- **S7.CF Choices that differ from the item text.** A load without rules runs one more warehouse
+  statement, a catalog read of the staged column types, which decides that no screening is needed.
+  It also reads its rules and declared columns from the Engine DB (two or three statements more).
+  Two-digit `YY` years use the standard SQL `RR` pivot
+  (`00`–`49` → `2000`–`2049`, `50`–`99` → `1950`–`1999`) identically on
   every warehouse, and `EPOCH_SECONDS` / `EPOCH_MILLIS` accept year `0001`–`9999` UTC bounds so
   out-of-range epochs are cleanly classified as `BAD_DATE` everywhere.
 - **S7.CF Acceptance availability.** Local suites passed on DuckDB, PostgreSQL 16, Trino Iceberg,

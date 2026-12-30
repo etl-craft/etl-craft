@@ -23,6 +23,7 @@ import etl_craft
 from etl_craft.cli.commands.migrate import MigrationResult
 from etl_craft.config.loader import settings_by_section
 from etl_craft.core.enums import ActionName, Handler
+from etl_craft.core.enums_load_rules import SCREENED
 from etl_craft.core.errors import ConfigurationError
 from etl_craft.core.task_parameter_specs import (
     COMMON_PARAMETER_NAMES,
@@ -33,7 +34,7 @@ from etl_craft.core.task_parameter_specs import (
 )
 from etl_craft.dialects.warehouse.base import STORAGE_PARAMETERS
 from etl_craft.handlers import alert_message
-from etl_craft.handlers.sql.spec import FLAGS, SCREENED
+from etl_craft.handlers.sql.spec import FLAGS
 from etl_craft.services.catalog import document as catalog_document
 from etl_craft.services.operations.action_types import Action
 from etl_craft.services.operations.actions import ACTIONS
