@@ -229,7 +229,6 @@ item's text, or work done early under another item.
 | S7.BO No shortcuts | Done | #539, #543, #546, #640, #641, #642, #643, #644, #645, #647, #648 | All 18 findings covered: DRAIN dispatch refusal, environment selector naming, script credential boundary, run-state guesses (2–4), errors as types (6–9, 18), scratch leftovers (5), `failure_class` reader gating (17), erasure contract keys (10), managed target scripts (12, 14), unknown CPU/memory allocation refusal (13), and task-parameter registry slices 1–3 (11) |
 | S7.O Package and demo repositories | Done | #317, #318 | Small package demo, public demo seed and pinned candidate evidence validation |
 | S7.P Obvious failures do not stop 1.0.0 | Done | #173, #178, #650 | All 99 obvious-failure rows in `release/regressions.toml` map to passing collected tests (including `engine-db-growth`, `last-unlocked-admin-guard`, and the two DuckDB Iceberg demo rows closed as not reproduced with failure-evidence capture in place) |
-| S7.Q A generic ANSI SQL warehouse | Moved after 0.9.0 | | A `generic` dialect over SQLAlchemy for rare databases: ANSI SQL only, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
 | S7.R Complete the test suite | Done | #228, #657 | Slice 1 (#228) and all six S7.R.2 skill `COVERAGE.md` audits (107/107 rows) complete, including allow-listed warnings/broad-except static check and real-warehouse network/timeout tests |
 | S7.N Faster complete pull-request CI | Done | #170 | Fail-closed collection/shard accounting, isolated schema templates and shared demo workers; complete checks in 6m33s-8m15s (owner-approved ten-minute target) |
 | S8.A The project layout | In progress | #319, #320 | Small-agent Python slots, compiled role images and singleton rollout; demo acceptance in progress |
@@ -256,6 +255,7 @@ item's text, or work done early under another item.
 | S7.CD Warehouse variants of project scripts | Done | #635 | One project runs on several warehouses: a script resolves to its warehouse's variant file, or deploy refuses |
 | S7.CE The 0.9.0 schema baseline | Done | #665 | Fold `0001`..`000N` into the 0.9.0 `schema.sql` baseline per dialect, land schema cleanups blocked by the additive rule, drop alpha upgrade support, and reset S7.G to post-0.9.0 migrations |
 | S7.CF Load rules | In progress | #676 | Slice 1 (`CFG_LOAD_RULES`, `load_rules.csv`, `validate`, SQL tasks on every warehouse, date formats, `REJECT_LIMIT` -> `ROW_LIMIT`, `AUD_LOAD_RULE_COUNTS` in `status`/`explain`) done; slice 2 (Python script landing, Excel exponent fix, UI/alert counts) remains |
+| S7.Q A generic ANSI SQL warehouse | Planned | | A `generic` dialect over SQLAlchemy for any other database: ANSI SQL only, tables described by `columns.csv`, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -265,6 +265,8 @@ item's text, or work done early under another item.
 
 ### Handover notes
 
+- **S7.Q is back before 0.9.0 (owner, 2026-12-30).** It follows S7.CF. This replaces the
+  2026-11-01 decision below that moved it after 0.9.0; S7.AE stays after 0.9.0.
 - **S7.CF Slice 1.** Added `CFG_LOAD_RULES`, `AUD_CFG_LOAD_RULES_HISTORY`, and
   `AUD_LOAD_RULE_COUNTS` directly to both `schema.sql` files and re-recorded
   `tests/fixtures/schemas/0.9.0` (no migration file before 0.9.0 tag). Replaced `REJECT_LIMIT`
@@ -12624,6 +12626,68 @@ Owner, 2026-12-27. After 0.9.0a16 and before 0.9.0, because it adds two tables t
   - [ ] The demo reads its three date formats through rules, and the date-only script versions are
         gone.
 
+### S7.Q A generic ANSI SQL warehouse
+
+Owner, 2026-12-30: before 0.9.0, after S7.CF. Branch: `feat/dialects-generic-ansi`.
+
+- *Problem.* etl-craft loads PostgreSQL, Snowflake, Databricks, DuckDB and Trino. A team with any
+  other database cannot use it. Standard SQL should work on every SQL engine; where it does not, that
+  is the engine's gap, and etl-craft carries no workaround for it.
+- *Change.*
+  1. **A `generic` warehouse dialect, next to the native ones.** The five supported warehouses keep
+     their own dialects, which are faster and do more.
+  2. **It is asked for, never assumed.** `jdbc:generic:<SQLAlchemy name>://host:port/database`, for
+     example `jdbc:generic:mysql+pymysql://…`. An unknown name without `generic:` stays refused, and
+     the refusal names this form. There is no new setting. The team installs the database's SQLAlchemy
+     dialect and driver; engine code never imports them, and a missing one is refused by name.
+  3. **Only ANSI SQL:**
+     - `INSERT … SELECT`, and `DELETE` with `INSERT` in one transaction to overwrite;
+     - `CREATE TABLE` from the declared columns, then `INSERT`; types are sent as `columns.csv`
+       writes them;
+     - `DROP VIEW` and `CREATE VIEW` in one transaction;
+     - merges as `UPDATE … WHERE EXISTS` and `INSERT … WHERE NOT EXISTS` in one transaction;
+     - `ALTER TABLE … ADD` for schema evolution;
+     - `ROW_ID` from the task run and `ROW_NUMBER()`, as on every warehouse (S7.AY).
+  4. **Tables are described by etl-craft's own metadata.** `columns.csv` says what a table should be,
+     so every target must be declared there, and `validate` names the ones that are not. What the table
+     is now comes from SQLAlchemy's inspector, which each database's SQLAlchemy dialect implements;
+     etl-craft reads no `information_schema` here. A difference fails the task before it writes,
+     naming the table, the column, both types and the remedy.
+  5. **Merges compare columns NULL-safely** (`a = b OR (a IS NULL AND b IS NULL)`) instead of
+     storing a change hash, so `rehash` and hash versions do not apply. This is the one
+     exception to the merge-hash design rule, approved by the owner.
+  6. **Load rules, as far as ANSI SQL goes.** It has no "try to convert", so a value that cannot be
+     read fails the whole load:
+
+     | Problem | On `generic` |
+     |---|---|
+     | `TEXT_TOO_LONG`, `EMPTY_TEXT`, `NULL_VALUE`, `NULL_KEY`, `DUPLICATE_KEY` | every action |
+     | `BAD_DATE`, `BAD_NUMBER`, `BAD_VALUE` | `FAIL` only, with the database's own message; no `DATE_FORMAT` or `TIME_ZONE` |
+     | `VALUE_CHANGES` | `LOAD` only |
+
+  7. **Transactions are checked, not trusted.** `doctor`, and a task before its first write, try a
+     scratch table: a rolled-back `INSERT` must be gone, or the database is refused. Where a
+     rolled-back `CREATE TABLE` stays, the engine commits each DDL statement by itself. Replacing an
+     existing table or view is then refused, because a failure in between would lose the old one.
+  8. **One machine.** ANSI SQL cannot stop another session's statement, so `Deployment.Topology` is
+     `LAPTOP` or `CONTROLLER`, as the existing check already requires of such a warehouse. A dead
+     process never sends its `COMMIT`, so what its statement was still writing is rolled back.
+  9. **No guessing.** Anything else without an ANSI form is refused at `validate`, naming the task,
+     the setting and the reason: storage parameters, secure views, `Table_format: ICEBERG`, table
+     maintenance and cloning. There are no per-database SQL fragments or settings.
+- *Tests.* In CI, the warehouse action suite runs against PostgreSQL and DuckDB acting as `generic`,
+  with no new service, and covers the refusals. Neither shows a gap that only another engine has, so
+  the same suite runs locally on MySQL before the pull request and for the 0.9.0 evidence. The demo
+  does not run on `generic`.
+- *In the docs.* What works, what is refused and why, and the engines it was tested on. Any other
+  engine is described as untested.
+- *Done when.*
+  - [ ] Every managed action except the refused ones runs on PostgreSQL, DuckDB and MySQL as
+        `generic`, with the same rows, audit and failure messages as on a native warehouse.
+  - [ ] A failure at each step of each action leaves the target as it was, and the retry succeeds.
+  - [ ] Every refusal names the object, the value found, what was expected and the remedy.
+  - [ ] No SQL for `generic` depends on which database it runs on.
+
 ## Release candidate: the Support Insights example
 
 **Goal.** Prove 1.0.0 on a real project before it is released. The
@@ -13361,8 +13425,9 @@ defect.
    `SQL_SCRIPT` unmasking), S7.BT (task panels by handler), S7.BV (active run duration and
    date+time everywhere), plus S7.P and S7.R.2's remaining two non-reproduced DuckDB Iceberg
    demo rows under S7.AA. (S7.CA, S7.BZ, S7.BO, S7.BR and S7.CD are done.)
-   Then S7.CF (load rules), which adds tables to the baseline, and S8.M (every option in the
-   demo), so the evidence runs cover both.
+   Then S7.CF (load rules), which adds tables to the baseline, S7.Q (the generic ANSI SQL
+   warehouse; owner, 2026-12-30), and S8.M (every option in the demo), so the evidence covers
+   all three.
 4. **Produce the evidence.** First land **S7.CE** (the 0.9.0 schema baseline: fold alpha
    migrations, land schema cleanups, drop alpha upgrade support, and rebuild Support Insights
    with a fresh Engine DB on the 0.9.0 candidate) so every evidence run certifies the exact
@@ -13466,38 +13531,6 @@ These are possible enhancements after the first public release, shaped by user f
   locking, revalidation before deletion, dry-run counts and crash/concurrency tests. S6.A keeps
   its existing scope and never deletes target business rows; no fields or runtime behavior are
   introduced for this possibility now.
-
-### S7.Q A generic ANSI SQL warehouse
-
-Moved after 0.9.0 (owner, 2026-11-01). The S8 demo does not depend on this item.
-
-
-Branch: `feat/dialects-generic-ansi`. After S5.X.
-
-- *Problem.* etl-craft targets PostgreSQL, Snowflake, Databricks, DuckDB and Trino, and adds no
-  further native dialects. In rare cases a team must still load into another database.
-- *Change.*
-  1. **A `generic` warehouse dialect.** It connects through SQLAlchemy from the profile's
-     `jdbc_url`; the team installs the database's driver, and engine code never imports it.
-  2. **Only ANSI SQL:**
-     - `INSERT … SELECT`, and `DELETE` with `INSERT` in one transaction to overwrite;
-     - `CREATE TABLE` from the declared columns, then `INSERT`;
-     - `DROP VIEW` and `CREATE VIEW` in one transaction;
-     - merges as `UPDATE … WHERE EXISTS` and `INSERT … WHERE NOT EXISTS`;
-     - `ALTER TABLE … ADD` for schema evolution;
-     - `ROW_ID` as `MAX() + 1` under the Engine DB target lock;
-     - `information_schema` for metadata reads.
-  3. **Merges compare columns NULL-safely** (`a = b OR (a IS NULL AND b IS NULL)`) instead of
-     storing a change hash, so `rehash` and hash versions do not apply. This is the one
-     exception to the merge-hash design rule, approved by the owner.
-  4. **No guessing.** Anything without an ANSI form is refused at `validate`, naming the task,
-     the parameter and the reason. One example is `REJECT_LIMIT`, which needs `TRY_CAST`.
-     There are no per-database SQL fragments or settings.
-- *Tests.* The warehouse action suite runs against PostgreSQL and DuckDB acting as `generic`
-  targets, with no new CI service. It covers the refusals.
-- *Done when.* A database with an ANSI SQL SQLAlchemy dialect runs every managed action
-  except the refused ones, with the same audit and failure messages.
-
 
 ### S7.AE Pipeline samples
 
