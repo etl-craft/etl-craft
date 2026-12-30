@@ -101,8 +101,9 @@ class Session:
         self.publish_view_statement: str | None = None
         self.watermark_to: StoredOffset | None = None
         # An error whose work so far is committed before it is raised: rows set aside over
-        # REJECT_LIMIT, while the target is left unwritten.
+        # a load rule's ROW_LIMIT, while the target is left unwritten.
         self.failure_to_commit: SqlGuardError | None = None
+        self.stage_built = False
         self._metadata: dict[str, Sequence[tuple[str, str, int | None, int | None, str]]] = {}
         self._types: dict[str, dict[str, str]] = {}
         self._names: dict[str, list[str]] = {}
@@ -173,6 +174,7 @@ class Session:
             name, self.dialect.hashed_stage(sql, hashed), step="stage the SELECT", immutable=True
         )
         self._names[name.lower()] = [*names, "HASH_KEY"]
+        self.stage_built = True
         return name
 
     def describe_select(self, sql: str) -> list[tuple[str, str]] | None:
@@ -307,9 +309,8 @@ class Session:
             f"{self.action} {self.target}: {step} failed: "
             f"{type(cause).__name__}: {mask_text(detail)}{where}; {remedy}"
         )
+        failure.failure_evidence = self.dialect.classify_failure(error)
         sensitive = mask_text(str(error)) != str(error)
-        if sensitive:
-            failure.failure_evidence = self.dialect.classify_failure(error)
         raise failure from (None if sensitive else error)
 
     # Names
@@ -365,7 +366,11 @@ class Session:
         """Drop a table if it exists."""
         if name in self._temporary_scratch:
             return
-        self.run(f"DROP TABLE IF EXISTS {name}", step=f"drop {name}")
+        try:
+            self.run(f"DROP TABLE IF EXISTS {name}", step=f"drop {name}")
+        except HandlerError:
+            self.stage_built = False  # A failed drop is no refused write; restage nothing.
+            raise
         if name in self.scratch_tables:
             self.scratch_tables.remove(name)
 

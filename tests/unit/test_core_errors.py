@@ -41,6 +41,7 @@ EXIT_CODES = {
     errors.InjectedFaultError: ExitCode.INJECTED_FAULT,
     errors.StaleTransitionError: ExitCode.STALE_TRANSITION,
     errors.SqlGuardError: ExitCode.SQL_GUARD,
+    errors.WarehouseUnansweredError: ExitCode.WAREHOUSE_UNANSWERED,
 }
 
 

@@ -248,15 +248,29 @@ def _heartbeat(
         watchdog.join(timeout=1)
 
 
-def confirm_stale(confirm: Callable[[str], None], name: str, holder_id: str) -> None:
+def confirm_stale(
+    confirm: Callable[[str], None],
+    name: str,
+    holder_id: str,
+    *,
+    prior_error: BaseException | None = None,
+) -> None:
     """Stop a stale holder's warehouse statements; the lock stays with it unless confirmed."""
     try:
         confirm(holder_id)
     except EtlCraftError as error:
-        raise LockTimeoutError(
+        lock_msg = (
             f"{name}: the lock stays with {holder_id}, whose warehouse statements are not "
             f"confirmed stopped: {error}"
-        ) from error
+        )
+        if prior_error is not None:
+            prior = (
+                str(prior_error)
+                if isinstance(prior_error, EtlCraftError)
+                else f"{type(prior_error).__name__}: {prior_error}"
+            )
+            raise LockTimeoutError(f"{prior}; additionally, {lock_msg}") from error
+        raise LockTimeoutError(lock_msg) from error
 
 
 def _busy(engine: Engine, key: int, name: str, waited: float) -> LockTimeoutError:
@@ -342,14 +356,18 @@ def hold(
         keys = tuple(key for key, _ in resources)
         scope.held.update(keys)
         completed = False
+        prior_error: BaseException | None = None
         try:
             with _heartbeat(owner.engine, keys, name, scope.holder, started, budget):
                 yield
             completed = True
+        except BaseException as exc:
+            prior_error = exc
+            raise
         finally:
             scope.held.difference_update(keys)
             if not completed:
-                confirm_stale(owner.confirm, name, scope.holder.holder_id)
+                confirm_stale(owner.confirm, name, scope.holder.holder_id, prior_error=prior_error)
             with owner.engine.begin() as conn:
                 release(conn, keys, scope.holder)
     finally:

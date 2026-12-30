@@ -207,7 +207,8 @@ def test_shared_run_operation_returns_recorded_admission_and_refuses_viewer(scen
     "name,value",
     [
         ("ALLOW_EMPTY", "maybe"),
-        ("REJECT_LIMIT", "not-a-count"),
+        ("ROW_LIMIT", "not-a-count"),
+        ("REJECT_LIMIT", "10"),
         ("WATERMARK_START", "not-a-number"),
     ],
 )
@@ -222,14 +223,23 @@ def test_sql_input_types_use_handler_validation_before_creation(scene, name, val
             "SQL",
             SQL_ACTION="APPEND_TABLE",
             ALLOW_EMPTY="Y",
-            REJECT_LIMIT="1%",
             WATERMARK_START="0",
             WATERMARK_TYPE="NUMBER",
             WATERMARK_COLUMN="id",
         )
     with pytest.raises(UsageError) as caught:
         admit(ctx, replace(request(), params=(f"sql_load.{name}={value}",)))
-    for part in ("sql_load", name, value, "correct --param"):
+    expected = (
+        ("sql_load", name, value)
+        if name == "REJECT_LIMIT"
+        else (
+            "sql_load",
+            name,
+            value,
+            "correct --param",
+        )
+    )
+    for part in expected:
         assert part in str(caught.value)
     with ctx.engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 0

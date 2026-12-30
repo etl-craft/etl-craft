@@ -32,6 +32,7 @@ def test_every_example_applies_in_order_and_validates(metadata_project):
         "0005",
         "0006",
         "0007",
+        "0008",
     ]
     checked = []
     publish_id = None
@@ -51,7 +52,7 @@ def test_every_example_applies_in_order_and_validates(metadata_project):
             else:
                 assert current_id == publish_id
         checked.append((report.pipelines, report.tasks))
-    assert checked == [(1, 6), (2, 11), (4, 23), (4, 23), (4, 24), (3, 17), (3, 17)]
+    assert checked == [(1, 6), (2, 11), (4, 23), (4, 23), (4, 24), (3, 17), (3, 17), (3, 17)]
     assert metadata_project.rows(
         "SELECT p.PIPELINE_CODE AS code, c.CALENDAR_CODE AS calendar, p.NON_BUSINESS_DAY AS policy "
         "FROM CFG_PIPELINES p JOIN CFG_CALENDARS c ON c.CALENDAR_ID = p.CALENDAR_ID"

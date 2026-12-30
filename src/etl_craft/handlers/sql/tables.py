@@ -336,9 +336,9 @@ def refuse_null_keys(
         count = session.count(f"SELECT COUNT(*) FROM {stage} WHERE {nulls}", step="NULL merge keys")
     if count:
         raise SqlGuardError(
-            f"{session.action} {session.target}: the SELECT returns {count} row(s) with a NULL "
-            f"in MERGE_KEY ({', '.join(merge_key)}); every key column must be set: filter those "
-            "rows out or COALESCE the key"
+            f"{session.action} {session.target}: NULL_KEY: the SELECT returns {count} row(s) with "
+            f"a NULL in MERGE_KEY ({', '.join(merge_key)}); every key column must be set: filter "
+            "those rows out or COALESCE the key"
         )
 
 

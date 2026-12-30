@@ -36,7 +36,6 @@
       "src/etl_craft/execution/run_start.py": 1,
       "src/etl_craft/execution/runner.py": 7,
       "src/etl_craft/execution/scheduler.py": 7,
-      "src/etl_craft/handlers/sql/rejects.py": 1,
       "src/etl_craft/handlers/sql/session.py": 1,
       "src/etl_craft/handlers/sql/spec.py": 3,
       "src/etl_craft/services/cloning.py": 1,

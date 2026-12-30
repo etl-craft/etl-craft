@@ -37,11 +37,13 @@ from etl_craft.core.enums import AttemptStatus, ControlAcknowledgement, Handler,
 from etl_craft.core.error_anchors import capture_errors, error_fields, recorded_errors
 from etl_craft.core.errors import EtlCraftError, ExitCode, HandlerError
 from etl_craft.core.faults import fault_point
+from etl_craft.core.load_rules import extract_load_rule_counts
 from etl_craft.core.ownership import attempt_holder
 from etl_craft.engine import attempt_starts, controls, transitions
 from etl_craft.engine.connection import engine_db
 from etl_craft.engine.project_scope import task_run_project_id
-from etl_craft.engine.repository.pipelines import selected_project
+from etl_craft.engine.repository.load_rules import AttemptScope, record_load_rule_counts
+from etl_craft.engine.repository.pipelines import current_project_id, selected_project
 from etl_craft.engine.resource_locks import attempt_scope, holder_tag
 from etl_craft.engine.transitions import finish_task_run
 from etl_craft.execution.bundle_files import prepare_task
@@ -232,6 +234,18 @@ def run_handler(
         )
         _task_failed(engine, context, error)
         return ExitCode.UNEXPECTED
+    _commit_success(engine, context, identity, result)
+    fault_point("child.after_outcome")
+    task_log.succeeded(result)
+    return ExitCode.SUCCESS
+
+
+def _commit_success(
+    engine: Engine,
+    context: TaskContext,
+    identity: tuple[int, str] | None,
+    result: HandlerResult,
+) -> None:
     with engine.begin() as conn:
         finish_task_run(
             conn,
@@ -243,19 +257,31 @@ def run_handler(
             attempt_id=None if identity is None else identity[0],
             owner=None if identity is None else identity[1],
         )
+        if identity is not None and result.load_rule_counts:
+            scope = AttemptScope(
+                current_project_id("record_load_rule_counts"),
+                context.pipeline_run_id,
+                context.task_run_id,
+                identity[0],
+            )
+            record_load_rule_counts(conn, scope, result.load_rule_counts)
         if identity is not None and (
             context.handler not in {Handler.PYTHON, Handler.FILE_VALIDATION}
             or process_local_queries(context.config)
         ):
             controls.acknowledge(conn, identity[0], ControlAcknowledgement.QUERIES)
-    fault_point("child.after_outcome")
-    task_log.succeeded(result)
-    return ExitCode.SUCCESS
 
 
 def _task_failed(engine: Engine, context: TaskContext, error: BaseException) -> None:
     script = context.handler in {Handler.PYTHON, Handler.FILE_VALIDATION}
-    _record_failure(engine, context.task_run_id, error, context.config, script=script)
+    _record_failure(
+        engine,
+        context.task_run_id,
+        error,
+        context.config,
+        script=script,
+        pipeline_run_id=context.pipeline_run_id,
+    )
 
 
 def _record_failure(
@@ -265,6 +291,7 @@ def _record_failure(
     config: ConnectorConfig,
     *,
     script: bool = False,
+    pipeline_run_id: int | None = None,
 ) -> None:
     identity = _identity.get()
     failure = classify_failure(error, config, script=script)
@@ -284,6 +311,18 @@ def _record_failure(
             attempt_id=None if identity is None else identity[0],
             owner=None if identity is None else identity[1],
         )
+        lr_counts = extract_load_rule_counts(error)
+        if identity is not None and pipeline_run_id is not None and lr_counts:
+            record_load_rule_counts(
+                conn,
+                AttemptScope(
+                    current_project_id("record_load_rule_counts"),
+                    pipeline_run_id,
+                    task_run_id,
+                    identity[0],
+                ),
+                lr_counts,
+            )
 
 
 def run_as_process(

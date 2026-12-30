@@ -318,6 +318,7 @@ class RemoteTaskStore:
         self.held.add(key)
         self.contracts.clear()
         completed = False
+        prior_error: BaseException | None = None
         try:
             inputs = result.get("erasure_inputs")
             if inputs is not None:
@@ -326,12 +327,15 @@ class RemoteTaskStore:
                 self.erasure_inputs[key] = tuple(from_json(ErasureFilter, item) for item in inputs)
             yield
             completed = True
+        except BaseException as exc:
+            prior_error = exc
+            raise
         finally:
             self.held.remove(key)
             self.erasure_inputs.pop(key, None)
             self.contracts.clear()
             if not completed:
-                confirm_stale(self.confirm, name, self.holder_id)
+                confirm_stale(self.confirm, name, self.holder_id, prior_error=prior_error)
             try:
                 self.call(replace(self.request(AgentReport.UNLOCK), lock_key=key))
             except AgentApiRetryExhaustedError as error:

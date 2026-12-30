@@ -3,23 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import math
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import UTC, datetime
 from typing import TypeVar
-
-from sqlalchemy.engine import Connection, Row
 
 from etl_craft.config.targets import active_catalog
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
-from etl_craft.core.counts import NO_COUNTS
 from etl_craft.core.enums import (
     ActionName,
-    ActionOutcome,
     AgentReport,
     AttemptStatus,
     ControlAcknowledgement,
@@ -33,9 +27,8 @@ from etl_craft.core.errors import (
     StaleTransitionError,
     UsageError,
 )
-from etl_craft.core.faults import fault_point
 from etl_craft.core.ownership import attempt_holder
-from etl_craft.core.text import qualify, sha256_hex
+from etl_craft.core.text import qualify
 from etl_craft.core.time import as_utc
 from etl_craft.engine import (
     agent_receipts,
@@ -44,12 +37,10 @@ from etl_craft.engine import (
     controls,
     locks,
     resource_locks,
-    transitions,
 )
-from etl_craft.engine.agent_receipts import Receipt, ReceiptKey
+from etl_craft.engine.agent_receipts import Receipt
 from etl_craft.engine.agent_state import fence
 from etl_craft.engine.attempt_resources import AttemptResources, record_resources
-from etl_craft.engine.audit import ActionRequest
 from etl_craft.engine.erasure_inputs import locked_inputs
 from etl_craft.engine.notifications import notification_hub
 from etl_craft.engine.protection_events import target_identity
@@ -62,7 +53,7 @@ from etl_craft.handlers.erasure import store_erase_written
 from etl_craft.handlers.registry import TaskContext
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.handlers.sql.spec import WRITERS
-from etl_craft.services.operations import log_storage
+from etl_craft.services.operations.agent_endings import end_report, ending_identity
 from etl_craft.services.operations.agent_models import AgentReply, AgentTask
 from etl_craft.services.operations.agent_receipts import receipt_key
 from etl_craft.services.operations.agents import check_agent
@@ -300,7 +291,7 @@ def report(ctx: OperationContext, request: AgentTask) -> AgentReply | Awaitable[
     direct: dict[
         AgentReport, Callable[[OperationContext, AgentTask], AgentReply | Awaitable[AgentReply]]
     ] = {
-        AgentReport.END: _end,
+        AgentReport.END: end_report,
         AgentReport.CANCEL: _cancel,
         AgentReport.EXITED: _exited,
         AgentReport.LOCK: _wait_lock,
@@ -464,174 +455,6 @@ def _start(ctx: OperationContext, task: TaskContext, request: AgentTask) -> Agen
     return AgentReply({"trigger": False, "started_at": started_at})
 
 
-def _end(ctx: OperationContext, request: AgentTask) -> AgentReply:
-    """Commit the independent task result before trying external log publication."""
-    _commit_end(ctx, request)
-    resources = AttemptResources(request.peak_rss_bytes, request.cpu_seconds)
-    record_resources(ctx.engine, request.attempt_id, str(ctx.credential_token_id), resources)
-    fault_point("logs.after_outcome")
-    log_storage.publish(ctx, request.attempt_id)
-    return AgentReply()
-
-
-def _commit_end(ctx: OperationContext, request: AgentTask) -> AgentReply:
-    """Commit outcome, summary, checkpoint, consumption and its idempotency receipt together."""
-    status = required(request.status, "status")
-    if status not in {
-        AttemptStatus.SUCCESS,
-        AttemptStatus.FAILED,
-        AttemptStatus.TIMED_OUT,
-        AttemptStatus.CANCELLED,
-    }:
-        raise UsageError(f"agent ending {status}: expected SUCCESS, FAILED, TIMED_OUT or CANCELLED")
-    identity = receipt_key(ctx, f"{ActionName.AGENT_REPORT} {request.operation}", request)
-    digest = (
-        ""
-        if identity is not None
-        else sha256_hex(json.dumps(encode(request), sort_keys=True).encode())
-    )
-    owner = str(ctx.credential_token_id)
-    with ctx.engine.begin() as conn:
-        if identity is not None and agent_receipts.read(conn, identity) is not None:
-            return AgentReply()
-        row = conn.execute(
-            statement(conn, "agent_work"), {"attempt_id": request.attempt_id}
-        ).one_or_none()
-        if (
-            identity is None
-            and row is not None
-            and row.owner_id == owner
-            and _legacy_end_replayed(conn, request.attempt_id, digest)
-        ):
-            return AgentReply()
-        if _observe_trigger_exit(conn, ctx, request, row):
-            if identity is not None:
-                agent_receipts.record(conn, identity, Receipt(request.attempt_id, None, {}))
-            return AgentReply()
-        fence(conn, request.attempt_id, owner)
-        observed = _ending_identity(row, request) and ctx.credential_attempt_id is None
-        if request.failure is not None:
-            transitions.record_attempt_failure(
-                conn,
-                request.attempt_id,
-                request.failure,
-                anchors=request.error_anchors if status == AttemptStatus.FAILED else None,
-            )
-        if status == AttemptStatus.CANCELLED and request.queries_ended:
-            attempt_cancellation.acknowledge_cancellation(conn, request.attempt_id, owner)
-        transitions.finish_attempt(
-            conn,
-            request.attempt_id,
-            status,
-            ctx.actor,
-            owner=owner,
-            counts=request.counts or NO_COUNTS,
-            error_message=request.error_message,
-            task_log="\n\n".join(
-                part
-                for part in (
-                    request.task_log,
-                    log_storage.tail(conn, request.attempt_id, ctx.config.logs.tail_bytes),
-                )
-                if part
-            )
-            or None,
-            exit_code=request.exit_code,
-            offset=request.offset,
-        )
-        log_storage.ensure_source(conn, request.attempt_id)
-        if observed:
-            controls.observe_exit(conn, request.attempt_id, queries_ended=request.queries_ended)
-        _record_end(conn, ctx, request, row, identity, digest)
-    return AgentReply()
-
-
-def _legacy_end_replayed(conn: Connection, attempt_id: int, digest: str) -> bool:
-    """Honor an a6 agent's original unkeyed ending receipt."""
-    receipt = conn.execute(
-        statement(conn, "agent_ending_receipt"), {"attempt_text": str(attempt_id)}
-    ).one_or_none()
-    if receipt is None:
-        return False
-    if receipt.request_sha256 != digest:
-        raise StaleTransitionError(
-            f"attempt {attempt_id}: ending differs from its committed report; "
-            "keep the original ending"
-        )
-    return True
-
-
-def _record_end(
-    conn: Connection,
-    ctx: OperationContext,
-    request: AgentTask,
-    row: Row[tuple[object, ...]] | None,
-    identity: ReceiptKey | None,
-    digest: str,
-) -> None:
-    """Keep the END evidence used by the version of the sender."""
-    if identity is not None:
-        agent_receipts.record(conn, identity, Receipt(request.attempt_id, None, {}))
-        return
-    ActionRequest(
-        ActionName.AGENT_REPORT,
-        {
-            "attempt_id": str(request.attempt_id),
-            "operation": AgentReport.END,
-            "request_sha256": digest,
-        },
-        datetime.now(UTC),
-        actor=ctx.actor,
-        outcome=ActionOutcome.SUCCESS,
-        project_id=None if row is None else int(row.project_id),
-        exit_code=request.exit_code,
-    ).write(conn)
-
-
-def _observe_trigger_exit(
-    conn: Connection, ctx: OperationContext, request: AgentTask, row: Row[tuple[object, ...]] | None
-) -> bool:
-    """Record a dispatched trigger's reaped process, whether or not it heard of its dispatch."""
-    if (
-        row is None
-        or row.owner_id != str(ctx.credential_token_id)
-        or ctx.credential_attempt_id is not None
-        or row.status not in {AttemptStatus.HANDED_OFF, AttemptStatus.SUCCESS}
-    ):
-        return False
-    from etl_craft.services.operations.triggers import trigger_context_handler
-
-    trigger = conn.execute(
-        statement(conn, "trigger_context"), {"task_run_id": row.task_run_id}
-    ).one_or_none()
-    if trigger_context_handler(trigger) != Handler.RUN_PIPELINE or not _ending_identity(
-        row, request
-    ):
-        return False
-    controls.observe_exit(conn, request.attempt_id, queries_ended=request.queries_ended)
-    return True
-
-
-def _ending_identity(row: Row[tuple[object, ...]] | None, request: AgentTask) -> bool:
-    """Admit only an observation of the recorded PID and birth.
-
-    Without a recorded one the agent's word counts that its process has ended, or never started.
-    A cancellation can concern a process that an earlier agent started, so it has to name it.
-    """
-    supplied = request.pid is not None or request.process_start is not None
-    if row is not None and row.pid is None:
-        return supplied or request.operation != AgentReport.CANCEL
-    if not supplied:
-        return False
-    if row is None or (request.pid, request.process_start) != (row.pid, row.process_start):
-        raise PermissionDeniedError(
-            f"attempt {request.attempt_id}: ending process identity differs from its "
-            "recorded PID/birth; expected the admitted task process; report only the "
-            "process this supervisor started and observed"
-        )
-    return request.process_start is not None
-
-
 def _cancel(ctx: OperationContext, request: AgentTask) -> AgentReply:
     """Accept physical observations only from the pinned attempt's authenticated owner."""
     owner = str(ctx.credential_token_id)
@@ -649,7 +472,7 @@ def _cancel(ctx: OperationContext, request: AgentTask) -> AgentReply:
             fence(conn, request.attempt_id, owner)
             if request.queries_ended:
                 attempt_cancellation.acknowledge_cancellation(conn, request.attempt_id, owner)
-        if _ending_identity(row, request) and ctx.credential_attempt_id is None:
+        if ending_identity(row, request) and ctx.credential_attempt_id is None:
             controls.observe_exit(conn, request.attempt_id, queries_ended=request.queries_ended)
         elif request.queries_ended and ctx.credential_attempt_id is None:
             controls.acknowledge(
@@ -659,7 +482,7 @@ def _cancel(ctx: OperationContext, request: AgentTask) -> AgentReply:
                 reason="agent confirmed tagged queries absent",
                 checks=("tagged_queries_absent",),
             )
-    if _ending_identity(row, request) and ctx.credential_attempt_id is None:
+    if ending_identity(row, request) and ctx.credential_attempt_id is None:
         resources = AttemptResources(request.peak_rss_bytes, request.cpu_seconds)
         record_resources(ctx.engine, request.attempt_id, owner, resources)
     from etl_craft.execution.control_flow import advance
@@ -694,7 +517,7 @@ def _exited(ctx: OperationContext, request: AgentTask) -> AgentReply:
             return AgentReply({"pending": True})
         if row.process_observed:
             return AgentReply()
-        if not _ending_identity(row, request):
+        if not ending_identity(row, request):
             raise PermissionDeniedError(
                 f"attempt {request.attempt_id}: exit report carries no process identity; "
                 "expected the recorded PID and birth; report the process this agent observed"

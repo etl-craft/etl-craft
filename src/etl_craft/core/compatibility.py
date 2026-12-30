@@ -26,6 +26,11 @@ def input_refusal(kind: InputKind, name: str) -> str:
     """Name a known introduction; unknown future inputs cannot name a future release."""
     if kind == InputKind.PARAMETER and name == "SECRETS":
         return "SECRETS was removed; read credentials from the environment (see python-scripts.md)"
+    if kind == InputKind.PARAMETER and name == "REJECT_LIMIT":
+        return (
+            "REJECT_LIMIT was replaced by config/load_rules.csv; "
+            "run `etl-craft validate` to print the config/load_rules.csv rows"
+        )
     introduced = INTRODUCED[kind].get(name)
     requirement = f" requires etl-craft {introduced};" if introduced else ";"
     return (
@@ -225,6 +230,15 @@ INTRODUCED: dict[InputKind, dict[str, str]] = {
                 "columns.csv.IS_NULLABLE",
                 "columns.csv.SCHEMA_NAME",
                 "columns.csv.TABLE_NAME",
+                "load_rules.csv.ACTION",
+                "load_rules.csv.ACTIVE_FLAG",
+                "load_rules.csv.COLUMN_NAME",
+                "load_rules.csv.DATE_FORMAT",
+                "load_rules.csv.PIPELINE_CODE",
+                "load_rules.csv.PROBLEM",
+                "load_rules.csv.ROW_LIMIT",
+                "load_rules.csv.TASK_CODE",
+                "load_rules.csv.TIME_ZONE",
                 "pipelines.csv.ACTIVE_FLAG",
                 "pipelines.csv.AUTO_RESTART_CONDITION",
                 "pipelines.csv.BLOCK_ON_REPARSE_ERROR",
@@ -315,7 +329,6 @@ INTRODUCED: dict[InputKind, dict[str, str]] = {
             "PIPELINE_RUN_ID_SUBSTITUTION",
             "POOL",
             "PRESERVE_TARGET",
-            "REJECT_LIMIT",
             "REQUIRE_UPLOADS",
             "RETRIES",
             "RETRY_BACKOFF",

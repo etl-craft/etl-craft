@@ -255,7 +255,7 @@ item's text, or work done early under another item.
 | S7.CC Declare code renames in config | In progress | #619, #624, #625, #628 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
 | S7.CD Warehouse variants of project scripts | Done | #635 | One project runs on several warehouses: a script resolves to its warehouse's variant file, or deploy refuses |
 | S7.CE The 0.9.0 schema baseline | Done | #665 | Fold `0001`..`000N` into the 0.9.0 `schema.sql` baseline per dialect, land schema cleanups blocked by the additive rule, drop alpha upgrade support, and reset S7.G to post-0.9.0 migrations |
-| S7.CF Load rules | Planned | | `load_rules.csv` says per task, column and problem what happens to a value that does not fit: fail, set the row aside, cut the text or store NULL; the same on every warehouse, for SQL tasks and for rows a script lands |
+| S7.CF Load rules | In progress | #676 | Slice 1 (`CFG_LOAD_RULES`, `load_rules.csv`, `validate`, SQL tasks on every warehouse, date formats, `REJECT_LIMIT` -> `ROW_LIMIT`, `AUD_LOAD_RULE_COUNTS` in `status`/`explain`) done; slice 2 (Python script landing, Excel exponent fix, UI/alert counts) remains |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -265,6 +265,34 @@ item's text, or work done early under another item.
 
 ### Handover notes
 
+- **S7.CF Slice 1.** Added `CFG_LOAD_RULES`, `AUD_CFG_LOAD_RULES_HISTORY`, and
+  `AUD_LOAD_RULE_COUNTS` directly to both `schema.sql` files and re-recorded
+  `tests/fixtures/schemas/0.9.0` (no migration file before 0.9.0 tag). Replaced `REJECT_LIMIT`
+  with `config/load_rules.csv` and `--param TASK.ROW_LIMIT`; projects setting `REJECT_LIMIT` are
+  refused with exact `load_rules.csv` migration rows. Extended `handlers/sql/rejects.py` `screen()`
+  in place (3-pass screening: value checks + `TRIM`/`SET_NULL` → stored-value `NULL_KEY`/`NULL_VALUE`
+  → stored-key `DUPLICATE_KEY`), keeping `base.py` and `validate.py` under 800 lines by placing new
+  logic in `dialects/warehouse/load_rules.py` and `services/validate_load_rules.py`. Slice 2 covers
+  Python landing (`replace_landing`), Excel exponent handling, and UI/alert counts.
+- **S7.CF Choices that differ from the item text.** A load without rules runs one more warehouse
+  statement, a catalog read of the staged column types, which decides that no screening is needed.
+  It also reads its rules and declared columns from the Engine DB (two or three statements more).
+  Two-digit `YY` years use the standard SQL `RR` pivot
+  (`00`–`49` → `2000`–`2049`, `50`–`99` → `1950`–`1999`) identically on
+  every warehouse, and `EPOCH_SECONDS` / `EPOCH_MILLIS` accept year `0001`–`9999` UTC bounds so
+  out-of-range epochs are cleanly classified as `BAD_DATE` everywhere.
+- **S7.CF Acceptance availability.** Local suites passed on DuckDB, PostgreSQL 16, Trino Iceberg,
+  and DuckDB Iceberg (200/200 across `test_sql_load_rules.py`, `test_sql_rejects.py`,
+  `test_single_merge.py`, and `test_scd_lifecycle.py`), plus `tests/unit` (5,015), retention (105),
+  validate/doctor/config (282), agent API (137; 20/20 repeated load-rule count runs), locks and
+  cancellation (53; 20/20 repeated 54-test lock runs), actor audit/upgrade/catalog (111), and
+  `test_query_plans.py` (1). With PostgreSQL 11.22, 12.22 and 14 as the
+  warehouse, `test_sql_load_rules.py`, `test_sql_rejects.py` and `test_scd_lifecycle.py` passed
+  (51/51 each); four `test_single_merge.py` tests expect the single `MERGE` of 15 and later. On
+  Snowflake, all 10 load-rules sections passed, and `number`, `keys`, `multi_reject` and
+  `value_changes` passed again after the last fixes. On Databricks, all 10 passed on 2026-12-30
+  (`date_ext` and `boolean` in one run, the other eight in the next); earlier runs over a poor
+  connection failed because answers from Databricks were lost.
 - **S8.L Acceptance availability.** These runs used Support Insights with images built from #673,
   so they are rehearsals; the runs that count use the released package. PostgreSQL passed all 31
   checks. Two are new: the warehouse outage (S8.F's check 10, which did not exist), and a run

@@ -15,6 +15,7 @@ from etl_craft.core.actor import current_actor
 from etl_craft.core.business_rules import RULE_TEXT_LIMIT, table_result
 from etl_craft.core.definitions import Definition, using
 from etl_craft.core.enums import BusinessRuleLevel, Handler, RunStatus, SqlAction, YesNo
+from etl_craft.core.enums_load_rules import SCREENED
 from etl_craft.core.errors import HandlerError, PermissionDeniedError, StaleTransitionError
 from etl_craft.core.items import ItemRecord, ItemState
 from etl_craft.core.landing import GENERATED_COLUMNS, DeclaredColumn, LandingContract
@@ -58,6 +59,7 @@ from etl_craft.engine.repository.hash_versions import (
     save_hash_version,
     save_view_statement,
 )
+from etl_craft.engine.repository.load_rules import fetch_load_rules
 from etl_craft.engine.repository.offsets import StoredOffset, fetch_task_offset
 from etl_craft.engine.repository.tasks import (
     TargetTask,
@@ -368,7 +370,10 @@ class LocalTaskStore:
                 )
                 if sql_action in frozenset(SqlAction):
                     state = replace(self._sql_state(conn, sql_action), since_run_id=since)
-                    if sql_action == SqlAction.SETUP_TABLE:
+                    if sql_action in SCREENED:
+                        rules = fetch_load_rules(conn, identity.task_id, self.definition)
+                        state = replace(state, load_rules=rules)
+                    if sql_action == SqlAction.SETUP_TABLE or sql_action in SCREENED:
                         state = replace(state, declared=self._declared(conn, state.target))
                     return (
                         state

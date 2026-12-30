@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import SQLAlchemyError
 
 from etl_craft.config.auth import warehouse_by_key
 from etl_craft.core.errors import SqlGuardError
@@ -160,7 +161,30 @@ class PostgresWarehouse(WarehouseDialect):
         )
         return f"TO_CHAR({utc}, 'YYYY-MM-DD\"T\"HH24:MI:SS.US')"
 
-    safe_cast = "pg_input_is_valid (PostgreSQL 16 and later)"
+    safe_cast = "pg_input_is_valid"
+
+    def input_validity_function(self, conn: Connection | None = None) -> str:
+        """Use pg_input_is_valid from PostgreSQL 16 on; pg_temp.etl_input_is_valid before 16."""
+        version = (conn.dialect.server_version_info or (0,)) if conn is not None else (16,)
+        return "pg_input_is_valid" if version >= (16,) else "pg_temp.etl_input_is_valid"
+
+    def prepare_screening(self, conn: Connection, sql: str) -> None:
+        """Create the session input-validity function only when pre-16 screening SQL calls it."""
+        if "pg_temp.etl_input_is_valid(" not in sql:
+            return
+        try:
+            conn.execute(text(_ETL_INPUT_IS_VALID_DDL))
+        except SQLAlchemyError as error:
+            if self.classify_failure(error).code == "42501":
+                db = conn.engine.url.database or "database"
+                role = conn.engine.url.username or "current_user"
+                raise SqlGuardError(
+                    f"PostgreSQL database {db!r}: role {role!r} lacks the TEMPORARY privilege "
+                    "required to create pg_temp.etl_input_is_valid on PostgreSQL before 16; "
+                    f"expected TEMPORARY privilege on database {db!r}; run "
+                    f'`GRANT TEMPORARY ON DATABASE "{db}" TO "{role}";`'
+                ) from error
+            raise
 
     def reject_checks(self, value: str, kind: str) -> list[tuple[str, str]]:
         """Ask the type's own input function, which refuses an over-long text as well."""
@@ -348,3 +372,14 @@ def _create_table(conn: Connection, oid: object, qualified: str, *, partitioned:
         f" PARTITION BY {_scalar(conn, 'pg_get_partkeydef(:oid)', oid)}" if partitioned else ""
     )
     return f"CREATE TABLE {qualified} (\n{body}\n){partition}"
+
+
+_ETL_INPUT_IS_VALID_DDL = """\
+CREATE OR REPLACE FUNCTION pg_temp.etl_input_is_valid(v text, t text)
+RETURNS boolean LANGUAGE plpgsql AS $f$
+BEGIN
+  IF v IS NULL THEN RETURN NULL; END IF;
+  EXECUTE format('SELECT CAST($1 AS %s)', t) USING v;
+  RETURN true;
+EXCEPTION WHEN data_exception THEN RETURN false;
+END $f$;"""

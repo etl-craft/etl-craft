@@ -158,6 +158,10 @@ _APPEND_ONLY = {
         "trg_scratch_leftover",
         "scratch leftovers are append-only; the next attempt on the target drops them",
     ),
+    "AUD_LOAD_RULE_COUNTS": (
+        "trg_load_rule_count",
+        "load rule counts are append-only; inspect the recorded attempt",
+    ),
 }
 
 

@@ -201,6 +201,11 @@ _APPEND_ONLY = {
         "scratch_leftovers",
         "scratch leftovers are append-only; the next attempt on the target drops them",
     ),
+    "AUD_LOAD_RULE_COUNTS": (
+        "trg_zz_load_rule_count",
+        "load_rule_counts",
+        "load rule counts are append-only; inspect the recorded attempt",
+    ),
 }
 
 
@@ -238,7 +243,7 @@ def _configure_table(conn: Connection, table: str, table_id: int) -> bool:
                 "('etl_craft_guard','etl_craft_metadata_change','trg_set_audit_columns',"
                 "'etl_craft_retired_history_guard','etl_craft_alert_deliveries_immutable',"
                 "'etl_craft_agent_request_receipts_immutable','etl_craft_held_positions_immutable',"
-                "'etl_craft_scratch_leftovers_immutable')"
+                "'etl_craft_scratch_leftovers_immutable','etl_craft_load_rule_counts_immutable')"
             ),
             {"id": table_id},
         ).scalars()

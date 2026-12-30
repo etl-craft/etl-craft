@@ -227,6 +227,7 @@ def task_document(
     conn: Connection, row: RowMapping, *, ctx: OperationContext | None = None
 ) -> TaskRunView:
     """Convert a task summary and its attempts into one public document."""
+    from etl_craft.engine.repository.load_rules import fetch_task_run_load_rule_counts
     from etl_craft.engine.standing_pauses import applied
 
     values = dict(row)
@@ -248,13 +249,21 @@ def task_document(
         {"task_run_id": values["task_run_id"]},
     ):
         attempts.append(attempt_document(attempt._mapping, ctx=ctx))
+    lr_counts = fetch_task_run_load_rule_counts(conn, values["task_run_id"])
     attempts = [
-        replace(a, item_progress=str(by_attempt[a.attempt_id])) if a.attempt_id in by_attempt else a
+        replace(
+            a,
+            item_progress=str(by_attempt[a.attempt_id])
+            if a.attempt_id in by_attempt
+            else a.item_progress,
+            load_rule_counts=lr_counts.get(a.attempt_id, ()),
+        )
         for a in attempts
     ]
     return TaskRunView(
         **values,
         standing_pause=applied(conn, row.pipeline_run_id, row.task_id),
+        load_rule_counts=attempts[-1].load_rule_counts if attempts else (),
         rules=(
             tuple(
                 r

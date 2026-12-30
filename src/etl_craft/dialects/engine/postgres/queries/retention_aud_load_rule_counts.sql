@@ -1,0 +1,21 @@
+-- Keep the bounded candidate array as an initplan for indexed target lookups.
+DELETE FROM AUD_LOAD_RULE_COUNTS WHERE LOAD_RULE_COUNT_ID = ANY(ARRAY(
+SELECT
+  t.LOAD_RULE_COUNT_ID AS row_id
+FROM AUD_LOAD_RULE_COUNTS AS t
+WHERE
+  t.PROJECT_ID = :project_id
+  AND EXISTS (
+    SELECT 1
+    FROM AUD_PIPELINES_RUN_LOG AS r
+    WHERE
+      r.PIPELINE_RUN_ID = t.PIPELINE_RUN_ID
+      AND r.STATUS IN ('SUCCESS', 'FAILED', 'SKIPPED', 'CANCELLED')
+      AND r.END_DATE < :cutoff
+    LIMIT 1
+    OFFSET 0
+  )
+ORDER BY
+  t.LOAD_RULE_COUNT_ID
+LIMIT 10000
+))

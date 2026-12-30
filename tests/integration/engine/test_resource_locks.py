@@ -253,3 +253,177 @@ def test_a_live_attempt_retrying_its_lock_request_gets_its_own_lock_again(engine
         assert acquire(conn, 42, "target", mine).budget
     assert take(engine_db, holder("other")).budget is None
     assert read(engine_db).holder_id == "attempt"
+
+
+def test_databricks_stop_check_after_rejected_row_recovers_or_keeps_lock_naming_both_failures(
+    engine_db, monkeypatch
+):
+    """One lost answer releases lock; no answer or 403 keeps lock & names both in audit rows."""
+    import io
+    from contextlib import nullcontext
+    from dataclasses import replace
+    from email.message import Message
+    from types import SimpleNamespace
+    from urllib.error import HTTPError, URLError
+
+    from etl_craft.config import ConnectionProfile
+    from etl_craft.core.enums_load_rules import LoadAction, LoadProblem
+    from etl_craft.core.errors import SqlGuardError
+    from etl_craft.core.load_rules import LoadRuleCount
+    from etl_craft.dialects.warehouse import databricks_queries
+    from etl_craft.dialects.warehouse.databricks import DatabricksWarehouse
+    from etl_craft.execution import child as exec_child
+    from etl_craft.warehouse import fencing
+
+    def _fake_conn():
+        provider = SimpleNamespace(add_headers=lambda h: h.update({"Authorization": "Bearer t"}))
+        driver = SimpleNamespace(session=SimpleNamespace(auth_provider=provider))
+        return SimpleNamespace(
+            connection=SimpleNamespace(dbapi_connection=driver),
+            engine=SimpleNamespace(url=SimpleNamespace(host="dbc.example.com")),
+        )
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    conn_stub = _fake_conn()
+    wh_engine = SimpleNamespace(begin=lambda: nullcontext(conn_stub), dispose=lambda: None)
+    monkeypatch.setattr(fencing, "warehouse_dialect", lambda cfg: DatabricksWarehouse())
+    monkeypatch.setattr(fencing, "build_warehouse_engine", lambda cfg: wh_engine)
+    monkeypatch.setattr(fencing, "POLL_SECONDS", 0.0)
+
+    def _run_attempt_with_answers(code_suffix: str, open_fn, *, stop_wait: float = 1.0):
+        monkeypatch.setattr(databricks_queries, "open_request", open_fn)
+        monkeypatch.setattr(fencing, "STOP_WAIT_SECONDS", stop_wait)
+        with engine_db.engine.begin() as conn:
+            pid = add_pipeline(conn, f"P_{code_suffix}")
+            tid = add_task(conn, pid, "load", "SQL")
+            run_id = transitions.create_run(conn, pid, SYSTEM_ACTOR)
+            tr_id = transitions.find_or_create_task_run(conn, tid, run_id).task_run_id
+            att_id = transitions.queue_attempt(conn, tr_id, SYSTEM_ACTOR)
+            transitions.claim_attempt(
+                conn,
+                att_id,
+                SYSTEM_ACTOR,
+                owner="local",
+                lease_expires_at=datetime.now(UTC) + timedelta(seconds=60),
+            )
+            transitions.start_attempt(conn, att_id, SYSTEM_ACTOR, owner="local")
+        rejected_err = SqlGuardError(
+            "OVERWRITE_TABLE cat.sch.orders: 1 of 2 row(s) failed load checks "
+            "(sample value: 'bad-row-42'): amount BAD_NUMBER (1 rows)",
+            load_rule_counts=(LoadRuleCount("amount", LoadProblem.BAD_NUMBER, LoadAction.FAIL, 1),),
+        )
+        dbx_cfg = replace(
+            engine_db.config,
+            warehouse=ConnectionProfile(
+                "WAREHOUSE",
+                "dev",
+                "jdbc:databricks://dbc.example.com:443/default;httpPath=/sql/1.0/warehouses/test",
+                "",
+                "TOKEN",
+            ),
+        )
+        locker = LocalLocker(engine_db.engine, dbx_cfg, identity=f"att-{att_id}")
+        caught_err: BaseException | None = None
+        token = exec_child._identity.set((att_id, "local"))
+        try:
+            try:
+                with (
+                    resource_locks.attempt_scope(att_id, "local"),
+                    locker.hold(7000 + att_id, "cat.sch.orders", 5),
+                ):
+                    raise rejected_err
+            except BaseException as exc:
+                caught_err = exc
+                exec_child._record_failure(
+                    engine_db.engine,
+                    tr_id,
+                    exc,
+                    dbx_cfg,
+                    pipeline_run_id=run_id,
+                )
+        finally:
+            exec_child._identity.reset(token)
+        with engine_db.engine.connect() as conn:
+            held = conn.execute(
+                text("SELECT COUNT(*) FROM AUD_RESOURCE_LOCKS WHERE LOCK_KEY=:k"),
+                {"k": 7000 + att_id},
+            ).scalar_one()
+            att_row = conn.execute(
+                text("SELECT ERROR_MESSAGE AS msg FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:a"),
+                {"a": att_id},
+            ).one()
+            tr_row = conn.execute(
+                text("SELECT ERROR_MESSAGE AS msg FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:tr"),
+                {"tr": tr_id},
+            ).one()
+            lr_n = conn.execute(
+                text("SELECT COUNT(*) FROM AUD_LOAD_RULE_COUNTS WHERE ATTEMPT_ID=:a"),
+                {"a": att_id},
+            ).scalar_one()
+        return caught_err, held, str(att_row.msg), str(tr_row.msg), int(lr_n)
+
+    # Case 1: One lost answer and then a good one -> releases lock and reports the rejected row
+    seq1 = iter(
+        [
+            URLError(TimeoutError("connection timed out")),
+            _Resp(b'{"res": [], "has_next_page": false}'),
+            _Resp(b'{"res": [], "has_next_page": false}'),
+        ]
+    )
+
+    def _open_seq1(req, timeout):
+        nxt = next(seq1)
+        if isinstance(nxt, BaseException):
+            raise nxt
+        return nxt
+
+    err1, held1, att_msg1, tr_msg1, lr_n1 = _run_attempt_with_answers("RECOVER", _open_seq1)
+    assert isinstance(err1, SqlGuardError)
+    assert held1 == 0
+    assert "bad-row-42" in str(err1) and "the lock stays with" not in str(err1)
+    assert "bad-row-42" in att_msg1 and "bad-row-42" in tr_msg1
+    assert lr_n1 == 1
+
+    # Case 2: No answer at all -> keeps the lock and names BOTH failures in message and audit rows
+    unanswered_calls = 0
+
+    def _open_never(req, timeout):
+        nonlocal unanswered_calls
+        unanswered_calls += 1
+        raise URLError(TimeoutError("no answer"))
+
+    err2, held2, att_msg2, tr_msg2, lr_n2 = _run_attempt_with_answers(
+        "NO_ANSWER", _open_never, stop_wait=0.02
+    )
+    assert isinstance(err2, LockTimeoutError)
+    assert unanswered_calls >= 2
+    assert held2 == 1
+    for text_val in (str(err2), att_msg2, tr_msg2):
+        assert "bad-row-42" in text_val
+        assert "the lock stays with" in text_val
+    assert lr_n2 == 1
+
+    # Case 3: HTTP 403 refusal -> not repeated (1 call), keeps lock, names both failures
+    calls_403 = 0
+
+    def _open_403(req, timeout):
+        nonlocal calls_403
+        calls_403 += 1
+        raise HTTPError(req.full_url, 403, "Forbidden", Message(), None)
+
+    err3, held3, att_msg3, tr_msg3, _ = _run_attempt_with_answers(
+        "HTTP_403", _open_403, stop_wait=1.0
+    )
+    assert isinstance(err3, LockTimeoutError)
+    assert calls_403 == 1
+    assert held3 == 1
+    for text_val in (str(err3), att_msg3, tr_msg3):
+        assert "bad-row-42" in text_val
+        assert "the lock stays with" in text_val
+        assert "403" in text_val

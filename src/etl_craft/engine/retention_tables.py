@@ -37,6 +37,7 @@ TABLES = (
     HistoryTable("AUD_TASK_ITEMS", "retention_aud_task_items", "run_history_days"),
     HistoryTable("AUD_HELD_POSITIONS", "retention_aud_held_positions", "run_history_days"),
     HistoryTable("AUD_SCRATCH_LEFTOVERS", "retention_aud_scratch_leftovers", "run_history_days"),
+    HistoryTable("AUD_LOAD_RULE_COUNTS", "retention_aud_load_rule_counts", "run_history_days"),
     HistoryTable(
         "AUD_BUSINESS_RULES_RESULTS", "retention_aud_business_rules_results", "run_history_days"
     ),
@@ -52,6 +53,11 @@ TABLES = (
     HistoryTable(
         "AUD_CFG_BUSINESS_RULES_HISTORY",
         "retention_aud_cfg_business_rules_history",
+        "config_history_days",
+    ),
+    HistoryTable(
+        "AUD_CFG_LOAD_RULES_HISTORY",
+        "retention_aud_cfg_load_rules_history",
         "config_history_days",
     ),
     HistoryTable(

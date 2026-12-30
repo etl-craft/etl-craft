@@ -23,6 +23,7 @@ from etl_craft.core.actor import SYSTEM_ACTOR
 from etl_craft.core.counts import Counts
 from etl_craft.core.definitions import Definition
 from etl_craft.core.errors import HandlerError
+from etl_craft.core.load_rules import LoadRuleCount
 from etl_craft.core.redaction import mask_log
 from etl_craft.core.task_parameter_specs import COMMON_PARAMETER_NAMES
 from etl_craft.core.uploads import UploadInfo, UploadWriter
@@ -96,6 +97,7 @@ class HandlerResult(Counts):
 
     variables: Mapping[str, object] = field(default_factory=dict)
     offset: StoredOffset | None = None
+    load_rule_counts: tuple[LoadRuleCount, ...] = ()
 
 
 def format_task_log(result: HandlerResult) -> str | None:

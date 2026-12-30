@@ -14,6 +14,7 @@ from etl_craft.engine.repository.config_rows import (
     BUSINESS_RULES,
     CALENDAR_HOLIDAYS,
     CALENDARS,
+    LOAD_RULES,
     OBJECT_TABLES,
     PIPELINES,
     SOURCE_COLUMNS,
@@ -125,6 +126,8 @@ def _links(
         }
     if table is TASK_PARAMETERS:
         return {"TASK_ID": int(found[0].row_id)}
+    if table is LOAD_RULES:
+        return {"PIPELINE_ID": found[0].parents[0], "TASK_ID": int(found[0].row_id)}
     return {
         "PIPELINE_ID": found[0].parents[0],
         "TASK_ID": int(found[0].row_id),

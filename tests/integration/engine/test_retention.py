@@ -712,3 +712,47 @@ def test_pending_protection_pins_creator_until_recovery_then_retains_only_event_
     assert len(rows) == 2
     assert all(row["attempt_id"] == attempt and row["request_id"] == request for row in rows)
     assert rows[-1]["status"] == ProtectionStatus.ABANDONED
+
+
+def test_load_rule_counts_over_one_batch_block_attempt_and_run_deletes_until_drained(scene):
+    """Over 10,000 AUD_LOAD_RULE_COUNTS rows leave counts after batch 1 without breaking FKs."""
+    ctx, _, _, run, task_run, attempt = scene
+    stamp = datetime(2020, 1, 1, tzinfo=UTC)
+    payload = [
+        {
+            "p": 1,
+            "pr": run,
+            "tr": task_run,
+            "a": attempt,
+            "col": f"c_{i}",
+            "n": 1,
+            "by": "system",
+            "kind": "SYSTEM",
+            "at": stamp,
+        }
+        for i in range(10_005)
+    ]
+    with ctx.engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO AUD_LOAD_RULE_COUNTS "
+                "(PROJECT_ID, PIPELINE_RUN_ID, TASK_RUN_ID, ATTEMPT_ID, COLUMN_NAME, PROBLEM, "
+                "ACTION, ROW_COUNT, CREATED_BY, CREATED_BY_KIND, CREATED_AT) "
+                "VALUES (:p, :pr, :tr, :a, :col, 'BAD_NUMBER', 'REJECT', :n, :by, :kind, :at)"
+            ),
+            payload,
+        )
+    preview = invoke(ctx, ActionName.PURGE, PurgeInput(dry_run=True))
+    purged = invoke(ctx, ActionName.PURGE, PurgeInput())
+    assert preview.counts["AUD_LOAD_RULE_COUNTS"] == 10_005
+    assert preview.counts["AUD_TASK_ATTEMPTS"] == 0
+    assert preview.counts["AUD_TASK_RUN_LOG"] == 0
+    assert preview.counts["AUD_PIPELINES_RUN_LOG"] == 0
+    assert purged.counts["AUD_LOAD_RULE_COUNTS"] == 10_005
+    assert purged.counts["AUD_TASK_ATTEMPTS"] == 1
+    assert purged.counts["AUD_TASK_RUN_LOG"] == 1
+    assert purged.counts["AUD_PIPELINES_RUN_LOG"] == 1
+    assert count(ctx, "AUD_LOAD_RULE_COUNTS") == 0
+    assert count(ctx, "AUD_TASK_ATTEMPTS") == 0
+    assert count(ctx, "AUD_TASK_RUN_LOG") == 0
+    assert count(ctx, "AUD_PIPELINES_RUN_LOG") == 0

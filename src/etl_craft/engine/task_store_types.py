@@ -8,6 +8,7 @@ from typing import Protocol
 from etl_craft.core.enums import RunStatus, YesNo
 from etl_craft.core.items import ItemStore
 from etl_craft.core.landing import DeclaredColumn, LandingContract
+from etl_craft.core.load_rules import LoadRule
 from etl_craft.core.ownership import ResourceLocker, attempt_holder
 from etl_craft.core.protection import (
     ProtectionCandidates,
@@ -61,6 +62,8 @@ class TaskState:
     """For ``SETUP_TABLE``: the target's active contract columns (name, type, nullable)."""
     managed_targets: tuple[tuple[str, str, str], ...] = ()
     """For ``SQL_SCRIPT``: active managed SQL ``(target_object, task_label, sql_action)``."""
+    load_rules: tuple[LoadRule, ...] = ()
+    """Active ``CFG_LOAD_RULES`` rows for this task."""
 
 
 @dataclass(frozen=True)

@@ -91,6 +91,17 @@ FROM (SELECT *
 FROM CFG_BUSINESS_RULES
 WHERE TASK_ID IN (SELECT TASK_ID FROM own_tasks)
 ORDER BY business_rule_id) r), '[]'::jsonb)),
+'CFG_LOAD_RULES',
+    jsonb_build_object('columns',
+        CAST(
+            '["load_rule_id", "pipeline_id", "task_id", "column_name", "problem", "action", "row_limit", "date_format", "time_zone", "active_flag", "created_by", "create_date", "updated_by", "updated_date"]'
+             AS jsonb),
+        'rows',
+        COALESCE((SELECT jsonb_agg(to_jsonb(r))
+FROM (SELECT *
+FROM CFG_LOAD_RULES
+WHERE TASK_ID IN (SELECT TASK_ID FROM own_tasks)
+ORDER BY load_rule_id) r), '[]'::jsonb)),
 'CFG_TABLES',
     jsonb_build_object('columns',
         CAST(

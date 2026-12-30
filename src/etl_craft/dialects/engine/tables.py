@@ -22,6 +22,7 @@ CONFIG_TABLES = frozenset(
         "CFG_CALENDARS",
         "CFG_ALERT_CHANNELS",
         "CFG_CALENDAR_HOLIDAYS",
+        "CFG_LOAD_RULES",
     }
 )
 
@@ -35,6 +36,7 @@ AUDIT_TABLES = frozenset(
         "AUD_AGENT_REQUEST_RECEIPTS",
         "AUD_HELD_POSITIONS",
         "AUD_SCRATCH_LEFTOVERS",
+        "AUD_LOAD_RULE_COUNTS",
         "AUD_CFG_ALERT_CHANNELS_HISTORY",
         "AUD_UPLOADS",
         "AUD_SEED_LOADS",
@@ -101,6 +103,7 @@ AUDIT_TABLES = frozenset(
         "AUD_TEAM_TABLES",
         "AUD_CFG_CALENDARS_HISTORY",
         "AUD_CFG_CALENDAR_HOLIDAYS_HISTORY",
+        "AUD_CFG_LOAD_RULES_HISTORY",
         "AUD_ANNOUNCEMENTS",
     }
 )

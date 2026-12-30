@@ -31,6 +31,7 @@ from etl_craft.core.enums import (
 from etl_craft.core.error_anchors import capture_errors, recorded_errors
 from etl_craft.core.errors import ConfigurationError, EtlCraftError, ExitCode, ServerError
 from etl_craft.core.failures import Failure
+from etl_craft.core.load_rules import extract_load_rule_counts
 from etl_craft.core.text import mask_arguments
 from etl_craft.core.time import as_utc
 from etl_craft.engine.resource_locks import holder_tag
@@ -174,6 +175,7 @@ def _run() -> int:
             result,
             status=AttemptStatus.SUCCESS,
             counts=Counts(**counts.parameters()),
+            load_rule_counts=counts.load_rule_counts,
             offset=counts.offset,
             task_log=format_task_log(counts),
             exit_code=ExitCode.SUCCESS,
@@ -187,6 +189,7 @@ def _run() -> int:
         result = replace(
             result,
             error_message=str(error),
+            load_rule_counts=extract_load_rule_counts(error),
             failure=failure,
             error_anchors=recorded_errors(),
             exit_code=error.exit_code if isinstance(error, EtlCraftError) else ExitCode.UNEXPECTED,
@@ -231,6 +234,7 @@ def escaped_ending(args: argparse.Namespace, error: EtlCraftError) -> None:
             operation=AgentReport.END,
             status=AttemptStatus.FAILED,
             error_message=f"{type(error).__name__}: {error}",
+            load_rule_counts=extract_load_rule_counts(error),
             exit_code=error.exit_code,
             # A trigger's start report got lost: another attempt finds the same child run.
             failure=Failure(FailureClass.TRANSIENT, type(error).__name__)

@@ -94,7 +94,14 @@ class SqlWorld:
         )
         return sorted(str(row[0]).lower() for row in rows)
 
-    def task(self, code: str, *, run_id: int | None = None, **params: str) -> TaskContext:
+    def task(
+        self,
+        code: str,
+        *,
+        run_id: int | None = None,
+        load_rules: tuple[object, ...] = (),
+        **params: str,
+    ) -> TaskContext:
         """Add (or reuse) SQL task ``code`` with ``params``; return its task context.
 
         A bare ``TARGET_OBJECT`` table is written as ``<schema>.<table>``; a qualified one is kept.
@@ -132,6 +139,29 @@ class SqlWorld:
                 text("SELECT START_DATE AS started_at FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
                 {"id": binding.task_run_id},
             ).scalar_one()
+            conn.execute(
+                text("DELETE FROM CFG_LOAD_RULES WHERE TASK_ID = :t"),
+                {"t": self.tasks[code]},
+            )
+            for rule in load_rules:
+                conn.execute(
+                    text(
+                        "INSERT INTO CFG_LOAD_RULES "
+                        "(PIPELINE_ID, TASK_ID, COLUMN_NAME, PROBLEM, ACTION, ROW_LIMIT, "
+                        "DATE_FORMAT, TIME_ZONE, ACTIVE_FLAG) "
+                        "VALUES (:p, :t, :col, :prob, :act, :lim, :fmt, :tz, 'Y')"
+                    ),
+                    {
+                        "p": self.pipeline_id,
+                        "t": self.tasks[code],
+                        "col": rule.column_name,
+                        "prob": str(rule.problem),
+                        "act": str(rule.action),
+                        "lim": None if rule.row_limit is None else str(rule.row_limit),
+                        "fmt": rule.date_format,
+                        "tz": rule.time_zone,
+                    },
+                )
         return TaskContext(
             config=self.config,
             pipeline_id=self.pipeline_id,
@@ -147,12 +177,18 @@ class SqlWorld:
             task_params=params,
         )
 
-    def run(self, code: str, **params: str) -> HandlerResult:
+    def run(
+        self,
+        code: str,
+        *,
+        load_rules: tuple[object, ...] = (),
+        **params: str,
+    ) -> HandlerResult:
         """Define task ``code`` with ``params`` and run it."""
         with self.engine_db.connect() as conn:
             project_id = pipeline_project_id(conn, self.pipeline_id)
         with selected_project(project_id):
-            return sql.run(self.task(code, **params), self.engine_db)
+            return sql.run(self.task(code, load_rules=load_rules, **params), self.engine_db)
 
     def _with_storage(self, params: dict[str, str]) -> dict[str, str]:
         unstored = {"CREATE_VIEW", "DROP_TABLE", "DELETE_ROWS"}

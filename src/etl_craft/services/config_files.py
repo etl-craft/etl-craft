@@ -208,7 +208,34 @@ def _read_table(
             )
             continue
         rows[key] = FileRow(line, values, supplied)
+    _reject_limit_file_problems(table, path, rows, problems)
     return rows
+
+
+def _reject_limit_file_problems(
+    table: ConfigTable, path: Path, rows: dict[Key, FileRow], problems: list[str]
+) -> None:
+    if table.table != "CFG_TASK_PARAMETERS":
+        return
+    from etl_craft.core.enums import SqlAction
+    from etl_craft.core.load_rules import reject_limit_migration_message
+
+    merge_actions = {SqlAction.SCD1_MERGE.value, SqlAction.SCD2_MERGE.value}
+    for key in [k for k in rows if len(k) == 3 and str(k[2]).upper() == "REJECT_LIMIT"]:
+        item = rows.pop(key)
+        act_row = rows.get((key[0], key[1], "SQL_ACTION"))
+        act_val = (
+            str(act_row.values.get("PARAMETER_VALUE") or "").strip().upper()
+            if act_row is not None
+            else ""
+        )
+        msg = reject_limit_migration_message(
+            str(item.values["PIPELINE_CODE"]),
+            str(item.values["TASK_CODE"]),
+            str(item.values.get("PARAMETER_VALUE") or ""),
+            is_merge=act_val in merge_actions,
+        )
+        problems.append(f"{path} line {item.line}: {msg}")
 
 
 def require_tables(engine: Engine) -> None:

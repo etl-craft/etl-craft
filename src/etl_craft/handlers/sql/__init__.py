@@ -297,7 +297,14 @@ def _read_state(task: SqlTask, context: TaskContext, store: TaskStore) -> TaskSt
         or task.watermark is not None
         or reads_since(context.task_params)
         or task.action
-        in {SqlAction.SETUP_TABLE, SqlAction.DROP_TABLE, SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE}
+        in {
+            SqlAction.SETUP_TABLE,
+            SqlAction.DROP_TABLE,
+            SqlAction.APPEND_TABLE,
+            SqlAction.OVERWRITE_TABLE,
+            SqlAction.SCD1_MERGE,
+            SqlAction.SCD2_MERGE,
+        }
     )
     state = store.state(task.action) if needed else None
     if task.action in {SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE}:
@@ -405,6 +412,28 @@ def _apply(session: Session, action: ActionContext) -> HandlerResult | SqlGuardE
             raise
         # The target is untouched; commit what was set aside, then fail.
         return error
+    except HandlerError as error:
+        from etl_craft.core.enums import FailureClass
+        from etl_craft.core.enums_load_rules import SCREENED
+        from etl_craft.handlers.sql.rejects import diagnose_write_failure
+
+        evidence = error.failure_evidence or session.dialect.classify_failure(
+            error.__cause__ or error
+        )
+        if (
+            session.stage_built
+            and task.action in SCREENED
+            and not task.load_rules
+            and evidence.kind != FailureClass.TRANSIENT
+            and not isinstance(error.__cause__, (TimeoutError, ConnectionError))
+        ):
+            diagnose_write_failure(
+                session,
+                task,
+                error,
+                restage=lambda: action.build_stage(session),
+            )
+        raise
     finally:
         session.sweep()
 
@@ -500,11 +529,17 @@ def _uploaded_counts(results: list[HandlerResult], guard: Protection) -> Handler
         values = [getattr(result, name) for result in results]
         counts[name] = None if any(value is None for value in values) else sum(values)
     return HandlerResult(
-        **counts,
+        source_count=counts["source_count"],
+        insert_count=counts["insert_count"],
+        update_count=counts["update_count"],
+        delete_count=counts["delete_count"],
+        reject_count=counts["reject_count"],
+        duplicate_count=counts["duplicate_count"],
         variables={
             "PROTECTED_ROWS": guard.prevented_rows,
             "PROTECTED_VALUES": guard.prevented_values,
         },
+        load_rule_counts=tuple(c for r in results for c in r.load_rule_counts),
     )
 
 
@@ -514,7 +549,11 @@ def _positioned_task(
     """Freeze where the managed SELECT starts to read before executing or staging it."""
     since = reads_since(context.task_params)
     if task.watermark is None and not since:
-        return task
+        return (
+            task
+            if state is None
+            else replace(task, load_rules=state.load_rules, declared_columns=state.declared)
+        )
     assert state is not None
     if since and context.refresh_type != RefreshType.FULL:
         logger.info(
@@ -546,4 +585,10 @@ def _positioned_task(
             stored = StoredOffset(
                 mark.datatype, window.low.isoformat(), context.task_run_id, window.high
             )
-    return read_sql_task(context, stored, since_run_id=state.since_run_id)
+    return read_sql_task(
+        context,
+        stored,
+        since_run_id=state.since_run_id,
+        load_rules=state.load_rules,
+        declared_columns=state.declared,
+    )

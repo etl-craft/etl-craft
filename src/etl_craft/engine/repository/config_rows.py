@@ -33,6 +33,7 @@ from etl_craft.core.enums import (
     RefreshType,
     YesNo,
 )
+from etl_craft.core.enums_load_rules import LoadAction, LoadProblem
 from etl_craft.core.enums_positions import CommitPositions
 from etl_craft.core.errors import MetadataFileError
 from etl_craft.engine.queries import statement
@@ -344,6 +345,39 @@ BUSINESS_RULES = ConfigTable(
     read_query="config_rows_business_rules",
 )
 
+LOAD_RULES = ConfigTable(
+    file="load_rules.csv",
+    table="CFG_LOAD_RULES",
+    id_column="LOAD_RULE_ID",
+    key=("PIPELINE_CODE", "TASK_CODE", "COLUMN_NAME", "PROBLEM"),
+    columns=(
+        Column("PIPELINE_CODE", "code", required=True),
+        Column("TASK_CODE", "code", required=True),
+        Column("COLUMN_NAME"),
+        Column(
+            "PROBLEM",
+            "choice",
+            required=True,
+            choices=tuple(problem.value for problem in LoadProblem),
+        ),
+        Column(
+            "ACTION",
+            "choice",
+            required=True,
+            choices=tuple(action.value for action in LoadAction),
+        ),
+        Column("ROW_LIMIT"),
+        Column("DATE_FORMAT"),
+        Column("TIME_ZONE"),
+        ACTIVE_FLAG,
+    ),
+    stored=("COLUMN_NAME", "PROBLEM", "ACTION", "ROW_LIMIT", "DATE_FORMAT", "TIME_ZONE"),
+    parents=(("task_id", "tasks.csv"),),
+    links=("PIPELINE_ID", "TASK_ID"),
+    label_format="{PIPELINE_CODE}.{TASK_CODE} load rule {PROBLEM}",
+    read_query="config_rows_load_rules",
+)
+
 OBJECT_TABLES = ConfigTable(
     file="tables.csv",
     table="CFG_TABLES",
@@ -408,6 +442,7 @@ TABLES = (
     TASKS,
     TASK_PARAMETERS,
     BUSINESS_RULES,
+    LOAD_RULES,
     SOURCE_COLUMNS,
 )
 """Every config file's table, parents before the rows that hang off them."""

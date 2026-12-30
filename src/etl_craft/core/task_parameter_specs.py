@@ -216,12 +216,6 @@ TABLE_FORMAT_SPEC = ParameterSpec[TableFormat](
     description="Warehouse table storage format override.",
     allowed=tuple(TableFormat),
 )
-REJECT_LIMIT_SPEC = ParameterSpec[str](
-    name="REJECT_LIMIT",
-    value_type=ParamType.STRING,
-    handlers=frozenset({Handler.SQL}),
-    description="Maximum rejected rows (count or percentage) before failing the task.",
-)
 WATERMARK_COLUMN_SPEC = ParameterSpec[str](
     name="WATERMARK_COLUMN",
     value_type=ParamType.STRING,
@@ -291,7 +285,7 @@ SKIP_REJECTS_OVER_LIMIT_SPEC = ParameterSpec[bool](
     name="SKIP_REJECTS_OVER_LIMIT",
     value_type=ParamType.BOOL,
     handlers=frozenset({Handler.SQL}),
-    description="Skip writing reject rows when rejects exceed REJECT_LIMIT.",
+    description="Skip writing reject rows when a load rule exceeds its ROW_LIMIT.",
     default=False,
     allowed=("true", "false"),
 )
@@ -556,7 +550,6 @@ ALL_SPECS: tuple[ParameterSpec[object], ...] = (
     MERGE_DEDUPE_ORDER_SPEC,
     SETUP_FOR_SPEC,
     TABLE_FORMAT_SPEC,
-    REJECT_LIMIT_SPEC,
     WATERMARK_COLUMN_SPEC,
     WATERMARK_TYPE_SPEC,
     WATERMARK_START_SPEC,

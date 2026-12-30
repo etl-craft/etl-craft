@@ -1,10 +1,31 @@
-"""REJECT_LIMIT assertions shared by the local and cloud warehouse suites."""
+"""Load-rule reject assertions shared by the local and cloud warehouse suites."""
 
 from datetime import date
 
 import pytest
 
+from etl_craft.core.enums_load_rules import LoadAction, LoadProblem
 from etl_craft.core.errors import HandlerError
+from etl_craft.core.load_rules import LoadRule, RowLimit, parse_row_limit
+
+
+def reject_all_rules(limit: str) -> tuple[LoadRule, ...]:
+    """Return REJECT rules with ``limit`` for every rejectable problem."""
+    parsed: RowLimit = parse_row_limit(limit, "test")
+    return tuple(
+        LoadRule(None, problem, LoadAction.REJECT, parsed)
+        for problem in (
+            LoadProblem.TEXT_TOO_LONG,
+            LoadProblem.BAD_DATE,
+            LoadProblem.BAD_NUMBER,
+            LoadProblem.BAD_VALUE,
+            LoadProblem.EMPTY_TEXT,
+            LoadProblem.NULL_VALUE,
+            LoadProblem.NULL_KEY,
+            LoadProblem.DUPLICATE_KEY,
+        )
+    )
+
 
 SHAPE = "SELECT CAST(1 AS BIGINT) AS id, CAST(NULL AS DATE) AS order_date, 'Pune' AS city"
 """A target's shape: a key, a date and a text column."""
@@ -58,21 +79,21 @@ def check_rejects(w, target, merge="SCD1_MERGE"):
     w.setup(target, SHAPE, merge)
     with pytest.raises(
         HandlerError,
-        match=r"4 of 6 row\(s\) do not fit, more than REJECT_LIMIT=3 allows \(3\), so the target",
+        match=r"more than ROW_LIMIT=1 allows \(1\)\), so the target was not written",
     ):
-        w.run("load", **params, SELECT_QUERY=MESSY, REJECT_LIMIT="3")
+        w.run("load", **params, SELECT_QUERY=MESSY, load_rules=reject_all_rules("1"))
     assert loaded(w, target) == []
     run = w.task("load").task_run_id
     messy = [
-        ("2", "2026-02-30", "order_date", "does not cast to date", run),
-        ("3", "2026-01-02", "id", "merge_key returned more than once", run),
-        ("3", "2026-01-03", "id", "merge_key returned more than once", run),
-        (None, "2026-01-01", "id", "null in merge_key", run),
+        ("2", "2026-02-30", "order_date", "bad_date: expected iso 8601 date (yyyy-mm-dd)", run),
+        ("3", "2026-01-02", "id", "duplicate_key: merge_key returned more than once", run),
+        ("3", "2026-01-03", "id", "duplicate_key: merge_key returned more than once", run),
+        (None, "2026-01-01", "id", "null_key: null in merge_key", run),
     ]
     assert set_aside(w, target) == messy
     assert w.columns(target + "__rejects") == REJECTS_COLUMNS
 
-    result = w.run("load", **params, SELECT_QUERY=MESSY, REJECT_LIMIT="67%")
+    result = w.run("load", **params, SELECT_QUERY=MESSY, load_rules=reject_all_rules("67%"))
     assert (result.source_count, result.insert_count, result.reject_count) == (6, 2, 4)
     assert loaded(w, target) == [(1, date(2026, 1, 31), "Pune"), (4, date(2026, 1, 4), "Leh")]
     assert set_aside(w, target) == messy
@@ -83,8 +104,13 @@ def check_rejects(w, target, merge="SCD1_MERGE"):
     assert stamped == [(w.pipeline_run_id, w.pipeline_id, True)]
 
     retry = "SELECT CAST(2 AS BIGINT) AS id, '2026-02-30' AS order_date, 'Delhi' AS city"
-    assert w.run("load", **params, SELECT_QUERY=retry, REJECT_LIMIT="1").reject_count == 1
-    assert set_aside(w, target) == [("2", "2026-02-30", "order_date", "does not cast to date", run)]
+    assert (
+        w.run("load", **params, SELECT_QUERY=retry, load_rules=reject_all_rules("1")).reject_count
+        == 1
+    )
+    assert set_aside(w, target) == [
+        ("2", "2026-02-30", "order_date", "bad_date: expected iso 8601 date (yyyy-mm-dd)", run)
+    ]
 
 
 def check_dedupe_counts(w, target, kind):
@@ -95,10 +121,10 @@ def check_dedupe_counts(w, target, kind):
         "TARGET_OBJECT": target,
         "SQL_ACTION": kind,
         "MERGE_DEDUPE_ORDER": "order_date DESC",
-        "REJECT_LIMIT": "2",
     }
+    rules = reject_all_rules("2")
     source = MESSY.replace("SELECT 2,", "SELECT 3,") + " UNION ALL SELECT 3, '2026-01-02', 'Goa'"
-    result = w.run("load", **params, SELECT_QUERY=source)
+    result = w.run("load", **params, SELECT_QUERY=source, load_rules=rules)
     assert (result.source_count, result.insert_count, result.reject_count) == (7, 3, 2)
     assert result.duplicate_count == 2
     assert loaded(w, target) == [
@@ -107,15 +133,17 @@ def check_dedupe_counts(w, target, kind):
         (4, date(2026, 1, 4), "Leh"),
     ]
     assert [row[3] for row in set_aside(w, target)] == [
-        "does not cast to date",
-        "null in merge_key",
+        "bad_date: expected iso 8601 date (yyyy-mm-dd)",
+        "null_key: null in merge_key",
     ]
 
-    replay = w.run("load", **params, SELECT_QUERY=source)
+    replay = w.run("load", **params, SELECT_QUERY=source, load_rules=rules)
     assert (replay.insert_count, replay.update_count, replay.duplicate_count) == (0, 0, 2)
     assert len(loaded(w, target)) == 3
 
     unique = "SELECT CAST(1 AS BIGINT) AS id, '2026-01-31' AS order_date, 'Pune' AS city"
-    assert w.run("load", **params, SELECT_QUERY=unique).duplicate_count == 0
+    assert w.run("load", **params, SELECT_QUERY=unique, load_rules=rules).duplicate_count == 0
     unmeasured = {k: v for k, v in params.items() if k != "MERGE_DEDUPE_ORDER"}
-    assert w.run("load", **unmeasured, SELECT_QUERY=unique).duplicate_count is None
+    assert (
+        w.run("load", **unmeasured, SELECT_QUERY=unique, load_rules=rules).duplicate_count is None
+    )

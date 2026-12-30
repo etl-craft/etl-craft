@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from sqlalchemy.exc import SQLAlchemyError
 
 from etl_craft.config import ConnectionProfile, ConnectorConfig
-from etl_craft.core.errors import EtlCraftError, LockTimeoutError
+from etl_craft.core.errors import EtlCraftError, LockTimeoutError, WarehouseUnansweredError
 from etl_craft.core.redaction import mask_text
 from etl_craft.warehouse.connection import (
     build_warehouse_engine,
@@ -83,13 +83,23 @@ def confirm_stopped(
     engine = build_warehouse_engine(config)
     try:
         while True:
-            # One transaction per check: PostgreSQL keeps one activity snapshot per transaction.
-            with engine.begin() as conn:
-                stopped = dialect.stop_tagged(conn, tag)
-                if stopped and observed is not None:
-                    observed()
-            with engine.begin() as conn:
-                running = dialect.running_tagged(conn, tag)
+            try:
+                # One transaction per check: PostgreSQL keeps one activity snapshot per transaction.
+                with engine.begin() as conn:
+                    stopped = dialect.stop_tagged(conn, tag)
+                    if stopped and observed is not None:
+                        observed()
+                with engine.begin() as conn:
+                    running = dialect.running_tagged(conn, tag)
+            except WarehouseUnansweredError as error:
+                if time.monotonic() >= deadline:
+                    raise LockTimeoutError(
+                        f"cannot confirm that statements tagged {tag} stopped within "
+                        f"{STOP_WAIT_SECONDS}s (no answer from warehouse: {error}); "
+                        "check the warehouse connection and query history, then retry"
+                    ) from error
+                time.sleep(min(POLL_SECONDS, max(0.0, deadline - time.monotonic())))
+                continue
             if running == 0:
                 return
             if time.monotonic() >= deadline:

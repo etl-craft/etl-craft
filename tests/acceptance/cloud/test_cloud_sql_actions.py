@@ -27,6 +27,7 @@ from fixtures.round_trips import count_round_trips
 from fixtures.scd_lifecycle import check_scd_lifecycle
 from fixtures.single_merge import check_single_merge
 from fixtures.sql_evolution import check_evolution, check_interrupted_evolution
+from fixtures.sql_load_rules import MATRIX_SECTIONS
 from fixtures.sql_merges import check_composite_merge, check_later_try_counts
 from fixtures.sql_rejects import check_dedupe_counts, check_rejects
 from fixtures.sql_replacement import check_replacement_failure
@@ -618,6 +619,45 @@ def test_rejects_on_snowflake(tmp_path, table_format):
     fields = {name.lower(): f"ETL_CRAFT_TEST_SNOWFLAKE_{name}" for name in SNOWFLAKE_VARS}
     schema = os.environ["ETL_CRAFT_TEST_SNOWFLAKE_SCHEMA"]
     walk_rejects(cloud_world(tmp_path, "Snowflake", fields, table_format, schema))
+
+
+def walk_load_rules_section(w, section_name, check):
+    """Run one section of the shared (value, type, rule, expected) matrix on a cloud warehouse."""
+    target = f"etl_craft_lr_{section_name}_{uuid.uuid4().hex[:6]}"
+    try:
+        check(w, target)
+    finally:
+        w.execute(f"DROP TABLE IF EXISTS {w.name(target)}")
+        w.execute(f"DROP TABLE IF EXISTS {w.name(target + '__rejects')}")
+        close_world(w)
+
+
+@pytest.mark.cloud_databricks
+@pytest.mark.parametrize("table_format", [TableFormat.NATIVE])
+@pytest.mark.parametrize(
+    ("section", "check"), MATRIX_SECTIONS, ids=[name for name, _ in MATRIX_SECTIONS]
+)
+def test_load_rules_on_databricks(tmp_path, table_format, section, check):
+    require_variables("DATABRICKS", DATABRICKS_VARS)
+    fields = {name.lower(): f"ETL_CRAFT_TEST_DATABRICKS_{name}" for name in DATABRICKS_VARS}
+    schema = os.environ["ETL_CRAFT_TEST_DATABRICKS_SCHEMA"]
+    walk_load_rules_section(
+        cloud_world(tmp_path, "Databricks", fields, table_format, schema), section, check
+    )
+
+
+@pytest.mark.cloud_snowflake
+@pytest.mark.parametrize("table_format", [TableFormat.NATIVE])
+@pytest.mark.parametrize(
+    ("section", "check"), MATRIX_SECTIONS, ids=[name for name, _ in MATRIX_SECTIONS]
+)
+def test_load_rules_on_snowflake(tmp_path, table_format, section, check):
+    require_variables("SNOWFLAKE", SNOWFLAKE_VARS)
+    fields = {name.lower(): f"ETL_CRAFT_TEST_SNOWFLAKE_{name}" for name in SNOWFLAKE_VARS}
+    schema = os.environ["ETL_CRAFT_TEST_SNOWFLAKE_SCHEMA"]
+    walk_load_rules_section(
+        cloud_world(tmp_path, "Snowflake", fields, table_format, schema), section, check
+    )
 
 
 def walk_watermark_literals(w):

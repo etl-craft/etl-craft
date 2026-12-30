@@ -8,11 +8,20 @@ from decimal import Decimal, InvalidOperation
 
 from etl_craft.core.business_rules import rule_shape_problem
 from etl_craft.core.conditions import Scope, parse
-from etl_craft.core.errors import ConditionError, MetadataFileError
+from etl_craft.core.date_formats import parse_date_format, validate_time_zone
+from etl_craft.core.enums_load_rules import (
+    ALLOWED_ACTIONS,
+    LIMIT_REQUIRED_ACTIONS,
+    LoadAction,
+    LoadProblem,
+)
+from etl_craft.core.errors import ConditionError, MetadataError, MetadataFileError
+from etl_craft.core.load_rules import parse_row_limit, reject_limit_migration_message
 from etl_craft.core.restart import parse_auto_restart
 from etl_craft.core.text import is_metadata_code, is_safe_identifier
 from etl_craft.engine.repository.config_rows import (
     BUSINESS_RULES,
+    LOAD_RULES,
     OBJECT_TABLES,
     PIPELINES,
     SOURCE_COLUMNS,
@@ -42,6 +51,18 @@ def row_problem(
             "TARGET_OBJECT is derived; set TARGET_CATALOG_NAME, TARGET_SCHEMA_NAME and"
             " TARGET_TABLE_NAME in tasks.csv"
         )
+    if (
+        table is TASK_PARAMETERS
+        and provided is None
+        and str(values["PARAMETER_NAME"]).strip().upper() == "REJECT_LIMIT"
+    ):
+        return reject_limit_migration_message(
+            str(values["PIPELINE_CODE"]),
+            str(values["TASK_CODE"]),
+            str(values.get("PARAMETER_VALUE") or ""),
+        )
+    if table is LOAD_RULES:
+        return _load_rule_problem(values)
     if table is BUSINESS_RULES and provided is None:
         return rule_shape_problem(
             str(values["BUSINESS_RULE_LEVEL"]),
@@ -73,6 +94,55 @@ def row_problem(
                 parse(str(condition), scope)
             except ConditionError as error:
                 return f"column {column}: {table.label(values)} {error}; correct the condition"
+    return None
+
+
+def _load_rule_problem(values: dict[str, Value]) -> str | None:
+    col = values.get("COLUMN_NAME")
+    if col is not None and not is_safe_identifier(str(col)):
+        return f"COLUMN_NAME={str(col)!r}: expected an unquoted SQL identifier"
+    problem = LoadProblem(str(values["PROBLEM"]))
+    action = LoadAction(str(values["ACTION"]))
+    where = f"{values['PIPELINE_CODE']}.{values['TASK_CODE']} ({col or 'all columns'}, {problem})"
+    if action not in ALLOWED_ACTIONS[problem]:
+        choices = ", ".join(sorted(a.value for a in ALLOWED_ACTIONS[problem]))
+        return (
+            f"{where}: ACTION={action.value!r} is not allowed for PROBLEM={problem.value}; "
+            f"expected one of {choices}; correct ACTION in load_rules.csv"
+        )
+    raw_limit = values.get("ROW_LIMIT")
+    if action in LIMIT_REQUIRED_ACTIONS and raw_limit is None:
+        return (
+            f"{where}: ROW_LIMIT is required for ACTION={action.value}; expected a row count "
+            "or percentage (such as 100 or 5%, or 100% for all); set ROW_LIMIT in load_rules.csv"
+        )
+    if action not in LIMIT_REQUIRED_ACTIONS and raw_limit is not None:
+        return (
+            f"{where}: ROW_LIMIT={raw_limit!r} is not allowed for ACTION={action.value}; "
+            "expected empty ROW_LIMIT for FAIL and LOAD; clear ROW_LIMIT in load_rules.csv"
+        )
+    if raw_limit is not None:
+        try:
+            parse_row_limit(str(raw_limit), where)
+        except MetadataError as error:
+            return str(error)
+    fmt = values.get("DATE_FORMAT")
+    tz = values.get("TIME_ZONE")
+    if problem != LoadProblem.BAD_DATE and (fmt is not None or tz is not None):
+        return (
+            f"{where}: DATE_FORMAT and TIME_ZONE apply only to PROBLEM=BAD_DATE; "
+            "clear them in load_rules.csv"
+        )
+    if fmt is not None:
+        try:
+            parse_date_format(str(fmt), where)
+        except MetadataError as error:
+            return str(error)
+    if tz is not None:
+        try:
+            validate_time_zone(str(tz), where)
+        except MetadataError as error:
+            return str(error)
     return None
 
 

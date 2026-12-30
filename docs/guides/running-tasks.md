@@ -197,7 +197,7 @@ upgrade and stay in their existing audit rows until retention expires them.
 | `ERROR_MESSAGE` | the one-line cause of a failure or a skip |
 | `SOURCE_COUNT`, `INSERT_COUNT`, `UPDATE_COUNT`, `DELETE_COUNT` | the counts the task reported; a merge counts new keys as inserted and changed keys as updated, and an SCD2 update also closes the previous version. A later try also counts the [rows an earlier try committed](sql-tasks.md#running-a-task-again) |
 | `ROWS_WRITTEN` | the rows the attempt inserted, updated or deleted; for an `SCD2_MERGE`, also the versions it closed; a `HAS_DATA` dependency is met when it is above 0 |
-| `REJECT_COUNT` | the rows a SQL task with `REJECT_LIMIT` set aside in `<target>__rejects` |
+| `REJECT_COUNT` | the rows a SQL task set aside in `<target>__rejects` under `config/load_rules.csv` |
 | `DUPLICATE_COUNT` | rows removed by configured merge dedupe after load rejects |
 | `TASK_LOG` | the values the task reported, one `NAME = value` per line, then the end of its log file |
 

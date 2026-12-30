@@ -289,6 +289,12 @@ def bindings(sql, name=""):
         "event_consumed_keys": {"keys": ["key_1", "key_2"]},
         "monitor_runs": {"window_start": MOMENT},
         "monitor_schedule_keys": {"first_key": "schedule:" + MOMENT.isoformat()},
+        "load_rule_counts_insert": {
+            "column_name": "birth_date",
+            "problem": "BAD_DATE",
+            "action": "REJECT",
+            "row_count": 1,
+        },
     }.get(name, {})
     if name.startswith("protection_"):
         overrides |= {
@@ -608,6 +614,10 @@ FULL_READS.update(
             "aud_task_attempts",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
+            "retention_aud_load_rule_counts_count",
+            "aud_load_rule_counts",
+        ): "Counts all eligible rows for the explicit retention snapshot.",
+        (
             "retention_aud_task_run_log_count",
             "aud_task_run_log",
         ): "Counts all eligible rows for the explicit retention snapshot.",
@@ -654,6 +664,10 @@ FULL_READS.update(
         (
             "retention_aud_cfg_task_parameters_history_count",
             "aud_cfg_task_parameters_history",
+        ): "Counts all eligible rows for the explicit retention snapshot.",
+        (
+            "retention_aud_cfg_load_rules_history_count",
+            "aud_cfg_load_rules_history",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
             "retention_logs_count",
