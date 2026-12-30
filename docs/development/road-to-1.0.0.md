@@ -310,8 +310,8 @@ item's text, or work done early under another item.
   passed 34 of 46 and found two defects, both fixed: a landing without rules left its transaction
   open before publication on Snowflake, and Databricks has no `isinf()`. Cleaning up after it
   showed that a failed landing kept its `_chk` table. The affected sections passed again on the
-  fixed code. The later review fixes (counts per item, Excel numbers, physical `NOT NULL`) did not
-  run on the clouds. The Databricks crash tests must run one at a time, because pytest-xdist 3.8.0
+  fixed code. The later fixes (counts per item, Excel numbers, physical `NOT NULL`, casts to the
+  warehouse's own type names) did not run on the clouds. The Databricks crash tests must run one at a time, because pytest-xdist 3.8.0
   ignores `xdist_group` with pytest 9.2.0.
 - **S8.L Acceptance availability.** These runs used Support Insights with images built from #673,
   so they are rehearsals; the runs that count use the released package. PostgreSQL passed all 31

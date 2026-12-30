@@ -56,6 +56,13 @@ class ColumnTypeInfo:
     min_int: int | None = None
     max_int: int | None = None
     with_tz: bool = False
+    stored: str = ""
+    """The warehouse's own name for the type, which casts use; messages keep ``raw``."""
+
+    def __post_init__(self) -> None:
+        """Take the declared name as the stored one until a warehouse gives its own."""
+        if not self.stored:
+            object.__setattr__(self, "stored", self.raw)
 
 
 _INT_BOUNDS: dict[str, tuple[int, int]] = {

@@ -283,7 +283,7 @@ def _adapt_native_temporal(
                     f"VALUE_CHANGES: time part dropped for {target_sql}",
                 )
     else:
-        native_expr = f"CAST({col} AS {target_sql})"
+        native_expr = f"CAST({col} AS {plan.target_info.stored})"
     valid_expr = f"CASE WHEN {native_guard} THEN {native_expr} ELSE {plan.valid_expr} END"
     return ColumnPlan(
         plan.column, plan.target_info, plan.source_info, problems, valid_expr, plan.trimmed_expr
@@ -328,7 +328,7 @@ def _adapt_native_fractional_int(
         f"(CASE WHEN SUBSTRING({col}, {dot} + 1, 1) >= '5' "
         f"THEN CASE WHEN SUBSTRING({col}, 1, 1) = '-' THEN -1 ELSE 1 END ELSE 0 END)"
     )
-    frac_cast = f"CAST({int_part} + {round_step} AS {target_sql})"
+    frac_cast = f"CAST({int_part} + {round_step} AS {plan.target_info.stored})"
     valid_expr = f"CASE WHEN {is_frac} THEN {frac_cast} ELSE {plan.valid_expr} END"
     return ColumnPlan(
         plan.column, plan.target_info, plan.source_info, problems, valid_expr, plan.trimmed_expr

@@ -44,9 +44,11 @@ def declared_type(dialect: WarehouseDialect, kind: str) -> str | None:
     """Return the type this warehouse stores for a declared one, None when it is no SQL type."""
     try:
         parsed = exp.DataType.build(kind, dialect=dialect.sqlglot_dialect)
+        # build() ignores whatever follows a type it knows; a cast has to use the whole text.
+        cast = parse_one(f"CAST(x AS {kind})", dialect=dialect.sqlglot_dialect)
     except (SqlglotError, ValueError):
         return None
-    if parsed.this == exp.DataType.Type.UNKNOWN:
+    if parsed.this == exp.DataType.Type.UNKNOWN or not isinstance(cast, exp.Cast):
         return None
     stored = dialect.stored_types.get(kind.strip().upper())
     return stored or parsed.sql(dialect=dialect.sqlglot_dialect)

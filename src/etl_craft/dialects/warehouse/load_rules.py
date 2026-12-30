@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from etl_craft.core.enums_load_rules import LoadProblem
@@ -13,6 +13,7 @@ from etl_craft.dialects.warehouse.load_rules_dates import (
     build_date_plan,
     validated_pg_cast_type,
 )
+from etl_craft.dialects.warehouse.metadata import declared_type
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Connection
@@ -163,7 +164,7 @@ def _integer_plan(
     problems: dict[LoadProblem, tuple[str, str]] = {}
     lo, hi = target_info.min_int, target_info.max_int
     if source_info.kind == ColumnKind.TEXT:
-        cast_ok = _safe_cast_valid(dialect, txt, target_info.raw, conn)
+        cast_ok = _safe_cast_valid(dialect, txt, target_info.stored, conn)
         range_ok = (
             f"({_safe_cast_expr(dialect, txt, 'BIGINT', conn)} BETWEEN {lo} AND {hi})"
             if lo is not None and hi is not None
@@ -180,9 +181,10 @@ def _integer_plan(
                 f"({non_empty} AND {ok_cond} AND {lz_match})",
                 f"VALUE_CHANGES: leading zeros lost in {target_info.raw}",
             )
+        casted = _safe_cast_expr(dialect, txt, target_info.stored, conn)
         return (
             problems,
-            f"CASE WHEN {ok_cond} THEN {_safe_cast_expr(dialect, txt, target_info.raw, conn)} END",
+            f"CASE WHEN {ok_cond} THEN {casted} END",
         )
     if source_info.kind in {ColumnKind.DECIMAL, ColumnKind.FLOAT}:
         finite = finite_float_cond(dialect, col) if source_info.kind == ColumnKind.FLOAT else "TRUE"
@@ -205,18 +207,18 @@ def _integer_plan(
             )
         return (
             problems,
-            f"CASE WHEN {in_range} THEN CAST({rounded} AS {target_info.raw}) END",
+            f"CASE WHEN {in_range} THEN CAST({rounded} AS {target_info.stored}) END",
         )
     if source_info.kind != ColumnKind.INTEGER or (
         lo is not None and source_info.min_int is not None and source_info.min_int < lo
     ):
-        ok_cond = _safe_cast_valid(dialect, col, target_info.raw, conn)
+        ok_cond = _safe_cast_valid(dialect, col, target_info.stored, conn)
         problems[LoadProblem.BAD_NUMBER] = (
             f"({col} IS NOT NULL AND NOT ({ok_cond}))",
             f"BAD_NUMBER: does not fit {target_info.raw}",
         )
-        return problems, _safe_cast_expr(dialect, col, target_info.raw, conn)
-    return problems, f"CAST({col} AS {target_info.raw})"
+        return problems, _safe_cast_expr(dialect, col, target_info.stored, conn)
+    return problems, f"CAST({col} AS {target_info.stored})"
 
 
 def _decimal_plan(
@@ -233,7 +235,7 @@ def _decimal_plan(
     s = target_info.scale or 0
     if source_info.kind == ColumnKind.TEXT:
         dec_ok = regex_match(dialect, txt, _DEC_RE)
-        ok_cond = f"({dec_ok} AND {_safe_cast_valid(dialect, txt, target_info.raw, conn)})"
+        ok_cond = f"({dec_ok} AND {_safe_cast_valid(dialect, txt, target_info.stored, conn)})"
         problems[LoadProblem.BAD_NUMBER] = (
             f"({non_empty} AND NOT {ok_cond})",
             f"BAD_NUMBER: does not fit {target_info.raw}",
@@ -244,20 +246,21 @@ def _decimal_plan(
                 f"({non_empty} AND {ok_cond} AND {regex_match(dialect, txt, f'.*{round_re}')})",
                 f"VALUE_CHANGES: rounded to scale {s} in {target_info.raw}",
             )
+        casted = _safe_cast_expr(dialect, txt, target_info.stored, conn)
         return (
             problems,
-            f"CASE WHEN {ok_cond} THEN {_safe_cast_expr(dialect, txt, target_info.raw, conn)} END",
+            f"CASE WHEN {ok_cond} THEN {casted} END",
         )
     finite = finite_float_cond(dialect, col) if source_info.kind == ColumnKind.FLOAT else "TRUE"
-    ok_cond = f"({finite} AND {_safe_cast_valid(dialect, col, target_info.raw, conn)})"
+    ok_cond = f"({finite} AND {_safe_cast_valid(dialect, col, target_info.stored, conn)})"
     problems[LoadProblem.BAD_NUMBER] = (
         f"({col} IS NOT NULL AND NOT ({ok_cond}))",
         f"BAD_NUMBER: does not fit {target_info.raw}",
     )
     casted = (
-        f"CASE WHEN {ok_cond} THEN {_safe_cast_expr(dialect, col, target_info.raw, conn)} END"
+        f"CASE WHEN {ok_cond} THEN {_safe_cast_expr(dialect, col, target_info.stored, conn)} END"
         if source_info.kind == ColumnKind.FLOAT
-        else _safe_cast_expr(dialect, col, target_info.raw, conn)
+        else _safe_cast_expr(dialect, col, target_info.stored, conn)
     )
     if opts.check_value_changes and source_info.kind in {ColumnKind.DECIMAL, ColumnKind.FLOAT}:
         if dialect_family(dialect) == "postgres":
@@ -296,12 +299,12 @@ def _scalar_plan(
     if target_info.kind == ColumnKind.FLOAT:
         if source_info.kind == ColumnKind.FLOAT:
             return problems, col
-        ok_cond = _safe_cast_valid(dialect, col, target_info.raw, conn)
+        ok_cond = _safe_cast_valid(dialect, col, target_info.stored, conn)
         problems[LoadProblem.BAD_NUMBER] = (
             f"({non_empty} AND NOT ({ok_cond}))",
             f"BAD_NUMBER: does not fit {target_info.raw}",
         )
-        return problems, _safe_cast_expr(dialect, col, target_info.raw, conn)
+        return problems, _safe_cast_expr(dialect, col, target_info.stored, conn)
     if target_info.kind == ColumnKind.BOOLEAN:
         if source_info.kind == ColumnKind.BOOLEAN:
             return problems, col
@@ -314,15 +317,21 @@ def _scalar_plan(
             problems,
             f"CASE WHEN {low} IN {_BOOL_TRUE} THEN TRUE WHEN {low} IN {_BOOL_FALSE} THEN FALSE END",
         )
-    ok_cond = _safe_cast_valid(dialect, col, target_info.raw, conn)
+    ok_cond = _safe_cast_valid(dialect, col, target_info.stored, conn)
     problems[LoadProblem.BAD_VALUE] = (
         f"({non_empty} AND NOT ({ok_cond}))",
         f"BAD_VALUE: does not cast to {target_info.raw}",
     )
-    return problems, _safe_cast_expr(dialect, col, target_info.raw, conn)
+    return problems, _safe_cast_expr(dialect, col, target_info.stored, conn)
 
 
 _PASSTHROUGH_KINDS = frozenset({ColumnKind.BINARY, ColumnKind.COMPLEX})
+
+
+def _target_info(dialect: WarehouseDialect, target_type: str) -> ColumnTypeInfo:
+    """Classify a target's type and name it as this warehouse does."""
+    info = classify_type("BIGINT" if dialect.is_bigint_type(target_type) else target_type)
+    return replace(info, stored=declared_type(dialect, info.raw) or info.raw)
 
 
 def build_column_plan(
@@ -344,11 +353,7 @@ def build_column_plan(
         base_opts.check_value_changes,
         effective_conn,
     )
-    target_info = (
-        classify_type("BIGINT")
-        if dialect.is_bigint_type(target_type)
-        else classify_type(target_type)
-    )
+    target_info = _target_info(dialect, target_type)
     source_info = classify_type(source_type)
     txt = _as_text(dialect, col)
     problems: dict[LoadProblem, tuple[str, str]] = {}
@@ -412,11 +417,7 @@ def needs_default_check(
     physical_type: str | None = None,
 ) -> bool:
     """Whether a column needs screening even when the task has no load rules (Rule 5)."""
-    target_info = (
-        classify_type("BIGINT")
-        if dialect.is_bigint_type(target_type)
-        else classify_type(target_type)
-    )
+    target_info = _target_info(dialect, target_type)
     source_info = classify_type(source_type)
     if target_info.kind == ColumnKind.TEXT and target_info.max_length is not None:
         if not enforces_varchar_length(dialect):

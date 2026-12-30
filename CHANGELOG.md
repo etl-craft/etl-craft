@@ -62,6 +62,11 @@ All notable changes are recorded here. The format follows
   unanswered requests within `STOP_WAIT_SECONDS`, bounds extra pagination to 5 s, fails at once on
   HTTP 401/403 refusals, and preserves the original task failure in the raised error and audit rows
   when lock confirmation still fails.
+- On Trino, a timestamp read from text keeps its microseconds; screening cut it to milliseconds.
+- Load rules cast to the warehouse's own name for a declared type, so a contract may say
+  `TIMESTAMP(6) WITH TIME ZONE` on DuckDB or `DOUBLE` on PostgreSQL.
+- A type in `columns.csv` followed by other text (`INT garbage`) is refused when a script lands rows
+  or a seed loads; it was read as `INT`.
 
 ### Removed
 

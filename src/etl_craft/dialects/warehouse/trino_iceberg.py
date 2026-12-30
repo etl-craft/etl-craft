@@ -35,6 +35,11 @@ class TrinoIcebergWarehouse(WarehouseDialect):
 
     session_fencing = True
     timestamp_default_precision = 3
+    stored_types: ClassVar[Mapping[str, str]] = {
+        "TIMESTAMP": "TIMESTAMP(6)",
+        "TIMESTAMP WITH TIME ZONE": "TIMESTAMP(6) WITH TIME ZONE",
+    }
+    """Trino reads a timestamp without a precision as milliseconds; Iceberg stores microseconds."""
     # The Trino client sends values inside EXECUTE IMMEDIATE text, and Iceberg commits each
     # statement as a snapshot: few, large statements, bounded by copying.STATEMENT_BYTES.
     bound_values = 20_000
