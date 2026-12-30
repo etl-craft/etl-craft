@@ -30,17 +30,13 @@ remedy, so no action ever starts on a half-valid definition.
 - ``SECURE_VIEW`` (``CREATE_VIEW``): ``true`` creates a secure view where the warehouse has
   them (Snowflake's ``SECURE``, PostgreSQL's ``security_barrier``). A view stores no data, so
   it takes no ``TABLE_FORMAT`` or storage parameter.
-- ``REJECT_LIMIT`` (``APPEND_TABLE``, ``OVERWRITE_TABLE`` and the merges): the most rows, or
-  ``N%`` of the rows the SELECT returns, set aside in ``<target>__rejects`` rather than failing
-  the task (see ``rejects``).
-- ``SKIP_REJECTS_OVER_LIMIT`` (with ``REJECT_LIMIT``): ``true`` writes nothing at all when more
-  rows do not fit than the limit allows; otherwise those rows are still set aside. The task fails
-  either way.
+- ``SKIP_REJECTS_OVER_LIMIT`` (``APPEND_TABLE``, ``OVERWRITE_TABLE`` and the merges, with
+  ``config/load_rules.csv``): ``true`` writes nothing at all when a rule exceeds its
+  ``ROW_LIMIT``; otherwise rejected rows are still set aside. The task fails either way.
 """
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -53,6 +49,8 @@ from etl_craft.config.project import sql_script
 from etl_craft.core.enums import WITHOUT_SELECT, Handler, OffsetType, RefreshType, SqlAction
 from etl_craft.core.enums_positions import RunFilter
 from etl_craft.core.errors import MetadataError, SqlGuardError
+from etl_craft.core.landing import DeclaredColumn
+from etl_craft.core.load_rules import LoadRule, composite_duplicate_key_problem
 from etl_craft.core.run_filters import read_run_filter, rows_of
 from etl_craft.core.task_parameter_specs import (
     PIPELINE_ID_SUBSTITUTION_SPEC,
@@ -107,7 +105,7 @@ def lifecycle_conflict(target: str, writers: tuple[str, ...]) -> str:
 
 
 SCREENED = MERGES | {SqlAction.APPEND_TABLE, SqlAction.OVERWRITE_TABLE}
-"""The actions that take ``REJECT_LIMIT``: they write into a target whose types already exist."""
+"""The actions that take load rules: they write into a target whose types already exist."""
 
 # Each yes/no parameter, and the actions it applies to.
 FLAGS: dict[str, frozenset[SqlAction]] = {
@@ -121,22 +119,6 @@ FLAGS: dict[str, frozenset[SqlAction]] = {
 
 PARAMETERS = handler_parameter_names(Handler.SQL)
 """The task parameters a SQL task reads."""
-
-
-@dataclass(frozen=True)
-class RejectLimit:
-    """``REJECT_LIMIT``: at most ``value`` rows, or ``value`` percent of them."""
-
-    value: float
-    percent: bool
-
-    def rows(self, source: int) -> int:
-        """Return how many of ``source`` rows may be set aside."""
-        return int(source * self.value / 100) if self.percent else int(self.value)
-
-    def __str__(self) -> str:
-        """Return the limit as written: ``100`` or ``0.5%``."""
-        return f"{self.value:g}%" if self.percent else f"{self.value:g}"
 
 
 @dataclass(frozen=True)
@@ -160,21 +142,28 @@ class SqlTask:
     hard_delete: bool = False
     setup_for: SqlAction | None = None
     secure_view: bool = False
-    reject_limit: RejectLimit | None = None
+    load_rules: tuple[LoadRule, ...] = ()
+    declared_columns: tuple[DeclaredColumn, ...] = ()
     skip_rejects_over_limit: bool = False
     watermark: Watermark | None = None
     bounded: bool = False
+    label: str = ""
 
 
 def read_sql_task(
-    context: TaskContext, stored: StoredOffset | None = None, *, since_run_id: int = 0
+    context: TaskContext,
+    stored: StoredOffset | None = None,
+    *,
+    since_run_id: int = 0,
+    load_rules: tuple[LoadRule, ...] = (),
+    declared_columns: tuple[DeclaredColumn, ...] = (),
 ) -> SqlTask:
     """Read and check a SQL task's parameters, naming the task where rule scopes fail.
 
     ``stored`` and ``since_run_id`` are where a watermark and ``SINCE_LAST_SUCCESS`` start.
     """
     require_event_files_unchanged(context)
-    return _read_sql_task(context, stored, since_run_id)
+    return _read_sql_task(context, stored, since_run_id, load_rules, declared_columns)
 
 
 def _refuse_select(params: Mapping[str, str], action: str) -> None:
@@ -192,7 +181,13 @@ def _refuse_select(params: Mapping[str, str], action: str) -> None:
         )
 
 
-def _read_sql_task(context: TaskContext, stored: StoredOffset | None, since_run_id: int) -> SqlTask:
+def _read_sql_task(
+    context: TaskContext,
+    stored: StoredOffset | None,
+    since_run_id: int,
+    load_rules: tuple[LoadRule, ...],
+    declared_columns: tuple[DeclaredColumn, ...],
+) -> SqlTask:
     """Read and check the SQL task's parameters; ``SqlGuardError`` or ``MetadataError`` if wrong."""
     params = context.task_params
     action = read_action(params)
@@ -227,6 +222,7 @@ def _read_sql_task(context: TaskContext, stored: StoredOffset | None, since_run_
         compare = _columns(params, "MERGE_COMPARE_COLUMNS", action, context)
         check_upload_keys(f"{context.pipeline_code}.{context.task_code}", merge_key, compare)
         dedupe_order = _dedupe_order(params.get("MERGE_DEDUPE_ORDER"))
+        _check_merge_load_rules(task_label, merge_key, load_rules)
     else:
         for name in ("MERGE_COMPARE_COLUMNS", "MERGE_DEDUPE_ORDER"):
             if params.get(name):
@@ -235,7 +231,6 @@ def _read_sql_task(context: TaskContext, stored: StoredOffset | None, since_run_
                 )
     if action not in KEYED and params.get("MERGE_KEY"):
         raise SqlGuardError(f"MERGE_KEY does not apply to SQL_ACTION={action}")
-    reject_limit = read_reject_limit(params, action)
 
     return SqlTask(
         action=action,
@@ -251,11 +246,23 @@ def _read_sql_task(context: TaskContext, stored: StoredOffset | None, since_run_
         hard_delete=flags["HARD_DELETE"],
         setup_for=read_setup_for(params.get("SETUP_FOR"), action),
         secure_view=flags["SECURE_VIEW"],
-        reject_limit=reject_limit,
+        load_rules=load_rules,
+        declared_columns=declared_columns,
         skip_rejects_over_limit=flags["SKIP_REJECTS_OVER_LIMIT"],
         watermark=watermark,
         bounded=action not in WITHOUT_SELECT and bounded_definition(context.config, params),
+        label=task_label,
     )
+
+
+def _check_merge_load_rules(
+    task_label: str, merge_key: tuple[str, ...], load_rules: tuple[LoadRule, ...]
+) -> None:
+    for rule in load_rules:
+        if problem := composite_duplicate_key_problem(
+            task_label, rule.column_name, rule.problem, merge_key
+        ):
+            raise SqlGuardError(problem)
 
 
 def read_action(params: Mapping[str, str]) -> SqlAction:
@@ -522,42 +529,6 @@ def _dedupe_order(value: str | None) -> str | None:
             "'column [ASC|DESC] [NULLS FIRST|LAST]'"
         )
     return ", ".join(terms)
-
-
-def read_reject_limit(params: Mapping[str, str], action: SqlAction) -> RejectLimit | None:
-    """Validate the budget and its relationship to rejection-limit skipping."""
-    limit = _reject_limit(params.get("REJECT_LIMIT"), action)
-    if (
-        read_flag(params, "SKIP_REJECTS_OVER_LIMIT", action, FLAGS["SKIP_REJECTS_OVER_LIMIT"])
-        and limit is None
-    ):
-        raise SqlGuardError(
-            "SKIP_REJECTS_OVER_LIMIT applies only with REJECT_LIMIT: set the limit, or remove it"
-        )
-    return limit
-
-
-def _reject_limit(value: str | None, action: SqlAction) -> RejectLimit | None:
-    """Validate the handler's screened-row rejection budget."""
-    if value is None or not value.strip():
-        return None
-    if action not in SCREENED:
-        raise SqlGuardError(
-            f"REJECT_LIMIT applies only to {', '.join(sorted(SCREENED))}, not SQL_ACTION={action}"
-        )
-    written = value.strip()
-    percent = written.endswith("%")
-    number = written.removesuffix("%").strip()
-    try:
-        parsed = float(number) if percent else int(number)
-    except ValueError:
-        parsed = -1
-    if not 0 <= parsed <= (100 if percent else math.inf):
-        raise SqlGuardError(
-            f"REJECT_LIMIT={value!r} must be a whole number of rows, such as 100, or a percentage "
-            "of the rows the SELECT returns from 0% to 100%, such as 0.5%"
-        )
-    return RejectLimit(parsed, percent)
 
 
 def event_literals(config: ConnectorConfig, values: tuple[str, ...]) -> str:

@@ -98,6 +98,12 @@ def _task_details(out: Output, task: TaskRunView | None) -> None:
                 out.line(f"attempt {attempt.attempt_number}: {attempt.retry_reason}")
     for rule in () if task is None else task.rules:
         out.line(rule.describe())
+    for rule_count in () if task is None else task.load_rule_counts:
+        column = rule_count.column_name or "*"
+        out.line(
+            f"load_rule {column} {rule_count.problem} {rule_count.action}: "
+            f"{rule_count.row_count} rows"
+        )
 
 
 COMMAND = Command(

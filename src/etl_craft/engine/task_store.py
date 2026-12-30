@@ -58,6 +58,7 @@ from etl_craft.engine.repository.hash_versions import (
     save_hash_version,
     save_view_statement,
 )
+from etl_craft.engine.repository.load_rules import fetch_load_rules
 from etl_craft.engine.repository.offsets import StoredOffset, fetch_task_offset
 from etl_craft.engine.repository.tasks import (
     TargetTask,
@@ -367,8 +368,18 @@ class LocalTaskStore:
                     else 0
                 )
                 if sql_action in frozenset(SqlAction):
-                    state = replace(self._sql_state(conn, sql_action), since_run_id=since)
-                    if sql_action == SqlAction.SETUP_TABLE:
+                    state = replace(
+                        self._sql_state(conn, sql_action),
+                        since_run_id=since,
+                        load_rules=fetch_load_rules(conn, identity.task_id, self.definition),
+                    )
+                    if sql_action in (
+                        SqlAction.SETUP_TABLE,
+                        SqlAction.APPEND_TABLE,
+                        SqlAction.OVERWRITE_TABLE,
+                        SqlAction.SCD1_MERGE,
+                        SqlAction.SCD2_MERGE,
+                    ):
                         state = replace(state, declared=self._declared(conn, state.target))
                     return (
                         state

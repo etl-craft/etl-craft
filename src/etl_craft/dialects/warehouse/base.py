@@ -591,12 +591,19 @@ class WarehouseDialect(LiveReads):
         return self.stored_types.get(data_type.strip().upper(), data_type)
 
     safe_cast = "TRY_CAST"
-    """How ``reject_checks`` tests a cast without failing, named in its step's log line."""
+    """How screening tests a cast without failing, named in its step's log line."""
+
+    def input_validity_function(self, conn: Connection | None = None) -> str:
+        """Return the boolean input-validity SQL function name when the dialect uses one."""
+        return ""
+
+    def prepare_screening(self, conn: Connection, sql: str) -> None:
+        """Prepare any session helper required before running ``sql``."""
 
     def reject_checks(self, value: str, kind: str) -> list[tuple[str, str]]:
         """Return each condition under which a non-NULL ``value`` cannot go into type ``kind``.
 
-        Each comes with its reason, for ``REJECT_LIMIT``: the cast fails, or the text is longer
+        Each comes with its reason for load-rule screening: the cast fails, or the text is longer
         than a declared length, which some casts would truncate rather than refuse.
         """
         checks = [(f"{self.safe_cast}({value} AS {kind}) IS NULL", f"does not cast to {kind}")]

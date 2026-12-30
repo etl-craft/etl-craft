@@ -154,12 +154,14 @@ source files for each release; a newer unbounded installer match is not addition
 | Runtime/Engine DB | Repository-backed coverage | Evidence |
 | --- | --- | --- |
 | Python 3.11, 3.12, 3.13 | Release matrix on Linux (`ubuntu-latest`) and macOS (`macos-latest`); each runs applicable tests without local services. Linux service suites are separate. Windows is not a supported release-matrix entry. | [Release workflow](https://github.com/etl-craft/etl-craft/blob/main/.github/workflows/release.yml), job `python-platform`; [`pyproject.toml`](https://github.com/etl-craft/etl-craft/blob/main/pyproject.toml) declares `requires-python = ">=3.11"` and these three classifiers. The open-ended lower bound is not a claim of tested Python 3.14+. |
-| PostgreSQL 16 | Engine DB and native warehouse local/CI service, including a TLS instance. No wider tested major-version range is inferred. | [`docker-compose.yml`](https://github.com/etl-craft/etl-craft/blob/main/docker-compose.yml) pins both services to `postgres:16`; [CI workflow](https://github.com/etl-craft/etl-craft/blob/main/.github/workflows/ci.yml) starts these services. |
+| PostgreSQL 16 (Engine DB); PostgreSQL 11, 12, 14 and 16 (native warehouse) | Engine DB local/CI service runs PostgreSQL 16 (including a TLS instance). Native warehouse load-rules, rejects and SCD lifecycle suites are tested on PostgreSQL 11, 12, 14 and 16; CI runs 16. No wider tested major-version range is inferred. | [`docker-compose.yml`](https://github.com/etl-craft/etl-craft/blob/main/docker-compose.yml) defaults to `postgres:16` (selectable via `ETL_CRAFT_TEST_POSTGRES_IMAGE` for warehouse tests); [CI workflow](https://github.com/etl-craft/etl-craft/blob/main/.github/workflows/ci.yml) starts these services on 16. |
 | SQLite supplied with the tested Python runtime | Engine DB suite; no independent SQLite version range is asserted. | [`required-suites.toml`](https://github.com/etl-craft/etl-craft/blob/main/release/required-suites.toml), `engine-sqlite`, and [engine dialect registry](https://github.com/etl-craft/etl-craft/blob/main/src/etl_craft/dialects/engine/__init__.py). |
 
 PostgreSQL before 15 has documented transactional UPDATE/INSERT/DELETE fallbacks rather
-than MERGE for protection/erasure. That is version-specific behavior, not evidence of a
-second CI PostgreSQL version. PostgreSQL's `pg_input_is_valid` use requires 16 or later.
+than MERGE for merges, protection and erasure. Before 16, PostgreSQL warehouses use a
+session-scoped temporary helper (`pg_temp.etl_input_is_valid`, requiring the database
+`TEMPORARY` privilege) instead of `pg_input_is_valid`; CI runs 16, and input checks before
+16 are slower (about 7.5 s per million values).
 Sources: [human overrides](../guides/human-overrides.md#atomicity-outside-writers-and-recovery),
 [erasure](../guides/erasure.md) and [SQL tasks](../guides/sql-tasks.md).
 

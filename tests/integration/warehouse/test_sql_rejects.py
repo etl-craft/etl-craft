@@ -1,4 +1,4 @@
-"""REJECT_LIMIT on every local warehouse: the good rows load, the rest wait in <target>__rejects."""
+"""Load-rule rejects on local warehouses: good rows load, the rest wait in <target>__rejects."""
 
 from datetime import date
 
@@ -12,6 +12,7 @@ from fixtures.sql_rejects import (
     check_dedupe_counts,
     check_rejects,
     loaded,
+    reject_all_rules,
     set_aside,
 )
 from fixtures.sql_warehouse import warehouses
@@ -31,13 +32,12 @@ def test_over_the_limit_the_most_common_reasons_are_named(sql_world):
     with pytest.raises(
         HandlerError,
         match=(
-            r"4 of 6 row\(s\) do not fit, more than REJECT_LIMIT=50% allows \(3\), so the "
-            r"target was not written; the rows are in .*orders__rejects\. Most common: id "
-            r"MERGE_KEY returned more than once \(2 rows\); id NULL in MERGE_KEY \(1 rows\); "
-            r"order_date does not cast to "
+            r"DUPLICATE_KEY/REJECT: 2 of 6 row\(s\), more than ROW_LIMIT=20% allows \(1\)\), "
+            r"so the target was not written; the rows are in .*orders__rejects\. "
+            r"Most common rejects:"
         ),
     ):
-        w.run("load", **ORDERS, SELECT_QUERY=MESSY, REJECT_LIMIT="50%")
+        w.run("load", **ORDERS, SELECT_QUERY=MESSY, load_rules=reject_all_rules("20%"))
     assert loaded(w, "orders") == []
     assert len(set_aside(w, "orders")) == 4
 
@@ -51,11 +51,13 @@ def test_skip_rejects_over_limit_writes_nothing_over_the_limit(sql_world):
     w = sql_world
     w.setup("orders", SHAPE, "SCD1_MERGE")
     params = {**ORDERS, "SELECT_QUERY": MESSY, "SKIP_REJECTS_OVER_LIMIT": "true"}
-    with pytest.raises(HandlerError, match=r"allows \(3\), so nothing was written\. Most common"):
-        w.run("load", **params, REJECT_LIMIT="3")
+    with pytest.raises(
+        HandlerError, match=r"allows \(1\)\), so nothing was written\. Most common rejects:"
+    ):
+        w.run("load", **params, load_rules=reject_all_rules("1"))
     assert loaded(w, "orders") == []
     assert "orders__rejects" not in w.tables()
-    assert w.run("load", **params, REJECT_LIMIT="4").reject_count == 4
+    assert w.run("load", **params, load_rules=reject_all_rules("2")).reject_count == 4
     assert len(set_aside(w, "orders")) == 4
 
 
@@ -77,35 +79,49 @@ def test_appends_and_overwrites_set_aside_values_that_do_not_cast(sql_world, act
         "UNION ALL SELECT 2, 'someday', 'Delhi' UNION ALL SELECT NULL, '2026-01-04', 'Leh'"
     )
     params = {"SQL_ACTION": action, "TARGET_OBJECT": "orders", "SELECT_QUERY": source}
-    result = w.run("load", **params, REJECT_LIMIT="1")
+    result = w.run("load", **params, load_rules=reject_all_rules("1"))
     assert (result.source_count, result.insert_count, result.reject_count) == (3, 2, 1)
     assert loaded(w, "orders") == [(1, date(2026, 1, 31), "Pune"), (None, date(2026, 1, 4), "Leh")]
     run = w.task("load").task_run_id
-    assert set_aside(w, "orders") == [("2", "someday", "order_date", "does not cast to date", run)]
+    assert set_aside(w, "orders") == [
+        ("2", "someday", "order_date", "bad_date: expected iso 8601 date (yyyy-mm-dd)", run)
+    ]
 
 
 def test_a_retry_replaces_only_its_own_rejects(sql_world):
     w = sql_world
     w.setup("orders", SHAPE, "APPEND_TABLE")
-    params = {"SQL_ACTION": "APPEND_TABLE", "TARGET_OBJECT": "orders", "REJECT_LIMIT": "5"}
-    w.run("load", **params, SELECT_QUERY="SELECT 1 AS id, 'never' AS order_date, 'Pune' AS city")
+    params = {"SQL_ACTION": "APPEND_TABLE", "TARGET_OBJECT": "orders"}
+    rules = reject_all_rules("5")
+    w.run(
+        "load",
+        **params,
+        SELECT_QUERY="SELECT 1 AS id, 'never' AS order_date, 'Pune' AS city",
+        load_rules=rules,
+    )
     first = w.task("load").task_run_id
     w.new_run()
     two_bad = (
         "SELECT 2 AS id, 'soon' AS order_date, 'Goa' AS city UNION ALL SELECT 3, 'late', 'Goa'"
     )
-    w.run("load", **params, SELECT_QUERY=two_bad)
+    w.run("load", **params, SELECT_QUERY=two_bad, load_rules=rules)
     retry = w.run(
-        "load", **params, SELECT_QUERY="SELECT 3 AS id, 'late' AS order_date, 'Goa' AS city"
+        "load",
+        **params,
+        SELECT_QUERY="SELECT 3 AS id, 'late' AS order_date, 'Goa' AS city",
+        load_rules=rules,
     )
     second = w.task("load").task_run_id
     assert second != first and retry.reject_count == 1
     assert set_aside(w, "orders") == [
-        ("1", "never", "order_date", "does not cast to date", first),
-        ("3", "late", "order_date", "does not cast to date", second),
+        ("1", "never", "order_date", "bad_date: expected iso 8601 date (yyyy-mm-dd)", first),
+        ("3", "late", "order_date", "bad_date: expected iso 8601 date (yyyy-mm-dd)", second),
     ]
     clean = w.run(
-        "load", **params, SELECT_QUERY="SELECT 4 AS id, '2026-01-04' AS order_date, 'Leh' AS city"
+        "load",
+        **params,
+        SELECT_QUERY="SELECT 4 AS id, '2026-01-04' AS order_date, 'Leh' AS city",
+        load_rules=rules,
     )
     assert clean.reject_count == 0
     assert [row[4] for row in set_aside(w, "orders")] == [first]
@@ -114,13 +130,20 @@ def test_a_retry_replaces_only_its_own_rejects(sql_world):
 def test_a_new_column_in_the_select_is_added_to_the_rejects_table(sql_world):
     w = sql_world
     w.setup("orders", SHAPE, "APPEND_TABLE")
-    params = {"SQL_ACTION": "APPEND_TABLE", "TARGET_OBJECT": "orders", "REJECT_LIMIT": "1"}
-    w.run("load", **params, SELECT_QUERY="SELECT 1 AS id, 'x' AS order_date, 'Pune' AS city")
+    params = {"SQL_ACTION": "APPEND_TABLE", "TARGET_OBJECT": "orders"}
+    rules = reject_all_rules("1")
+    w.run(
+        "load",
+        **params,
+        SELECT_QUERY="SELECT 1 AS id, 'x' AS order_date, 'Pune' AS city",
+        load_rules=rules,
+    )
     w.execute(f"ALTER TABLE {w.name('orders')} ADD COLUMN region VARCHAR")
     w.run(
         "load",
         **params,
         SELECT_QUERY="SELECT 2 AS id, 'y' AS order_date, 'Goa' AS city, 'west' AS region",
+        load_rules=rules,
     )
     assert w.rows(f"SELECT region FROM {w.name('orders__rejects')}") == [("west",)]
 
@@ -134,11 +157,16 @@ def test_a_null_in_a_not_null_column_is_set_aside(sql_world):
         "SELECT CAST(1 AS BIGINT) AS id, '2026-01-31' AS order_date, 'Pune' AS city "
         "UNION ALL SELECT 2, '2026-02-01', NULL"
     )
-    params = {"SQL_ACTION": "APPEND_TABLE", "TARGET_OBJECT": "orders", "REJECT_LIMIT": "1"}
-    assert w.run("load", **params, SELECT_QUERY=source).reject_count == 1
+    params = {"SQL_ACTION": "APPEND_TABLE", "TARGET_OBJECT": "orders"}
+    assert (
+        w.run("load", **params, SELECT_QUERY=source, load_rules=reject_all_rules("1")).reject_count
+        == 1
+    )
     assert loaded(w, "orders") == [(1, date(2026, 1, 31), "Pune")]
     run = w.task("load").task_run_id
-    assert set_aside(w, "orders") == [("2", "2026-02-01", "city", "null in a not null column", run)]
+    assert set_aside(w, "orders") == [
+        ("2", "2026-02-01", "city", "null_value: null in a not null column", run)
+    ]
 
 
 @warehouses("postgres")
@@ -153,10 +181,10 @@ def test_postgresql_sets_aside_text_longer_than_the_declared_length(sql_world):
         SQL_ACTION="APPEND_TABLE",
         TARGET_OBJECT="orders",
         SELECT_QUERY=source,
-        REJECT_LIMIT="1",
+        load_rules=reject_all_rules("1"),
     )
     assert result.reject_count == 1
     assert w.rows(f"SELECT id, city FROM {w.name('orders')}") == [(1, "Pune")]
     assert w.rows(f"SELECT id, city, REJECT_REASON FROM {w.name('orders__rejects')}") == [
-        ("2", "Bengaluru", "does not cast to character varying(5)")
+        ("2", "Bengaluru", "TEXT_TOO_LONG: longer than 5 characters")
     ]

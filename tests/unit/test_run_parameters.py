@@ -92,11 +92,16 @@ def test_effective_definition_keeps_catalog_json_and_row_values_in_sync():
     [
         ({"SQL_ACTION": "APPEND_TABLE", "ALLOW_EMPTY": "false"}, {"ALLOW_EMPTY": "true"}, True),
         (
-            {"SQL_ACTION": "APPEND_TABLE", "REJECT_LIMIT": "10", "SKIP_REJECTS_OVER_LIMIT": "true"},
-            {"REJECT_LIMIT": ""},
+            {"SQL_ACTION": "APPEND_TABLE"},
+            {"REJECT_LIMIT": "10"},
             True,
         ),
-        ({"SQL_ACTION": " append_table ", "REJECT_LIMIT": "10"}, {"REJECT_LIMIT": "20"}, False),
+        (
+            {"SQL_ACTION": "APPEND_TABLE"},
+            {"ROW_LIMIT": "not-a-limit"},
+            True,
+        ),
+        ({"SQL_ACTION": " append_table "}, {"ROW_LIMIT": "20"}, False),
     ],
 )
 def test_override_validation_reuses_handler_applicability_and_cross_parameter_rules(
@@ -133,6 +138,26 @@ def test_override_validation_reuses_handler_applicability_and_cross_parameter_ru
                             "active_flag": "Y",
                         }
                         for name, value in params.items()
+                    ],
+                },
+                "CFG_LOAD_RULES": {
+                    "columns": [
+                        "task_id",
+                        "column_name",
+                        "problem",
+                        "action",
+                        "row_limit",
+                        "active_flag",
+                    ],
+                    "rows": [
+                        {
+                            "task_id": 1,
+                            "column_name": None,
+                            "problem": "BAD_DATE",
+                            "action": "REJECT",
+                            "row_limit": "10",
+                            "active_flag": "Y",
+                        }
                     ],
                 },
             }

@@ -2062,6 +2062,74 @@ CREATE INDEX ix_sql_edits_calendar_holidays
 ON AUD_CFG_CALENDAR_HOLIDAYS_HISTORY(CALENDAR_ID)
 WHERE substr(ACTOR, 1, 4)='sql:';
 
+-- Per-task, per-column, per-problem load rules (config/load_rules.csv).
+CREATE TABLE CFG_LOAD_RULES (
+    LOAD_RULE_ID BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    PIPELINE_ID  BIGINT NOT NULL REFERENCES CFG_PIPELINES(PIPELINE_ID),
+    TASK_ID      BIGINT NOT NULL REFERENCES CFG_TASKS(TASK_ID),
+    COLUMN_NAME  VARCHAR,
+    PROBLEM      VARCHAR(40) NOT NULL,
+    ACTION       VARCHAR(20) NOT NULL,
+    ROW_LIMIT    VARCHAR(40),
+    DATE_FORMAT  VARCHAR(100),
+    TIME_ZONE    VARCHAR(100),
+    ACTIVE_FLAG  VARCHAR NOT NULL DEFAULT 'Y',
+    CREATED_BY   VARCHAR NOT NULL,
+    CREATE_DATE  TIMESTAMPTZ NOT NULL,
+    UPDATED_BY   VARCHAR NOT NULL,
+    UPDATED_DATE TIMESTAMPTZ NOT NULL,
+    CONSTRAINT ck_load_rules_problem CHECK (PROBLEM IN (
+        'TEXT_TOO_LONG','BAD_DATE','BAD_NUMBER','BAD_VALUE',
+        'EMPTY_TEXT','VALUE_CHANGES','NULL_VALUE','NULL_KEY','DUPLICATE_KEY'
+    )),
+    CONSTRAINT ck_load_rules_action CHECK (ACTION IN ('FAIL','LOAD','REJECT','TRIM','SET_NULL')),
+    CONSTRAINT ck_load_rules_active CHECK (ACTIVE_FLAG IN ('Y','N'))
+);
+
+CREATE UNIQUE INDEX ux_load_rules_column
+ON CFG_LOAD_RULES (TASK_ID, COLUMN_NAME, PROBLEM)
+WHERE COLUMN_NAME IS NOT NULL;
+CREATE UNIQUE INDEX ux_load_rules_all_columns
+ON CFG_LOAD_RULES (TASK_ID, PROBLEM)
+WHERE COLUMN_NAME IS NULL;
+CREATE INDEX ix_load_rules_pipeline ON CFG_LOAD_RULES (PIPELINE_ID);
+
+-- Immutable versions of CFG_LOAD_RULES rows.
+CREATE TABLE AUD_CFG_LOAD_RULES_HISTORY (
+    CHANGE_ID    BIGINT PRIMARY KEY,
+    VALID_FROM   TIMESTAMPTZ NOT NULL,
+    VALID_TO     TIMESTAMPTZ NOT NULL,
+    CURRENT_FLAG VARCHAR(1) NOT NULL,
+    OPERATION    VARCHAR NOT NULL,
+    ACTOR        VARCHAR NOT NULL,
+    ACTOR_KIND   VARCHAR NOT NULL,
+    MIGRATION    VARCHAR,
+    LOAD_RULE_ID bigint,
+    PIPELINE_ID  bigint,
+    TASK_ID      bigint,
+    COLUMN_NAME  character varying,
+    PROBLEM      character varying(40),
+    ACTION       character varying(20),
+    ROW_LIMIT    character varying(40),
+    DATE_FORMAT  character varying(100),
+    TIME_ZONE    character varying(100),
+    ACTIVE_FLAG  character varying,
+    CREATED_BY   character varying,
+    CREATE_DATE  timestamp with time zone,
+    UPDATED_BY   character varying,
+    UPDATED_DATE timestamp with time zone,
+    UPDATED_AT   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX ix_history_load_rules
+ON AUD_CFG_LOAD_RULES_HISTORY (LOAD_RULE_ID, CHANGE_ID);
+CREATE UNIQUE INDEX ux_history_load_rules_current
+ON AUD_CFG_LOAD_RULES_HISTORY (LOAD_RULE_ID)
+WHERE CURRENT_FLAG = 'Y';
+CREATE INDEX ix_sql_edits_load_rules
+ON AUD_CFG_LOAD_RULES_HISTORY(PIPELINE_ID)
+WHERE substr(ACTOR, 1, 4)='sql:';
+
 -- Administrator announcements, shown as a banner on every page from their start until their
 -- end, or until an administrator ends them.
 CREATE TABLE AUD_ANNOUNCEMENTS (
@@ -2333,6 +2401,33 @@ CREATE INDEX ix_scratch_leftovers_target
 ON AUD_SCRATCH_LEFTOVERS(PROJECT_ID, TARGET_KEY, SCRATCH_OBJECT, EVENT_ID);
 CREATE INDEX ix_scratch_leftovers_retention
 ON AUD_SCRATCH_LEFTOVERS(PROJECT_ID, CREATED_AT, EVENT_ID);
+
+-- Per-attempt row counts by column, problem and action for SQL and script load rules.
+CREATE TABLE AUD_LOAD_RULE_COUNTS (
+    LOAD_RULE_COUNT_ID BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    PROJECT_ID         BIGINT NOT NULL REFERENCES CFG_PROJECTS(PROJECT_ID),
+    PIPELINE_RUN_ID    BIGINT NOT NULL REFERENCES AUD_PIPELINES_RUN_LOG(PIPELINE_RUN_ID),
+    TASK_RUN_ID        BIGINT NOT NULL REFERENCES AUD_TASK_RUN_LOG(TASK_RUN_ID),
+    ATTEMPT_ID         BIGINT NOT NULL REFERENCES AUD_TASK_ATTEMPTS(ATTEMPT_ID),
+    COLUMN_NAME        VARCHAR(255) NOT NULL,
+    PROBLEM            VARCHAR(40) NOT NULL CHECK (PROBLEM IN (
+        'TEXT_TOO_LONG','BAD_DATE','BAD_NUMBER','BAD_VALUE',
+        'EMPTY_TEXT','VALUE_CHANGES','NULL_VALUE','NULL_KEY','DUPLICATE_KEY'
+    )),
+    ACTION             VARCHAR(20) NOT NULL CHECK (ACTION IN (
+        'FAIL','LOAD','REJECT','TRIM','SET_NULL'
+    )),
+    ROW_COUNT          BIGINT NOT NULL CHECK (ROW_COUNT >= 0),
+    CREATED_BY         VARCHAR NOT NULL,
+    CREATED_BY_KIND    VARCHAR NOT NULL,
+    CREATED_AT         TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX ix_load_rule_counts_attempt ON AUD_LOAD_RULE_COUNTS(ATTEMPT_ID);
+CREATE INDEX ix_load_rule_counts_task_run ON AUD_LOAD_RULE_COUNTS(TASK_RUN_ID);
+CREATE INDEX ix_load_rule_counts_pipeline_run ON AUD_LOAD_RULE_COUNTS(PIPELINE_RUN_ID);
+CREATE INDEX ix_load_rule_counts_retention
+ON AUD_LOAD_RULE_COUNTS(PROJECT_ID, CREATED_AT, LOAD_RULE_COUNT_ID);
 
 -- Append-only alert deliveries inside the run they report on, with each ending's snapshot.
 CREATE TABLE AUD_ALERT_EVENT_DELIVERIES (
@@ -2961,7 +3056,7 @@ BEGIN
     CASE
         WHEN upper(table_name) IN ('CFG_PIPELINES','CFG_TABLES','CFG_CALENDARS') THEN
             RETURN (row_data->>'project_id')::bigint;
-        WHEN upper(table_name) IN ('CFG_TASKS','CFG_BUSINESS_RULES') THEN
+        WHEN upper(table_name) IN ('CFG_TASKS','CFG_BUSINESS_RULES','CFG_LOAD_RULES') THEN
             RETURN (SELECT p.PROJECT_ID
             FROM CFG_PIPELINES p
             WHERE p.PIPELINE_ID=(row_data->>'pipeline_id')::bigint);
@@ -3414,6 +3509,48 @@ CREATE TRIGGER trg_changes_cfg_business_rules
 AFTER INSERT OR UPDATE OR DELETE ON CFG_BUSINESS_RULES
 FOR EACH ROW
 EXECUTE FUNCTION etl_craft_metadata_change('business_rule_id');
+
+CREATE TRIGGER trg_audit_cfg_load_rules
+    BEFORE INSERT OR UPDATE ON CFG_LOAD_RULES
+    FOR EACH ROW EXECUTE FUNCTION trg_set_audit_columns();
+
+CREATE TRIGGER trg_actor_guard_cfg_load_rules
+BEFORE INSERT OR UPDATE OR DELETE ON CFG_LOAD_RULES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
+
+CREATE TRIGGER trg_truncate_cfg_load_rules
+BEFORE TRUNCATE
+ON CFG_LOAD_RULES
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
+
+CREATE TRIGGER trg_changes_cfg_load_rules
+AFTER INSERT OR UPDATE OR DELETE ON CFG_LOAD_RULES
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_metadata_change('load_rule_id');
+
+CREATE TRIGGER trg_actor_guard_aud_cfg_load_rules_history
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_CFG_LOAD_RULES_HISTORY
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
+
+CREATE TRIGGER trg_truncate_aud_cfg_load_rules_history
+BEFORE TRUNCATE
+ON AUD_CFG_LOAD_RULES_HISTORY
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
+
+CREATE TRIGGER trg_actor_guard_aud_load_rule_counts
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_LOAD_RULE_COUNTS
+FOR EACH ROW
+EXECUTE FUNCTION etl_craft_guard();
+
+CREATE TRIGGER trg_truncate_aud_load_rule_counts
+BEFORE TRUNCATE
+ON AUD_LOAD_RULE_COUNTS
+FOR EACH STATEMENT
+EXECUTE FUNCTION etl_craft_guard();
 
 CREATE TRIGGER trg_truncate_aud_project_bundles
 BEFORE TRUNCATE

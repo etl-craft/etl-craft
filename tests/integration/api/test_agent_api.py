@@ -363,7 +363,7 @@ def test_an_identical_ending_commits_once_even_when_delivered_concurrently(agent
     responses = two_at_once(
         lambda: post(agent_scene, "report", **ending),
         lambda: post(agent_scene, "report", **ending),
-        at="etl_craft.services.operations.agent_reports._end",
+        at="etl_craft.services.operations.agent_endings.end_report",
     )
     assert [r.status_code for r in responses] == [200, 200], [r.text for r in responses]
     response = post(agent_scene, "report", **(ending | {"status": "FAILED"}))
@@ -3982,3 +3982,294 @@ def test_a_fenced_process_exit_is_recorded_once_its_claim_is_lost(agent_scene):
         recorded = post(agent_scene, "report", **exited, queries_ended=True)
         assert recorded.status_code == 200, recorded.text
     assert acknowledgements() == {"PROCESS", "QUERIES"}
+
+
+def test_agent_child_and_end_report_record_load_rule_counts_once_and_validate(
+    agent_scene, tmp_path, monkeypatch
+):
+    """Agent child and END reports persist load_rule_counts once and validate inputs."""
+    import contextlib
+    import json
+    import os
+    import sys
+    from pathlib import Path
+
+    import yaml
+
+    from etl_craft.agent import child as agent_child
+    from etl_craft.core.enums import AgentReport
+    from etl_craft.execution.leases import process_start
+    from etl_craft.services.operations.agent_models import AgentReply, AgentTask
+    from etl_craft.services.operations.requests import RunFilter, TaskSelection
+    from etl_craft.services.operations.serialization import from_json
+    from etl_craft.warehouse.connection import build_warehouse_engine
+
+    db, client, headers, _, owner, config = agent_scene
+    config_file = config.config_path
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    (config_file.parent / "sql_scripts").mkdir(exist_ok=True)
+    eng = config.engine
+    eng_block: dict[str, object] = {
+        "Jdbc_url": eng.jdbc_url,
+        "Auth_mode": eng.auth_mode,
+    }
+    if eng.user:
+        eng_block["User"] = eng.user
+    if eng.schema:
+        eng_block["Schema"] = eng.schema
+    if "secret_var" in eng.extra:
+        eng_block["Secret"] = eng.extra["secret_var"]
+    config_file.write_text(
+        yaml.safe_dump(
+            {
+                "Secrets": {"Source_type": "ENVIRONMENT"},
+                "Orchestration": {"Project": "default"},
+                "Deployment": {"Topology": "CONTROLLER_AGENTS"},
+                "Engine": {"dev": eng_block},
+                "Warehouse": {
+                    "dev": {
+                        "Jdbc_url": config.warehouse.jdbc_url,
+                        "Auth_mode": "NONE",
+                        "Schema": "main",
+                    }
+                },
+                "Privacy": {"Hmac_secret": "ETL_CRAFT_TEST_PRIVACY_SECRET"},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    from etl_craft.core.errors import SqlGuardError
+
+    agent_config_file = tmp_path / "agent" / "craft-connector.yml"
+    agent_config_file.parent.mkdir(parents=True, exist_ok=True)
+    agent_config_file.write_text(
+        yaml.safe_dump(
+            {
+                "Secrets": {"Source_type": "ENVIRONMENT"},
+                "Deployment": {"Topology": "CONTROLLER_AGENTS"},
+                "Warehouse": {
+                    "dev": {
+                        "Jdbc_url": config.warehouse.jdbc_url,
+                        "Auth_mode": "NONE",
+                        "Schema": "main",
+                    }
+                },
+                "Privacy": {"Hmac_secret": "ETL_CRAFT_TEST_PRIVACY_SECRET"},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    wh = build_warehouse_engine(config)
+    try:
+        with wh.begin() as wconn:
+            wconn.execute(
+                text(
+                    "CREATE TABLE main.agent_lr ("
+                    "id BIGINT, d DATE, ROW_ID BIGINT, PIPELINE_RUN_ID BIGINT, "
+                    "PIPELINE_ID BIGINT, TASK_RUN_ID BIGINT, UPDATE_DATE TIMESTAMP)"
+                )
+            )
+    finally:
+        wh.dispose()
+
+    class _HttpAgentClient:
+        def __init__(self, api_url, *, token, deadline=None):
+            self._headers = {"Authorization": f"Bearer {token}"}
+
+        def call(self, action, request, timeout=None):
+            resp = client.post("/api/v1/agent/report", headers=self._headers, json=encode(request))
+            assert resp.status_code == 200, resp.text
+            return AgentReply(resp.json()["data"])
+
+    monkeypatch.setattr(agent_child, "AgentClient", _HttpAgentClient)
+    monkeypatch.setattr(agent_child, "_watch_attempt", lambda folder, parent, birth: None)
+    monkeypatch.setattr(agent_child, "_load_bundle", lambda store, cfg, bid: config)
+    ctx = OperationContext(db.engine, config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
+
+    def _setup_and_run_child(pipeline_code: str, row_limit: str) -> tuple[int, int, dict]:
+        with db.engine.begin() as conn:
+            pid = add_pipeline(conn, pipeline_code)
+            add_source_column(conn, "w.main.agent_lr", "id", "BIGINT", 1)
+            add_source_column(conn, "w.main.agent_lr", "d", "DATE", 2)
+            tid = add_task(
+                conn,
+                pid,
+                "load",
+                "SQL",
+                SQL_ACTION="OVERWRITE_TABLE",
+                TARGET_OBJECT="main.agent_lr",
+                SELECT_QUERY=(
+                    "SELECT CAST(1 AS BIGINT) AS id, '2026-06-05' AS d "
+                    "UNION ALL SELECT 2, 'not-a-date'"
+                ),
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO CFG_LOAD_RULES "
+                    "(PIPELINE_ID, TASK_ID, COLUMN_NAME, PROBLEM, ACTION, ROW_LIMIT, ACTIVE_FLAG) "
+                    "VALUES (:p, :t, 'd', 'BAD_DATE', 'REJECT', :lim, 'Y')"
+                ),
+                {"p": pid, "t": tid, "lim": row_limit},
+            )
+            run_id = transitions.create_run(conn, pid, SYSTEM_ACTOR)
+            tr_id = transitions.find_or_create_task_run(conn, tid, run_id).task_run_id
+            att_id = transitions.queue_attempt(conn, tr_id, SYSTEM_ACTOR)
+        claimed = client.post(
+            "/api/v1/agent/claim",
+            headers=headers,
+            json={"version": __version__, "free_kinds": ["warehouse"]},
+        )
+        assert claimed.status_code == 200, claimed.text
+        lease = claimed.json()["data"]
+        lease["task"]["bundle_id"] = "test-bundle"
+        started = post(
+            agent_scene, "report", attempt_id=att_id, operation="START", pid=4321, process_start="b"
+        )
+        assert started.status_code == 200, started.text
+        work_dir = tmp_path / f"work_{att_id}"
+        work_dir.mkdir()
+        (work_dir / "lease").write_text(str(1e12), encoding="utf-8")
+        (work_dir / "started").write_text(json.dumps(started.json()["data"]), encoding="utf-8")
+        work_file = work_dir / "work.json"
+        work_file.write_text(
+            json.dumps(
+                {
+                    "parent": os.getpid(),
+                    "birth": process_start(os.getpid()) or "b",
+                    "profiles": {},
+                    "task": lease["task"],
+                    "credential": lease["credential"],
+                    "holder_id": lease["holder_id"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        cwd = Path.cwd()
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "agent-child",
+                "--config",
+                str(agent_config_file),
+                "--api",
+                "http://testserver",
+                "--attempt-id",
+                str(att_id),
+                "--owner-id",
+                str(owner),
+                "--work-file",
+                str(work_file),
+            ],
+        )
+        try:
+            with contextlib.suppress(SqlGuardError):
+                agent_child._run()
+        finally:
+            os.chdir(cwd)
+        raw_result = json.loads((work_dir / "result").read_text(encoding="utf-8"))
+        return run_id, att_id, raw_result
+
+    # 1. Success with rejects + repeated END report (keyed) records once and shows in status/explain
+    run_ok, att_ok, raw_ok = _setup_and_run_child("P_LR_OK", "5")
+    ending_ok = replace(
+        from_json(AgentTask, raw_ok),
+        operation=AgentReport.END,
+        request_key=f"end-{att_ok}",
+        pid=4321,
+        process_start="b",
+        queries_ended=True,
+    )
+    for _ in range(2):
+        r = client.post("/api/v1/agent/report", headers=headers, json=encode(ending_ok))
+        assert r.status_code == 200, r.text
+    with selected_project(1):
+        st_ok = invoke(ctx, ActionName.STATUS, RunFilter(pipeline_code="P_LR_OK", run_id=run_ok))
+        ex_ok = invoke(
+            ctx,
+            ActionName.EXPLAIN,
+            TaskSelection(pipeline_code="P_LR_OK", task_code="load", run_id=run_ok),
+        )
+    assert [
+        (c.column_name, c.problem.value, c.action.value, c.row_count)
+        for c in ex_ok.task.load_rule_counts
+    ] == [("d", "BAD_DATE", "REJECT", 1)]
+    assert len(st_ok.tasks[0].explanation.task.load_rule_counts) == 1
+
+    # 2. Failure over a limit + repeated unkeyed END report records once and shows in explain
+    run_fail, att_fail, raw_fail = _setup_and_run_child("P_LR_FAIL", "0")
+    ending_fail = replace(
+        from_json(AgentTask, raw_fail),
+        operation=AgentReport.END,
+        request_key=None,
+        pid=4321,
+        process_start="b",
+        queries_ended=True,
+    )
+    assert ending_fail.status == AttemptStatus.FAILED
+    for _ in range(2):
+        r = client.post("/api/v1/agent/report", headers=headers, json=encode(ending_fail))
+        assert r.status_code == 200, r.text
+    with db.engine.connect() as conn:
+        n_rows = conn.execute(
+            text("SELECT COUNT(*) FROM AUD_LOAD_RULE_COUNTS WHERE ATTEMPT_ID=:a"),
+            {"a": att_fail},
+        ).scalar_one()
+    assert n_rows == 1
+    with selected_project(1):
+        ex_fail = invoke(
+            ctx,
+            ActionName.EXPLAIN,
+            TaskSelection(pipeline_code="P_LR_FAIL", task_code="load", run_id=run_fail),
+        )
+    assert [
+        (c.column_name, c.problem.value, c.action.value, c.row_count)
+        for c in ex_fail.task.load_rule_counts
+    ] == [("d", "BAD_DATE", "REJECT", 1)]
+
+    # 3. Report without load_rule_counts field means no counts; malformed payloads are refused
+    att_plain = claim(agent_scene)
+    assert (
+        post(agent_scene, "report", attempt_id=att_plain, operation="START", pid=99).status_code
+        == 200
+    )
+    for bad_item in (
+        {"column_name": "d", "problem": "NOT_A_PROBLEM", "action": "REJECT", "row_count": 1},
+        {"column_name": "d", "problem": "BAD_NUMBER", "action": "TRIM", "row_count": 1},
+        {"column_name": "d", "problem": "BAD_DATE", "action": "REJECT", "row_count": -1},
+        {"column_name": "d", "problem": "BAD_DATE", "action": "REJECT", "row_count": 0},
+        {"column_name": "d", "problem": "BAD_DATE", "action": "REJECT", "row_count": True},
+    ):
+        bad_resp = client.post(
+            "/api/v1/agent/report",
+            headers=headers,
+            json={
+                "version": __version__,
+                "attempt_id": att_plain,
+                "operation": "END",
+                "status": "SUCCESS",
+                "load_rule_counts": [bad_item],
+            },
+        )
+        assert bad_resp.status_code == 400, bad_resp.text
+    ok_plain = client.post(
+        "/api/v1/agent/report",
+        headers=headers,
+        json={
+            "version": __version__,
+            "attempt_id": att_plain,
+            "operation": "END",
+            "status": "SUCCESS",
+        },
+    )
+    assert ok_plain.status_code == 200, ok_plain.text
+    with db.engine.connect() as conn:
+        assert (
+            conn.execute(
+                text("SELECT COUNT(*) FROM AUD_LOAD_RULE_COUNTS WHERE ATTEMPT_ID=:a"),
+                {"a": att_plain},
+            ).scalar_one()
+            == 0
+        )

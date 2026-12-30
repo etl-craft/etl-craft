@@ -77,7 +77,7 @@ from etl_craft.handlers import (
     sql_script,
 )
 from etl_craft.handlers.business_rules import check_output, check_rule
-from etl_craft.handlers.parameters import parameter_problems, pipeline_fail_options
+from etl_craft.handlers.parameters import pipeline_fail_options
 from etl_craft.handlers.registry import TaskContext
 from etl_craft.handlers.sql import task_dialect
 from etl_craft.handlers.sql.creation import contract_problem, writer_action
@@ -414,8 +414,10 @@ def _task(
         task_retry_policy(params, config, Handler(task.handler), task=where)
     except EtlCraftError as error:
         report.fail(where, str(error))
-    for problem in parameter_problems(task.handler, params):
-        report.fail(where, problem)
+    from etl_craft.services.validate_load_rules import check_task_load_rules
+
+    for p in check_task_load_rules(conn, task, params):
+        report.fail(where, p)
     context = _context(config, task, params)
     check = CHECKS.get(task.handler)
     if check is None:

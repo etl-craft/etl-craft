@@ -21,6 +21,7 @@ from etl_craft.core.enums import (
 from etl_craft.core.enums_positions import HeldPositionKind, HeldPositionsState
 from etl_craft.core.enums_timeline import TimelineKind, WaitOutcome
 from etl_craft.core.error_anchors import ErrorEvent
+from etl_craft.core.load_rules import LoadRuleCount
 from etl_craft.engine.repository.intervention_rows import Intervention
 from etl_craft.engine.repository.pauses import Pause, Resume
 from etl_craft.engine.standing_pauses import TaskPause
@@ -206,6 +207,7 @@ class AttemptView:
 
     run_label: str = ""
     task_run_label: str = ""
+    load_rule_counts: tuple[LoadRuleCount, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -251,6 +253,7 @@ class TaskRunView:
 
     run_label: str = ""
     child_run_labels: tuple[str, ...] = ()
+    load_rule_counts: tuple[LoadRuleCount, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -381,6 +384,7 @@ class StepView:
 
     run_label: str = ""
     task_run_label: str = ""
+    load_rule_counts: tuple[LoadRuleCount, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -6,6 +6,50 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Load rules (`CFG_LOAD_RULES`, `config/load_rules.csv`) let managed SQL tasks (`APPEND_TABLE`,
+  `OVERWRITE_TABLE`, `SCD1_MERGE`, `SCD2_MERGE`) declare per-column or task-wide handling
+  (`FAIL`, `REJECT`, `TRIM`, `SET_NULL`, `LOAD`) for `TEXT_TOO_LONG`, `BAD_DATE`, `BAD_NUMBER`,
+  `BAD_VALUE`, `EMPTY_TEXT`, `NULL_VALUE`, `NULL_KEY`, `DUPLICATE_KEY`, and `VALUE_CHANGES`, with
+  per-rule `ROW_LIMIT`, custom `DATE_FORMAT` (`DD/MM/YYYY HH24:MI:SS`, `EPOCH_SECONDS`,
+  `EPOCH_MILLIS`) and IANA `TIME_ZONE` on every warehouse.
+- `AUD_LOAD_RULE_COUNTS` records per-attempt row counts by column, problem, and action atomically
+  with the attempt's outcome (on both `SUCCESS` and `FAILED`, locally and via remote agents),
+  surfaced in `status` and `explain`.
+- `--param TASK.ROW_LIMIT=<count|pct%>` overrides every active limited load rule of a SQL task
+  for one run.
+- `WarehouseUnansweredError` (exit code `39`) distinguishes unanswered warehouse control requests
+  (timeout, dropped connection, failed handshake) from HTTP refusals.
+
+### Changed
+
+- Strict defaults apply to managed SQL tasks even without `load_rules.csv` rows: declared
+  `VARCHAR(N)` lengths in `columns.csv` are enforced on DuckDB, Iceberg, and Databricks; text
+  dates load only as ISO 8601 unless `DATE_FORMAT` is set; whole-number and decimal columns refuse
+  exponents and values beyond the range of the `INT`, `SMALLINT`, or `BIGINT` that `columns.csv`
+  declares (also on Snowflake, where the physical column is wider; declare `BIGINT` when needed);
+  `BOOLEAN` text other than `true`/`false`, `t`/`f`, `yes`/`no`, `y`/`n`, and `1`/`0` fails (so
+  `'on'` and `'off'` fail); numbers and booleans with spaces around them, as well as `'1.'`, fail
+  (use `TRIM` or a cast in the `SELECT`); and required-column and merge-key checks run on the
+  stored values (`'0044'` and `'44'` match as `BIGINT`). Columns already of the target type and
+  enforced by the warehouse run no extra screening statement.
+- PostgreSQL warehouses before 16 are supported (tested on 11, 12, 14 and 16; CI runs 16): screening
+  creates a session-scoped `pg_temp.etl_input_is_valid` helper when needed (requiring the database
+  `TEMPORARY` privilege), with slower input checks before 16 (about 7.5 s per million values).
+
+### Fixed
+
+- Databricks query-stop confirmation now allows a 15 s connection timeout per try, retries
+  unanswered requests within `STOP_WAIT_SECONDS`, bounds extra pagination to 5 s, fails at once on
+  HTTP 401/403 refusals, and preserves the original task failure in the raised error and audit rows
+  when lock confirmation still fails.
+
+### Removed
+
+- `REJECT_LIMIT` is removed from `task_parameters.csv` and `--param`. Projects that still set it
+  are refused with the exact `config/load_rules.csv` rows to write instead.
+
 ## [0.9.0a16] - 2026-12-27
 
 ### Security

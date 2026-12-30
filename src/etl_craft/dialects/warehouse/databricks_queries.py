@@ -2,7 +2,8 @@
 
 import json
 import time
-from urllib.error import URLError
+from http.client import HTTPException
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request
 from uuid import UUID
@@ -10,7 +11,7 @@ from uuid import UUID
 from sqlalchemy.engine import Connection
 
 from etl_craft.core.enums import DatabricksQueryStatus
-from etl_craft.core.errors import ConfigurationError, SqlGuardError
+from etl_craft.core.errors import ConfigurationError, SqlGuardError, WarehouseUnansweredError
 from etl_craft.core.http_client import open_request
 
 ENDED = {
@@ -18,9 +19,17 @@ ENDED = {
     DatabricksQueryStatus.FAILED,
     DatabricksQueryStatus.FINISHED,
 }
+REQUEST_TIMEOUT_SECONDS = 15
+PAGINATION_WAIT_SECONDS = 5
 
 
-def request(conn: Connection, path: str, *, method: str = "GET") -> dict[str, object]:
+def request(
+    conn: Connection,
+    path: str,
+    *,
+    method: str = "GET",
+    timeout: float = REQUEST_TIMEOUT_SECONDS,
+) -> dict[str, object]:
     """Reuse the connector's authentication, including refresh, without forwarding redirects."""
     driver = conn.connection.dbapi_connection
     session = getattr(driver, "session", None)
@@ -33,14 +42,26 @@ def request(conn: Connection, path: str, *, method: str = "GET") -> dict[str, ob
     headers: dict[str, str] = {}
     provider.add_headers(headers)
     url = f"https://{conn.engine.url.host}/api/2.0/sql/{path}"
+    endpoint = path.split("?")[0]
     try:
-        with open_request(Request(url, headers=headers, method=method), timeout=5) as response:
-            result = json.load(response)
-    except (URLError, OSError, ValueError) as error:
+        with open_request(Request(url, headers=headers, method=method), timeout=timeout) as resp:
+            result = json.load(resp)
+    except HTTPError as error:
         raise SqlGuardError(
-            f"Databricks query cancellation {path.split('?')[0]}: {type(error).__name__}; "
+            f"Databricks query cancellation {endpoint}: HTTP {error.code}; "
             "expected an authenticated query-control response; "
             "check warehouse permissions and retry"
+        ) from error
+    except (URLError, TimeoutError, OSError, HTTPException) as error:
+        raise WarehouseUnansweredError(
+            f"Databricks query cancellation {endpoint}: no response ({type(error).__name__}); "
+            "check the warehouse connection and retry"
+        ) from error
+    except ValueError as error:
+        raise SqlGuardError(
+            f"Databricks query cancellation {endpoint}: invalid JSON ({type(error).__name__}); "
+            "expected an authenticated query-control response; "
+            "check warehouse permissions and the query-control API, then retry"
         ) from error
     if not isinstance(result, dict):
         raise SqlGuardError(
@@ -54,18 +75,29 @@ def active(conn: Connection, tag: str) -> list[str]:
     """Read every page, preserving unknown or unfinished queries as active work."""
     page = ""
     found: list[str] = []
-    deadline = time.monotonic() + 5
+    pagination_deadline: float | None = None
     for _ in range(100):
         parameters: dict[str, str | list[str]] = {
             "max_results": "999",
             "include_metrics": "false",
             "filter_by.statuses": [state for state in DatabricksQueryStatus if state not in ENDED],
         }
-        if time.monotonic() >= deadline:
-            break
+        req_timeout: float = REQUEST_TIMEOUT_SECONDS
+        if pagination_deadline is not None:
+            remaining = pagination_deadline - time.monotonic()
+            if remaining <= 0:
+                raise WarehouseUnansweredError(
+                    f"Databricks holder {tag}: query-history pagination exceeded "
+                    f"{PAGINATION_WAIT_SECONDS}s; retrying check"
+                )
+            req_timeout = min(REQUEST_TIMEOUT_SECONDS, remaining)
         if page:
             parameters["page_token"] = page
-        data = request(conn, "history/queries?" + urlencode(parameters, doseq=True))
+        data = request(
+            conn,
+            "history/queries?" + urlencode(parameters, doseq=True),
+            timeout=req_timeout,
+        )
         rows = data.get("res", [] if data.get("has_next_page") is False else None)
         if not isinstance(rows, list):
             raise SqlGuardError(
@@ -75,13 +107,15 @@ def active(conn: Connection, tag: str) -> list[str]:
         found.extend(identity for row in rows if (identity := _tagged_query(row, tag)) is not None)
         if not data.get("has_next_page"):
             return found
+        if pagination_deadline is None:
+            pagination_deadline = time.monotonic() + PAGINATION_WAIT_SECONDS
         next_page = str(data.get("next_page_token") or "")
         if not next_page or next_page == page:
             break
         page = next_page
     raise SqlGuardError(
         f"Databricks holder {tag}: incomplete query history; expected every page within "
-        "100 requests or five seconds; stop the queries in the warehouse and retry"
+        "100 requests; stop the queries in the warehouse and retry"
     )
 
 

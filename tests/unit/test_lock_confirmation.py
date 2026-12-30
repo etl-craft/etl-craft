@@ -265,3 +265,108 @@ def test_trino_finished_cancellation_still_requires_zero_running_statements(monk
     else:
         fencing.confirm_stopped(config, "etl-craft/attempt:1")
     assert disposed == [True]
+
+
+def test_databricks_stop_check_allows_15s_retries_unanswered_stops_on_403_and_bounds_pages(
+    monkeypatch,
+):
+    """15s timeout, retry unanswered within STOP_WAIT_SECONDS, fail once on 403, 5s extra pages."""
+    import io
+    from contextlib import nullcontext
+    from email.message import Message
+    from urllib.error import HTTPError, URLError
+
+    from etl_craft.core.errors import SqlGuardError
+    from etl_craft.dialects.warehouse import databricks_queries
+    from etl_craft.dialects.warehouse.databricks import DatabricksWarehouse
+
+    def _fake_conn():
+        provider = SimpleNamespace(add_headers=lambda h: h.update({"Authorization": "Bearer t"}))
+        driver = SimpleNamespace(session=SimpleNamespace(auth_provider=provider))
+        return SimpleNamespace(
+            connection=SimpleNamespace(dbapi_connection=driver),
+            engine=SimpleNamespace(url=SimpleNamespace(host="dbc.example.com")),
+        )
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    # 1. request allows 15s connection timeout, retries unanswered in confirm_stopped, and releases
+    timeouts: list[object] = []
+    answers = iter(
+        [
+            URLError(TimeoutError("handshake timed out")),
+            _Resp(b'{"res": [], "has_next_page": false}'),
+            _Resp(b'{"res": [], "has_next_page": false}'),
+        ]
+    )
+
+    def _open_retry(req, timeout):
+        timeouts.append(timeout)
+        nxt = next(answers)
+        if isinstance(nxt, BaseException):
+            raise nxt
+        return nxt
+
+    monkeypatch.setattr(databricks_queries, "open_request", _open_retry)
+    conn = _fake_conn()
+    engine = SimpleNamespace(begin=lambda: nullcontext(conn), dispose=lambda: None)
+    monkeypatch.setattr(fencing, "warehouse_dialect", lambda cfg: DatabricksWarehouse())
+    monkeypatch.setattr(fencing, "build_warehouse_engine", lambda cfg: engine)
+    monkeypatch.setattr(fencing, "POLL_SECONDS", 0.0)
+    fencing.confirm_stopped(SimpleNamespace(warehouse=object()), "etl-craft/attempt:1")
+    assert timeouts[0] == 15
+    assert len(timeouts) == 3
+
+    # 2. HTTP 403 refusal is checked before URLError and fails at once (not repeated)
+    calls_403 = 0
+
+    def _open_403(req, timeout):
+        nonlocal calls_403
+        calls_403 += 1
+        raise HTTPError(req.full_url, 403, "Forbidden", Message(), None)
+
+    monkeypatch.setattr(databricks_queries, "open_request", _open_403)
+    with pytest.raises(SqlGuardError, match="403"):
+        fencing.confirm_stopped(SimpleNamespace(warehouse=object()), "etl-craft/attempt:1")
+    assert calls_403 == 1
+
+    # 3. active bounds extra pagination to 5s after a slow 12s first page without killing page 2
+    from etl_craft.core.errors import WarehouseUnansweredError
+
+    page_timeouts: list[float] = []
+    clock_it = iter([112.0, 113.5])
+    monkeypatch.setattr(
+        databricks_queries, "time", SimpleNamespace(monotonic=lambda: next(clock_it))
+    )
+    pages = iter(
+        [
+            _Resp(b'{"res": [], "has_next_page": true, "next_page_token": "p2"}'),
+            _Resp(b'{"res": [], "has_next_page": false}'),
+        ]
+    )
+
+    def _open_pages(req, timeout):
+        page_timeouts.append(timeout)
+        return next(pages)
+
+    monkeypatch.setattr(databricks_queries, "open_request", _open_pages)
+    assert databricks_queries.active(conn, "etl-craft/attempt:1") == []
+    assert page_timeouts == [15, 3.5]
+
+    # Exceeding the 5s pagination deadline raises WarehouseUnansweredError
+    clock_over = iter([200.0, 205.5])
+    monkeypatch.setattr(
+        databricks_queries, "time", SimpleNamespace(monotonic=lambda: next(clock_over))
+    )
+    monkeypatch.setattr(
+        databricks_queries,
+        "open_request",
+        lambda req, timeout: _Resp(b'{"res": [], "has_next_page": true, "next_page_token": "p2"}'),
+    )
+    with pytest.raises(WarehouseUnansweredError, match="pagination exceeded 5s"):
+        databricks_queries.active(conn, "etl-craft/attempt:1")

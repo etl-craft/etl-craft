@@ -39,13 +39,15 @@ class ActionContext:
     def build_stage(self, session: Session) -> str:
         """Stage the SELECT once and record its watermark before any target mutation."""
         if self.staged is not None:
+            session.stage_built = True
             return self.staged
         immutable = (
             self.task.action not in MERGES
-            and self.task.reject_limit is None
+            and not self.task.load_rules
             and session.protection is None
         )
         stage = build_stage(session, self.select_sql, immutable=immutable)
+        session.stage_built = True
         self.check_uploads(session, stage)
         if self.task.watermark is not None:
             record_range(session, stage, self.task.watermark, self.context, self.store)

@@ -58,6 +58,7 @@ class ExitCode(IntEnum):
     AGENT_RECEIPT_CONFLICT = 36
     AGENT_API_RETRY_EXHAUSTED = 37
     RESUME_CHOICE_REQUIRED = 38
+    WAREHOUSE_UNANSWERED = 39
 
 
 class EtlCraftError(Exception):
@@ -199,6 +200,12 @@ class LockTimeoutError(EngineDbError):
     exit_code = ExitCode.LOCK_TIMEOUT
 
 
+class WarehouseUnansweredError(EtlCraftError):
+    """A warehouse query-status request received no answer (timeout, drop or failed handshake)."""
+
+    exit_code = ExitCode.WAREHOUSE_UNANSWERED
+
+
 class HandlerError(EtlCraftError):
     """A task handler is missing or failed; the task is recorded as ``FAILED``."""
 
@@ -256,6 +263,11 @@ class SqlGuardError(HandlerError):
 
     retryable = False
     exit_code = ExitCode.SQL_GUARD
+
+    def __init__(self, message: str, *, load_rule_counts: tuple[object, ...] = ()) -> None:
+        """Keep per-attempt load-rule counts beside the failure when screening failed."""
+        super().__init__(message)
+        self.load_rule_counts = load_rule_counts
 
 
 class ResourceNotFoundError(EtlCraftError):

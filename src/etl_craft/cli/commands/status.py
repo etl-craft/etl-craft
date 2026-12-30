@@ -79,6 +79,12 @@ def _text_status(out: Output, done: StatusView) -> None:
         detail = task.explanation.task
         for rule in () if detail is None else detail.rules:
             out.line(rule.describe())
+        for rule_count in () if detail is None else detail.load_rule_counts:
+            column = rule_count.column_name or "*"
+            out.line(
+                f"{task.task_code}: load_rule {column} {rule_count.problem} "
+                f"{rule_count.action}={rule_count.row_count}"
+            )
         if detail is not None and detail.item_progress:
             out.line(f"{task.task_code}: {detail.item_progress}")
         if task.explanation.standing_pause is not None:

@@ -1,0 +1,8 @@
+SELECT ATTEMPT_ID AS attempt_id,
+    COLUMN_NAME AS column_name,
+    PROBLEM AS problem,
+    ACTION AS action,
+    ROW_COUNT AS row_count
+FROM AUD_LOAD_RULE_COUNTS
+WHERE TASK_RUN_ID = :task_run_id
+ORDER BY ATTEMPT_ID, COLUMN_NAME, PROBLEM, ACTION

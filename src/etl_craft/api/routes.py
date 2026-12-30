@@ -249,6 +249,13 @@ async def read_body(request: Request, maximum: int | None = None) -> object:
 
 def parse_request(action: Action, given: dict[str, object]) -> object:
     """Build the request; an unknown or malformed field is refused by its name."""
+    lr_items = given.get("load_rule_counts")
+    if isinstance(lr_items, list) and any(
+        isinstance(item, dict) and isinstance(item.get("row_count"), bool) for item in lr_items
+    ):
+        raise UsageError(
+            f"{action.name}: `load_rule_counts.row_count` must be a positive integer, not boolean"
+        )
     try:
         return _adapter(action.name).validate_python(given)
     except ValidationError as error:

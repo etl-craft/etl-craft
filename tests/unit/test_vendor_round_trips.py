@@ -132,8 +132,10 @@ def test_action_stages_keep_mutable_work_persistent(
     from datetime import UTC, datetime
 
     from etl_craft.core.enums import SqlAction
+    from etl_craft.core.enums_load_rules import LoadAction, LoadProblem
+    from etl_craft.core.load_rules import LoadRule, RowLimit
     from etl_craft.handlers.sql.context import ActionContext
-    from etl_craft.handlers.sql.spec import RejectLimit, SqlTask
+    from etl_craft.handlers.sql.spec import SqlTask
 
     engine = create_engine("sqlite://")
     calls = []
@@ -156,7 +158,11 @@ def test_action_stages_keep_mutable_work_persistent(
                 "schema.target",
                 "SELECT 1 AS id",
                 "inline",
-                reject_limit=RejectLimit(0, False) if rejects else None,
+                load_rules=(
+                    (LoadRule(None, LoadProblem.BAD_DATE, LoadAction.REJECT, RowLimit(0, False)),)
+                    if rejects
+                    else ()
+                ),
             )
             context = ActionContext(task, None, None, "test", datetime(2026, 1, 1, tzinfo=UTC))
             try:

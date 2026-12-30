@@ -43,9 +43,10 @@ etl-craft run --pipeline-code SALES_DAILY --init-only --reason "reprocess one da
   --param 'extract_orders.INPUT_PARAMS={"day":"2026-11-10"}'
 ```
 
-The task must already have that active parameter. The initial supported data inputs are Python
-`INPUT_PARAMS` (a JSON object), and SQL `ALLOW_EMPTY` (`true`/`false`), `REJECT_LIMIT` (the handler's row
-count/percentage budget) and `WATERMARK_START` (the configured watermark type). Code, targets,
+The task must already have that active parameter (or, for `ROW_LIMIT`, an active limited rule in
+`load_rules.csv`). The supported data inputs are Python `INPUT_PARAMS` (a JSON object), and SQL
+`ALLOW_EMPTY` (`true`/`false`), `ROW_LIMIT` (overrides the row count/percentage budget of every
+active limited load rule for that task) and `WATERMARK_START` (the configured watermark type). Code, targets,
 credentials and execution controls cannot be overridden. `WATERMARK_START` remains a seed:
 a retained checkpoint still takes precedence; an override never resets it. Malformed assignments, duplicate
 keys, unknown tasks/names and invalid values refuse before a run is accepted. Split at the

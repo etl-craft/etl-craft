@@ -1,14 +1,20 @@
 """Query-control responses must prove termination, not merely accept a cancel request."""
 
 import io
+from email.message import Message
 from types import SimpleNamespace
 from unittest.mock import Mock
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import pytest
 from sqlalchemy.engine import URL
 
-from etl_craft.core.errors import ConfigurationError, LockTimeoutError, SqlGuardError
+from etl_craft.core.errors import (
+    ConfigurationError,
+    LockTimeoutError,
+    SqlGuardError,
+    WarehouseUnansweredError,
+)
 from etl_craft.dialects.warehouse import databricks_queries as queries
 from etl_craft.dialects.warehouse import for_key
 from etl_craft.execution.query_cancellation import confirm
@@ -63,7 +69,7 @@ def test_databricks_incomplete_history_never_means_stopped(monkeypatch, data):
 def test_databricks_cancel_receipt_is_not_a_query_ending(monkeypatch):
     responses = []
 
-    def request(conn, path, *, method="GET"):
+    def request(conn, path, *, method="GET", timeout=queries.REQUEST_TIMEOUT_SECONDS):
         responses.append((path, method))
         return {} if method == "POST" else {"res": [tagged()]}
 
@@ -89,19 +95,44 @@ def test_databricks_control_reuses_session_authentication_and_exact_host(monkeyp
     assert sent.full_url == f"https://workspace.example/api/2.0/sql/statements/{QUERY}/cancel"
     assert sent.get_header("Authorization") == "Bearer test-token"
     assert sent.method == "POST"
-    assert send.call_args.kwargs["timeout"] == 5
+    assert send.call_args.kwargs["timeout"] == 15
 
 
-@pytest.mark.parametrize("failure", [URLError("private detail"), ValueError("private detail")])
+@pytest.mark.parametrize(
+    "failure,expected_exc,expected_parts",
+    [
+        (
+            URLError("private detail"),
+            WarehouseUnansweredError,
+            ("Databricks", "no response", "connection", "retry"),
+        ),
+        (
+            HTTPError(
+                "https://workspace.example/api",
+                403,
+                "private detail",
+                Message(),
+                io.BytesIO(b"private detail"),
+            ),
+            SqlGuardError,
+            ("Databricks", "expected an authenticated", "permissions", "retry"),
+        ),
+        (
+            ValueError("private detail"),
+            SqlGuardError,
+            ("Databricks", "expected an authenticated", "permissions", "retry"),
+        ),
+    ],
+)
 def test_databricks_control_failures_do_not_echo_authentication_or_response_body(
-    monkeypatch, failure
+    monkeypatch, failure, expected_exc, expected_parts
 ):
     conn = Mock()
     conn.engine.url = URL.create("databricks", host="workspace.example")
     monkeypatch.setattr(queries, "open_request", Mock(side_effect=failure))
-    with pytest.raises(SqlGuardError) as caught:
+    with pytest.raises(expected_exc) as caught:
         queries.request(conn, f"statements/{QUERY}/cancel", method="POST")
-    for expected in ("Databricks", "expected an authenticated", "permissions", "retry"):
+    for expected in expected_parts:
         assert expected in str(caught.value)
     assert "private detail" not in str(caught.value)
 

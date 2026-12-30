@@ -371,6 +371,14 @@ SEEDS = [
         RUNS + " CROSS JOIN generate_series(1,1) t",
     ),
     (
+        "AUD_LOAD_RULE_COUNTS",
+        "PROJECT_ID,PIPELINE_RUN_ID,TASK_RUN_ID,ATTEMPT_ID,COLUMN_NAME,PROBLEM,ACTION,"
+        "ROW_COUNT,CREATED_BY,CREATED_BY_KIND,CREATED_AT",
+        f"1,{RUN_ID},{TASK_RUN_ID},{TASK_RUN_ID},'order_date','BAD_DATE','REJECT',1,"
+        f"'plan','SYSTEM',{DAY}",
+        RUNS + " CROSS JOIN generate_series(1,1) t",
+    ),
+    (
         "CFG_ACCOUNTS",
         "ACCOUNT_ID,ACCOUNT_NAME,ACCOUNT_KIND,ROLE",
         "p,'agent_'||p,'SERVICE','viewer'",

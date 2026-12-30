@@ -463,3 +463,28 @@ restarts it and the next controller takes its runs up again. The limit is five m
 `Orchestration.Engine_db_outage_seconds`, so an Engine DB outage that the controller is allowed to
 wait out never causes it. A warehouse that is away doesn't either. If it comes back, report the last
 log lines from before the restart.
+
+## `REJECT_LIMIT` is refused after upgrading
+
+```text
+SALES.load_orders: REJECT_LIMIT='50%' in task_parameters.csv was replaced by config/load_rules.csv
+```
+
+`REJECT_LIMIT` was removed from `task_parameters.csv` and `--param`. Remove `REJECT_LIMIT` from
+`task_parameters.csv`, paste the `load_rules.csv` rows printed by the error into
+`config/load_rules.csv`, and deploy. For one-run overrides, pass `--param TASK.ROW_LIMIT=50%`.
+
+## A SQL task fails on a date, long text, or exponent that used to load
+
+With no `config/load_rules.csv` rows, every warehouse enforces the same defaults:
+
+- **Non-ISO date text (`BAD_DATE`):** text values for `DATE` and `TIMESTAMP` columns load only
+  as ISO 8601 (`YYYY-MM-DD`). For inputs such as `05/06/2026`, add a `BAD_DATE` rule with
+  `DATE_FORMAT` (for example `DD/MM/YYYY`) in `config/load_rules.csv`.
+- **Over-long text (`TEXT_TOO_LONG`):** `VARCHAR(N)` lengths declared in `columns.csv` are
+  enforced on DuckDB, Iceberg, and Databricks as well as PostgreSQL and Snowflake. Fix the source,
+  widen the column in `columns.csv`, or add a `TEXT_TOO_LONG` rule (`TRIM`, `REJECT`, or
+  `SET_NULL`) with `ROW_LIMIT`.
+- **Exponents or 20-digit numbers (`BAD_NUMBER`):** whole-number and decimal columns refuse
+  scientific notation (such as `1e5`) and values outside `BIGINT` range. Cast or format in the
+  source SELECT, or add a `BAD_NUMBER` rule (`REJECT` or `SET_NULL`) with `ROW_LIMIT`.

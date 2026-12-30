@@ -10,6 +10,7 @@ from etl_craft.core.error_anchors import ErrorAnchors
 from etl_craft.core.errors import UsageError
 from etl_craft.core.failures import Failure
 from etl_craft.core.items import ItemRecord
+from etl_craft.core.load_rules import LoadRuleCount
 from etl_craft.core.protection import ProtectionCandidates, ProtectionReport
 from etl_craft.engine.project_files import MAX_BYTES
 from etl_craft.engine.repository.offsets import StoredOffset
@@ -94,6 +95,7 @@ class AgentTask(AgentRequest):
     confirmed_holder: str | None = None
     status: AttemptStatus | None = None
     counts: Counts | None = None
+    load_rule_counts: tuple[LoadRuleCount, ...] = field(default=(), metadata={"omit_default": True})
     offset: StoredOffset | None = None
     error_message: str | None = None
     task_log: str | None = None

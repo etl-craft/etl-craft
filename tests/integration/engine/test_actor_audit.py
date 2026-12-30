@@ -411,6 +411,20 @@ def seeded_tables(db):
                     value = AgentCommand.DRAIN
                 if table.upper() == "AUD_SCRATCH_LEFTOVERS" and lower == "event_kind":
                     value = ScratchEventKind.LEFT_BEHIND
+                if table.upper() == "CFG_LOAD_RULES":
+                    value = {
+                        "problem": "BAD_DATE",
+                        "action": "REJECT",
+                        "row_limit": "10",
+                        "date_format": None,
+                        "time_zone": None,
+                    }.get(lower, value)
+                if table.upper() == "AUD_LOAD_RULE_COUNTS":
+                    value = {
+                        "problem": "BAD_DATE",
+                        "action": "REJECT",
+                        "row_count": 1,
+                    }.get(lower, value)
                 payload[name] = value
             if table.upper() != "CFG_BUSINESS_RULES" and "business_rule_id" in [
                 c["name"].lower() for c in columns

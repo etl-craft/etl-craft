@@ -9,7 +9,9 @@ from sqlalchemy.engine import Connection
 
 from etl_craft.core.definitions import Definition, using
 from etl_craft.core.enums import Handler, RunStatus, YesNo
+from etl_craft.core.enums_load_rules import LIMIT_REQUIRED_ACTIONS, LoadAction
 from etl_craft.core.errors import EtlCraftError, UsageError
+from etl_craft.core.load_rules import parse_row_limit, reject_limit_migration_message
 from etl_craft.core.text import is_secret_name, sha256_hex
 from etl_craft.engine import run_overrides, run_scopes, runlog, standing_pauses, transitions
 from etl_craft.engine.queries import statement
@@ -18,7 +20,7 @@ from etl_craft.engine.repository.tasks import admitted_parameters
 from etl_craft.engine.run_definitions import for_admission
 from etl_craft.execution.manual import select_tasks
 from etl_craft.handlers.python_scripts import parse_input_params
-from etl_craft.handlers.sql.spec import FLAGS, read_action, read_flag, read_reject_limit
+from etl_craft.handlers.sql.spec import FLAGS, MERGES, SCREENED, read_action, read_flag
 from etl_craft.handlers.sql.watermarks import read_watermark
 from etl_craft.services.operations.context import OperationContext
 from etl_craft.services.operations.requests import RunRequest
@@ -70,11 +72,31 @@ def validate(definition: Definition, values: dict[str, dict[str, str]], pipeline
         allowed = (
             {"INPUT_PARAMS"}
             if task["handler"] == Handler.PYTHON
-            else {"WATERMARK_START", "REJECT_LIMIT", "ALLOW_EMPTY"}
+            else {"WATERMARK_START", "ROW_LIMIT", "ALLOW_EMPTY"}
             if task["handler"] == Handler.SQL
             else set()
         )
+        pipeline_code = next(
+            (
+                str(p["pipeline_code"])
+                for p in definition.rows.get("CFG_PIPELINES", ())
+                if p["pipeline_id"] == pipeline_id
+            ),
+            str(pipeline_id),
+        )
         for name, value in changes.items():
+            if name == "REJECT_LIMIT":
+                is_merge = (params.get("SQL_ACTION") or "").strip().upper() in {
+                    a.value for a in MERGES
+                }
+                raise UsageError(
+                    reject_limit_migration_message(
+                        pipeline_code, code, value, where="--param", is_merge=is_merge
+                    )
+                )
+            if name == "ROW_LIMIT" and name in allowed:
+                _validate_row_limit(definition, task_id, code, params, value)
+                continue
             if name not in params or name not in allowed:
                 raise UsageError(
                     f"override {code}.{name}={value!r}: expected an existing "
@@ -86,14 +108,45 @@ def validate(definition: Definition, values: dict[str, dict[str, str]], pipeline
                     parse_input_params(value)
                 elif name in FLAGS:
                     read_flag({**params, **changes}, name, read_action(params), FLAGS[name])
-                elif name == "REJECT_LIMIT":
-                    read_reject_limit({**params, **changes}, read_action(params))
                 elif name == "WATERMARK_START":
                     read_watermark({**params, **changes})
             except EtlCraftError as error:
                 raise UsageError(
                     f"override {code}.{name}={value!r}: {error}; correct --param"
                 ) from error
+
+
+def _validate_row_limit(
+    definition: Definition,
+    task_id: int,
+    code: str,
+    params: dict[str, str],
+    value: str,
+) -> None:
+    action = read_action(params)
+    if action not in SCREENED:
+        raise UsageError(
+            f"override {code}.ROW_LIMIT={value!r}: applies only to "
+            f"{', '.join(sorted(SCREENED))}, not SQL_ACTION={action}; correct --param"
+        )
+    try:
+        parse_row_limit(value, f"{code}.ROW_LIMIT")
+    except EtlCraftError as error:
+        raise UsageError(
+            f"override {code}.ROW_LIMIT={value!r}: {error}; correct --param"
+        ) from error
+    has_limited_rule = any(
+        r["task_id"] == task_id
+        and r.get("active_flag") == YesNo.YES
+        and LoadAction(str(r["action"])) in LIMIT_REQUIRED_ACTIONS
+        for r in definition.rows.get("CFG_LOAD_RULES", ())
+    )
+    if not has_limited_rule:
+        raise UsageError(
+            f"override {code}.ROW_LIMIT={value!r}: task has no active load rule "
+            "with a limit in load_rules.csv; add a rule with REJECT, TRIM or SET_NULL; "
+            "correct --param"
+        )
 
 
 def admit(ctx: OperationContext, request: RunRequest) -> tuple[RunRequest, int, bool]:

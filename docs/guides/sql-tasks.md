@@ -454,45 +454,72 @@ and actions without merge dedupe, leave the count unknown. Unchanged target rows
 older SCD2 versions do not contribute. Stewardship merges count within each file and sum
 those counts for the attempt. A later file winning the same key does not add a duplicate.
 
-### Rows set aside
+### Load rules
 
-A messy source need not fail the whole load. With `REJECT_LIMIT`, `APPEND_TABLE`,
-`OVERWRITE_TABLE` and the merges check every row the SELECT returns before writing the target, and
-set aside each row the target cannot take, for the first reason it meets:
+A messy source need not fail the whole load, and strict defaults stop silent truncation or
+ambiguous date parsing on every warehouse. Declare per-task, per-column rules in
+`config/load_rules.csv` (`CFG_LOAD_RULES`) for `APPEND_TABLE`, `OVERWRITE_TABLE`, `SCD1_MERGE`,
+and `SCD2_MERGE`:
 
-1. a NULL in a `MERGE_KEY` column;
-2. a NULL in a column the target declares `NOT NULL`;
-3. a value that does not fit its target column's declared type: it does not cast (`TRY_CAST`;
-   `pg_input_is_valid` on PostgreSQL, which needs PostgreSQL 16 or later), or its text is
-   longer than the column's declared length;
-4. a merge key that another row also has, when no `MERGE_DEDUPE_ORDER` chooses between them:
-   every row of that key is set aside, since which one should win is yours to say. With
-   `MERGE_DEDUPE_ORDER`, the order keeps one row per key and none is set aside.
+- **Problems:** `TEXT_TOO_LONG`, `BAD_DATE`, `BAD_NUMBER`, `BAD_VALUE`, `EMPTY_TEXT`,
+  `NULL_VALUE`, `NULL_KEY`, `DUPLICATE_KEY`, `VALUE_CHANGES`.
+- **Actions:** `FAIL` (default for every problem except `VALUE_CHANGES`, which defaults to
+  `LOAD`), `REJECT` (set the row aside in `<target>__rejects`), `TRIM` (truncate text to the
+  declared length for `TEXT_TOO_LONG`), `SET_NULL` (store `NULL` for nullable non-key columns),
+  and `LOAD` (for `VALUE_CHANGES`).
+- **Precedence:** a rule that names `COLUMN_NAME` beats a rule with empty `COLUMN_NAME` (every
+  column). When a row has several problems, `FAIL` beats `REJECT`, and `REJECT` beats `TRIM` and
+  `SET_NULL`. The first problem met is the one counted.
+- **`ROW_LIMIT`:** required on every `REJECT`, `TRIM`, and `SET_NULL` rule (a whole number of
+  rows such as `100`, or a percentage `0%`–`100%` of the staged rows). Each rule counts the rows
+  it acts on. Over any rule's limit, the task fails without writing the target, naming the
+  exceeded rule, count, limit, and most common reasons; rejected rows are still set aside unless
+  `SKIP_REJECTS_OVER_LIMIT = true`.
+- **Date formats:** set `DATE_FORMAT` (for example `DD/MM/YYYY`, `DD/MM/YYYY HH24:MI:SS`,
+  `EPOCH_SECONDS`, `EPOCH_MILLIS`) and optional IANA `TIME_ZONE` (for example `Asia/Kolkata`) on
+  a `BAD_DATE` rule. Without `DATE_FORMAT`, text values for `DATE` and `TIMESTAMP` columns load
+  only as ISO 8601 (`YYYY-MM-DD`).
+- **Strict defaults without rules:** even with no `load_rules.csv` rows, text longer than the
+  declared length in `columns.csv` fails on DuckDB, Iceberg, and Databricks as well as PostgreSQL
+  and Snowflake; non-ISO text dates (such as `05/06/2026`) fail; whole-number and decimal columns
+  refuse exponents (such as `1e5`) and values beyond the range of the `INT`, `SMALLINT`, or
+  `BIGINT` that `columns.csv` declares (also on Snowflake, where the column itself is wider;
+  declare `BIGINT` instead); `BOOLEAN` text other than `true`/`false`, `t`/`f`, `yes`/`no`,
+  `y`/`n`, and `1`/`0` fails (so `'on'` and `'off'` fail); numbers and booleans with spaces around
+  them, and `'1.'`, fail (use `TRIM` or a cast in the `SELECT`); and `VALUE_CHANGES` still loads.
+  Columns that are already the target type and enforced by the warehouse run no extra screening
+  statement.
 
-The target's declarations decide; nothing is inferred. A column the target does not have yet
-(`SCHEMA_EVOLUTION`) is not checked. The rows that fit load, cast to the target's types, and the
-rest go to `<target>__rejects` in the target's schema:
+Example `config/load_rules.csv` covering phone numbers, postcodes, and `DD/MM/YYYY` dates:
+
+```csv
+PIPELINE_CODE,TASK_CODE,COLUMN_NAME,PROBLEM,ACTION,ROW_LIMIT,DATE_FORMAT,TIME_ZONE,ACTIVE_FLAG
+SALES,load_customers,phone,BAD_NUMBER,REJECT,1%,,,Y
+SALES,load_customers,postcode,TEXT_TOO_LONG,TRIM,100,,,Y
+SALES,load_customers,signup_date,BAD_DATE,REJECT,0.5%,DD/MM/YYYY,,Y
+SALES,load_customers,,DUPLICATE_KEY,REJECT,10,,,Y
+```
+
+The rows that fit load, cast to the target's types (checked on stored values so `'0044'` and
+`'44'` are the same `BIGINT` key, and a value emptied by `SET_NULL` is `NULL`). Rejected rows
+go to `<target>__rejects` in the target's schema, storing every column as text:
 
 | Column | Holds |
 |---|---|
 | the SELECT's columns | each value as text, as the SELECT returned it |
 | `PIPELINE_RUN_ID`, `PIPELINE_ID`, `TASK_RUN_ID` | the run and task run that set the row aside |
 | `CREATE_DATE`, `CREATED_BY` | when, and the warehouse user the task ran as |
-| `REJECT_REASON` | why, such as `does not cast to DATE` or `NULL in MERGE_KEY` |
+| `REJECT_REASON` | why, such as `BAD_DATE: expected ISO 8601 date (YYYY-MM-DD)` or `NULL_KEY: NULL in MERGE_KEY` |
 | `REJECT_COLUMN` | the column that failed; the key columns for a duplicate key |
 
-The engine creates the table the first time a row is set aside, as it creates its recovery
-tables, and adds a column when the SELECT returns a new one. An attempt replaces its task run's
-earlier rejects, so a retry never doubles them. `REJECT_COUNT` is recorded with the task run and
-each attempt, and shown by `status`, `explain`, `history` and the catalog.
+The engine creates the rejects table the first time a row is set aside and adds a column when
+the SELECT returns a new one. An attempt replaces its task run's earlier rejects, so a retry
+never doubles them. Per-rule row counts are committed atomically in `AUD_LOAD_RULE_COUNTS` with
+the attempt's outcome (on both `SUCCESS` and `FAILED`) and shown by `status` and `explain`.
 
-`REJECT_LIMIT` is a number of rows, such as `100`, or a share of the rows the SELECT returns, such
-as `0.5%`. When more rows than that do not fit, the task fails without writing the target, naming
-the count, the limit and the most common reasons. The rows are still set aside, so you can see
-what went wrong; that write commits even where the task's statements share one transaction.
-`SKIP_REJECTS_OVER_LIMIT = true` writes nothing at all instead: the task fails and
-`<target>__rejects` is left as it was. Without `REJECT_LIMIT`, a row that does not fit fails the
-task as before.
+To relax limits for one run without editing `load_rules.csv`, pass `--param TASK.ROW_LIMIT=5%`
+(which overrides every active limited rule of that task). Projects that still set the retired
+`REJECT_LIMIT` parameter are refused with the exact `load_rules.csv` rows to write instead.
 
 ```sql
 -- Rows set aside by the latest run of a task
@@ -507,8 +534,7 @@ GROUP BY REJECT_COLUMN, REJECT_REASON;
 | Parameter | Applies to | Effect |
 |---|---|---|
 | `MERGE_DEDUPE_ORDER` | the merges | when the SELECT returns a merge key more than once, keep the first row in this order, such as `updated_at DESC`; without it, duplicate keys fail the task. An order that ties between rows that differ fails the task too: add a column that breaks the tie |
-| `REJECT_LIMIT` | `APPEND_TABLE`, `OVERWRITE_TABLE` and the merges | the most rows, such as `100`, or the share of the SELECT's rows, such as `0.5%`, set aside in `<target>__rejects` rather than failing the task; see [Rows set aside](#rows-set-aside) |
-| `SKIP_REJECTS_OVER_LIMIT` | with `REJECT_LIMIT` | `true` writes nothing, rejects included, when more rows do not fit than the limit allows; otherwise they are still set aside. The task fails either way |
+| `SKIP_REJECTS_OVER_LIMIT` | `APPEND_TABLE`, `OVERWRITE_TABLE` and the merges with load rules | `true` writes nothing, rejects included, when a load rule exceeds its `ROW_LIMIT`; otherwise rejected rows are still set aside. The task fails either way |
 | `SETUP_FOR` | `SETUP_TABLE` | the action whose audit columns the table gets: `CREATE_TABLE`, `OVERWRITE_TABLE`, `APPEND_TABLE`, `SCD1_MERGE` or `SCD2_MERGE` |
 | `ALLOW_EMPTY` | `CREATE_TABLE`, `OVERWRITE_TABLE` | `false` fails the task, before the target changes, when the SELECT returns no rows; absent or `true` replaces the target with no rows. See [Replacement failures](#replacement-failures-and-table-properties) |
 | `SCHEMA_EVOLUTION` | `OVERWRITE_TABLE` and the merges | `true` appends nullable columns the SELECT returns but the target lacks, with their complete types |

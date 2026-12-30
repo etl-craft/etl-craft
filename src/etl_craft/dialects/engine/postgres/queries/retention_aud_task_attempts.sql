@@ -99,6 +99,15 @@ WHERE
   AND NOT EXISTS(
     SELECT
       1
+    FROM AUD_LOAD_RULE_COUNTS AS incoming
+    WHERE
+      incoming.ATTEMPT_ID = t.ATTEMPT_ID
+    LIMIT 1
+    OFFSET 0
+  )
+  AND NOT EXISTS(
+    SELECT
+      1
     FROM AUD_TASK_ITEMS AS incoming
     WHERE
       incoming.ATTEMPT_ID = t.ATTEMPT_ID

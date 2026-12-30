@@ -249,6 +249,44 @@ FROM (SELECT *
 FROM CFG_BUSINESS_RULES
 WHERE TASK_ID IN (SELECT TASK_ID FROM own_tasks)
 ORDER BY business_rule_id) r), '[]'))),
+'CFG_LOAD_RULES',
+    json_object('columns',
+        json(
+            '["load_rule_id", "pipeline_id", "task_id", "column_name", "problem", "action", "row_limit", "date_format", "time_zone", "active_flag", "created_by", "create_date", "updated_by", "updated_date"]'
+            ),
+        'rows',
+        json(COALESCE((SELECT json_group_array(json_object('load_rule_id',
+            r.load_rule_id,
+            'pipeline_id',
+            r.pipeline_id,
+            'task_id',
+            r.task_id,
+            'column_name',
+            r.column_name,
+            'problem',
+            r.problem,
+            'action',
+            r.action,
+            'row_limit',
+            r.row_limit,
+            'date_format',
+            r.date_format,
+            'time_zone',
+            r.time_zone,
+            'active_flag',
+            r.active_flag,
+            'created_by',
+            r.created_by,
+            'create_date',
+            r.create_date,
+            'updated_by',
+            r.updated_by,
+            'updated_date',
+            r.updated_date))
+FROM (SELECT *
+FROM CFG_LOAD_RULES
+WHERE TASK_ID IN (SELECT TASK_ID FROM own_tasks)
+ORDER BY load_rule_id) r), '[]'))),
 'CFG_TABLES',
     json_object('columns',
         json(

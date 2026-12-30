@@ -40,6 +40,7 @@ from etl_craft.core.counts import Counts
 from etl_craft.core.enums import ActorKind, RunStatus, SqlAction
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.faults import fault_point
+from etl_craft.core.load_rules import LoadRuleCount
 from etl_craft.core.protection import PROTECTION_COLUMNS
 from etl_craft.core.text import sha256_hex
 from etl_craft.core.uploads import UploadWriter
@@ -57,7 +58,7 @@ from etl_craft.handlers.sql.protection_columns import (
     fingerprint,
     metadata_result,
 )
-from etl_craft.handlers.sql.rejects import screen
+from etl_craft.handlers.sql.rejects import needs_screening, screen
 from etl_craft.handlers.sql.replacement import cleanup, recover_overwrite
 from etl_craft.handlers.sql.row_ids import numbered_merge_source, staged_base
 from etl_craft.handlers.sql.session import Session
@@ -82,10 +83,12 @@ logger = logging.getLogger(__name__)
 Action = Callable[[Session, ActionContext], HandlerResult]
 
 
-def _overwrite_source_rows(session: Session, action: ActionContext, stage: str) -> int | None:
-    """Count the staged rows when a limit, the dialect or ``ALLOW_EMPTY=false`` needs them."""
+def _overwrite_source_rows(
+    session: Session, action: ActionContext, stage: str, *, need_screen: bool
+) -> int | None:
+    """Count the staged rows when screening, the dialect or ``ALLOW_EMPTY=false`` needs them."""
     task = action.task
-    if task.reject_limit is None and session.dialect.dml_rowcounts and task.allow_empty:
+    if not need_screen and session.dialect.dml_rowcounts and task.allow_empty:
         return None
     source = session.count(f"SELECT COUNT(*) FROM {stage}", step="source rows")
     if not task.allow_empty:
@@ -96,12 +99,13 @@ def _overwrite_source_rows(session: Session, action: ActionContext, stage: str) 
 def overwrite_table(session: Session, action: ActionContext) -> HandlerResult:
     """Empty the target and insert the SELECT's rows."""
     stage = action.build_stage(session)
-    source = _overwrite_source_rows(session, action, stage)
-    stage, rejected = (
-        screen(session, stage, action.task, source, action.stamp)
-        if source is not None
-        else (stage, None)
-    )
+    need_screen = needs_screening(session, stage, action.task)
+    source = _overwrite_source_rows(session, action, stage, need_screen=need_screen)
+    if need_screen:
+        assert source is not None
+        stage, rejected, lr_counts = screen(session, stage, action.task, source, action.stamp)
+    else:
+        rejected, lr_counts = None, ()
     strategy = session.dialect.replace_strategy
     check_or_evolve(
         session, stage, SqlAction.OVERWRITE_TABLE, schema_evolution=action.task.schema_evolution
@@ -122,6 +126,7 @@ def overwrite_table(session: Session, action: ActionContext) -> HandlerResult:
         f"{columns}, PIPELINE_RUN_ID, PIPELINE_ID, TASK_RUN_ID, UPDATE_DATE"
         f"{actor_columns}{row_id_columns}"
     )
+
     if strategy == "create_or_replace":
         ddl = _overwrite_ddl(session, action, stage, written_columns, select_sql, base)
         fault_point("sql.replace.before_publish")
@@ -148,7 +153,12 @@ def overwrite_table(session: Session, action: ActionContext) -> HandlerResult:
             fault_point("sql.replace.after_publish")
     written = source - (rejected or 0)
     cleanup(session, stage)
-    return HandlerResult(source_count=source, insert_count=written, reject_count=rejected)
+    return HandlerResult(
+        source_count=source,
+        insert_count=written,
+        reject_count=rejected,
+        load_rule_counts=lr_counts,
+    )
 
 
 def _overwrite_ddl(
@@ -238,16 +248,17 @@ def append_table(session: Session, action: ActionContext) -> HandlerResult:
         )
     check_identity_types(session, tuple(c for c in IDENTITY_COLUMNS if c.lower() in present))
     stage = action.build_stage(session)
+    need_screen = needs_screening(session, stage, action.task)
     source = (
         session.count(f"SELECT COUNT(*) FROM {stage}", step="source rows")
-        if action.task.reject_limit is not None or not session.dialect.dml_rowcounts
+        if need_screen or not session.dialect.dml_rowcounts
         else None
     )
-    stage, rejected = (
-        screen(session, stage, action.task, source, action.stamp)
-        if source is not None
-        else (stage, None)
-    )
+    if need_screen:
+        assert source is not None
+        stage, rejected, lr_counts = screen(session, stage, action.task, source, action.stamp)
+    else:
+        rejected, lr_counts = None, ()
     row_ids = (", ROW_ID", f", {row_number(staged_base(session, stage))}")
     if _empties_target(session, action):
         session.run(f"DELETE FROM {session.target}", {}, step="empty the target for a full refresh")
@@ -283,13 +294,14 @@ def append_table(session: Session, action: ActionContext) -> HandlerResult:
         source_count=source,
         insert_count=source - (rejected or 0),
         reject_count=rejected,
+        load_rule_counts=lr_counts,
     )
 
 
 def _merge_stage(
     session: Session, action: ActionContext, kind: SqlAction
-) -> tuple[str, Counts, int | None]:
-    """Return the checked, hashed stage, input counts and optional new-key count."""
+) -> tuple[str, Counts, int | None, tuple[LoadRuleCount, ...]]:
+    """Return the checked, hashed stage, input counts, optional new-key count, and rule counts."""
     task = action.task
     check_target_audit(session, kind)
     version = action.store.target(session.target).hash_version
@@ -300,7 +312,7 @@ def _merge_stage(
         )
     hashed = not (
         action.staged
-        or task.reject_limit is not None
+        or task.load_rules
         or task.schema_evolution
         or task.watermark is not None
         or task.dedupe_order
@@ -324,10 +336,12 @@ def _merge_stage(
         stage = action.build_stage(session)
     count_target = session.target if hashed and kind == SqlAction.SCD1_MERGE else None
     source, rejected = None, None
-    if task.reject_limit is not None:
+    lr_counts: tuple[LoadRuleCount, ...] = ()
+    if needs_screening(session, stage, task):
         source = session.count(f"SELECT COUNT(*) FROM {stage}", step="source rows")
-        stage, rejected = screen(session, stage, task, source, action.stamp)
+        stage, rejected, lr_counts = screen(session, stage, task, source, action.stamp)
         count_target = None
+        hashed = False
     locked = any(c.lower() == "locked" for c, _ in session.columns(stage))
     counts = session.run(
         session.dialect.key_counts(stage, task.merge_key, count_target, locked=locked),
@@ -363,7 +377,7 @@ def _merge_stage(
         reject_count=rejected,
         duplicate_count=int(counts.duplicate_rows) if task.dedupe_order else None,
     )
-    return stage, input_counts, int(counts.new_keys) if count_target else None
+    return stage, input_counts, int(counts.new_keys) if count_target else None, lr_counts
 
 
 def scd1_merge(session: Session, action: ActionContext) -> HandlerResult:
@@ -373,7 +387,7 @@ def scd1_merge(session: Session, action: ActionContext) -> HandlerResult:
     taken over the values actually kept.
     """
     task = action.task
-    stage, input_counts, new = _merge_stage(session, action, SqlAction.SCD1_MERGE)
+    stage, input_counts, new, lr_counts = _merge_stage(session, action, SqlAction.SCD1_MERGE)
     if metadata_only := metadata_result(session, stage, input_counts):
         return metadata_only
     stage_columns = [
@@ -438,6 +452,7 @@ def scd1_merge(session: Session, action: ActionContext) -> HandlerResult:
         update_count=update_count,
         reject_count=input_counts.reject_count,
         duplicate_count=input_counts.duplicate_count,
+        load_rule_counts=lr_counts,
     )
 
 
@@ -504,7 +519,7 @@ def scd2_merge(session: Session, action: ActionContext) -> HandlerResult:
     A key with no active version, new or left without one by an interrupted earlier run, gets
     one inserted, so a rerun converges.
     """
-    stage, input_counts, _ = _merge_stage(session, action, SqlAction.SCD2_MERGE)
+    stage, input_counts, _, lr_counts = _merge_stage(session, action, SqlAction.SCD2_MERGE)
     if metadata_only := metadata_result(session, stage, input_counts):
         return metadata_only
     stage_columns = [
@@ -531,6 +546,7 @@ def scd2_merge(session: Session, action: ActionContext) -> HandlerResult:
         rows_written=inserted + closed,
         reject_count=input_counts.reject_count,
         duplicate_count=input_counts.duplicate_count,
+        load_rule_counts=lr_counts,
     )
 
 
