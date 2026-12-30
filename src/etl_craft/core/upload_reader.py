@@ -5,11 +5,13 @@ from __future__ import annotations
 import codecs
 import csv
 import importlib
+import math
 import struct
 import zipfile
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 from xml.parsers import expat
@@ -133,9 +135,16 @@ class UploadReader:
                             "expected a cached result; recalculate, save and upload "
                             "a corrected file"
                         )
-                yield tuple(cell.value for cell in row)
+                yield tuple(_workbook_value(cell.value) for cell in row)
         finally:
             resources.close()
+
+
+def _workbook_value(value: object) -> object:
+    """Read whole finite workbook numbers as ints using their shortest decimal representation."""
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        return int(Decimal(repr(value)))
+    return value
 
 
 def check_file(

@@ -57,6 +57,7 @@ from etl_craft.engine.alert_snapshot import EndingSnapshot
 from etl_craft.engine.alerts import read_alert
 from etl_craft.engine.environment import project_environment
 from etl_craft.engine.queries import statement
+from etl_craft.engine.repository.load_rules import fetch_pipeline_run_load_rule_counts
 from etl_craft.engine.repository.pipelines import selected_project
 from etl_craft.engine.repository.runs import fetch_task_statuses_for_run
 from etl_craft.handlers.alert_message import (
@@ -64,6 +65,7 @@ from etl_craft.handlers.alert_message import (
     Handoff,
     Message,
     compose,
+    format_load_rule_counts,
     run_status,
 )
 from etl_craft.handlers.email_context import appearance, email_context
@@ -250,6 +252,7 @@ def _prepare_delivery(
                 else ()
             )
             handoff = _handoff(conn, row)
+            rule_counts = fetch_pipeline_run_load_rule_counts(conn, int(row.run_id))
     start, end = (None if v is None else as_utc(v) for v in (row.start_date, row.end_date))
     run = figures(statuses, start, end, datetime.now(UTC)) if snapshot is None else snapshot.figures
     status = row.status if snapshot is None else snapshot.status
@@ -267,6 +270,7 @@ def _prepare_delivery(
             "task_code": task.task_code,
             "error_message": _ending_error(snapshot, row.error_message),
             "condition": condition or "",
+            "load_rule_counts": format_load_rule_counts(rule_counts),
             **run.tokens(),
         },
         handoff,

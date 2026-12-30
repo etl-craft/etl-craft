@@ -35,8 +35,15 @@ from etl_craft.config.model import PYTHON_SCRIPTS_DIRNAME
 from etl_craft.config.project import python_script
 from etl_craft.core.enums import FailureClass, Handler, OffsetType, ScriptKind
 from etl_craft.core.error_anchors import error_fields
-from etl_craft.core.errors import HandlerError, PermanentError, TransientError
+from etl_craft.core.errors import (
+    EtlCraftError,
+    HandlerError,
+    PermanentError,
+    SqlGuardError,
+    TransientError,
+)
 from etl_craft.core.failures import Failure
+from etl_craft.core.landing import LandingStats
 from etl_craft.core.log import capture_all_loggers
 from etl_craft.core.script_kinds import reported_count, script_kind
 from etl_craft.core.task_parameter_specs import handler_parameter_names
@@ -97,7 +104,8 @@ def _run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
         else None
     )
     entry = load_script(path, name)
-    task = script_task(context, store, offset, input_params)
+    stats = LandingStats()
+    task = script_task(context, store, offset, input_params, landing_stats=stats)
     logger.info(
         "running %s from offset %s with input params %s",
         name,
@@ -112,15 +120,21 @@ def _run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
     )
     started = time.monotonic()
     try:
-        with capture_all_loggers():
-            result = _call(entry, task, name)
-    finally:
-        # Erase whatever the script wrote, even when it then failed.
-        erased = _erase_written(context, store)
-    checked = check_result(result, name, stored, task=context)
-    from etl_craft.fan_out_offsets import check_return
+        try:
+            with capture_all_loggers():
+                result = _call(entry, task, name)
+        finally:
+            # Erase whatever the script wrote, even when it then failed.
+            erased = _erase_written(context, store)
+        checked = check_result(result, name, stored, task=context)
+        from etl_craft.fan_out_offsets import check_return
 
-    check_return(task, checked)
+        check_return(task, checked)
+    except BaseException as error:
+        recorded = stats.counts()
+        if recorded and isinstance(error, EtlCraftError):
+            error.load_rule_counts = recorded
+        raise
     result_variables = dict(checked.variables)
     elapsed = time.monotonic() - started
     variables = {**_offset_variables(context, checked, name), **result_variables}
@@ -135,10 +149,27 @@ def _run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
         if checked.offset is None or context.backfill
         else f"returned {checked.offset.stored()}",
     )
+    return _script_handler_result(context, checked, stats, erased, variables)
+
+
+def _script_handler_result(
+    context: TaskContext,
+    checked: ScriptResult,
+    stats: LandingStats,
+    erased: int,
+    variables: dict[str, object],
+) -> HandlerResult:
+    rejected = stats.rejected()
     return HandlerResult(
-        source_count=checked.row_count,
+        source_count=(
+            checked.row_count + rejected
+            if checked.row_count is not None and rejected is not None
+            else checked.row_count
+        ),
         insert_count=checked.row_count,
         delete_count=erased or None,
+        reject_count=rejected,
+        load_rule_counts=stats.counts(),
         variables=variables,
         offset=(
             StoredOffset(checked.offset.datatype, checked.offset.stored())
@@ -308,7 +339,7 @@ def _call(entry: Callable[..., Any], task: ScriptTask, name: str) -> Any:
     with_task = _takes_the_task(entry, name)
     try:
         return entry(task) if with_task else entry()
-    except (HandlerError, TransientError, PermanentError):
+    except (HandlerError, SqlGuardError, TransientError, PermanentError):
         raise
     except SystemExit as error:
         raise HandlerError(
@@ -414,10 +445,23 @@ def script_task(
     store: TaskStore,
     offset: Offset | None,
     input_params: Mapping[str, Any],
+    *,
+    landing_stats: LandingStats | None = None,
 ) -> ScriptTask:
     """Bind the script helper to the exact admitted attempt and shared store."""
+    from etl_craft.core.landing import LandingContract
+    from etl_craft.core.load_rules import LoadRule
+
     require_event_files_unchanged(context)
     params = context.task_params
+    cached: list[tuple[LandingContract | None, tuple[LoadRule, ...]]] = []
+
+    def _landing_state() -> tuple[LandingContract | None, tuple[LoadRule, ...]]:
+        if not cached:
+            st = store.state()
+            cached.append((st.landing, st.load_rules))
+        return cached[0]
+
     return ScriptTask(
         uploads=store.upload_files() if context.uploads else (),
         pipeline_code=context.pipeline_code,
@@ -433,7 +477,9 @@ def script_task(
         config=context.config,
         _locks=store,
         _items=store,
-        _landing=lambda: store.state().landing,
+        _landing=lambda: _landing_state()[0],
+        _load_rules=lambda: _landing_state()[1],
+        _landing_stats=landing_stats if landing_stats is not None else LandingStats(),
         logger=logging.getLogger(f"{SCRIPT_LOGGER}.{context.task_code}"),
         run_date=context.run_date,
         backfill=context.backfill,

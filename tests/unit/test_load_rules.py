@@ -293,3 +293,22 @@ def test_postgres_pre_16_uses_temp_function_and_16_uses_builtin():
         match=r"TEMPORARY.*GRANT TEMPORARY ON DATABASE",
     ):
         pg.prepare_screening(_DeniedConn(), f"SELECT {plan_14.valid_expr} FROM stage s")
+
+
+def test_databricks_finite_float_cond_avoids_isinf():
+    """Databricks SQL has no isinf(); finite_float_cond uses ABS(col) < Infinity."""
+    from etl_craft.dialects.warehouse.databricks import DatabricksWarehouse
+    from etl_craft.dialects.warehouse.load_rules import finite_float_cond
+
+    expr = finite_float_cond(DatabricksWarehouse(), "s.x")
+    assert "isinf" not in expr.lower(), expr
+    assert expr == "(ABS(s.x) < CAST('Infinity' AS DOUBLE))", expr
+
+
+def test_applicable_problems_includes_empty_text_for_binary_and_complex():
+    """BINARY and COMPLEX columns accept EMPTY_TEXT rules (matching build_column_plan)."""
+    from etl_craft.core.load_rules import applicable_problems, classify_type
+
+    for sql_type in ("BYTEA", "BLOB", "INTEGER[]", "STRUCT(a INT)"):
+        probs = applicable_problems(classify_type(sql_type), named_column=True)
+        assert LoadProblem.EMPTY_TEXT in probs, (sql_type, probs)

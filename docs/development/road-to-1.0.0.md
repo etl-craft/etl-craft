@@ -254,7 +254,7 @@ item's text, or work done early under another item.
 | S7.CC Declare code renames in config | In progress | #619, #624, #625, #628 | Deploy applies `config/renames.csv` and config, publishes and re-parses in one transaction, then loads seeds; the demo's rename follows the next alpha |
 | S7.CD Warehouse variants of project scripts | Done | #635 | One project runs on several warehouses: a script resolves to its warehouse's variant file, or deploy refuses |
 | S7.CE The 0.9.0 schema baseline | Done | #665 | Fold `0001`..`000N` into the 0.9.0 `schema.sql` baseline per dialect, land schema cleanups blocked by the additive rule, drop alpha upgrade support, and reset S7.G to post-0.9.0 migrations |
-| S7.CF Load rules | In progress | #676 | Slice 1 (`CFG_LOAD_RULES`, `load_rules.csv`, `validate`, SQL tasks on every warehouse, date formats, `REJECT_LIMIT` -> `ROW_LIMIT`, `AUD_LOAD_RULE_COUNTS` in `status`/`explain`) done; slice 2 (Python script landing, Excel exponent fix, UI/alert counts) remains |
+| S7.CF Load rules | In progress | #676, #678 | Slice 1 (#676) and slice 2 (#678) done (Python script landing `replace_landing` with scoped `__rejects`, Excel whole-number exponent reading, UI per-attempt counts & Python reject breakdown, alert `$$load_rule_counts`, `NaN`/`Infinity` `BAD_NUMBER`). Remaining: the demo's move to `load_rules.csv` |
 | S7.Q A generic ANSI SQL warehouse | Planned | | A `generic` dialect over SQLAlchemy for any other database: ANSI SQL only, tables described by `columns.csv`, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
@@ -274,15 +274,26 @@ item's text, or work done early under another item.
   refused with exact `load_rules.csv` migration rows. Extended `handlers/sql/rejects.py` `screen()`
   in place (3-pass screening: value checks + `TRIM`/`SET_NULL` → stored-value `NULL_KEY`/`NULL_VALUE`
   → stored-key `DUPLICATE_KEY`), keeping `base.py` and `validate.py` under 800 lines by placing new
-  logic in `dialects/warehouse/load_rules.py` and `services/validate_load_rules.py`. Slice 2 covers
-  Python landing (`replace_landing`), Excel exponent handling, and UI/alert counts.
-- **S7.CF Choices that differ from the item text.** A load without rules runs one more warehouse
-  statement, a catalog read of the staged column types, which decides that no screening is needed.
-  It also reads its rules and declared columns from the Engine DB (two or three statements more).
-  Two-digit `YY` years use the standard SQL `RR` pivot
-  (`00`–`49` → `2000`–`2049`, `50`–`99` → `1950`–`1999`) identically on
-  every warehouse, and `EPOCH_SECONDS` / `EPOCH_MILLIS` accept year `0001`–`9999` UTC bounds so
-  out-of-range epochs are cleanly classified as `BAD_DATE` everywhere.
+  logic in `dialects/warehouse/load_rules.py` and `services/validate_load_rules.py`. Slice 2
+  moved the shared screening and reject-saving logic into `warehouse/screening.py`, wired
+  `task.replace_landing` (with single-pass Python-type staging, scoped `<target>__rejects`
+  replacement by `landing_task_id` / `item_key`, thread-safe count sums across `fan_out`,
+  `landing.after_rejects` crash recovery, and `--param TASK.ROW_LIMIT`), normalized whole finite
+  Excel numbers in `core/upload_reader.py`, added `NaN`/`Infinity` `BAD_NUMBER` handling for
+  `DECIMAL` and whole-number columns across SQL tasks and landings, added per-attempt load-rule
+  counts and Python landing reject breakdowns to the UI, and added `$$load_rule_counts` to alerts.
+- **S7.CF Choices that differ from the item text.** A SQL load without rules runs one more
+  warehouse statement, a catalog read of the staged column types, which decides that no screening
+  is needed. A Python landing (`replace_landing`) without rules runs four more warehouse statements
+  than `main` (raw text-typed staging with at most one `etl_flags` text column—one character per
+  `DATE`/`TIMESTAMP`/`INTEGER` column, or none when no column is of those types—followed by the
+  `..._chk` screening pass, count summary, and checked-table drop, publishing straight from
+  `WHERE etl_action IS NULL` with no `kept` table; Change, point 8) so default rules (text length,
+  ISO-only dates, exponent refusal, and `NaN`/`Infinity`) hold even on warehouses that otherwise
+  truncate or accept silently. Both paths also read their rules and declared columns from the Engine DB (two or three statements more).
+  Two-digit `YY` years use the standard SQL `RR` pivot (`00`–`49` → `2000`–`2049`, `50`–`99` →
+  `1950`–`1999`) identically on every warehouse, and `EPOCH_SECONDS` / `EPOCH_MILLIS` accept year
+  `0001`–`9999` UTC bounds so out-of-range epochs are cleanly classified as `BAD_DATE` everywhere.
 - **S7.CF Acceptance availability.** Local suites passed on DuckDB, PostgreSQL 16, Trino Iceberg,
   and DuckDB Iceberg (200/200 across `test_sql_load_rules.py`, `test_sql_rejects.py`,
   `test_single_merge.py`, and `test_scd_lifecycle.py`), plus `tests/unit` (5,015), retention (105),
@@ -294,7 +305,14 @@ item's text, or work done early under another item.
   Snowflake, all 10 load-rules sections passed, and `number`, `keys`, `multi_reject` and
   `value_changes` passed again after the last fixes. On Databricks, all 10 passed on 2026-12-30
   (`date_ext` and `boolean` in one run, the other eight in the next); earlier runs over a poor
-  connection failed because answers from Databricks were lost.
+  connection failed because answers from Databricks were lost. For slice 2, every
+  load-rules and landing section passed on Snowflake and Databricks on 2026-12-30. The first run
+  passed 34 of 46 and found two defects, both fixed: a landing without rules left its transaction
+  open before publication on Snowflake, and Databricks has no `isinf()`. Cleaning up after it
+  showed that a failed landing kept its `_chk` table. The affected sections passed again on the
+  fixed code. The later review fixes (counts per item, Excel numbers, physical `NOT NULL`) did not
+  run on the clouds. The Databricks crash tests must run one at a time, because pytest-xdist 3.8.0
+  ignores `xdist_group` with pytest 9.2.0.
 - **S8.L Acceptance availability.** These runs used Support Insights with images built from #673,
   so they are rehearsals; the runs that count use the released package. PostgreSQL passed all 31
   checks. Two are new: the warehouse outage (S8.F's check 10, which did not exist), and a run

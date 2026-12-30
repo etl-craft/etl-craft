@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -26,6 +26,13 @@ class TableMetadata:
 
     columns: tuple[ColumnMetadata, ...]
     table_format: TableFormat | None = None
+
+
+def not_null_columns(columns: Sequence[ColumnMetadata]) -> set[str]:
+    """Return lower-case names of columns declared ``NOT NULL`` in warehouse metadata."""
+    return {
+        name.lower() for name, _, _, _, nullable in columns if nullable.upper() in {"NO", "FALSE"}
+    }
 
 
 def unbounded_varchar(data_type: str) -> str:

@@ -110,3 +110,30 @@ it("shows read, rejected and written for an append, and flags rows it lost", () 
   render(<AttemptMetrics attempt={{ ...append, rows_written: 8 }} action="APPEND_TABLE" now={0} />);
   expect(screen.getByRole("note")).toHaveTextContent("1 row(s) of Read are unaccounted for");
 });
+
+it("lists per-attempt load rule counts with commas including TRIM and SET_NULL, and hides when empty", () => {
+  const { unmount } = render(<AttemptMetrics attempt={{ ...attempt, load_rule_counts: [] }} now={0} />);
+  expect(screen.queryByRole("table", { name: "Load rule counts" })).toBeNull();
+  unmount();
+  render(
+    <AttemptMetrics
+      attempt={{
+        ...attempt,
+        load_rule_counts: [
+          { problem: "BAD_DATE", column_name: "order_date", action: "REJECT", row_count: 1234 },
+          { problem: "TEXT_TOO_LONG", column_name: "city", action: "TRIM", row_count: 56 },
+          { problem: "BAD_NUMBER", column_name: "amount", action: "SET_NULL", row_count: 7 },
+        ],
+      }}
+      now={0}
+    />,
+  );
+  const table = screen.getByRole("table", { name: "Load rule counts" });
+  expect(table).toHaveTextContent("BAD_DATE");
+  expect(table).toHaveTextContent("order_date");
+  expect(table).toHaveTextContent("REJECT");
+  expect(table).toHaveTextContent("1,234");
+  expect(table).toHaveTextContent("TRIM");
+  expect(table).toHaveTextContent("56");
+  expect(table).toHaveTextContent("SET_NULL");
+});

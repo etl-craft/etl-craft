@@ -9,16 +9,28 @@ All notable changes are recorded here. The format follows
 ### Added
 
 - Load rules (`CFG_LOAD_RULES`, `config/load_rules.csv`) let managed SQL tasks (`APPEND_TABLE`,
-  `OVERWRITE_TABLE`, `SCD1_MERGE`, `SCD2_MERGE`) declare per-column or task-wide handling
+  `OVERWRITE_TABLE`, `SCD1_MERGE`, `SCD2_MERGE`) and Python script landings
+  (`task.replace_landing`) declare per-column or task-wide handling
   (`FAIL`, `REJECT`, `TRIM`, `SET_NULL`, `LOAD`) for `TEXT_TOO_LONG`, `BAD_DATE`, `BAD_NUMBER`,
   `BAD_VALUE`, `EMPTY_TEXT`, `NULL_VALUE`, `NULL_KEY`, `DUPLICATE_KEY`, and `VALUE_CHANGES`, with
   per-rule `ROW_LIMIT`, custom `DATE_FORMAT` (`DD/MM/YYYY HH24:MI:SS`, `EPOCH_SECONDS`,
-  `EPOCH_MILLIS`) and IANA `TIME_ZONE` on every warehouse.
+  `EPOCH_MILLIS`) and IANA `TIME_ZONE` on every warehouse. Landing rejects go to
+  `<landing table>__rejects` scoped by `landing_task_id` (and `item_key` inside `fan_out`) so
+  repeated files replace only their own rejects.
 - `AUD_LOAD_RULE_COUNTS` records per-attempt row counts by column, problem, and action atomically
-  with the attempt's outcome (on both `SUCCESS` and `FAILED`, locally and via remote agents),
-  surfaced in `status` and `explain`.
-- `--param TASK.ROW_LIMIT=<count|pct%>` overrides every active limited load rule of a SQL task
-  for one run.
+  with the attempt's outcome (on both `SUCCESS` and `FAILED`, locally and via remote agents,
+  summing across `fan_out` items), surfaced in `status`, `explain`, the browser task panel (with
+  Python landing reject breakdowns), and alerts via the new `$$load_rule_counts` token (included in
+  the default alert body only when counts exist).
+- `--param TASK.ROW_LIMIT=<count|pct%>` overrides every active limited load rule of a SQL or
+  Python landing task for one run.
+- Whole finite numeric cells stored with scientific notation in Excel workbooks (such as
+  `9.1987654321E+11`) are now read as `int` by `UploadReader` while fractions (`1.5`) and text
+  cells remain unchanged.
+- `NaN` and `Infinity` (from text in any case/sign or from a `FLOAT`/`DOUBLE` column) are
+  classified as `BAD_NUMBER` for `DECIMAL` and whole-number columns on every warehouse (including
+  PostgreSQL, which previously loaded `NaN` into `DECIMAL`), while `FLOAT`/`DOUBLE` columns keep
+  them.
 - `WarehouseUnansweredError` (exit code `39`) distinguishes unanswered warehouse control requests
   (timeout, dropped connection, failed handshake) from HTTP refusals.
 
@@ -37,6 +49,12 @@ All notable changes are recorded here. The format follows
 - PostgreSQL warehouses before 16 are supported (tested on 11, 12, 14 and 16; CI runs 16): screening
   creates a session-scoped `pg_temp.etl_input_is_valid` helper when needed (requiring the database
   `TEMPORARY` privilege), with slower input checks before 16 (about 7.5 s per million values).
+- `task.replace_landing` enforces strict Python types: text into a binary, array, struct, or map
+  column is now refused (previously accepted, e.g. `'{1,2}'` into an array), and any unsupported
+  Python type or mismatched column type is refused instead of falling back to `str()`. Inside JSON
+  columns, `date`/`datetime`/`time` encode as ISO text, `UUID` as text, finite `Decimal` as an
+  exact JSON number, and `tuple` as a JSON array; `NaN`, `Infinity`, and unsupported types are
+  refused.
 
 ### Fixed
 

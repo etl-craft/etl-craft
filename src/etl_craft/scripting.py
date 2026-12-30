@@ -64,7 +64,8 @@ from etl_craft.core.errors import (
     TransientError as TransientError,
 )
 from etl_craft.core.items import ItemStore
-from etl_craft.core.landing import LandingContract
+from etl_craft.core.landing import LandingContract, LandingStats
+from etl_craft.core.load_rules import LoadRule
 from etl_craft.core.ownership import ResourceLocker
 from etl_craft.core.text import qualify
 from etl_craft.core.upload_reader import UploadReader as UploadReader
@@ -288,6 +289,10 @@ class ScriptTask:
     _landing: Callable[[], LandingContract | None] | None = field(
         default=None, repr=False, compare=False
     )
+    _load_rules: Callable[[], tuple[LoadRule, ...]] | None = field(
+        default=None, repr=False, compare=False
+    )
+    _landing_stats: LandingStats | None = field(default=None, repr=False, compare=False)
     _item_positions: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
     _warehouse_mutex: RLock = field(default_factory=RLock, repr=False, compare=False)
 

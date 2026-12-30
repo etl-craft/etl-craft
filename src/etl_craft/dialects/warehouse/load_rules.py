@@ -130,6 +130,26 @@ def _length(dialect: WarehouseDialect, text_expr: str) -> str:
     )
 
 
+def finite_float_cond(dialect: WarehouseDialect, col: str) -> str:
+    """Return a SQL predicate that is true only when a FLOAT/DOUBLE value is finite."""
+    family = dialect_family(dialect)
+    if family == "postgres":
+        return (
+            f"({col} NOT IN ('NaN'::double precision, "
+            "'Infinity'::double precision, '-Infinity'::double precision))"
+        )
+    if family == "duckdb":
+        return f"isfinite({col})"
+    if family == "trino":
+        return f"(NOT is_nan({col}) AND NOT is_infinite({col}))"
+    if family == "snowflake":
+        return (
+            f"({col} = {col} AND LOWER(CAST({col} AS VARCHAR)) NOT IN "
+            "('nan', 'inf', '-inf', 'infinity', '-infinity'))"
+        )
+    return f"(ABS({col}) < CAST('Infinity' AS DOUBLE))"
+
+
 def _integer_plan(
     dialect: WarehouseDialect,
     col: str,
@@ -165,11 +185,15 @@ def _integer_plan(
             f"CASE WHEN {ok_cond} THEN {_safe_cast_expr(dialect, txt, target_info.raw, conn)} END",
         )
     if source_info.kind in {ColumnKind.DECIMAL, ColumnKind.FLOAT}:
-        rounded = f"(CASE WHEN {col} >= 0 THEN FLOOR({col} + 0.5) ELSE CEIL({col} - 0.5) END)"
+        finite = finite_float_cond(dialect, col) if source_info.kind == ColumnKind.FLOAT else "TRUE"
+        rounded = (
+            f"(CASE WHEN {finite} THEN "
+            f"(CASE WHEN {col} >= 0 THEN FLOOR({col} + 0.5) ELSE CEIL({col} - 0.5) END) END)"
+        )
         bounds = (
             f"({rounded} BETWEEN {lo} AND {hi})" if lo is not None and hi is not None else "TRUE"
         )
-        in_range = f"({col} = {col} AND {bounds})"
+        in_range = f"({finite} AND {bounds})"
         problems[LoadProblem.BAD_NUMBER] = (
             f"({col} IS NOT NULL AND NOT {in_range})",
             f"BAD_NUMBER: does not fit {target_info.raw}",
@@ -224,12 +248,17 @@ def _decimal_plan(
             problems,
             f"CASE WHEN {ok_cond} THEN {_safe_cast_expr(dialect, txt, target_info.raw, conn)} END",
         )
-    ok_cond = _safe_cast_valid(dialect, col, target_info.raw, conn)
+    finite = finite_float_cond(dialect, col) if source_info.kind == ColumnKind.FLOAT else "TRUE"
+    ok_cond = f"({finite} AND {_safe_cast_valid(dialect, col, target_info.raw, conn)})"
     problems[LoadProblem.BAD_NUMBER] = (
         f"({col} IS NOT NULL AND NOT ({ok_cond}))",
         f"BAD_NUMBER: does not fit {target_info.raw}",
     )
-    casted = _safe_cast_expr(dialect, col, target_info.raw, conn)
+    casted = (
+        f"CASE WHEN {ok_cond} THEN {_safe_cast_expr(dialect, col, target_info.raw, conn)} END"
+        if source_info.kind == ColumnKind.FLOAT
+        else _safe_cast_expr(dialect, col, target_info.raw, conn)
+    )
     if opts.check_value_changes and source_info.kind in {ColumnKind.DECIMAL, ColumnKind.FLOAT}:
         if dialect_family(dialect) == "postgres":
             cmp_cond = (
@@ -265,6 +294,8 @@ def _scalar_plan(
     txt = _as_text(dialect, col)
     problems: dict[LoadProblem, tuple[str, str]] = {}
     if target_info.kind == ColumnKind.FLOAT:
+        if source_info.kind == ColumnKind.FLOAT:
+            return problems, col
         ok_cond = _safe_cast_valid(dialect, col, target_info.raw, conn)
         problems[LoadProblem.BAD_NUMBER] = (
             f"({non_empty} AND NOT ({ok_cond}))",
@@ -289,6 +320,9 @@ def _scalar_plan(
         f"BAD_VALUE: does not cast to {target_info.raw}",
     )
     return problems, _safe_cast_expr(dialect, col, target_info.raw, conn)
+
+
+_PASSTHROUGH_KINDS = frozenset({ColumnKind.BINARY, ColumnKind.COMPLEX})
 
 
 def build_column_plan(
@@ -330,6 +364,8 @@ def build_column_plan(
         if LoadProblem.EMPTY_TEXT in problems
         else f"({col} IS NOT NULL)"
     )
+    if target_info.kind == source_info.kind and target_info.kind in _PASSTHROUGH_KINDS:
+        return ColumnPlan(col, target_info, source_info, {}, col)
     if target_info.kind == ColumnKind.TEXT:
         trimmed = None
         if target_info.max_length is not None:
@@ -394,6 +430,12 @@ def needs_default_check(
         ColumnKind.DECIMAL,
         ColumnKind.FLOAT,
     }:
+        return True
+    if (
+        target_info.kind == ColumnKind.DECIMAL
+        and source_info.kind == ColumnKind.FLOAT
+        and dialect_family(dialect) == "postgres"
+    ):
         return True
     return source_info.kind == ColumnKind.TEXT and target_info.kind in {
         ColumnKind.DATE,

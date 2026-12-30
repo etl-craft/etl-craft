@@ -79,7 +79,7 @@ def triage(site):
     return url, run
 
 
-def _attempt(conn, ctx, run, task, code, number, status, duration):
+def _attempt(conn, ctx, run, task, code, number, status, duration, *, counts: Counts | None = None):
     task_run = transitions.find_or_create_task_run(conn, task, run).task_run_id
     path = attempt_log_path(ctx.config, "TRIAGE", run, code, number, project_id=1)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -127,15 +127,16 @@ def _attempt(conn, ctx, run, task, code, number, status, duration):
         transitions.record_attempt_failure(
             conn, attempt, failure, anchors=ErrorAnchors(first, last)
         )
-    counts = (
-        Counts()
-        if code == "PYTHON_JOB"
-        else Counts(
-            source_count=1200,
-            rows_written=0 if status == "FAILED" else 1190,
-            reject_count=10 if code == "LOAD" else 0,
+    if counts is None:
+        counts = (
+            Counts()
+            if code == "PYTHON_JOB"
+            else Counts(
+                source_count=1200,
+                rows_written=0 if status == "FAILED" else 1190,
+                reject_count=10 if code == "LOAD" else 0,
+            )
         )
-    )
     transitions.finish_attempt(conn, attempt, status, SYSTEM_ACTOR, owner="browser", counts=counts)
     return attempt
 
@@ -296,4 +297,87 @@ def test_a_failed_run_hands_off_its_exact_identity_and_views(triage, scheme, wid
         shoot(page, f"handoff-{scheme}-{width}")
         views.get_by_role("link", name="Audit log").click()
         expect(page.get_by_role("tab", name="Audit log")).to_have_attribute("aria-selected", "true")
+        browser.close()
+
+
+@pytest.mark.parametrize("site", ["statistics"], indirect=True)
+@pytest.mark.parametrize("scheme,width", [("light", 1440), ("dark", 1440), ("light", 390)])
+def test_load_rule_counts_and_python_reject_breakdown_in_task_panel(site, scheme, width):
+    """C.1 + C.3: per-attempt load rule counts (with TRIM/SET_NULL) + Python reject breakdown."""
+    import os
+
+    from etl_craft.core.enums_load_rules import LoadAction, LoadProblem
+    from etl_craft.core.load_rules import LoadRuleCount
+    from etl_craft.engine.repository.load_rules import AttemptScope, record_load_rule_counts
+
+    ctx, url = site
+    with acting_as(SYSTEM_ACTOR), ctx.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "LAND_UI")
+        task_id = add_task(conn, pipeline, "LAND_PY", "PYTHON", TARGET_OBJECT="main.land_orders")
+        run = start_run(conn, pipeline)
+        attempt = _attempt(
+            conn,
+            ctx,
+            run,
+            task_id,
+            "LAND_PY",
+            1,
+            "SUCCESS",
+            4,
+            counts=Counts(source_count=1300, insert_count=66, rows_written=66, reject_count=1234),
+        )
+        task_run = conn.execute(
+            text("SELECT TASK_RUN_ID FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:a"),
+            {"a": attempt},
+        ).scalar_one()
+        record_load_rule_counts(
+            conn,
+            AttemptScope(1, run, task_run, attempt),
+            (
+                LoadRuleCount("order_date", LoadProblem.BAD_DATE, LoadAction.REJECT, 1234),
+                LoadRuleCount("city", LoadProblem.TEXT_TOO_LONG, LoadAction.TRIM, 42),
+                LoadRuleCount("amount", LoadProblem.BAD_NUMBER, LoadAction.SET_NULL, 9),
+            ),
+        )
+        finish_run(conn, run)
+    table = f"{active_catalog(ctx.config)}.main.land_orders__rejects"
+    with open_warehouse(ctx.config) as warehouse, warehouse.begin() as conn:
+        conn.execute(
+            text(
+                f"CREATE TABLE {table} (PIPELINE_ID BIGINT, PIPELINE_RUN_ID BIGINT, "
+                "TASK_RUN_ID BIGINT, REJECT_REASON VARCHAR)"
+            )
+        )
+        conn.execute(
+            text(f"INSERT INTO {table} VALUES (:p,:r,:t,:reason)"),
+            {"p": pipeline, "r": run, "t": task_run, "reason": "BAD_DATE: invalid calendar date"},
+        )
+    route = f"/ui/projects/default/runs/LAND_UI/{run}?view=list&task=LAND_PY"
+    with sync_playwright() as pw:
+        browser, page, _ = open_page(
+            pw,
+            color_scheme=scheme,
+            viewport={"width": width, "height": 950},
+            has_touch=width == 390,
+        )
+        sign_in(page, url, route)
+        panel = page.get_by_role("region", name="Task LAND_PY", exact=True)
+        lr_table = panel.get_by_role("table", name="Load rule counts")
+        expect(lr_table).to_be_visible()
+        expect(lr_table).to_contain_text("BAD_DATE")
+        expect(lr_table).to_contain_text("1,234")
+        expect(lr_table).to_contain_text("TRIM")
+        expect(lr_table).to_contain_text("42")
+        expect(lr_table).to_contain_text("SET_NULL")
+        expect(lr_table).to_contain_text("9")
+        if width == 390:
+            assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+        if shot_dir := os.environ.get("ETL_CRAFT_UI_SCREENSHOTS"):
+            Path(shot_dir).mkdir(parents=True, exist_ok=True)
+            page.screenshot(
+                path=str(Path(shot_dir) / f"load-rules-{scheme}-{width}.png"), full_page=True
+            )
+        panel.get_by_role("button", name="Reject breakdown for 1,234 rows").click()
+        expect(page.get_by_role("table", name="Rejected rows by reason")).to_be_visible()
+        expect(page.get_by_role("dialog")).to_contain_text("BAD_DATE: invalid calendar date")
         browser.close()

@@ -64,6 +64,7 @@ export function AttemptMetrics({ attempt, action, now, onTimings, onRejects }: {
 }) {
   const duration = executionSeconds(attempt, new Date(now).toISOString());
   const { rows, gap } = attemptCounts(attempt, action);
+  const ruleCounts = attempt.load_rule_counts ?? [];
   const facts = [
     ...rows.map(row => ({ ...row, format: exactCount })),
     { key: "queue_seconds", label: "Queue time", value: interval(attempt.queued_at, attempt.started_at), format: formatSeconds, part: false, hint: "From queued to started" },
@@ -72,7 +73,7 @@ export function AttemptMetrics({ attempt, action, now, onTimings, onRejects }: {
     { key: "peak_rss_bytes", label: "Peak memory", value: attempt.peak_rss_bytes, format: memory, part: false, hint: "Largest resident memory of the task process" },
     { key: "average_cores", label: "CPU", value: perSecond(attempt.cpu_seconds, interval(attempt.started_at, attempt.ended_at)), format: cores, part: false, hint: "CPU seconds divided by execution seconds" },
   ].filter(({ value }) => value != null);
-  if (!facts.length) return null;
+  if (!facts.length && !ruleCounts.length) return null;
   const counted = new Set(rows.map(row => row.key));
   const list = (items: typeof facts) => items.map(({ key, label, value, format, hint }) => value == null ? null :
     <Fact key={key} label={label} hint={hint}>{key === "reject_count" && value > 0 && onRejects
@@ -81,11 +82,32 @@ export function AttemptMetrics({ attempt, action, now, onTimings, onRejects }: {
   const strip = "flex flex-wrap gap-x-5 gap-y-2";
   const counts = facts.filter(({ key }) => counted.has(key)), ran = facts.filter(({ key }) => !counted.has(key));
   // One line that wraps: the counts, then (after a divider) how the try ran.
-  return <section aria-label="Metrics" className="grid min-w-0 gap-1 rounded-md border border-border bg-surface-2 px-3 py-2">
-    <div className={strip}>
+  return <section aria-label="Metrics" className="grid min-w-0 gap-2 rounded-md border border-border bg-surface-2 px-3 py-2">
+    {facts.length ? <div className={strip}>
       {counts.length ? <FactList className={strip}>{list(counts)}</FactList> : null}
       {ran.length ? <FactList className={cn(strip, counts.length && "border-l border-border pl-5")}>{list(ran)}</FactList> : null}
-    </div>
+    </div> : null}
+    {ruleCounts.length ? <div className="grid gap-1 border-t border-border pt-2">
+      <h3 className="m-0 text-xs font-medium text-muted">Load rules</h3>
+      <Table unwrapped aria-label="Load rule counts" className="stacked-table text-xs">
+        <thead>
+          <tr>
+            <Th scope="col">Problem</Th>
+            <Th scope="col">Column</Th>
+            <Th scope="col">Action</Th>
+            <Th scope="col" className="text-right">Rows</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {ruleCounts.map(item => <tr key={`${item.problem}:${item.column_name}:${item.action}`}>
+            <Td data-label="Problem">{item.problem}</Td>
+            <Td data-label="Column">{item.column_name}</Td>
+            <Td data-label="Action">{item.action}</Td>
+            <Td data-label="Rows" className="sm:text-right tabular-nums">{exactCount(item.row_count)}</Td>
+          </tr>)}
+        </tbody>
+      </Table>
+    </div> : null}
     {gap != null ? <p role="note" className="text-xs text-warn">⚠ Counts do not add up: {exactCount(Math.abs(gap))} row(s) of Read are {gap > 0 ? "unaccounted for" : "counted twice"}.</p> : null}
     {onTimings ? <button type="button" className="w-fit text-left text-xs text-accent hover:underline" onClick={onTimings}>Step timings in log</button> : null}
   </section>;

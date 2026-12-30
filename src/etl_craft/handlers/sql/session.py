@@ -28,7 +28,12 @@ from etl_craft.core.redaction import mask_text
 from etl_craft.core.text import qualify, split_object_ref
 from etl_craft.core.uploads import UploadWriter
 from etl_craft.dialects.warehouse import WarehouseDialect
-from etl_craft.dialects.warehouse.metadata import TableMetadata, ddl_tables, projection_names
+from etl_craft.dialects.warehouse.metadata import (
+    TableMetadata,
+    ddl_tables,
+    not_null_columns,
+    projection_names,
+)
 from etl_craft.dialects.warehouse.row_ids import (
     WRITER_SPAN,
     checked_base,
@@ -508,11 +513,7 @@ class Session:
 
     def not_null_columns(self, name: str) -> set[str]:
         """Return the lower-case names of table ``name``'s columns declared ``NOT NULL``."""
-        return {
-            name.lower()
-            for name, _, _, _, nullable in self._shape(name)
-            if nullable.upper() in {"NO", "FALSE"}
-        }
+        return not_null_columns(self._shape(name))
 
     def erasure_required_columns(self) -> set[str]:
         """Resolve physical constraints before anonymizing a registered field."""

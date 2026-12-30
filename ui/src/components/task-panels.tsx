@@ -103,7 +103,7 @@ export const HANDLER_DESIGNS: Record<string, HandlerPanelDesign> = {
     showTimingFacts: true,
     showAttempts: true,
     showTimingsLink: false,
-    showRejects: false,
+    showRejects: true,
     tabs: (ctx) => buildTabs(ctx, { sourceLabel: "Script", includeItems: true }),
     defaultTab: "logs",
   },

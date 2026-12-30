@@ -57,3 +57,61 @@ def test_a_large_run_lists_fifty_tasks_and_counts_the_rest():
 
 def test_a_run_without_a_start_has_no_duration():
     assert figures([], None, None, START).tokens()["duration"] == "not recorded"
+
+
+def test_alert_message_includes_load_rule_counts_in_default_body_only_when_present():
+    from etl_craft.core.enums_load_rules import LoadAction, LoadProblem
+    from etl_craft.core.environment import Environment
+    from etl_craft.core.load_rules import LoadRuleCount
+    from etl_craft.handlers.alert_message import (
+        TOKENS,
+        Handoff,
+        compose,
+        format_load_rule_counts,
+    )
+
+    assert "load_rule_counts" in TOKENS
+    handoff = Handoff(Environment("PROD", "prod"), None, None, None, None)
+    base = {
+        "trigger": "SUCCESS",
+        "status": "SUCCESS",
+        "pipeline_id": "1",
+        "pipeline_run_id": "42",
+        "task_run_id": "7",
+        "pipeline_code": "SALES",
+        "task_code": "notify",
+        "error_message": "",
+        "condition": "",
+        "duration": "3s",
+        "tasks_succeeded": "1",
+        "tasks_failed": "0",
+        "tasks_skipped": "0",
+        "rows_read": "10",
+        "rows_written": "9",
+        "rows_rejected": "1",
+    }
+    # No counts -> default body has no "Load rules:" line
+    msg_none = compose({}, {**base, "load_rule_counts": ""}, handoff)
+    assert "Load rules:" not in msg_none.body
+
+    # Counts present -> default body includes formatted summary with exact commas
+    formatted = format_load_rule_counts(
+        [
+            (
+                "load_orders",
+                LoadRuleCount("order_date", LoadProblem.BAD_DATE, LoadAction.REJECT, 1234),
+            ),
+            ("load_orders", LoadRuleCount("city", LoadProblem.TEXT_TOO_LONG, LoadAction.TRIM, 5)),
+        ]
+    )
+    assert "1,234" in formatted and "TRIM" in formatted
+    msg_with = compose({}, {**base, "load_rule_counts": formatted}, handoff)
+    assert f"Load rules: {formatted}" in msg_with.body
+
+    # Custom ALERT_BODY substitutes $$load_rule_counts
+    custom = compose(
+        {"ALERT_BODY": "Summary: $$load_rule_counts"},
+        {**base, "load_rule_counts": formatted},
+        handoff,
+    )
+    assert custom.body == f"Summary: {formatted}"

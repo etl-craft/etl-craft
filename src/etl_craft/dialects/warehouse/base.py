@@ -508,11 +508,9 @@ class WarehouseDialect(LiveReads):
         self, conn: Connection, table: str, columns: Sequence[ColumnMetadata]
     ) -> set[str]:
         """Return required fields from the loaded column metadata."""
-        return {
-            name.lower()
-            for name, _, _, _, nullable in columns
-            if nullable.upper() in {"NO", "FALSE"}
-        }
+        from etl_craft.dialects.warehouse.metadata import not_null_columns
+
+        return not_null_columns(columns)
 
     def task_metadata_query(
         self, conn: Connection, target: str, related: tuple[str, ...]
