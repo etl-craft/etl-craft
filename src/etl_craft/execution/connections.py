@@ -32,6 +32,7 @@ from etl_craft.warehouse.connection import (
     READ_ONLY_WAIT_SECONDS,
     is_single_writer,
     open_warehouse,
+    warehouse_dialect,
     warehouse_schema_problem,
     warehouse_target_label,
 )
@@ -61,10 +62,16 @@ def probe_warehouse(
             config,
             None if engine_db is None else LocalLocker(engine_db, config),
             wait_seconds=READ_ONLY_WAIT_SECONDS,
+            standard_sql=True,
         ) as warehouse:
             with warehouse.connect() as conn:
                 conn.execute(text("SELECT 1"))
-            return warehouse_schema_problem(config, warehouse) if schema else None
+            if not schema:
+                return None
+            assert config.warehouse is not None
+            return warehouse_schema_problem(config, warehouse) or warehouse_dialect(
+                config
+            ).unsuitable(warehouse, config.warehouse.schema)
     except (EtlCraftError, SQLAlchemyError, OSError) as error:
         label = warehouse_target_label(config) if config.warehouse is not None else "warehouse"
         return f"{label}: {mask_text(str(error))}"

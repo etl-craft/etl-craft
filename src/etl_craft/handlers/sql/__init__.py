@@ -48,6 +48,7 @@ from etl_craft.handlers.sql.row_ids import task_run_counts
 from etl_craft.handlers.sql.session import Session
 from etl_craft.handlers.sql.spec import MERGES as MERGES
 from etl_craft.handlers.sql.spec import SqlTask, lifecycle_conflict, read_sql_task
+from etl_craft.handlers.sql.standard import run_standard
 from etl_craft.handlers.sql.watermarks import source_pipelines
 from etl_craft.warehouse.connection import (
     open_warehouse,
@@ -79,7 +80,7 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
     with (
         store.hold(lock.key, lock.name, 30),
         warehouse_task(),
-        open_warehouse(config, store) as warehouse,
+        open_warehouse(config, store, standard_sql=True) as warehouse,
     ):
         state = _read_state(task, context, store)
         task = _positioned_task(task, context, store, state)
@@ -157,7 +158,6 @@ def _connect_warehouse(
 
 def _drop_scratch_leftovers(session: Session, store: TaskStore) -> None:
     """Drop recorded scratch leftovers under the target lock before starting new work."""
-    from sqlalchemy import text
     from sqlalchemy.exc import SQLAlchemyError
 
     from etl_craft.core.errors import HandlerError
@@ -171,7 +171,7 @@ def _drop_scratch_leftovers(session: Session, store: TaskStore) -> None:
             scratch_object,
         )
         try:
-            session.conn.execute(text(f"DROP TABLE IF EXISTS {scratch_object}"))
+            session.dialect.drop_scratch(session.conn, scratch_object)
             session.conn.commit()
         except SQLAlchemyError as error:
             cause = getattr(error, "orig", None) or error
@@ -198,6 +198,12 @@ def _erasure_filtered(
     filters = _locked_filters(store, config, task.target_object)
     if not filters:
         return task, ()
+    if session.dialect.standard_sql:
+        raise SqlGuardError(
+            f"{session.target}: {len(filters)} active erasure registration(s) apply to this "
+            "target, which a generic warehouse cannot filter; lift them or load the target on a "
+            "supported warehouse"
+        )
     _require_nullable(session, task, filters)
     keys = tuple(key for erased in filters for key in erased.keys)
     with registering(*keys):
@@ -393,6 +399,8 @@ def _apply(session: Session, action: ActionContext) -> HandlerResult | SqlGuardE
             and session.target_columns()
         ):
             session.check_target_format()
+        if session.dialect.standard_sql:
+            return run_standard(session, action)
         if action.uploads and task.action in {SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE}:
             return _uploaded_merge(session, action)
         session.protection = for_task(session, task)

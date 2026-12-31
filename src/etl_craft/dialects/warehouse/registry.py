@@ -10,6 +10,7 @@ from etl_craft.dialects.warehouse.databricks import DatabricksWarehouse
 from etl_craft.dialects.warehouse.databricks_iceberg import DatabricksIcebergWarehouse
 from etl_craft.dialects.warehouse.duckdb import DuckDBWarehouse
 from etl_craft.dialects.warehouse.duckdb_iceberg import DuckDBIcebergWarehouse
+from etl_craft.dialects.warehouse.generic import GenericWarehouse
 from etl_craft.dialects.warehouse.postgres import PostgresWarehouse
 from etl_craft.dialects.warehouse.snowflake import SnowflakeWarehouse
 from etl_craft.dialects.warehouse.snowflake_iceberg import SnowflakeIcebergWarehouse
@@ -32,6 +33,7 @@ def all_dialects() -> tuple[WarehouseDialect, ...]:
         DatabricksIcebergWarehouse(),
         SnowflakeWarehouse(),
         SnowflakeIcebergWarehouse(),
+        GenericWarehouse(),
     )
 
 

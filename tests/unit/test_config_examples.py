@@ -120,6 +120,9 @@ EXPECTED = {
     "engine-sqlite.yml": Expected("sqlite", "postgres", POSTGRES_WAREHOUSE_URL),
     "engine-postgres.yml": Expected("postgresql", "postgres", POSTGRES_WAREHOUSE_URL),
     "warehouse-postgres.yml": Expected("postgresql", "postgres", POSTGRES_WAREHOUSE_URL),
+    "warehouse-generic.yml": Expected(
+        "postgresql", "generic", "jdbc:generic:mysql+pymysql://warehouse-db:3306/analytics"
+    ),
     "warehouse-duckdb.yml": Expected("sqlite", "duckdb"),
     "warehouse-duckdb-iceberg.yml": Expected(
         "postgresql", "duckdb_iceberg", table_format="ICEBERG"

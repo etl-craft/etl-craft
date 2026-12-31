@@ -25,14 +25,14 @@ def task_run_counts(session: Session, task: SqlTask, result: HandlerResult) -> H
     params = {"task_run_id": session.task_run_id}
     step = "count the rows this task run wrote"
     if task.action == SqlAction.DELETE_ROWS and not task.hard_delete:
-        sql = f"SELECT COUNT(*) FROM {session.target} WHERE TASK_RUN_ID = :task_run_id"
+        sql = f"SELECT COUNT(*) FROM {session.relation} WHERE TASK_RUN_ID = :task_run_id"
         deleted = int(session.run(sql, params, step=step).scalar_one())
         return replace(result, delete_count=deleted, rows_written=deleted)
     if task.action not in (SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE):
         return result
     floor = writer_floor(session.target, session.task_run_id)
     wrote = session.run(
-        written_rows_sql(session.target),
+        written_rows_sql(session.relation),
         {**params, "floor": floor, "ceiling": floor + WRITER_SPAN},
         step=step,
     ).one()

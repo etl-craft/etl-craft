@@ -15,7 +15,8 @@ from fixtures.golden_sql import GOLDEN, SCENARIOS, render
 
 pytestmark = pytest.mark.unit
 
-KEYS = [dialect.spec.key for dialect in all_dialects()]
+# The generic warehouse's SQL is run on real databases in test_generic_actions.py instead.
+KEYS = [dialect.spec.key for dialect in all_dialects() if not dialect.standard_sql]
 
 
 @pytest.mark.parametrize("key", KEYS)

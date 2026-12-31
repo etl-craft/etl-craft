@@ -15,6 +15,7 @@ from etl_craft.config import ConnectorConfig
 from etl_craft.core.enums import OffsetType, SqlAction
 from etl_craft.core.errors import HandlerError, SqlGuardError
 from etl_craft.core.text import is_safe_identifier
+from etl_craft.core.time import as_utc
 from etl_craft.engine.repository.offsets import StoredOffset
 from etl_craft.engine.task_store import TaskStore
 from etl_craft.handlers.registry import TaskContext
@@ -38,8 +39,12 @@ class Watermark:
         value = self.start.value
         if self.start.datatype == "NUMBER":
             return format(value, "f") if isinstance(value, Decimal) else str(value)
-        dialect = warehouse_dialect(config).sqlglot_dialect if config.warehouse else None
+        warehouse = warehouse_dialect(config) if config.warehouse else None
+        dialect = warehouse.sqlglot_dialect if warehouse else None
         if isinstance(value, datetime):
+            if warehouse is not None and warehouse.standard_sql:
+                # Databases disagree on an offset in a literal; UTC without one means the same.
+                value = as_utc(value).replace(tzinfo=None)
             return f"TIMESTAMP {exp.Literal.string(value.isoformat(sep=' ')).sql(dialect=dialect)}"
         # SQLAlchemy text() reads even a quoted :name as a bind without this escape.
         return exp.Literal.string(str(value)).sql(dialect=dialect).replace(":", "\\:")

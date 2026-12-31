@@ -324,6 +324,32 @@ defined as TIMESTAMP_LTZ(6); restore its type or update columns.csv
 warehouse, but up to 0.9.0a15 cloning created another type on Snowflake. Upgrade, then drop the
 cloned tables: the next clone creates and fills them again.
 
+## A generic warehouse is refused before anything is loaded
+
+```text
+SCD1_MERGE sales.dwh.orders: text columns treat 'a' and 'A' as equal, so rows with different keys
+would overwrite each other; expected them to differ. Give the schema a default collation that
+compares text exactly (on MySQL, utf8mb4_0900_bin)
+```
+
+etl-craft tries a small work table before it writes to a
+[generic warehouse](../connectors/warehouses.md#any-other-database). On MySQL, recreate the schema
+with `CREATE SCHEMA dwh COLLATE utf8mb4_0900_bin`: changing the default later leaves existing tables
+as they are. The other two refusals name the missing transactions (on MySQL, use InnoDB tables) or
+strict mode (`STRICT_TRANS_TABLES` in `sql_mode`).
+
+## MySQL refuses a CREATE_TABLE with a fixed date
+
+```text
+CREATE_TABLE sales.dwh.quick: create work table ... failed: OperationalError: (1067, "Invalid
+default value for 'seen'")
+```
+
+MySQL gives a column made from a date written in the SELECT, such as
+`TIMESTAMP '2026-01-31 10:00:00' AS seen`, a zero date as its default, and then refuses that default.
+The old table is untouched. Read the date from a table, or use `SETUP_TABLE` with the column
+declared in `columns.csv`, and `OVERWRITE_TABLE`.
+
 ## The daily purge fails on one of the project's warehouses
 
 ```text

@@ -76,6 +76,7 @@ One file per warehouse dialect, meaning each database paired with each table for
 
 | File | Dialect | Table format | Connection |
 |---|---|---|---|
+| `warehouse-generic.yml` | `generic` | NATIVE (always) | JDBC URL + password |
 | `warehouse-postgres.yml` | `postgres` | NATIVE (always) | JDBC URL + password |
 | `warehouse-duckdb.yml` | `duckdb` | NATIVE | a local file, no auth |
 | `warehouse-duckdb-iceberg.yml` | `duckdb_iceberg` | ICEBERG | in-memory DuckDB attached to an Iceberg REST catalog |

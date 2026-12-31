@@ -42,7 +42,7 @@ from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.faults import fault_point
 from etl_craft.core.load_rules import LoadRuleCount
 from etl_craft.core.protection import PROTECTION_COLUMNS
-from etl_craft.core.text import sha256_hex
+from etl_craft.core.text import as_subquery, sha256_hex
 from etl_craft.core.uploads import UploadWriter
 from etl_craft.dialects.warehouse.metadata import projection_names
 from etl_craft.dialects.warehouse.row_ids import row_number
@@ -205,7 +205,7 @@ def _overwrite_ddl(
     return ddl
 
 
-def _empties_target(session: Session, action: ActionContext) -> bool:
+def empties_target(session: Session, action: ActionContext) -> bool:
     """Whether a full refresh empties this append target first; refuse before any delete if not.
 
     A full refresh reads every source row again, so an append would duplicate the rows already
@@ -260,7 +260,7 @@ def append_table(session: Session, action: ActionContext) -> HandlerResult:
     else:
         rejected, lr_counts = None, ()
     row_ids = (", ROW_ID", f", {row_number(staged_base(session, stage))}")
-    if _empties_target(session, action):
+    if empties_target(session, action):
         session.run(f"DELETE FROM {session.target}", {}, step="empty the target for a full refresh")
     else:
         session.run(
@@ -724,7 +724,7 @@ def drop_table(session: Session, action: ActionContext) -> HandlerResult:
         logger.info("%s does not exist; nothing to drop", session.target)
         return HandlerResult()
     session.clear_hash_version = True
-    session.run(f"DROP TABLE {session.target}", step="drop the target")
+    session.run(f"DROP TABLE {session.relation}", step="drop the target")
     return HandlerResult()
 
 
@@ -753,6 +753,13 @@ def create_view(session: Session, action: ActionContext) -> HandlerResult:
     ddl = session.dialect.view_ddl(
         session.target, action.select_sql, secure=secure, exists=kind == "VIEW"
     )
+    if kind == "VIEW" and session.dialect.standard_sql:
+        # Standard SQL cannot replace a view, so the new SELECT is proven before the drop.
+        session.run(
+            f"SELECT * FROM {as_subquery(action.select_sql)} etl_src WHERE 1 = 0",
+            step="check the view's SELECT",
+        )
+        session.run(f"DROP VIEW {session.relation}", step="drop the old view")
     session.run(ddl, step="create or replace the view")
     session.publish_view_statement = wanted
     return HandlerResult()

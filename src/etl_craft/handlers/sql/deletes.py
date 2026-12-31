@@ -32,7 +32,7 @@ def delete_rows(session: Session, action: ActionContext) -> HandlerResult:
     require_target(session)
     refuse_null_keys(session, stage, task.merge_key, int(counts.null_keys))
     if not task.hard_delete:
-        _check_soft(session)
+        check_soft(session)
     if session.protection is not None:
         stage = session.protection.stage(stage, delete=True)
     match = key_match(task.merge_key)
@@ -50,7 +50,8 @@ def delete_rows(session: Session, action: ActionContext) -> HandlerResult:
     return HandlerResult(source_count=source, delete_count=count)
 
 
-def _check_soft(session: Session) -> None:
+def check_soft(session: Session) -> None:
+    """Refuse a target without the columns a soft delete sets."""
     have = {name.lower() for name, _ in session.target_columns()}
     missing = [
         c

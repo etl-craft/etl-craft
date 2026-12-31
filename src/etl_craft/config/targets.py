@@ -34,6 +34,10 @@ _DATABRICKS_URL = re.compile(
 _SNOWFLAKE_URL = re.compile(
     r"^jdbc:snowflake://(?P<host>[^:/?]+)(:(?P<port>\d+))?/?(\?(?P<query>.*))?$"
 )
+_GENERIC_URL = re.compile(
+    r"^jdbc:generic:(?P<driver>[A-Za-z0-9_]+(?:\+[A-Za-z0-9_]+)?)://(?P<host>[^:/?]*)"
+    r"(:(?P<port>[0-9]+))?/(?P<database>[^?]+)(\?(?P<query>.*))?$"
+)
 _SNOWFLAKE_ACCOUNT = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
 
 
@@ -54,6 +58,13 @@ class WarehouseUrl:
     catalog: str
     query: dict[str, str] = field(default_factory=dict)
     path: str | None = None
+    driver: str | None = None
+    """The SQLAlchemy name to connect with, where it is not ``dialect`` (a generic warehouse)."""
+
+    @property
+    def drivername(self) -> str:
+        """The SQLAlchemy dialect and driver that open the connection."""
+        return self.driver or self.dialect
 
 
 def parse_warehouse_url(jdbc_url: str) -> WarehouseUrl:
@@ -65,6 +76,8 @@ def parse_warehouse_url(jdbc_url: str) -> WarehouseUrl:
         return _parse_databricks(jdbc_url)
     if scheme == "snowflake":
         return _parse_snowflake(jdbc_url)
+    if scheme == "generic":
+        return _parse_generic(jdbc_url)
     url = parse_jdbc_url(jdbc_url)
     return WarehouseUrl(
         dialect=_SQLALCHEMY_DIALECTS.get(url.scheme, url.scheme),
@@ -106,6 +119,39 @@ def _parse_duckdb(jdbc_url: str) -> WarehouseUrl:
         )
     return WarehouseUrl(
         dialect="duckdb", host=None, port=None, database=stem, catalog=stem, path=path
+    )
+
+
+def _parse_generic(jdbc_url: str) -> WarehouseUrl:
+    """Parse ``jdbc:generic:<SQLAlchemy name>://<host>:<port>/<database>[?query]``.
+
+    A database kept in a file has no host: ``jdbc:generic:duckdb:////data/warehouse.duckdb``.
+    """
+    match = _GENERIC_URL.match(jdbc_url)
+    if match is None or "@" in (match["host"] or ""):
+        # The address may hold a password, so it is not repeated here.
+        raise ConfigurationError(
+            "not a recognized generic warehouse Jdbc_url: expected jdbc:generic:<SQLAlchemy "
+            "name>://<host>:<port>/<database>, such as "
+            "jdbc:generic:mysql+pymysql://db.example.com:3306/sales, with the user and password "
+            "in the profile's User and Secret fields"
+        )
+    database = match["database"]
+    catalog = database if match["host"] else Path(database).stem
+    if not is_safe_identifier(catalog):
+        raise ConfigurationError(
+            f"generic warehouse database {database!r} gives the catalog name {catalog!r}, which is "
+            "not a usable SQL identifier; use only letters, digits and underscores, starting with "
+            "a letter or underscore"
+        )
+    return WarehouseUrl(
+        dialect="generic",
+        driver=match["driver"],
+        host=match["host"] or None,
+        port=_url_port(match["port"]),
+        database=database,
+        catalog=catalog,
+        query=dict(parse_qsl(match["query"] or "")),
     )
 
 

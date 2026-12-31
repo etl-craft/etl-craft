@@ -69,7 +69,7 @@ def postgres_warehouse(**fields):
         ),
         (
             config(Warehouse={"Name": "Oracle", **postgres_warehouse()}),
-            r"Warehouse.Name 'Oracle' must be one of \['Databricks', 'DuckDB', 'Postgres'",
+            r"Warehouse.Name 'Oracle' must be one of \['Databricks', 'DuckDB', 'Generic'",
         ),
         (
             config(

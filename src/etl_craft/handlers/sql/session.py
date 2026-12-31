@@ -96,6 +96,8 @@ class Session:
         # A target that names its database is written there; otherwise in the active one.
         self.catalog = database or catalog
         self.target = f"{self.catalog}.{self.schema}.{self.table}"
+        self.relation = dialect.relation(self.target)
+        """The target as SQL names it."""
         self.scratch_tables: list[str] = []
         self._temporary_scratch: set[str] = set()
         self.warehouse_label: str = ""
@@ -338,7 +340,7 @@ class Session:
         name = (
             bare
             if self.dialect.temporary_tables and not persistent
-            else self.qualify(f"{self.schema}.{bare}")
+            else self.dialect.relation(self.qualify(f"{self.schema}.{bare}"))
         )
         self.scratch_tables.append(name)
         if self.dialect.temporary_tables and not persistent:
@@ -400,16 +402,21 @@ class Session:
                 self.target, name, dropped=False, error_message=summary
             )
 
+    def drop_scratch(self, name: str) -> bool:
+        """Drop a persistent scratch table; record a failed drop and return False."""
+        try:
+            self.dialect.drop_scratch(self.conn, name)
+        except SQLAlchemyError as error:
+            self.record_leftover(name, error)
+            return False
+        return True
+
     def sweep(self) -> None:
         """Drop every persistent scratch table, recording any failed drop for the next attempt."""
         for name in list(self.scratch_tables):
             if name in self._temporary_scratch:
                 continue
-            try:
-                self.conn.execute(text(f"DROP TABLE IF EXISTS {name}"))
-            except SQLAlchemyError as error:
-                self.record_leftover(name, error)
-            else:
+            if self.drop_scratch(name):
                 self.scratch_tables.remove(name)
         event.remove(self.conn, "before_cursor_execute", self._invalidate)
 
@@ -500,14 +507,16 @@ class Session:
                 for index, name in enumerate(names)
                 if (kind := self._relations[name.lower()]) is not None
             }
-        query, parameters = self.dialect.relation_types_query(names)
-        rows = self.run(query, parameters, step=f"read relation types of {', '.join(names)}")
-        found = {}
-        for row in rows.mappings():
-            index = int(row["position"])
-            found[index] = str(row["table_type"]).upper()
-            if storage := row.get("table_format"):
-                self._formats[names[index].lower()] = TableFormat(storage)
+        found = self.dialect.relation_kinds(self.conn, names)
+        if found is None:
+            query, parameters = self.dialect.relation_types_query(names)
+            rows = self.run(query, parameters, step=f"read relation types of {', '.join(names)}")
+            found = {}
+            for row in rows.mappings():
+                index = int(row["position"])
+                found[index] = str(row["table_type"]).upper()
+                if storage := row.get("table_format"):
+                    self._formats[names[index].lower()] = TableFormat(storage)
         self._relations.update({name.lower(): found.get(index) for index, name in enumerate(names)})
         return found
 
@@ -563,7 +572,7 @@ class Session:
         if existing:
             base = int(
                 self.run(
-                    next_id_sql(self.target),
+                    next_id_sql(self.relation),
                     {"floor": floor, "ceiling": floor + WRITER_SPAN},
                     step="largest ROW_ID of this writer",
                 ).scalar_one()

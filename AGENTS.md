@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for every coding agent working on etl-craft (Codex, Claude Code and others). Human
+Instructions for every coding agent on etl-craft (Codex, Claude Code, others). Human
 contributors follow the same rules; `CONTRIBUTING.md` covers branches, commits and local setup.
 
 ## Your role
@@ -113,8 +113,8 @@ that damages the package is not helpful; saying so, with a better option, is.
   `SETUP_TABLE` create tables; `CREATE_VIEW` creates or replaces views but never a table; the
   others fail when their target is missing. `SQL_SCRIPT` tasks run unmanaged SQL with full
   statement audit.
-- Merge hashes use typed, NULL-tagged, length-prefixed values and UTC timestamps. Fresh merge
-  targets publish hash version 2 after creation; existing targets need `etl-craft rehash` before
+- Merge hashes use typed, NULL-tagged, length-prefixed values and UTC timestamps. Generic
+  warehouses compare columns instead. Fresh merge targets publish hash version 2 after creation; existing targets need `etl-craft rehash` before
   merging. Never publish a hash version before its warehouse update commits. Target mutations
   and rehashing hold the same Engine DB target lock.
 - One warehouse per project; projects may share an Engine DB. Core carries no warehouse.
@@ -284,7 +284,7 @@ it. Never copy it, and never import another module's `_private` name.
     sleep 30; done'` inside one call.
 - Never check a log, a process or a CI run every few minutes across separate tool calls:
   every check re-sends the whole session.
-- Write the run's output to a log file and read it once, after the run ends.
+- Write the output to a log and read it once, after the run ends.
 - After `gh pr merge --auto`, end the session; don't wait for CI at all.
 - If a required job fails, read its log once.
 
@@ -362,8 +362,8 @@ make services-up          # local PostgreSQL, MinIO, Iceberg REST, Trino, Mailpi
 
 ## Reporting
 
-Report what happened, plainly. For each validation step give the counts, the duration and
-anything that could not run. Keep failures caused by the environment (no Docker, no
+Report plainly. For each validation step give the counts, the duration and
+what could not run. Keep failures caused by the environment (no Docker, no
 credentials, no network) separate from failures in the code. Never describe a check as passed
 unless you saw it pass.
 

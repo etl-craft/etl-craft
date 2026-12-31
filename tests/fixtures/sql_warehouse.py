@@ -10,6 +10,7 @@ process would build for it.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -66,7 +67,9 @@ class SqlWorld:
         return self.config.project_dir
 
     def name(self, table: str) -> str:
-        """Return ``catalog.schema.table``."""
+        """Return ``catalog.schema.table``, or ``schema.table`` on a generic warehouse."""
+        if self.kind.startswith("generic_"):
+            return f"{self.schema}.{table}"
         return f"{self.catalog}.{self.schema}.{table}"
 
     def execute(self, sql_text: str, **params: Any) -> None:
@@ -290,6 +293,19 @@ WAREHOUSES = (
 )
 
 
+MYSQL_URL = os.environ.get("ETL_CRAFT_TEST_GENERIC_MYSQL")
+"""``host:port/database`` of a MySQL server with root password ``probe``; CI has none."""
+
+GENERIC = (
+    pytest.param("generic_duckdb", marks=pytest.mark.warehouse_duckdb),
+    pytest.param("generic_postgres", marks=pytest.mark.warehouse_postgres),
+    *([pytest.param("generic_mysql", marks=pytest.mark.warehouse_duckdb)] if MYSQL_URL else []),
+)
+"""Databases reached as ``jdbc:generic:``, with nothing but standard SQL."""
+
+on_generic = pytest.mark.parametrize("sql_world", GENERIC, indirect=True)
+
+
 def warehouses(*kinds: str) -> pytest.MarkDecorator:
     """Parametrize ``sql_world`` with ``kinds`` only, each with its suite marker."""
     known = [param.values[0] for param in WAREHOUSES]
@@ -328,6 +344,8 @@ def sql_world(
             ),
         )
         catalog = POSTGRES_DB
+    elif kind.startswith("generic_"):
+        config, catalog = _generic_config(kind, tmp_path, monkeypatch)
     elif kind == "trino_iceberg":
         trino = require("trino")
         config = _config(
@@ -365,8 +383,9 @@ def sql_world(
         conn.execute(
             text(
                 f"CREATE SCHEMA {catalog}.{schema}"
-                if kind != "postgres"
+                if kind != "postgres" and not kind.startswith("generic_")
                 else f"CREATE SCHEMA {schema}"
+                + (" COLLATE utf8mb4_0900_bin" if kind == "generic_mysql" else "")
             )
         )
     # From here on the profile names its schema, as a real one does.
@@ -383,7 +402,31 @@ def sql_world(
         engine_db.dispose()
 
 
+def _generic_config(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[ConnectorConfig, str]:
+    if kind == "generic_duckdb":
+        address = f"jdbc:generic:duckdb:///{tmp_path / 'warehouse.duckdb'}"
+        return _config(tmp_path, _profile(address)), "warehouse"
+    if kind == "generic_mysql":
+        assert MYSQL_URL is not None
+        address, user, password = f"jdbc:generic:mysql+pymysql://{MYSQL_URL}", "root", "probe"
+        catalog = MYSQL_URL.rsplit("/", 1)[-1]
+    else:
+        host = require("postgres").address
+        address = f"jdbc:generic:postgresql+psycopg://{host}/{POSTGRES_DB}"
+        user, password, catalog = POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
+    monkeypatch.setenv(SECRET_VAR, password)
+    return _config(tmp_path, _profile(address, user, "PASSWORD", secret_var=SECRET_VAR)), catalog
+
+
 def _drop_schema(world: SqlWorld) -> None:
+    if world.kind == "generic_mysql":
+        world.execute(f"DROP SCHEMA {world.schema}")
+        return
+    if world.kind.startswith("generic_"):
+        world.execute(f"DROP SCHEMA {world.schema} CASCADE")
+        return
     if world.kind == "postgres":
         world.execute(f"DROP SCHEMA IF EXISTS {world.schema} CASCADE")
         return

@@ -161,7 +161,7 @@ def build_warehouse_engine(
     if profile.auth_mode in credentials.MINTED_AUTH_MODES:
         engine_kwargs.setdefault("pool_recycle", credentials.MINTED_CREDENTIAL_POOL_RECYCLE_SECONDS)
     logged_url = URL.create(
-        dialect.sqlalchemy_driver or url.dialect,
+        dialect.sqlalchemy_driver or url.drivername,
         username=profile.user or None,
         host=url.host,
         port=url.port,
@@ -171,6 +171,12 @@ def build_warehouse_engine(
     try:
         return create_engine(logged_url, creator=creator, **engine_kwargs)
     except (NoSuchModuleError, ImportError) as error:
+        if url.driver is not None:
+            raise ConfigurationError(
+                f"Project {config.project!r}: Warehouse Jdbc_url names the SQLAlchemy dialect "
+                f"{url.driver!r}, which cannot be loaded here ({error}); install the package that "
+                "provides it, and its database driver, in the environment that runs etl-craft"
+            ) from error
         if url.dialect not in {"duckdb", "trino", "snowflake", "databricks"}:
             raise
         extra = f"etl-craft[{url.dialect}]"
@@ -196,10 +202,10 @@ def warehouse_creator(
     def connect() -> Any:
         presented = dialect.present(profile, secret, url)
         if url.path:
-            connection_url = URL.create(drivername=url.dialect, database=url.path)
+            connection_url = URL.create(drivername=url.drivername, database=url.path)
         else:
             connection_url = URL.create(
-                drivername=url.dialect,
+                drivername=url.drivername,
                 username=presented.username,
                 password=presented.password,
                 host=url.host,
@@ -295,6 +301,7 @@ def open_warehouse(
     *,
     wait_seconds: float = 0,
     session_tag: str | None = None,
+    standard_sql: bool = False,
     **engine_kwargs: Any,
 ) -> Iterator[Engine]:
     """Open the warehouse for one unit of work, queued behind other writers where needed.
@@ -302,7 +309,16 @@ def open_warehouse(
     This is how the engine reaches the warehouse. For a warehouse that accepts concurrent
     writers it takes no lock, so waves stay fully parallel. Within a task the engine is
     reused, and disposed before the task releases its warehouse reservation.
+
+    ``standard_sql`` says the caller sends a generic warehouse standard SQL only; any other
+    caller is refused there, before a statement written for a supported warehouse reaches it.
     """
+    if not standard_sql and warehouse_dialect(config).standard_sql:
+        raise ConfigurationError(
+            f"{warehouse_target_label(config)}: this operation is not available on a generic "
+            "warehouse, which takes managed SQL tasks (HANDLER=SQL) only; use a supported "
+            "warehouse for it"
+        )
     scope = _TASK_ENGINES.get()
     tag = locks.session_tag if locks is not None else session_tag
     if scope is not None:
@@ -363,14 +379,8 @@ def warehouse_schema_problem(config: ConnectorConfig, warehouse_engine: Engine) 
         return "the Warehouse profile names no schema"
     catalog = active_catalog(config)
     with warehouse_engine.connect() as conn:
-        found = conn.execute(
-            text(
-                "SELECT 1 FROM information_schema.schemata WHERE lower(catalog_name) = "
-                "lower(:catalog) AND lower(schema_name) = lower(:schema)"
-            ),
-            {"catalog": catalog, "schema": profile.schema},
-        ).first()
-    if found is None:
+        found = warehouse_dialect(config).schema_exists(conn, catalog, profile.schema)
+    if not found:
         return (
             f"the Warehouse schema {catalog}.{profile.schema} does not exist; create it first — "
             "etl-craft does not create warehouse schemas"

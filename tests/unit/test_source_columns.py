@@ -11,7 +11,8 @@ pytestmark = pytest.mark.unit
 
 
 def test_warehouse_ordinals_are_normalized_to_positive_positions(monkeypatch):
-    dialect = Mock()
+    dialect = Mock(standard_sql=False)
+    dialect.relation_kinds.return_value = None
     dialect.column_metadata_query.return_value = ("SELECT column_name, ordinal_position", {})
     dialect.relation_type_query.return_value = ("SELECT table_type", {})
     dialect.full_column_types.return_value = {"z": "BIGINT", "a": "VARCHAR"}
