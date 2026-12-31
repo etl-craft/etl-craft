@@ -73,6 +73,14 @@ All notable changes are recorded here. The format follows
 - `REJECT_LIMIT` is removed from `task_parameters.csv` and `--param`. Projects that still set it
   are refused with the exact `config/load_rules.csv` rows to write instead.
 
+### Security
+
+- The `databricks` extra needs `pyarrow` 26.0.1 or later. Older releases contain a Brotli decoder
+  that crafted compressed data can make write outside its memory (GHSA-9v8h-qqgm-4m35). If your
+  project pins an older `pyarrow`, raise the pin.
+- The UI is built and tested with `minimatch` 11.0.31 (GHSA-p9q2-3w37-w9wr, GHSA-2mvf-44v5-7m6v,
+  GHSA-49wm-jrhm-7jr8). The shipped UI files are unchanged.
+
 ## [0.9.0a16] - 2026-12-27
 
 ### Security
