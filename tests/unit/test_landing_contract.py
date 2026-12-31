@@ -100,3 +100,14 @@ def test_a_landing_column_of_no_sql_type_is_refused(kind):
     write = LandingWrite(LandingContract(1, "safe.x", (("id", kind),)), 1, 1, 1, None)
     with pytest.raises(HandlerError, match=f"column id: invalid declared type '{kind}'"):
         columns(for_key("duckdb"), write)
+
+
+@pytest.mark.parametrize("key", ["postgres", "duckdb", "trino_iceberg", "snowflake", "databricks"])
+@pytest.mark.parametrize("kind", ["INT); DROP TABLE t; --", "INT garbage", "INT) + (1"])
+def test_a_declared_type_followed_by_other_text_is_no_type(key, kind):
+    """The whole text has to be one type, not only its first word."""
+    from etl_craft.dialects.warehouse.metadata import declared_type
+    from etl_craft.dialects.warehouse.registry import for_key
+
+    assert declared_type(for_key(key), kind) is None
+    assert declared_type(for_key(key), "DECIMAL(10,2)") == "DECIMAL(10, 2)"

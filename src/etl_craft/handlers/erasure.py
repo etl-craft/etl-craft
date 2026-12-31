@@ -220,7 +220,7 @@ def _selections(
         parent = table.removesuffix("__rejects") if table.endswith("__rejects") else None
         selections.append(ErasureSelection(replace(entry, table=table), tuple(selected), parent))
         rejected = table + "__rejects"
-        if graph is not None and rejected not in excluded:
+        if not table.endswith("__rejects") and rejected not in excluded:
             selections.append(
                 ErasureSelection(
                     replace(entry, table=rejected), tuple(selected), table, optional=True

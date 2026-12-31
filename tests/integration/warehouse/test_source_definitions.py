@@ -3,7 +3,9 @@
 import pytest
 
 from etl_craft.core.enums import SqlAction
+from etl_craft.core.enums_load_rules import LoadAction, LoadProblem
 from etl_craft.core.errors import HandlerError
+from etl_craft.core.text import qualify
 from etl_craft.services.catalog.collect import build_catalog
 from etl_craft.services.catalog.site import write_site
 from etl_craft.services.config_files import export_config, read_config_files, sync_config
@@ -11,6 +13,7 @@ from etl_craft.services.source_columns import warehouse_columns
 from etl_craft.services.validate import validate
 from fixtures.declared_types import check_declared_types
 from fixtures.metadata import add_source_column, add_task
+from fixtures.sql_load_rules import _rule, _setup_declared
 from fixtures.sql_warehouse import warehouses
 
 
@@ -373,6 +376,52 @@ def test_a_merge_reading_engine_columns_of_a_contracted_stage_still_types_its_co
 def test_a_contract_matches_the_table_setup_created_from_it(sql_world):
     """One columns.csv serves every warehouse, whichever type each stores for a declared one."""
     check_declared_types(sql_world, "portable")
+
+
+@warehouses("postgres")
+def test_a_load_casts_to_the_warehouses_own_name_for_a_declared_type(sql_world):
+    """PostgreSQL has no type named DOUBLE; screening casts to double precision instead."""
+    target = qualify(f"{sql_world.schema}.measured", sql_world.catalog)
+    sql_world.setup(
+        "measured",
+        "SELECT CAST(NULL AS BIGINT) AS id, CAST(NULL AS DOUBLE PRECISION) AS ratio, "
+        "CAST(NULL AS DOUBLE PRECISION) AS share WHERE 1=0",
+        "APPEND_TABLE",
+    )
+    with sql_world.engine_db.begin() as conn:
+        for position, (name, kind) in enumerate(
+            (("id", "BIGINT"), ("ratio", "DOUBLE"), ("share", "FLOAT")), 1
+        ):
+            add_source_column(conn, target, name, kind, position)
+    sql_world.run(
+        "load",
+        SQL_ACTION="APPEND_TABLE",
+        TARGET_OBJECT="measured",
+        SELECT_QUERY="SELECT CAST(1 AS BIGINT) AS id, '0.5' AS ratio, '0.25' AS share",
+        load_rules=(_rule(None, LoadProblem.BAD_NUMBER, LoadAction.REJECT, 1),),
+    )
+    rows = sql_world.rows(f"SELECT id, ratio, share FROM {sql_world.name('measured')}")
+    assert [tuple(row) for row in rows] == [(1, 0.5, 0.25)]
+
+
+@warehouses("trino_iceberg")
+def test_a_timestamp_declared_without_a_precision_keeps_its_microseconds(sql_world):
+    """Trino reads TIMESTAMP as milliseconds, but the Iceberg column holds microseconds."""
+    _setup_declared(
+        sql_world,
+        "stamped",
+        [("local_at", "TIMESTAMP", "Y"), ("seen_at", "TIMESTAMP WITH TIME ZONE", "Y")],
+        "APPEND_TABLE",
+    )
+    sql_world.run(
+        "load",
+        SQL_ACTION="APPEND_TABLE",
+        TARGET_OBJECT="stamped",
+        SELECT_QUERY="SELECT '2026-12-26 05:00:00.654321' AS local_at, "
+        "'2026-12-26T10:30:00.123456+05:30' AS seen_at",
+    )
+    rows = sql_world.rows(f"SELECT local_at, seen_at FROM {sql_world.name('stamped')}")
+    assert [[value.microsecond for value in row] for row in rows] == [[654321, 123456]]
 
 
 @warehouses("duckdb")

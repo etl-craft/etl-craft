@@ -380,14 +380,21 @@ class LocalTaskStore:
                         if sql_action == SqlAction.DROP_TABLE
                         else replace(state, rule_flags=self._rule_scopes(conn))
                     )
+                landing = self._landing_contract(conn)
+                landing_rules = (
+                    fetch_load_rules(conn, identity.task_id, self.definition)
+                    if landing is not None
+                    else ()
+                )
                 return TaskState(
                     fetch_task_offset(conn, identity.task_id),
                     tuple(fetch_business_rules_for_task(conn, identity.task_id)),
                     (),
                     {},
                     None,
-                    landing=self._landing_contract(conn),
+                    landing=landing,
                     since_run_id=since,
+                    load_rules=landing_rules,
                 )
 
     def _managed_targets(self, conn: Connection) -> tuple[tuple[str, str, str], ...]:
@@ -424,12 +431,16 @@ class LocalTaskStore:
         if target is None:
             return None
         canonical = qualify(target, active_catalog(self.config))
+        declared = self._declared(conn, canonical)
         columns = tuple(
-            (name, kind)
-            for name, kind, _ in self._declared(conn, canonical)
-            if name.lower() not in GENERATED_COLUMNS
+            (name, kind) for name, kind, _ in declared if name.lower() not in GENERATED_COLUMNS
         )
-        return LandingContract(self.identity.task_id, canonical, columns)
+        not_null = tuple(
+            name.lower()
+            for name, _, is_null in declared
+            if is_null == "N" and name.lower() not in GENERATED_COLUMNS
+        )
+        return LandingContract(self.identity.task_id, canonical, columns, not_null)
 
     def _rule_scopes(self, conn: Connection) -> dict[str, tuple[str, ...]]:
         """Read only scopes declared by this attempt's admitted SELECT."""

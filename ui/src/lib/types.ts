@@ -175,6 +175,13 @@ export interface LogEventsView {
 
 export type MetricMedian = { median: number | null; sample_size: number };
 
+export interface LoadRuleCountView {
+  column_name: string;
+  problem: string;
+  action: string;
+  row_count: number;
+}
+
 export interface AttemptView {
   attempt_id: number;
   attempt_number: number;
@@ -201,6 +208,7 @@ export interface AttemptView {
   error_message: string | null;
   failure_class: string | null;
   failure_source: string | null;
+  load_rule_counts?: LoadRuleCountView[];
   failure_code: string | null;
   first_error?: AttemptError | null;
   last_error?: AttemptError | null;

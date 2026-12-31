@@ -9,6 +9,7 @@ from etl_craft.core.time import as_utc
 from etl_craft.services.catalog.collect import build_catalog
 from etl_craft.services.catalog.gaps import gap_snapshot
 from etl_craft.services.validate import validate
+from etl_craft.warehouse.connection import warehouse_dialect
 from fixtures.landing import landing_script
 from fixtures.metadata import add_source_column
 
@@ -34,10 +35,15 @@ LANDED = {
     "seen_at": datetime(2026, 12, 26, 10, 30, 0, 123456, timezone(timedelta(hours=5.5))),
     "local_at": datetime(2026, 12, 26, 5, 0, 0, 654321),
 }
+AS_TEXT = {
+    **{name: str(value) for name, value in LANDED.items()},
+    "seen_at": "2026-12-26T10:30:00.123456+05:30",
+    "local_at": "2026-12-26T05:00:00.654321",
+}
 
 
 def check_declared_types(w, table):
-    """SETUP_TABLE creates every portable type without drift or a gap, and a script lands them."""
+    """SETUP_TABLE creates every portable type without drift or a gap, and every load fits them."""
     target = qualify(f"{w.schema}.{table}", w.catalog).lower()
     with w.engine_db.begin() as conn:
         for position, (name, kind) in enumerate(PORTABLE.items(), 1):
@@ -61,10 +67,23 @@ def check_declared_types(w, table):
     script, _ = landing_script(w, table)
     for name in ("replaced", LANDED["name"]):
         assert script.replace_landing(iter([{**LANDED, "name": name}])) == 1
+    _check_rows(w, table)
+    text_type = warehouse_dialect(w.config).string_type
+    w.run(
+        f"load_{table}",
+        SQL_ACTION="APPEND_TABLE",
+        TARGET_OBJECT=table,
+        SELECT_QUERY="SELECT "
+        + ", ".join(f"CAST('{value}' AS {text_type}) AS {name}" for name, value in AS_TEXT.items()),
+    )
+    _check_rows(w, table, copies=2)
+
+
+def _check_rows(w, table, copies=1):
     rows = w.rows(f"SELECT {', '.join(PORTABLE)} FROM {w.name(table)}")
     assert [[_instant(value) for value in row] for row in rows] == [
         [_instant(value) for value in LANDED.values()]
-    ]
+    ] * copies
 
 
 def _instant(value):

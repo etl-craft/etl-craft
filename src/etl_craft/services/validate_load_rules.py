@@ -69,11 +69,13 @@ def task_load_rule_problems(
     if not rules:
         return problems
     label = f"{pipeline_code}.{task_code}"
+    if handler == Handler.PYTHON:
+        return problems + _python_load_rule_problems(conn, label, rules, params)
     if handler != Handler.SQL:
         problems.append(
             f"{label}: load_rules.csv has {len(rules)} rule(s) on HANDLER={handler}; "
-            "expected a SQL task that writes a managed table; remove the rules or move them to "
-            "a managed SQL writer task"
+            "expected a managed SQL writer task or a Python landing task with a declared target "
+            "and columns; remove the rules or move them to a writer task"
         )
         return problems
     action = read_action(params)
@@ -90,16 +92,7 @@ def task_load_rule_problems(
         else []
     )
     merge_keys = {part.lower() for part in merge_key_list}
-    target_obj = (params.get("TARGET_OBJECT") or "").strip().lower()
-    target_tail = ".".join(target_obj.split(".")[-2:]) if target_obj else ""
-    contract_cols: dict[str, SourceColumn] = {}
-    if target_obj:
-        for col in fetch_source_columns(conn):
-            tname = col.table_name.lower()
-            if tname == target_obj or (
-                target_tail and ".".join(tname.split(".")[-2:]) == target_tail
-            ):
-                contract_cols[col.column_name.lower()] = col
+    contract_cols = _contract_columns(conn, params.get("TARGET_OBJECT"))
     for rule in rules:
         if comp_prob := composite_duplicate_key_problem(
             label, rule.column_name, rule.problem, merge_key_list
@@ -109,10 +102,49 @@ def task_load_rule_problems(
     return problems
 
 
+def _contract_columns(conn: Connection, raw_target: str | None) -> dict[str, SourceColumn]:
+    target_obj = (raw_target or "").strip().lower()
+    if not target_obj:
+        return {}
+    target_tail = ".".join(target_obj.split(".")[-2:])
+    contract_cols: dict[str, SourceColumn] = {}
+    for col in fetch_source_columns(conn):
+        tname = col.table_name.lower()
+        if tname == target_obj or (target_tail and ".".join(tname.split(".")[-2:]) == target_tail):
+            contract_cols[col.column_name.lower()] = col
+    return contract_cols
+
+
+def _python_load_rule_problems(
+    conn: Connection,
+    label: str,
+    rules: tuple[LoadRule, ...],
+    params: Mapping[str, str],
+) -> list[str]:
+    target_obj = (params.get("TARGET_OBJECT") or "").strip()
+    if not target_obj:
+        return [
+            f"{label}: load_rules.csv has {len(rules)} rule(s) on HANDLER=PYTHON with no "
+            "declared landing target; expected TARGET_SCHEMA_NAME and TARGET_TABLE_NAME in "
+            "tasks.csv with columns in columns.csv; declare the landing target or remove the rules"
+        ]
+    contract_cols = _contract_columns(conn, target_obj)
+    if not contract_cols:
+        return [
+            f"{label}: load_rules.csv has {len(rules)} rule(s) on HANDLER=PYTHON target "
+            f"{target_obj!r} with no declared columns in columns.csv; declare the landing "
+            "table's columns in config/columns.csv or remove the rules"
+        ]
+    issues: list[str] = []
+    for rule in rules:
+        issues.extend(_rule_problems(label, rule, None, set(), contract_cols))
+    return issues
+
+
 def _rule_problems(
     task_label: str,
     rule: LoadRule,
-    sql_action: SqlAction,
+    sql_action: SqlAction | None,
     merge_keys: set[str],
     contract_cols: Mapping[str, SourceColumn],
 ) -> list[str]:
@@ -155,13 +187,17 @@ def _rule_problems(
             validate_time_zone(rule.time_zone, where)
         except MetadataError as error:
             issues.append(str(error))
-    if (
-        rule.problem in {LoadProblem.NULL_KEY, LoadProblem.DUPLICATE_KEY}
-        and sql_action not in MERGES
+    if rule.problem in {LoadProblem.NULL_KEY, LoadProblem.DUPLICATE_KEY} and (
+        sql_action is None or sql_action not in MERGES
     ):
+        kind_desc = (
+            "Python landing tasks (no merge key)"
+            if sql_action is None
+            else f"SQL_ACTION={sql_action}"
+        )
         issues.append(
             f"{where}: PROBLEM={rule.problem.value} applies only to merge tasks, not "
-            f"SQL_ACTION={sql_action}; remove this rule from load_rules.csv"
+            f"{kind_desc}; remove this rule from load_rules.csv"
         )
     if col is not None:
         issues.extend(_column_rule_problems(where, col, rule, merge_keys, contract_cols))

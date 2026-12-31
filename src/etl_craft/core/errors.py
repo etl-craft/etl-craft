@@ -72,6 +72,7 @@ class EtlCraftError(Exception):
 
     retryable: ClassVar[bool] = True
     exit_code: ClassVar[ExitCode] = ExitCode.UNEXPECTED
+    load_rule_counts: tuple[object, ...] = ()
 
 
 class ConfigurationError(EtlCraftError):

@@ -123,12 +123,14 @@ Subjects and bodies may use these tokens:
 | `$$duration` | how long the source run took, or has run so far, such as `2m 05s` |
 | `$$tasks_succeeded`, `$$tasks_failed`, `$$tasks_skipped` | the source run's non-alert tasks by outcome |
 | `$$rows_read`, `$$rows_written`, `$$rows_rejected` | the totals its tasks recorded, such as `1,200`; `not recorded` when no task recorded the count, never `0` |
+| `$$load_rule_counts` | per-task load-rule counts from the run's latest attempts (including `TRIM` and `SET_NULL`), formatted with exact commas; empty when no load rule acted |
 
 Any other `$$` token is refused. On every channel the subject then starts with the project's
 environment, `[PRODUCTION]` for PROD or `[<TYPE>]` otherwise, collapses whitespace, removes other
 control characters and is limited to 200 characters, ending in `…` when shortened. Without
 `ALERT_BODY`, the built-in body is the event line, a figures line (duration, task outcomes and
-rows), the incident handoff and the error message on its own line:
+rows), a `Load rules:` line when any load rule acted, the incident handoff and the error message
+on its own line:
 
 ```text
 Environment: PRODUCTION

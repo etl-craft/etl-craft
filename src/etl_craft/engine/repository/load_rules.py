@@ -104,3 +104,25 @@ def fetch_task_run_load_rule_counts(
             )
         )
     return {aid: tuple(items) for aid, items in grouped.items()}
+
+
+def fetch_pipeline_run_load_rule_counts(
+    conn: Connection, pipeline_run_id: int
+) -> tuple[tuple[str, LoadRuleCount], ...]:
+    """Return the latest attempt's load-rule counts per task for ``pipeline_run_id``."""
+    rows = conn.execute(
+        statement(conn, "load_rule_counts_for_pipeline_run"),
+        {"pipeline_run_id": pipeline_run_id},
+    )
+    return tuple(
+        (
+            str(row.task_code),
+            LoadRuleCount(
+                column_name=str(row.column_name),
+                problem=LoadProblem(str(row.problem)),
+                action=LoadAction(str(row.action)),
+                row_count=int(row.row_count),
+            ),
+        )
+        for row in rows
+    )

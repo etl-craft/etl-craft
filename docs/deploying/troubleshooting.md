@@ -482,9 +482,14 @@ With no `config/load_rules.csv` rows, every warehouse enforces the same defaults
   as ISO 8601 (`YYYY-MM-DD`). For inputs such as `05/06/2026`, add a `BAD_DATE` rule with
   `DATE_FORMAT` (for example `DD/MM/YYYY`) in `config/load_rules.csv`.
 - **Over-long text (`TEXT_TOO_LONG`):** `VARCHAR(N)` lengths declared in `columns.csv` are
-  enforced on DuckDB, Iceberg, and Databricks as well as PostgreSQL and Snowflake. Fix the source,
-  widen the column in `columns.csv`, or add a `TEXT_TOO_LONG` rule (`TRIM`, `REJECT`, or
-  `SET_NULL`) with `ROW_LIMIT`.
-- **Exponents or 20-digit numbers (`BAD_NUMBER`):** whole-number and decimal columns refuse
-  scientific notation (such as `1e5`) and values outside `BIGINT` range. Cast or format in the
-  source SELECT, or add a `BAD_NUMBER` rule (`REJECT` or `SET_NULL`) with `ROW_LIMIT`.
+  enforced on DuckDB, Iceberg, and Databricks as well as PostgreSQL and Snowflake (for both SQL
+  tasks and `task.replace_landing`). Fix the source, widen the column in `columns.csv`, or add a
+  `TEXT_TOO_LONG` rule (`TRIM` or `REJECT`) with `ROW_LIMIT`.
+- **Exponents, `NaN`/`Infinity`, or 20-digit numbers (`BAD_NUMBER`):** whole-number and decimal
+  columns refuse scientific notation (such as `1e5`), `NaN`/`Infinity` (from text or `FLOAT`),
+  and values outside `BIGINT` range. Cast or format in the source SELECT, or add a `BAD_NUMBER`
+  rule (`REJECT` or `SET_NULL`) with `ROW_LIMIT`.
+- **Python task `load_rules.csv` refusals:** `load_rules.csv` on `HANDLER=PYTHON` requires a
+  declared landing target (`TARGET_SCHEMA_NAME`/`TARGET_TABLE_NAME` in `tasks.csv`) and active
+  columns in `columns.csv`, and refuses `NULL_KEY`/`DUPLICATE_KEY` (landings have no merge key).
+  Declare the landing target and columns, or remove the unsupported rule.

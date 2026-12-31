@@ -11,6 +11,7 @@ from etl_craft.core.enums_load_rules import EpochFormat, LoadProblem
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.load_rules import ColumnKind, ColumnTypeInfo, classify_type
 from etl_craft.dialects.warehouse.base import WarehouseDialect
+from etl_craft.dialects.warehouse.metadata import declared_type
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Connection
@@ -156,8 +157,8 @@ def apply_tz(dialect: WarehouseDialect, ts_expr: str, tz: str, with_tz: bool) ->
         zoned = f"(CAST({ts_expr} AS TIMESTAMP) AT TIME ZONE '{tz_lit}')"
         return zoned if with_tz else f"CAST(({zoned}) AT TIME ZONE 'UTC' AS TIMESTAMP)"
     if fam == "trino":
-        zoned = f"with_timezone(CAST({ts_expr} AS TIMESTAMP), '{tz_lit}')"
-        return zoned if with_tz else f"CAST(at_timezone({zoned}, 'UTC') AS TIMESTAMP)"
+        zoned = f"with_timezone(CAST({ts_expr} AS TIMESTAMP(6)), '{tz_lit}')"
+        return zoned if with_tz else f"CAST(at_timezone({zoned}, 'UTC') AS TIMESTAMP(6))"
     if fam == "snowflake":
         utc_ntz = f"CONVERT_TIMEZONE('{tz_lit}', 'UTC', CAST({ts_expr} AS TIMESTAMP_NTZ))"
         return f"CAST({utc_ntz} AS TIMESTAMP_TZ)" if with_tz else utc_ntz
@@ -295,7 +296,7 @@ def _pg_date_expr(
         conv = f"CAST({iso_expr} AS DATE)"
     elif parsed.has_zone:
         tz_val = f"CAST({iso_expr} AS TIMESTAMPTZ)"
-        conv = tz_val if target_info.with_tz else _to_utc_ntz(dialect, tz_val, target_info.raw)
+        conv = tz_val if target_info.with_tz else _to_utc_ntz(dialect, tz_val, target_info.stored)
     elif time_zone:
         conv = apply_tz(
             dialect,
@@ -304,7 +305,7 @@ def _pg_date_expr(
             target_info.with_tz,
         )
     else:
-        conv = f"CAST({iso_expr} AS {target_info.raw})"
+        conv = f"CAST({iso_expr} AS {target_info.stored})"
     return valid, f"CASE WHEN {valid} THEN {conv} END"
 
 
@@ -360,9 +361,9 @@ def _epoch_expr(
     if target_info.kind == ColumnKind.DATE:
         conv = _epoch_date_expr(fam, ts, time_zone)
     elif not target_info.with_tz:
-        conv = _to_utc_ntz(dialect, ts, target_info.raw)
+        conv = _to_utc_ntz(dialect, ts, target_info.stored)
     else:
-        conv = f"CAST({ts} AS {target_info.raw})"
+        conv = f"CAST({ts} AS {target_info.stored})"
     return valid, f"CASE WHEN {valid} THEN {conv} END"
 
 
@@ -417,14 +418,14 @@ def _formatted_date_expr(
         conv = val if fam in {"snowflake", "databricks"} else f"CAST({val} AS DATE)"
     elif parsed.has_zone:
         conv = (
-            f"CAST({val} AS {target_info.raw})"
+            f"CAST({val} AS {target_info.stored})"
             if target_info.with_tz
-            else _to_utc_ntz(dialect, val, target_info.raw)
+            else _to_utc_ntz(dialect, val, target_info.stored)
         )
     elif time_zone:
         conv = apply_tz(dialect, val, time_zone, target_info.with_tz)
     else:
-        conv = f"CAST({val} AS {target_info.raw})"
+        conv = f"CAST({val} AS {target_info.stored})"
     return valid, f"CASE WHEN {valid} THEN {conv} END"
 
 
@@ -441,19 +442,19 @@ def _iso_ts_expr(
     if fam == "trino":
         iso_t = f"REPLACE({txt}, ' ', 'T')"
         iso_sp = f"REPLACE({txt}, 'T', ' ')"
-        zoned_raw = f"TRY(from_iso8601_timestamp({iso_t}))"
-        naive_raw = f"TRY_CAST({iso_sp} AS TIMESTAMP)"
+        zoned_raw = f"TRY(from_iso8601_timestamp_nanos({iso_t}))"
+        naive_raw = f"TRY_CAST({iso_sp} AS TIMESTAMP(6))"
         zoned_ok = f"({zoned_raw} IS NOT NULL)"
         naive_ok = f"({naive_raw} IS NOT NULL)"
         zoned_out = (
-            f"CAST({zoned_raw} AS {target_info.raw})"
+            f"CAST({zoned_raw} AS {target_info.stored})"
             if target_info.with_tz
-            else _to_utc_ntz(dialect, zoned_raw, target_info.raw)
+            else _to_utc_ntz(dialect, zoned_raw, target_info.stored)
         )
         naive_out = (
             apply_tz(dialect, naive_raw, time_zone, target_info.with_tz)
             if time_zone
-            else f"CAST({naive_raw} AS {target_info.raw})"
+            else f"CAST({naive_raw} AS {target_info.stored})"
         )
     else:
         tz_type = (
@@ -469,14 +470,14 @@ def _iso_ts_expr(
         zoned_raw = _safe_cast(dialect, txt, tz_type, conn)
         naive_raw = _safe_cast(dialect, txt, ntz_type, conn)
         zoned_out = (
-            f"CAST({zoned_raw} AS {target_info.raw})"
+            f"CAST({zoned_raw} AS {target_info.stored})"
             if target_info.with_tz
-            else _to_utc_ntz(dialect, zoned_raw, target_info.raw)
+            else _to_utc_ntz(dialect, zoned_raw, target_info.stored)
         )
         naive_out = (
             apply_tz(dialect, naive_raw, time_zone, target_info.with_tz)
             if time_zone
-            else f"CAST({naive_raw} AS {target_info.raw})"
+            else f"CAST({naive_raw} AS {target_info.stored})"
         )
     valid = (
         f"({_regex(dialect, txt, _ISO_TS_RE)} AND "
@@ -515,7 +516,7 @@ def build_date_plan(
     if source_info.kind == target_info.kind:
         return problems, col
     if source_info.kind == ColumnKind.DATE and target_info.kind == ColumnKind.TIMESTAMP:
-        return problems, f"CAST({col} AS {target_info.raw})"
+        return problems, f"CAST({col} AS {target_info.stored})"
     if source_info.kind == ColumnKind.TIMESTAMP and target_info.kind == ColumnKind.DATE:
         if check_value_changes:
             problems[LoadProblem.VALUE_CHANGES] = (
@@ -537,9 +538,9 @@ def build_date_plan(
         iso_date_ok = (
             f"({_regex(dialect, txt, _ISO_DATE_RE)} AND {_safe_valid(dialect, txt, 'DATE', conn)})"
         )
-        ts_ok, ts_conv = _iso_ts_expr(
-            dialect, txt, ColumnTypeInfo("TIMESTAMP", ColumnKind.TIMESTAMP), time_zone, conn
-        )
+        stored = declared_type(dialect, "TIMESTAMP") or "TIMESTAMP"
+        instant = ColumnTypeInfo("TIMESTAMP", ColumnKind.TIMESTAMP, stored=stored)
+        ts_ok, ts_conv = _iso_ts_expr(dialect, txt, instant, time_zone, conn)
         iso_ts_ok = f"({ts_ok} AND {_safe_valid(dialect, d_sub, 'DATE', conn)})"
         problems[LoadProblem.BAD_DATE] = (
             f"({non_empty} AND NOT ({iso_date_ok} OR {iso_ts_ok}))",

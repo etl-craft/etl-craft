@@ -45,7 +45,7 @@ describe("task panel designs by handler (S7.BT)", () => {
   it.each([
     ["SQL", ["logs", "source", "details", "attempts"], true, true],
     ["SQL_SCRIPT", ["logs", "source", "details", "attempts"], true, false],
-    ["PYTHON", ["logs", "source", "details", "attempts"], false, false],
+    ["PYTHON", ["logs", "source", "details", "attempts"], false, true],
     ["FILE_VALIDATION", ["logs", "source", "details", "attempts"], false, false],
     ["BUSINESS_RULES", ["logs", "details", "attempts"], false, false],
     ["ERASURE", ["logs", "details", "attempts"], false, false],

@@ -556,3 +556,35 @@ def test_composite_duplicate_key_refuses_named_column_and_applies_empty_column_l
         load_rules=(_rule("id", LoadProblem.DUPLICATE_KEY, LoadAction.REJECT, 2),),
     )
     assert (res_single.insert_count, res_single.reject_count) == (0, 2)
+
+
+@warehouses("postgres")
+def test_sql_empty_text_into_bytea_set_null(sql_world):
+    """A SQL task casting '' into BYTEA with EMPTY_TEXT=SET_NULL stores NULL and counts 1."""
+    w = sql_world
+    _setup_declared(
+        w,
+        "bin_empty",
+        [("id", "BIGINT", "N"), ("payload", "BYTEA", "Y")],
+        "OVERWRITE_TABLE",
+    )
+    try:
+        res = w.run(
+            "load_bin_empty",
+            SQL_ACTION="OVERWRITE_TABLE",
+            TARGET_OBJECT="bin_empty",
+            SELECT_QUERY="SELECT CAST(1 AS BIGINT) AS id, '' AS payload",
+            load_rules=(_rule("payload", LoadProblem.EMPTY_TEXT, LoadAction.SET_NULL, 5),),
+        )
+        assert res.insert_count == 1
+        assert w.rows(f"SELECT id, payload FROM {w.name('bin_empty')}") == [(1, None)]
+        assert any(
+            c.column_name == "payload"
+            and c.problem == LoadProblem.EMPTY_TEXT
+            and c.action == LoadAction.SET_NULL
+            and c.row_count == 1
+            for c in res.load_rule_counts
+        ), res.load_rule_counts
+    finally:
+        w.execute(f"DROP TABLE IF EXISTS {w.name('bin_empty')}")
+        w.execute(f"DROP TABLE IF EXISTS {w.name('bin_empty__rejects')}")

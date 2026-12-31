@@ -36,6 +36,23 @@ def columns(dialect: WarehouseDialect, write: LandingWrite) -> dict[str, str]:
     return result
 
 
+def raw_stage_columns(
+    dialect: WarehouseDialect,
+    kinds: Mapping[str, str],
+    *,
+    native_columns: frozenset[str] = frozenset(),
+    has_flags: bool = False,
+) -> dict[str, str]:
+    """Stage business columns as text (native type for binary/complex) + optional etl_flags text."""
+    result: dict[str, str] = {
+        name: (kind if name.lower() in native_columns else dialect.string_type)
+        for name, kind in kinds.items()
+    }
+    if has_flags:
+        result["etl_flags"] = dialect.string_type
+    return result
+
+
 def stage_insert(
     stage: str, kinds: Mapping[str, str], rows: list[tuple[object, ...]]
 ) -> tuple[TextClause, dict[str, object]]:

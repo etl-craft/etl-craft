@@ -70,7 +70,7 @@ def validate(definition: Definition, values: dict[str, dict[str, str]], pipeline
         assert isinstance(task_id, int)
         params = admitted_parameters(definition, task_id)
         allowed = (
-            {"INPUT_PARAMS"}
+            {"INPUT_PARAMS", "ROW_LIMIT"}
             if task["handler"] == Handler.PYTHON
             else {"WATERMARK_START", "ROW_LIMIT", "ALLOW_EMPTY"}
             if task["handler"] == Handler.SQL
@@ -95,7 +95,7 @@ def validate(definition: Definition, values: dict[str, dict[str, str]], pipeline
                     )
                 )
             if name == "ROW_LIMIT" and name in allowed:
-                _validate_row_limit(definition, task_id, code, params, value)
+                _validate_row_limit(definition, task_id, code, str(task["handler"]), params, value)
                 continue
             if name not in params or name not in allowed:
                 raise UsageError(
@@ -120,14 +120,21 @@ def _validate_row_limit(
     definition: Definition,
     task_id: int,
     code: str,
+    handler: str,
     params: dict[str, str],
     value: str,
 ) -> None:
-    action = read_action(params)
-    if action not in SCREENED:
+    if handler == Handler.SQL:
+        action = read_action(params)
+        if action not in SCREENED:
+            raise UsageError(
+                f"override {code}.ROW_LIMIT={value!r}: applies only to "
+                f"{', '.join(sorted(SCREENED))}, not SQL_ACTION={action}; correct --param"
+            )
+    elif not (params.get("TARGET_OBJECT") or "").strip():
         raise UsageError(
-            f"override {code}.ROW_LIMIT={value!r}: applies only to "
-            f"{', '.join(sorted(SCREENED))}, not SQL_ACTION={action}; correct --param"
+            f"override {code}.ROW_LIMIT={value!r}: Python task has no declared landing target; "
+            "declare TARGET_SCHEMA_NAME and TARGET_TABLE_NAME or remove --param"
         )
     try:
         parse_row_limit(value, f"{code}.ROW_LIMIT")

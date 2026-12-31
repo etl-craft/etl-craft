@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -28,6 +28,13 @@ class TableMetadata:
     table_format: TableFormat | None = None
 
 
+def not_null_columns(columns: Sequence[ColumnMetadata]) -> set[str]:
+    """Return lower-case names of columns declared ``NOT NULL`` in warehouse metadata."""
+    return {
+        name.lower() for name, _, _, _, nullable in columns if nullable.upper() in {"NO", "FALSE"}
+    }
+
+
 def unbounded_varchar(data_type: str) -> str:
     """Render string types for Iceberg storage that does not retain VARCHAR bounds."""
     return re.sub(r"\bVARCHAR\s*\(\s*\d+\s*\)", "VARCHAR", data_type, flags=re.IGNORECASE)
@@ -37,9 +44,11 @@ def declared_type(dialect: WarehouseDialect, kind: str) -> str | None:
     """Return the type this warehouse stores for a declared one, None when it is no SQL type."""
     try:
         parsed = exp.DataType.build(kind, dialect=dialect.sqlglot_dialect)
+        # build() ignores whatever follows a type it knows; a cast has to use the whole text.
+        cast = parse_one(f"CAST(x AS {kind})", dialect=dialect.sqlglot_dialect)
     except (SqlglotError, ValueError):
         return None
-    if parsed.this == exp.DataType.Type.UNKNOWN:
+    if parsed.this == exp.DataType.Type.UNKNOWN or not isinstance(cast, exp.Cast):
         return None
     stored = dialect.stored_types.get(kind.strip().upper())
     return stored or parsed.sql(dialect=dialect.sqlglot_dialect)

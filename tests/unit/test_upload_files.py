@@ -237,3 +237,65 @@ def test_workbook_boolean_schema_requires_boolean_cells_not_text_or_numbers(tmp_
     else:
         with pytest.raises(HandlerError, match="boolean cells or empty"):
             list(reader.rows(schema={"LOCKED": bool}))
+
+
+def test_workbook_whole_exponent_numbers_are_read_as_int_preserving_decimals_and_text(tmp_path):
+    """Part B: whole numeric cells stored with an exponent become int, not float."""
+    import zipfile
+
+    import openpyxl
+
+    raw = tmp_path / "raw.xlsx"
+    path = tmp_path / "phones.xlsx"
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append(("phone_num", "fraction", "phone_text", "flag"))
+    sheet.append((919876543210, 1.5, "9.1987654321E+11", True))
+    book.save(raw)
+    book.close()
+
+    # Rewrite the numeric cell XML as Excel saves large numbers (scientific notation).
+    with zipfile.ZipFile(raw, "r") as zin, zipfile.ZipFile(path, "w") as zout:
+        for info in zin.infolist():
+            data = zin.read(info.filename)
+            if info.filename == "xl/worksheets/sheet1.xml":
+                data = data.replace(b"<v>919876543210</v>", b"<v>9.1987654321E+11</v>")
+            zout.writestr(info, data)
+
+    rows = list(UploadReader(file_info(path), "XLSX").rows())
+    assert rows[0] == ("phone_num", "fraction", "phone_text", "flag")
+    phone_num, fraction, phone_text, flag = rows[1]
+    assert type(phone_num) is int and phone_num == 919876543210
+    assert type(fraction) is float and fraction == 1.5
+    assert type(phone_text) is str and phone_text == "9.1987654321E+11"
+    assert type(flag) is bool and flag is True
+
+
+def test_workbook_numbers_above_2_to_53_use_shortest_decimal_form(tmp_path):
+    """Whole workbook numbers above 2**53 never pick up IEEE-754 binary noise."""
+    import zipfile
+
+    import openpyxl
+
+    raw = tmp_path / "raw_big.xlsx"
+    path = tmp_path / "big.xlsx"
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append(("big_pos", "phone", "big_neg", "frac"))
+    sheet.append((1.23456789012345e17, 919876543210, -1.23456789012345e17, 1.5))
+    book.save(raw)
+    book.close()
+
+    with zipfile.ZipFile(raw, "r") as zin, zipfile.ZipFile(path, "w") as zout:
+        for info in zin.infolist():
+            data = zin.read(info.filename)
+            if info.filename == "xl/worksheets/sheet1.xml":
+                data = data.replace(b"<v>919876543210</v>", b"<v>9.1987654321E+11</v>")
+            zout.writestr(info, data)
+
+    rows = list(UploadReader(file_info(path), "XLSX").rows())
+    big_pos, phone, big_neg, frac = rows[1]
+    assert type(big_pos) is int and big_pos == 123456789012345000
+    assert type(phone) is int and phone == 919876543210
+    assert type(big_neg) is int and big_neg == -123456789012345000
+    assert type(frac) is float and frac == 1.5

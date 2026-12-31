@@ -19,7 +19,7 @@ error code, and the SLA deadline; it never carries row data, SQL text or paramet
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -27,6 +27,7 @@ from etl_craft.core.alerts import AlertKind, AlertTrigger
 from etl_craft.core.enums import Handler
 from etl_craft.core.environment import Environment
 from etl_craft.core.errors import HandlerError
+from etl_craft.core.load_rules import LoadRuleCount
 from etl_craft.core.task_parameter_specs import handler_parameter_names
 from etl_craft.core.text import TOKEN
 from etl_craft.core.time import as_utc
@@ -49,6 +50,7 @@ TOKENS = (
     "rows_read",
     "rows_written",
     "rows_rejected",
+    "load_rule_counts",
 )
 EMAIL_PARAMETERS = frozenset({"EMAIL_TEMPLATE", "EMAIL_TEMPLATE_TEXT", "EMAIL_PIPELINES"})
 PARAMETERS = handler_parameter_names(Handler.ALERT)
@@ -159,6 +161,18 @@ class Handoff:
         }
 
 
+def format_load_rule_counts(items: Sequence[tuple[str, LoadRuleCount]]) -> str:
+    """Format per-task load-rule counts with exact comma-separated numbers, or empty string."""
+    if not items:
+        return ""
+    grouped: dict[str, list[str]] = {}
+    for task_code, count in items:
+        grouped.setdefault(task_code, []).append(
+            f"{count.column_name} {count.problem.value} {count.action.value} ({count.row_count:,})"
+        )
+    return "; ".join(f"{task_code}: {', '.join(parts)}" for task_code, parts in grouped.items())
+
+
 def compose(params: Mapping[str, str], values: Mapping[str, str], handoff: Handoff) -> Message:
     """Fill the task's subject and body, or the built-in ones, from the event's values.
 
@@ -167,7 +181,11 @@ def compose(params: Mapping[str, str], values: Mapping[str, str], handoff: Hando
     default = CONDITION_BODY if values.get("trigger") == AlertTrigger.CONDITION else DEFAULT_BODY
     body = substitute(params.get("ALERT_BODY") or default, values, "ALERT_BODY")
     if not params.get("ALERT_BODY"):
-        body = "\n".join([body, *handoff.lines()])
+        lines = [body]
+        if values.get("load_rule_counts"):
+            lines.append(f"Load rules: {values['load_rule_counts']}")
+        lines.extend(handoff.lines())
+        body = "\n".join(lines)
         if values.get("error_message"):
             body = f"{body}\n{values['error_message']}"
     subject = substitute(params.get("ALERT_SUBJECT") or DEFAULT_SUBJECT, values, "ALERT_SUBJECT")

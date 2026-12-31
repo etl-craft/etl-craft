@@ -754,3 +754,254 @@ def test_reject_limit_db_refusal_and_printed_rows_pass_validate_for_append_and_m
     rc_val = main(["--config", cfg_path, "validate"])
     val_out = capsys.readouterr()
     assert rc_val == ExitCode.SUCCESS, val_out.out + val_out.err
+
+
+def test_validate_accepts_python_landing_rules_refuses_keys_and_no_target(
+    engine_db, tmp_path, capsys, monkeypatch
+):
+    """A.2: validate accepts Python landing rules and refuses NULL_KEY/DUPLICATE_KEY/no target."""
+    engine = engine_db.engine
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", service_token(engine))
+    root = _make_project(tmp_path, engine_db, f"jdbc:duckdb:{(tmp_path / 'wh.duckdb').as_posix()}")
+    _write_csv(
+        root / "config" / "tasks.csv",
+        [
+            "PIPELINE_CODE",
+            "TASK_CODE",
+            "TASK_TYPE",
+            "HANDLER",
+            "RUN_CONDITION",
+            "TARGET_SCHEMA_NAME",
+            "TARGET_TABLE_NAME",
+            "ACTIVE_FLAG",
+        ],
+        [
+            ["SALES", "setup_orders", "ETL", "SQL", "", "main", "orders", "Y"],
+            ["SALES", "land_orders", "ETL", "PYTHON", "", "main", "orders", "Y"],
+            ["SALES", "py_no_target", "ETL", "PYTHON", "", "", "", "Y"],
+        ],
+    )
+    _write_csv(
+        root / "config" / "task_parameters.csv",
+        ["PIPELINE_CODE", "TASK_CODE", "PARAMETER_NAME", "PARAMETER_VALUE", "ACTIVE_FLAG"],
+        [
+            ["SALES", "setup_orders", "SQL_ACTION", "SETUP_TABLE", "Y"],
+            ["SALES", "setup_orders", "SETUP_FOR", "APPEND_TABLE", "Y"],
+            ["SALES", "land_orders", "SCRIPT_FILE", "python_scripts/noop.py", "Y"],
+            ["SALES", "land_orders", "SCRIPT_KIND", "INGESTION", "Y"],
+            ["SALES", "py_no_target", "SCRIPT_FILE", "python_scripts/noop.py", "Y"],
+            ["SALES", "py_no_target", "SCRIPT_KIND", "UTILITY", "Y"],
+        ],
+    )
+    # 1. Valid rule on Python landing task passes deploy + validate
+    _write_csv(
+        root / "config" / "load_rules.csv",
+        [
+            "PIPELINE_CODE",
+            "TASK_CODE",
+            "COLUMN_NAME",
+            "PROBLEM",
+            "ACTION",
+            "ROW_LIMIT",
+            "DATE_FORMAT",
+            "TIME_ZONE",
+            "ACTIVE_FLAG",
+        ],
+        [["SALES", "land_orders", "city", "TEXT_TOO_LONG", "REJECT", "10", "", "", "Y"]],
+    )
+    cfg = str(root / "craft-connector.yml")
+    assert main(["--config", cfg, "deploy"]) == ExitCode.SUCCESS
+    capsys.readouterr()
+    assert main(["--config", cfg, "validate"]) == ExitCode.SUCCESS
+    capsys.readouterr()
+
+    # 2. NULL_KEY and DUPLICATE_KEY on Python landing task are refused
+    for bad_problem in ("NULL_KEY", "DUPLICATE_KEY"):
+        _write_csv(
+            root / "config" / "load_rules.csv",
+            [
+                "PIPELINE_CODE",
+                "TASK_CODE",
+                "COLUMN_NAME",
+                "PROBLEM",
+                "ACTION",
+                "ROW_LIMIT",
+                "DATE_FORMAT",
+                "TIME_ZONE",
+                "ACTIVE_FLAG",
+            ],
+            [["SALES", "land_orders", "", bad_problem, "REJECT", "10", "", "", "Y"]],
+        )
+        assert main(["--config", cfg, "deploy", "--plan"]) == ExitCode.FAILURE
+        out = capsys.readouterr()
+        assert bad_problem in (out.out + out.err)
+
+    # 3. Rule on Python task without a declared landing target is refused
+    _write_csv(
+        root / "config" / "load_rules.csv",
+        [
+            "PIPELINE_CODE",
+            "TASK_CODE",
+            "COLUMN_NAME",
+            "PROBLEM",
+            "ACTION",
+            "ROW_LIMIT",
+            "DATE_FORMAT",
+            "TIME_ZONE",
+            "ACTIVE_FLAG",
+        ],
+        [["SALES", "py_no_target", "", "BAD_DATE", "REJECT", "5", "", "", "Y"]],
+    )
+    assert main(["--config", cfg, "deploy", "--plan"]) == ExitCode.FAILURE
+    out = capsys.readouterr()
+    assert "py_no_target" in (out.out + out.err) and "landing target" in (out.out + out.err)
+
+
+def test_python_landing_row_limit_override_and_counts_in_alerts(
+    engine_db, tmp_path, capsys, monkeypatch
+):
+    """A.7 + C.2: --param TASK.ROW_LIMIT works on Python landing; $$load_rule_counts in alerts."""
+    from etl_craft.core.enums_load_rules import LoadAction, LoadProblem
+    from etl_craft.core.load_rules import LoadRuleCount
+    from etl_craft.engine.repository.load_rules import (
+        fetch_pipeline_run_load_rule_counts,
+    )
+    from etl_craft.handlers.alert_message import format_load_rule_counts
+
+    engine = engine_db.engine
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", service_token(engine))
+    wh = tmp_path / "wh.duckdb"
+    root = _make_project(tmp_path, engine_db, f"jdbc:duckdb:{wh}")
+    (root / "python_scripts" / "land.py").write_text(
+        """from etl_craft.scripting import ScriptResult
+
+def run(task):
+    rows = [
+        {"id": 1, "order_date": "2026-06-05", "city": "Pune"},
+        {"id": 2, "order_date": "2026-06-05", "city": "Bengaluru_VeryLong"},
+        {"id": 3, "order_date": "2026-06-05", "city": "Hyderabad_VeryLong"},
+    ]
+    return ScriptResult(task.replace_landing(iter(rows)))
+""",
+        encoding="utf-8",
+    )
+    _write_csv(
+        root / "config" / "tasks.csv",
+        [
+            "PIPELINE_CODE",
+            "TASK_CODE",
+            "TASK_TYPE",
+            "HANDLER",
+            "RUN_CONDITION",
+            "TARGET_SCHEMA_NAME",
+            "TARGET_TABLE_NAME",
+            "ACTIVE_FLAG",
+        ],
+        [
+            ["SALES", "setup_orders", "ETL", "SQL", "", "main", "orders", "Y"],
+            [
+                "SALES",
+                "land_orders",
+                "ETL",
+                "PYTHON",
+                "setup_orders.SUCCESS",
+                "main",
+                "orders",
+                "Y",
+            ],
+        ],
+    )
+    _write_csv(
+        root / "config" / "task_parameters.csv",
+        ["PIPELINE_CODE", "TASK_CODE", "PARAMETER_NAME", "PARAMETER_VALUE", "ACTIVE_FLAG"],
+        [
+            ["SALES", "setup_orders", "SQL_ACTION", "SETUP_TABLE", "Y"],
+            ["SALES", "setup_orders", "SETUP_FOR", "APPEND_TABLE", "Y"],
+            ["SALES", "land_orders", "SCRIPT_FILE", "python_scripts/land.py", "Y"],
+            ["SALES", "land_orders", "SCRIPT_KIND", "INGESTION", "Y"],
+        ],
+    )
+    _write_csv(
+        root / "config" / "load_rules.csv",
+        [
+            "PIPELINE_CODE",
+            "TASK_CODE",
+            "COLUMN_NAME",
+            "PROBLEM",
+            "ACTION",
+            "ROW_LIMIT",
+            "DATE_FORMAT",
+            "TIME_ZONE",
+            "ACTIVE_FLAG",
+        ],
+        [["SALES", "land_orders", "city", "TEXT_TOO_LONG", "REJECT", "1", "", "", "Y"]],
+    )
+    cfg = str(root / "craft-connector.yml")
+    assert main(["--config", cfg, "deploy"]) == ExitCode.SUCCESS
+    capsys.readouterr()
+
+    # Over default ROW_LIMIT=1 -> fails; with --param land_orders.ROW_LIMIT=5 -> succeeds
+    rc_over = main(["--config", cfg, "run", "--pipeline-code", "SALES", "--reason", "over"])
+    capsys.readouterr()
+    assert rc_over != ExitCode.SUCCESS
+
+    rc_ok = main(
+        [
+            "--config",
+            cfg,
+            "run",
+            "--pipeline-code",
+            "SALES",
+            "--param",
+            "land_orders.ROW_LIMIT=5",
+            "--request-key",
+            "land-override-1",
+            "--reason",
+            "override",
+        ]
+    )
+    out_ok = capsys.readouterr()
+    assert rc_ok == ExitCode.SUCCESS, out_ok.out + out_ok.err
+
+    with engine.connect() as conn:
+        run_id = conn.execute(
+            text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINES_RUN_LOG")
+        ).scalar_one()
+        fetched = fetch_pipeline_run_load_rule_counts(conn, int(run_id))
+    assert fetched == (
+        ("land_orders", LoadRuleCount("city", LoadProblem.TEXT_TOO_LONG, LoadAction.REJECT, 2)),
+    )
+    formatted = format_load_rule_counts(fetched)
+    assert formatted == "land_orders: city TEXT_TOO_LONG REJECT (2)"
+
+
+def test_validate_accepts_empty_text_on_binary_and_complex_columns(engine_db, tmp_path):
+    """validate accepts EMPTY_TEXT=SET_NULL on BYTEA/BLOB and ARRAY/STRUCT columns."""
+    engine = engine_db.engine
+    root = _make_project(tmp_path, engine_db, f"jdbc:duckdb:{tmp_path / 'wh.duckdb'}")
+    with (root / "config" / "columns.csv").open("a", encoding="utf-8") as handle:
+        handle.write("main,orders,payload,BLOB,5,Y,\n")
+        handle.write("main,orders,tags,VARCHAR[],6,Y,\n")
+    _write_csv(
+        root / "config" / "load_rules.csv",
+        [
+            "PIPELINE_CODE",
+            "TASK_CODE",
+            "COLUMN_NAME",
+            "PROBLEM",
+            "ACTION",
+            "ROW_LIMIT",
+            "DATE_FORMAT",
+            "TIME_ZONE",
+            "ACTIVE_FLAG",
+        ],
+        [
+            ["SALES", "load_orders", "payload", "EMPTY_TEXT", "SET_NULL", "5", "", "", "Y"],
+            ["SALES", "load_orders", "tags", "EMPTY_TEXT", "SET_NULL", "5", "", "", "Y"],
+        ],
+    )
+    config = load_config(root / "craft-connector.yml")
+    with acting_as(ALICE):
+        synced = sync_config(engine, config, read_config_files(root / "config"), apply=True)
+    fails = [f.message for f in synced.findings if f.status == "FAIL" and "EMPTY_TEXT" in f.message]
+    assert fails == [], fails

@@ -392,7 +392,43 @@ The live publication is one dialect-owned atomic unit. Scratch batches may commi
 they are never read as a published batch. Native transactional warehouses commit replacement
 as a transaction; Iceberg/Delta publish the target through one MERGE. Retrying after publication
 but before the item result commits replaces the same owned batch instead of appending it.
-The return value is the measured number of new rows, including zero for an empty replacement.
+The return value is the measured number of new rows that landed, including zero for an empty
+replacement.
+
+`task.replace_landing` enforces the same `config/load_rules.csv` rules and strict defaults as
+managed SQL tasks (excluding merge-key problems `NULL_KEY` and `DUPLICATE_KEY`). Native Python
+`date` and `datetime` values bypass `DATE_FORMAT` even when other rows in the same column hold
+text; `int`, `float`, and `Decimal` values are formatted without scientific notation (`1e16` as a
+`float` loads into `BIGINT`, whereas the text `'1e16'` fails as `BAD_NUMBER`); and `UploadReader`
+reads whole finite Excel numbers stored with an exponent (such as `9.1987654321E+11`) as `int`.
+Without rules, over-long text fails immediately naming the column, row, and length on every
+warehouse. Rejected rows go to `<landing table>__rejects`, scoped by `landing_task_id` (and
+`item_key` inside `fan_out`) so a repeated file in a later run replaces only its own rejects;
+`ROW_LIMIT` (and `--param TASK.ROW_LIMIT`) applies per `replace_landing` call while
+`AUD_LOAD_RULE_COUNTS` and `REJECT_COUNT` sum across all `fan_out` items of the attempt. Set
+`SKIP_REJECTS_OVER_LIMIT=true` to write no rejects when a limit is exceeded.
+
+Every Python value in `rows` must match its declared column type. Text into a binary, array,
+struct, or map column is refused (earlier alphas accepted it, such as `'{1,2}'` into an array),
+and any unsupported Python type or mismatched column type is refused naming the task, item (when
+set), row, column, Python type, and remedy — values are never converted with `str()` or `repr()`. Zero-dimensional NumPy scalars (`np.int64`, `np.bool_`, etc.)
+are unwrapped with `.item()` before these rules run.
+
+| Python type | Column types it may go into | What is stored |
+|---|---|---|
+| `None` | Any nullable column | `NULL` |
+| `str` | Text, date/timestamp, number, boolean, JSON, UUID, interval | Parsed and screened under the column's load rules; refused for binary, array, struct, and map columns |
+| `int` | Integer, decimal, float, text | Exact decimal digits (no scientific notation) |
+| `float`, `Decimal` | Integer, decimal, float, text | Exact digits without scientific notation; fractional values into integer columns round half away from zero (`VALUE_CHANGES`); `NaN`/`Infinity` fail as `BAD_NUMBER` on integer/decimal and are kept on float/double |
+| `bool` | Boolean, integer, decimal, float, text | `true`/`false` for boolean/text; `1`/`0` for numeric columns |
+| `bytes`, `bytearray`, `memoryview` | Binary (`BYTEA`, `BLOB`, `BINARY`, `VARBINARY`) | Exact bytes; refused for non-binary columns |
+| `date`, `datetime` | Date, timestamp, text | Native date/timestamp bypassing `DATE_FORMAT` (aware `datetime` converted to UTC); ISO 8601 text in text columns |
+| `time` | Time, text | ISO 8601 time |
+| `timedelta` | Interval, text | Exact interval (`<days> days <seconds>.<microseconds> seconds`) |
+| `UUID` | UUID, text | Canonical UUID text |
+| `dict`, `list`, `tuple` | JSON (`JSON`, `JSONB`, `VARIANT`) | Strict JSON: `date`/`datetime`/`time` as ISO text, `UUID` as text, finite `Decimal` as an exact JSON number, `tuple` as a JSON array; `NaN`/`Infinity`, non-string keys, and other types are refused |
+| `list`, `tuple` | Array (`T[]`, `ARRAY<...>`) | Native array elements |
+| `dict` | Struct / Map (`STRUCT(...)`, `MAP(...)`) | Native struct/map value |
 
 ```python
 def load(key):

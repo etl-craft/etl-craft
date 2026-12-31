@@ -482,11 +482,14 @@ and `SCD2_MERGE`:
 - **Strict defaults without rules:** even with no `load_rules.csv` rows, text longer than the
   declared length in `columns.csv` fails on DuckDB, Iceberg, and Databricks as well as PostgreSQL
   and Snowflake; non-ISO text dates (such as `05/06/2026`) fail; whole-number and decimal columns
-  refuse exponents (such as `1e5`) and values beyond the range of the `INT`, `SMALLINT`, or
-  `BIGINT` that `columns.csv` declares (also on Snowflake, where the column itself is wider;
-  declare `BIGINT` instead); `BOOLEAN` text other than `true`/`false`, `t`/`f`, `yes`/`no`,
-  `y`/`n`, and `1`/`0` fails (so `'on'` and `'off'` fail); numbers and booleans with spaces around
-  them, and `'1.'`, fail (use `TRIM` or a cast in the `SELECT`); and `VALUE_CHANGES` still loads.
+  refuse exponents (such as `1e5`), `NaN`/`Infinity` (from text in any case/sign or from a
+  `FLOAT`/`DOUBLE` column, while `FLOAT`/`DOUBLE` target columns keep them), and values beyond
+  the range of the `INT`, `SMALLINT`, or `BIGINT` that `columns.csv` declares (also on Snowflake,
+  where the column itself is wider; declare `BIGINT` instead); `BOOLEAN` text other than
+  `true`/`false`, `t`/`f`, `yes`/`no`, `y`/`n`, and `1`/`0` fails (so `'on'` and `'off'` fail);
+  numbers and booleans with spaces around them, and `'1.'`, fail (use `TRIM` or a cast in the
+  `SELECT`); and `VALUE_CHANGES` still loads. Python landing tasks (`task.replace_landing`) share
+  the same `config/load_rules.csv` rules and defaults.
   Columns that are already the target type and enforced by the warehouse run no extra screening
   statement.
 

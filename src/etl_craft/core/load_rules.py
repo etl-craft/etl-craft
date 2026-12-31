@@ -15,7 +15,7 @@ from etl_craft.core.enums_load_rules import (
     LoadAction,
     LoadProblem,
 )
-from etl_craft.core.errors import MetadataError, SqlGuardError, UsageError
+from etl_craft.core.errors import MetadataError, UsageError
 
 _VARCHAR_LEN = re.compile(
     r"^(?:VARCHAR|CHAR|CHARACTER\s+VARYING|CHARACTER|NVARCHAR|NCHAR)\s*\(\s*(\d+)\s*\)$",
@@ -38,6 +38,9 @@ class ColumnKind(StrEnum):
     DATE = "DATE"
     TIMESTAMP = "TIMESTAMP"
     BOOLEAN = "BOOLEAN"
+    BINARY = "BINARY"
+    JSON = "JSON"
+    COMPLEX = "COMPLEX"
     OTHER = "OTHER"
 
 
@@ -53,6 +56,13 @@ class ColumnTypeInfo:
     min_int: int | None = None
     max_int: int | None = None
     with_tz: bool = False
+    stored: str = ""
+    """The warehouse's own name for the type, which casts use; messages keep ``raw``."""
+
+    def __post_init__(self) -> None:
+        """Take the declared name as the stored one until a warehouse gives its own."""
+        if not self.stored:
+            object.__setattr__(self, "stored", self.raw)
 
 
 _INT_BOUNDS: dict[str, tuple[int, int]] = {
@@ -113,6 +123,14 @@ def classify_type(data_type: str) -> ColumnTypeInfo:
         return ColumnTypeInfo(raw, ColumnKind.TIMESTAMP, with_tz=with_tz)
     if upper in {"BOOL", "BOOLEAN"}:
         return ColumnTypeInfo(raw, ColumnKind.BOOLEAN)
+    if upper in {"BYTEA", "BLOB", "BINARY", "VARBINARY", "BYTES"} or re.fullmatch(
+        r"(?:VAR)?BINARY\s*\(\s*\d+\s*\)", upper
+    ):
+        return ColumnTypeInfo(raw, ColumnKind.BINARY)
+    if upper in {"JSON", "JSONB", "VARIANT"}:
+        return ColumnTypeInfo(raw, ColumnKind.JSON)
+    if upper.endswith("[]") or re.match(r"^(?:ARRAY|STRUCT|MAP)\b", upper):
+        return ColumnTypeInfo(raw, ColumnKind.COMPLEX)
     return ColumnTypeInfo(raw, ColumnKind.OTHER)
 
 
@@ -134,7 +152,13 @@ def applicable_problems(info: ColumnTypeInfo, *, named_column: bool) -> frozense
         base.add(LoadProblem.BAD_NUMBER)
         if info.kind in {ColumnKind.INTEGER, ColumnKind.DECIMAL}:
             base.add(LoadProblem.VALUE_CHANGES)
-    elif info.kind in {ColumnKind.BOOLEAN, ColumnKind.OTHER}:
+    elif info.kind in {
+        ColumnKind.BOOLEAN,
+        ColumnKind.JSON,
+        ColumnKind.BINARY,
+        ColumnKind.COMPLEX,
+        ColumnKind.OTHER,
+    }:
         base.add(LoadProblem.BAD_VALUE)
     return frozenset(base)
 
@@ -232,10 +256,28 @@ def extract_load_rule_counts(error: BaseException | None) -> tuple[LoadRuleCount
     cur = error
     while cur is not None and id(cur) not in seen:
         seen.add(id(cur))
-        if isinstance(cur, SqlGuardError) and cur.load_rule_counts:
-            return tuple(item for item in cur.load_rule_counts if isinstance(item, LoadRuleCount))
+        raw = getattr(cur, "load_rule_counts", ())
+        if isinstance(raw, (tuple, list)) and raw:
+            return tuple(item for item in raw if isinstance(item, LoadRuleCount))
         cur = cur.__cause__ or cur.__context__
     return ()
+
+
+def sum_load_rule_counts(
+    items: Iterable[LoadRuleCount],
+) -> tuple[LoadRuleCount, ...]:
+    """Sum ``LoadRuleCount`` rows by ``(column_name, problem, action)`` in deterministic order."""
+    totals: dict[tuple[str, LoadProblem, LoadAction], int] = {}
+    for item in items:
+        key = (item.column_name, item.problem, item.action)
+        totals[key] = totals.get(key, 0) + item.row_count
+    return tuple(
+        LoadRuleCount(col, prob, act, total)
+        for (col, prob, act), total in sorted(
+            totals.items(), key=lambda kv: (kv[0][0], kv[0][1].value, kv[0][2].value)
+        )
+        if total > 0
+    )
 
 
 def composite_duplicate_key_problem(
