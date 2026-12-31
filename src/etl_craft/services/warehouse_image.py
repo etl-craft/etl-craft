@@ -77,7 +77,7 @@ def read_image(
     if config.warehouse is not None and wanted:
         try:
             with (
-                open_warehouse(config, LocalLocker(engine, config)) as warehouse,
+                open_warehouse(config, LocalLocker(engine, config), standard_sql=True) as warehouse,
                 warehouse.connect() as warehouse_conn,
             ):
                 columns = {t: warehouse_columns(warehouse_conn, config, t) for t in wanted}
@@ -102,7 +102,8 @@ def drift_problems(
     """Compare each declared table with the image, or a loading seed with its own columns."""
     dialect, catalog = dialect_and_catalog(config)
     written = engine_written_tables(conn, catalog, seeds)
-    stored = warehouse_dialect(config).evolution_column_type
+    warehouse = warehouse_dialect(config)
+    stored, standard_sql = warehouse.evolution_column_type, warehouse.standard_sql
     seeded = seed_columns(loading, catalog, stored)
     problems = []
     for table, declared in grouped.items():
@@ -115,6 +116,12 @@ def drift_problems(
                 "declared after this deploy read the warehouse; deploy again",
             ))  # fmt: skip
             continue
+        if standard_sql:
+            # Only the database can say how it stores a type; each task compares them there.
+            kinds = {c.column_name.lower(): c.data_type for c in columns}
+            found = [
+                replace(c, data_type=kinds.get(c.column_name.lower(), c.data_type)) for c in found
+            ]
         for message in drift(columns, found, dialect, engine_written=table in written):
             problems.append((f"source {table}", f"schema drift: {message}"))
     return problems

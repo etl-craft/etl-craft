@@ -29,6 +29,7 @@ from etl_craft.dialects import credentials
 from etl_craft.dialects.failure_evidence import classify
 from etl_craft.dialects.warehouse.live import LiveReads
 from etl_craft.dialects.warehouse.metadata import ColumnMetadata, TableMetadata
+from etl_craft.dialects.warehouse.relations import Relations
 
 if TYPE_CHECKING:
     from etl_craft.config import CloningConfig, ConnectionProfile
@@ -85,7 +86,7 @@ STORAGE_PARAMETERS = ("EXTERNAL_LOCATION", "EXTERNAL_VOLUME", "BASE_LOCATION", "
 ReplaceStrategy = Literal["transactional", "create_or_replace", "copy_and_restore"]
 
 
-class WarehouseDialect(LiveReads):
+class WarehouseDialect(Relations, LiveReads):
     """Return a base ANSI policy object; no constructor inputs or core.errors exceptions."""
 
     def classify_failure(self, error: BaseException) -> Failure:

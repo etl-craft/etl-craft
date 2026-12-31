@@ -38,10 +38,12 @@ def nullable(value: object) -> str | None:
 
 def warehouse_kind(conn: Connection, config: ConnectorConfig, table: str) -> str | None:
     """Classify the warehouse's relation kind through its existing metadata query."""
-    query, params = warehouse_dialect(config).relation_type_query(
-        qualify(table, active_catalog(config))
-    )
-    value = conn.execute(text(query), params).scalar_one_or_none()
+    dialect, qualified = warehouse_dialect(config), qualify(table, active_catalog(config))
+    if (kinds := dialect.relation_kinds(conn, (qualified,))) is not None:
+        value = kinds.get(0)
+    else:
+        query, params = dialect.relation_type_query(qualified)
+        value = conn.execute(text(query), params).scalar_one_or_none()
     name = str(value).upper().replace("_", " ")
     if name.endswith("VIEW"):
         return "VIEW"
@@ -59,6 +61,14 @@ def warehouse_columns(conn: Connection, config: ConnectorConfig, table: str) -> 
         )
     dialect = warehouse_dialect(config)
     qualified = qualify(table, active_catalog(config))
+    if dialect.standard_sql:
+        kind = warehouse_kind(conn, config, table)
+        return [
+            SourceColumn(table.lower(), name.lower(), data_type, position, nullable(null), kind)
+            for position, (name, data_type, _, _, null) in enumerate(
+                dialect.read_metadata(conn, qualified).columns, 1
+            )
+        ]
     query, params = dialect.column_metadata_query(
         conn, qualified, "column_name, ordinal_position, is_nullable"
     )

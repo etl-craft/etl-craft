@@ -146,7 +146,7 @@ def test_postgres_has_no_iceberg_dialect():
 
 def test_every_dialect_is_registered_once_with_its_spec():
     keys = [dialect.spec.key for dialect in all_dialects()]
-    assert len(keys) == len(set(keys)) == 8
+    assert len(keys) == len(set(keys)) == 9
     for dialect in all_dialects():
         assert for_key(dialect.spec.key) is dialect
     with pytest.raises(LookupError):

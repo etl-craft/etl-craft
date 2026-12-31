@@ -68,7 +68,7 @@ def shared_warehouses(engine: Engine, config: ConnectorConfig) -> WarehouseCompa
         )
         groups[
             (
-                url.dialect.split("+")[0],
+                url.drivername.split("+")[0],
                 (url.host or "").lower(),
                 url.port,
                 database,

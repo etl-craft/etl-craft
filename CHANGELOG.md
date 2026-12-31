@@ -8,6 +8,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- `jdbc:generic:<SQLAlchemy name>://host:port/database` makes any database with standard SQL and a
+  SQLAlchemy dialect the warehouse. All nine actions of managed SQL tasks run on it, with standard
+  SQL only: every target is declared in `columns.csv`, loads are staged with the declared types, and
+  merges compare columns instead of a stored hash. `doctor` and each task first refuse a database
+  that keeps a rolled-back row, treats `a` and `A` as equal, or stores text in a number column.
+  Business rules, SQL scripts, Python landings, load rules, uploads, protected rows, seeds and
+  cloning are refused there by name. Tested on MySQL 8.4, PostgreSQL 16 and DuckDB.
 - Load rules (`CFG_LOAD_RULES`, `config/load_rules.csv`) let managed SQL tasks (`APPEND_TABLE`,
   `OVERWRITE_TABLE`, `SCD1_MERGE`, `SCD2_MERGE`) and Python script landings
   (`task.replace_landing`) declare per-column or task-wide handling

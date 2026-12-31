@@ -22,6 +22,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from typing import Any
+
+from sqlalchemy import Row
 
 from etl_craft.core.enums import SqlAction
 from etl_craft.core.errors import SqlGuardError
@@ -377,14 +380,7 @@ def dedupe(
             f"ORDER BY {keys} LIMIT 5",
             step="examples of duplicate merge keys",
         ).all()
-        examples = "; ".join(
-            _describe_key(merge_key, row[:-1]) + f" ({row[-1]} rows)" for row in sample
-        )
-        raise SqlGuardError(
-            f"the SELECT returns {count} MERGE_KEY value(s) ({keys}) more than once, "
-            f"for example {examples}; a merge needs one row per key. Return one, or set "
-            "MERGE_DEDUPE_ORDER (for example 'updated_at DESC') to choose which row is kept"
-        )
+        raise duplicate_keys_error(merge_key, count, sample)
     columns = [name for name, _ in session.columns(stage)]
     listed = ", ".join(columns)
     row_hash = session.dialect.hash_expression(list(columns))
@@ -396,11 +392,7 @@ def dedupe(
     ties = session.count(f"SELECT COUNT(*) FROM ({tied}) t", step="ties in MERGE_DEDUPE_ORDER")
     if ties:
         sample = session.run(f"{tied} ORDER BY {keys} LIMIT 5", step="examples of ties").all()
-        examples = "; ".join(_describe_key(merge_key, row) for row in sample)
-        raise SqlGuardError(
-            f"MERGE_DEDUPE_ORDER ({order}) leaves ties between different rows for {ties} "
-            f"key(s), for example {examples}; add a column to the order that breaks the tie"
-        )
+        raise tied_order_error(merge_key, order, ties, sample)
     deduped = session.scratch("dedup")
     session.create_scratch(
         deduped,
@@ -410,6 +402,31 @@ def dedupe(
     )
     session.drop(stage)
     return deduped
+
+
+def duplicate_keys_error(
+    merge_key: tuple[str, ...], count: int, sample: Sequence[Row[Any]]
+) -> SqlGuardError:
+    """Name some merge keys the SELECT returns more than once; each row ends with its count."""
+    examples = "; ".join(
+        _describe_key(merge_key, row[:-1]) + f" ({row[-1]} rows)" for row in sample
+    )
+    return SqlGuardError(
+        f"the SELECT returns {count} MERGE_KEY value(s) ({', '.join(merge_key)}) more than once, "
+        f"for example {examples}; a merge needs one row per key. Return one, or set "
+        "MERGE_DEDUPE_ORDER (for example 'updated_at DESC') to choose which row is kept"
+    )
+
+
+def tied_order_error(
+    merge_key: tuple[str, ...], order: str, ties: int, sample: Sequence[Row[Any]]
+) -> SqlGuardError:
+    """Name some merge keys whose first rows differ but share a place in the order."""
+    examples = "; ".join(_describe_key(merge_key, row) for row in sample)
+    return SqlGuardError(
+        f"MERGE_DEDUPE_ORDER ({order}) leaves ties between different rows for {ties} "
+        f"key(s), for example {examples}; add a column to the order that breaks the tie"
+    )
 
 
 def _describe_key(merge_key: tuple[str, ...], values: Sequence[object]) -> str:

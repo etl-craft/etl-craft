@@ -12,6 +12,7 @@ What the engine creates there depends on the warehouse and the table format:
 | Trino | Iceberg, whatever is asked: the catalog decides | Iceberg | `etl-craft[trino]` |
 | Databricks | Delta tables | Delta tables with UniForm, readable as Iceberg | `etl-craft[databricks]` |
 | Snowflake | ordinary tables | Iceberg tables | `etl-craft[snowflake]` |
+| Generic | ordinary tables | not available | the database's own SQLAlchemy dialect; see [any other database](#any-other-database) |
 
 PostgreSQL needs no extra. The Quick Start demo uses the DuckDB extra.
 
@@ -53,9 +54,67 @@ not guaranteed.
 | Trino | **`NONE`**, `PASSWORD`, `TOKEN`, `OAUTH`, `SSO`, `KEY_FILE` |
 | Databricks | **`TOKEN`**, `OAUTH` (a service principal), `SSO` (browser login) |
 | Snowflake | **`PASSWORD`**, **`TOKEN`**, `KEY_FILE` (key pair), `OAUTH`, `SSO` (browser), `STS` (workload identity) |
+| Generic | **`NONE`**, **`PASSWORD`** |
 
 Databricks and Snowflake can also be given as separate fields instead of one JDBC URL; see the
 [examples](../examples/README.md).
+
+## Any other database
+
+A database without a dialect of its own can be the warehouse when it follows the SQL standard and
+has a SQLAlchemy dialect. Install that dialect and its driver where etl-craft runs, and name it in
+the address after `jdbc:generic:`:
+
+```yaml
+Warehouse:
+  Name: Generic
+  Profile: dev
+  dev:
+    Jdbc_url: jdbc:generic:mysql+pymysql://db.example.com:3306/sales
+    Schema: dwh
+    User: etl
+    Auth_mode: PASSWORD
+    Secret: WAREHOUSE_SECRET
+```
+
+A database kept in a file has no host: `jdbc:generic:<name>:////data/warehouse.db`.
+
+It is tested on MySQL 8.4, PostgreSQL 16 and DuckDB. Any other database is untested. The supported
+warehouses above keep their own dialects, which are faster and do more: use those where you can.
+
+**What it needs from the database.** `etl-craft doctor`, and every SQL task before it writes, try
+these on a small work table, and refuse a database that fails one:
+
+- a rolled-back `INSERT` is gone;
+- `'a'`, `'A'` and `'a '` are three different values. MySQL's default collation treats the first two
+  as equal: create the schema with `COLLATE utf8mb4_0900_bin`;
+- text that is not a number is refused by an `INTEGER` column, not stored as 0.
+
+**How it loads.** etl-craft sends standard SQL only, the same on every database:
+
+- Every target of `OVERWRITE_TABLE`, `APPEND_TABLE`, `SCD1_MERGE` and `SCD2_MERGE` is declared in
+  `columns.csv`, with types the database accepts, and its SELECT returns exactly those columns.
+- The SELECT runs once, into a work table with the declared types. A value that does not fit fails
+  there, with the database's own message. Values the database converts by itself, such as `12.7`
+  into an `INTEGER`, are stored as it converts them.
+- The target is written in one transaction with no `CREATE` or `DROP` in it, so a failed or killed
+  task leaves its rows as they were. Work tables that a killed task left are dropped by its next
+  try. A column added by `SCHEMA_EVOLUTION` can stay after a failed load; the next try uses it.
+- Merges compare `MERGE_COMPARE_COLUMNS` themselves. `HASH_KEY` stays NULL, and `rehash` does not
+  apply.
+- `CREATE_TABLE` is for quick, throwaway tables and needs no `columns.csv`. The new table is
+  complete before the old one is dropped. On a database that commits at every `DROP` and `CREATE`,
+  such as MySQL, a crash between the two leaves no table until the task runs again. Use
+  `SETUP_TABLE` and a writing action for a table to keep.
+- `CREATE_VIEW` checks a changed SELECT, then drops the view and creates it, with the same gap on
+  those databases. Grants on the old view go with it.
+
+**What it does not do.** `validate` names each task that needs one of these: business rules,
+SQL scripts, `EVENT_SQL`, landing rows from Python, load rules, secure views, `TABLE_FORMAT`
+`ICEBERG` and storage parameters. Uploaded files, protected rows, erasure, seeds, cloning, table
+maintenance and `adopt-target` are refused where they are asked for. Tasks run on one machine:
+`Deployment.Topology` is `LAPTOP` or `CONTROLLER`, because standard SQL cannot stop another
+session's statement.
 
 ## Storage outside the warehouse's own
 

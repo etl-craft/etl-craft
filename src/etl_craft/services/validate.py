@@ -84,7 +84,7 @@ from etl_craft.handlers.sql.creation import contract_problem, writer_action
 from etl_craft.handlers.sql.spec import MERGES, WRITERS, SqlTask, lifecycle_conflict, read_sql_task
 from etl_craft.handlers.sql.tables import ENGINE_COLUMNS
 from etl_craft.handlers.sql.watermarks import source_pipelines
-from etl_craft.services import run_filters
+from etl_craft.services import generic_checks, run_filters
 from etl_craft.services.calendar_checks import schedule_findings
 from etl_craft.services.condition_safety import PipelineVisibility, broken_conditions
 from etl_craft.services.doctor import Status
@@ -437,7 +437,8 @@ def _task(
         data.params,
         data.always_before.get(task.label, ()),
     )
-    for failed, finding in run_filters.findings(conn, context, pipeline):
+    found = run_filters.findings(conn, context, pipeline) + generic_checks.findings(conn, context)
+    for failed, finding in found:
         (report.fail if failed else report.warn)(where, finding)
 
 

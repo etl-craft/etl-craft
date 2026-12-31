@@ -263,6 +263,14 @@ WAREHOUSES: tuple[WarehouseSpec, ...] = (
         verified_auth_modes=frozenset({AuthMode.PASSWORD, AuthMode.TOKEN}),
         preferred_fields=("user", "account", "database", "schema", "warehouse", "role", "token"),
     ),
+    WarehouseSpec(
+        key="generic",
+        display_name="Generic",
+        sqlalchemy_name="generic",
+        table_format=TableFormat.NATIVE,
+        auth_fields={AuthMode.NONE: (), AuthMode.PASSWORD: ("user", "secret")},
+        verified_auth_modes=frozenset({AuthMode.NONE, AuthMode.PASSWORD}),
+    ),
 )
 
 WAREHOUSE_NAMES = {
@@ -271,6 +279,7 @@ WAREHOUSE_NAMES = {
     "trino": "trino",
     "databricks": "databricks",
     "snowflake": "snowflake",
+    "generic": "generic",
 }
 """``Warehouse.Name`` spellings, lower-cased, and the SQLAlchemy dialect each selects."""
 
@@ -290,13 +299,19 @@ def warehouse_spec(sqlalchemy_name: str, table_format: str) -> WarehouseSpec:
             "PostgreSQL tables are always native: TABLE_FORMAT iceberg is not available on a "
             "Postgres warehouse (there is no postgres_iceberg dialect)"
         )
+    if name == "generic" and table_format == TableFormat.ICEBERG:
+        raise ConfigurationError(
+            "a generic warehouse has native tables only: standard SQL has no form for "
+            "TABLE_FORMAT ICEBERG; use NATIVE"
+        )
     for spec in WAREHOUSES:
         if spec.sqlalchemy_name == name and spec.table_format == table_format:
             return spec
     supported = sorted({spec.display_name for spec in WAREHOUSES})
     raise ConfigurationError(
         f"{name!r} is not a supported warehouse; the supported warehouses are "
-        f"{', '.join(supported)}"
+        f"{', '.join(supported)}. For another database with standard SQL, install its SQLAlchemy "
+        "dialect and write Jdbc_url as jdbc:generic:<SQLAlchemy name>://<host>:<port>/<database>"
     )
 
 
