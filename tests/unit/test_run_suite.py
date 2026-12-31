@@ -108,6 +108,24 @@ def test_only_cloud_suites_use_parallel_workers(tmp_path):
             ]
 
 
+def test_grouped_tests_share_one_worker(pytester):
+    pytester.makepyfile(
+        """import os
+import pytest
+@pytest.mark.xdist_group('serialized')
+@pytest.mark.parametrize('value', range(12))
+def test_worker(value):
+    with open('workers.txt', 'a') as file:
+        file.write(os.environ['PYTEST_XDIST_WORKER'] + '\\n')
+"""
+    )
+    result = pytester.runpytest_subprocess("-o", "addopts=", "-n", "4", "--dist", "loadgroup")
+    result.assert_outcomes(passed=12)
+    workers = (pytester.path / "workers.txt").read_text().split()
+    assert len(workers) == 12
+    assert len(set(workers)) == 1
+
+
 def test_parallel_evidence_matches_serial_including_grouped_ids(pytester):
     import subprocess
 
