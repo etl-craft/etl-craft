@@ -435,9 +435,14 @@ class WarehouseDialect(Relations, LiveReads):
         return "ALTER TABLE"
 
     def key_counts(
-        self, stage: str, keys: tuple[str, ...], target: str | None = None, *, locked: bool = False
+        self,
+        stage: str,
+        keys: tuple[str, ...],
+        target: str | None = None,
+        *,
+        levels: Sequence[str] = (),
     ) -> str:
-        """Count invalid and duplicate keys against the same staged snapshot."""
+        """Count invalid and duplicate keys, and find a LOCK_LEVEL outside ``levels``."""
         listed = ", ".join(f"{key} AS k{i}" for i, key in enumerate(keys))
         grouped = ", ".join(keys)
         nulls = " OR ".join(f"k{i} IS NULL" for i in range(len(keys)))
@@ -449,13 +454,13 @@ class WarehouseDialect(Relations, LiveReads):
                 f"(SELECT 1 FROM {target} t WHERE {match})) AS new_keys"
             )
         control = ""
-        if locked:
-            value = f"(SELECT LOCKED FROM {stage} LIMIT 1)"
-            kind = {
-                "postgres": f"CAST(pg_typeof({value}) AS VARCHAR)",
-                "snowflake": f"SPLIT_PART(SYSTEM$TYPEOF({value}), '[', 1)",
-            }.get(self.sqlglot_dialect or "", f"TYPEOF({value})")
-            control = f", {kind} AS locked_type"
+        if levels:
+            level = f"CAST(LOCK_LEVEL AS {self.string_type})"
+            allowed = ", ".join(f"'{value}'" for value in levels)
+            control = (
+                f", (SELECT MIN({level}) FROM {stage} WHERE {level} NOT IN ({allowed})) "
+                "AS wrong_level"
+            )
         return (
             "SELECT COALESCE(SUM(n), 0) AS source_rows, COALESCE(SUM(n - 1), 0) AS duplicate_rows, "
             f"COALESCE(SUM(CASE WHEN {nulls} THEN n ELSE 0 END), 0) AS null_keys, "

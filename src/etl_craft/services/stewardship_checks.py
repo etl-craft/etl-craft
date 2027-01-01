@@ -14,6 +14,7 @@ from etl_craft.handlers.registry import TaskContext
 from etl_craft.handlers.sql import task_dialect
 from etl_craft.handlers.sql.protection_columns import type_problems
 from etl_craft.handlers.sql.spec import MERGES, WRITERS, SqlTask
+from etl_craft.handlers.sql.upload_controls import target_problem
 
 
 def graph_problems(
@@ -96,13 +97,8 @@ def sql_problems(conn: Connection, context: TaskContext, spec: SqlTask) -> list[
         statement(conn, "stewardship_pipeline"), {"pipeline_id": context.pipeline_id}
     ).one()
     definitions = fetch_source_columns(conn) if spec.action in MERGES else []
-    from etl_craft.services.upload_columns import problems as control_problems
-
-    problems = control_problems(context, spec, definitions) if spec.action in MERGES else []
-    if pipeline.stewardable_flag != YesNo.YES:
-        return problems
-    dialect = task_dialect(context)
-    where = f"{context.pipeline_code}.{context.task_code}, target {spec.target_object}"
+    problems: list[str] = []
+    types: dict[str, str] = {}
     if spec.action in MERGES:
         target = target_identity(context.config, spec.target_object)[0]
         types = {
@@ -110,6 +106,13 @@ def sql_problems(conn: Connection, context: TaskContext, spec: SqlTask) -> list[
             for column in definitions
             if target_identity(context.config, column.table_name)[0] == target
         }
+        if problem := target_problem(spec.target_object, types):
+            problems.append(problem)
+    if pipeline.stewardable_flag != YesNo.YES:
+        return problems
+    dialect = task_dialect(context)
+    where = f"{context.pipeline_code}.{context.task_code}, target {spec.target_object}"
+    if spec.action in MERGES:
         problems.extend(type_problems(dialect, spec.target_object, types))
     if spec.action in WRITERS | {SqlAction.DELETE_ROWS}:
         names = output_columns(spec.select_sql or "", dialect=dialect.sqlglot_dialect)

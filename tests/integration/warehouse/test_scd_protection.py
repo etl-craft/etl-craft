@@ -684,12 +684,15 @@ def test_pre15_transactional_fallback_carries_in_row_columns(
     assert current(w)[0]["name"] == "Source"
 
     from fixtures.protection_acceptance import (
+        check_cleared_cells,
         check_locked_deletion,
         check_mutation_boundaries,
         check_outside_deletion,
     )
 
     check_locked_deletion(w, ctx, "load", "protected", params)
+    if params["SQL_ACTION"] == "SCD1_MERGE":
+        check_cleared_cells(w, "load", "protected", params)
     check_mutation_boundaries(w, ctx, "load", "protected", params, monkeypatch)
     if engine_kind == "postgresql":
         check_mutation_boundaries(w, ctx, "load", "protected", params, monkeypatch, agent=True)

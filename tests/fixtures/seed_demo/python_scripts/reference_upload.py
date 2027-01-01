@@ -17,22 +17,22 @@ def run(task):
             text(
                 f"CREATE TABLE IF NOT EXISTS {target} "
                 f"({', '.join(column + ' VARCHAR(100)' for column in columns)},"
-                "UPLOAD_ID BIGINT,LOCKED BOOLEAN)"
+                "UPLOAD_ID BIGINT,LOCK_LEVEL VARCHAR(10))"
             )
         )
         conn.execute(text(f"DELETE FROM {target}"))
         for upload in task.uploads:
-            rows = UploadReader(upload, "CSV").rows(schema={"LOCKED": bool})
+            rows = UploadReader(upload, "CSV").rows()
             header = next(rows)
             for row in rows:
                 values = dict(zip(header, row, strict=True))
-                locked = values.pop("LOCKED", None)
+                level = values.pop("LOCK_LEVEL", None)
                 conn.execute(
                     text(
-                        f"INSERT INTO {target} ({names},UPLOAD_ID,LOCKED) "
-                        f"VALUES ({bindings},:upload,:locked)"
+                        f"INSERT INTO {target} ({names},UPLOAD_ID,LOCK_LEVEL) "
+                        f"VALUES ({bindings},:upload,:level)"
                     ),
-                    values | {"upload": upload.upload_id, "locked": locked},
+                    values | {"upload": upload.upload_id, "level": level},
                 )
                 written += 1
     return ScriptResult(row_count=written)

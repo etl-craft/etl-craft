@@ -62,7 +62,8 @@ Column lineage is checked by [`lineage --strict`](lineage.md).
 
 `etl-craft pipelines re-parse` checks the selected project's **Engine DB state**, SQL, Python
 scripts, lineage and immutable bundle. Use `--pipeline SALES_DAILY` to check one pipeline.
-Standalone re-parse requires a RELAXED project and project management permission in the CLI,
+Standalone re-parse requires a RELAXED project and the action `pipelines re-parse` (or
+`CAN_MANAGE`, which includes it) on the project in the CLI,
 API and browser. An authorized `deploy` re-parses after applying config and loading seeds,
 including on STRICT projects. A failed re-parse leaves those changes in place. Correct its
 findings and repeat the deployment or standalone re-parse as the project allows.

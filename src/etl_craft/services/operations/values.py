@@ -324,7 +324,7 @@ def _history(
                     "actor": record.uploader or record.created_by,
                     "upload_id": record.upload_id,
                     "reason": (
-                        f"upload {record.upload_id}: LOCKED=false"
+                        f"upload {record.upload_id}: LOCK_LEVEL=NONE"
                         if record.upload_id is not None and event.kind == ProtectionKind.UNLOCK
                         else f"upload {record.upload_id}"
                         if record.upload_id is not None

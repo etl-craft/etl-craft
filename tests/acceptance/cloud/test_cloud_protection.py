@@ -14,6 +14,7 @@ from etl_craft.services.operations import OperationContext
 from fixtures.actions import act
 from fixtures.cloud import DATABRICKS_VARS, SNOWFLAKE_VARS, require_variables
 from fixtures.protection_acceptance import (
+    check_cleared_cells,
     check_locked_deletion,
     check_mutation_boundaries,
     check_outside_deletion,
@@ -53,7 +54,7 @@ def test_protected_edits_reload_unlock_and_per_cell_writers(
         targets.append(target)
         source = (
             "SELECT 1 AS id,CAST('Source' AS VARCHAR(30)) AS name,10 AS amount,"
-            "CAST(NULL AS BOOLEAN) AS LOCKED"
+            "CAST(NULL AS VARCHAR(10)) AS LOCK_LEVEL"
         )
         w.setup(target, source, kind)
         task = "load_" + target
@@ -82,18 +83,20 @@ def test_protected_edits_reload_unlock_and_per_cell_writers(
         rows = w.rows(f"SELECT name,amount FROM {w.name(target)} WHERE ACTIVE_FLAG='Y'")
         assert rows == [("Source", 10)]
         check_locked_deletion(w, ctx, task, target, params)
+        if kind == "SCD1_MERGE":
+            check_cleared_cells(w, task, target, params)
         empty = w.run(task, **{**params, "SELECT_QUERY": source + " WHERE 1=0"})
         assert empty.insert_count == empty.update_count == 0
         with (
             target_mutations(w, target) as statements,
-            pytest.raises(HandlerError, match=r"staged LOCKED type=.*expected BOOLEAN"),
+            pytest.raises(HandlerError, match="LOCK_LEVEL='true'"),
         ):
             w.run(
                 task,
                 **{
                     **params,
                     "SELECT_QUERY": source.replace(
-                        "CAST(NULL AS BOOLEAN)", "CAST('true' AS VARCHAR(10))"
+                        "CAST(NULL AS VARCHAR(10))", "CAST('true' AS VARCHAR(10))"
                     ),
                 },
             )
@@ -138,6 +141,7 @@ def test_protected_edits_reload_unlock_and_per_cell_writers(
     finally:
         for target in targets:
             w.execute(f"DROP TABLE IF EXISTS {w.name(target)}")
+            w.execute(f"DROP TABLE IF EXISTS {w.name(target + '__rejects')}")
         close_world(w)
 
 

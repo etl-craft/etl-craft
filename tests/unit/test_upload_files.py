@@ -101,14 +101,14 @@ def test_staged_workbook_reads_typed_cells(tmp_path):
 
     path = tmp_path / "corrections.xlsx"
     workbook = openpyxl.Workbook()
-    workbook.active.append(("id", "name", "LOCKED"))
-    workbook.active.append((1, "Ada", True))
+    workbook.active.append(("id", "name", "LOCK_LEVEL"))
+    workbook.active.append((1, "Ada", "row"))
     workbook.save(path)
     workbook.close()
     upload = staged_workbook(tmp_path, path)
-    assert list(UploadReader(upload, "XLSX").rows(schema={"LOCKED": bool})) == [
-        ("id", "name", "LOCKED"),
-        (1, "Ada", True),
+    assert list(UploadReader(upload, "XLSX").rows()) == [
+        ("id", "name", "LOCK_LEVEL"),
+        (1, "Ada", "ROW"),
     ]
 
 
@@ -192,51 +192,34 @@ def test_text_fields_are_bounded_by_the_file_ceiling_not_csvs_small_default(tmp_
     assert list(UploadReader(upload, "CSV").rows()) == [("id", "value"), ("1", value)]
 
 
-@pytest.mark.parametrize(("value", "expected"), [(" true ", True), ("FALSE", False), ("", None)])
-def test_upload_schema_types_declared_booleans_without_changing_other_fields(
-    tmp_path, value, expected
-):
+@pytest.mark.parametrize(
+    ("value", "expected"), [(" row ", "ROW"), ("Column", "COLUMN"), ("NONE", "NONE"), ("", None)]
+)
+def test_lock_level_is_normalized_and_other_fields_stay_unchanged(tmp_path, value, expected):
     path = tmp_path / "data.csv"
-    path.write_text(f"id|LOCKED\n1|{value}\n", encoding="utf-8")
-    reader = UploadReader(file_info(path), "CSV")
-    assert list(reader.rows(schema={"LOCKED": bool})) == [("id", "LOCKED"), ("1", expected)]
-    assert list(reader.rows()) == [("id", "LOCKED"), ("1", value)]
+    path.write_text(f"id|LOCK_LEVEL|name\n1|{value}| true \n", encoding="utf-8")
+    assert list(UploadReader(file_info(path), "CSV").rows()) == [
+        ("id", "LOCK_LEVEL", "name"),
+        ("1", expected, " true "),
+    ]
 
 
-@pytest.mark.parametrize("value", ["maybe", "1", "0", "NULL", "yes"])
-def test_boolean_upload_schema_reports_the_file_row_column_value_and_remedy(tmp_path, value):
+@pytest.mark.parametrize("value", ["maybe", "true", "0", "NULL"])
+def test_unknown_lock_level_names_the_file_row_value_and_remedy(tmp_path, value):
     path = tmp_path / "data.csv"
-    path.write_text(f"id|LOCKED\n1|{value}\n", encoding="utf-8")
+    path.write_text(f"id|LOCK_LEVEL\n1|{value}\n", encoding="utf-8")
     with pytest.raises(HandlerError) as refusal:
-        list(UploadReader(file_info(path), "CSV").rows(schema={"LOCKED": bool}))
+        list(UploadReader(file_info(path), "CSV").rows())
     for part in (
         "upload 1",
         "data.csv",
         "row 2",
-        "LOCKED",
+        "LOCK_LEVEL",
         repr(value),
-        "true, false",
+        "ROW, COLUMN, NONE or empty",
         "corrected file",
     ):
         assert part in str(refusal.value)
-
-
-@pytest.mark.parametrize("value", [True, False, None, "true", 1])
-def test_workbook_boolean_schema_requires_boolean_cells_not_text_or_numbers(tmp_path, value):
-    import openpyxl
-
-    path = tmp_path / "data.xlsx"
-    book = openpyxl.Workbook()
-    book.active.append(("id", "LOCKED"))
-    book.active.append((1, value))
-    book.save(path)
-    book.close()
-    reader = UploadReader(file_info(path), "XLSX")
-    if value is None or isinstance(value, bool):
-        assert list(reader.rows(schema={"LOCKED": bool})) == [("id", "LOCKED"), (1, value)]
-    else:
-        with pytest.raises(HandlerError, match="boolean cells or empty"):
-            list(reader.rows(schema={"LOCKED": bool}))
 
 
 def test_workbook_whole_exponent_numbers_are_read_as_int_preserving_decimals_and_text(tmp_path):

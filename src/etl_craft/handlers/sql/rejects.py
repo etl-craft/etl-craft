@@ -71,7 +71,10 @@ def _target_shape(session: Session, stage: str, task: SqlTask) -> ScreenShape:
         name for name, (_, is_null) in declared.items() if is_null == "N"
     }
     not_null -= {key.lower() for key in keys}
-    return ScreenShape(names, source_types, target_types, physical, not_null, keys)
+    kept_from = session.target if task.preserve_target and not_null else None
+    return ScreenShape(
+        names, source_types, target_types, physical, not_null, keys, kept_from=kept_from
+    )
 
 
 def needs_screening(session: Session, stage: str, task: SqlTask) -> bool:
@@ -137,7 +140,7 @@ def screen(
             )
             session.drop(checked)
             raise failure
-        rejects = _save(session, checked, shape.names, rejected, stamp)
+        rejects = save(session, checked, shape.names, rejected, stamp)
         written = f"the target was not written; the rows are in {rejects}"
         failure = over_limit_error(
             session.run, label, checked, over_rules, (source, counts, written)
@@ -146,7 +149,7 @@ def screen(
         raise failure
 
     if has_rules:
-        _save(session, checked, shape.names, rejected, stamp)
+        save(session, checked, shape.names, rejected, stamp)
 
     fits = [f"etl_val_{i} AS {name}" for i, name in enumerate(shape.names)]
     kept = session.scratch("kept")
@@ -216,12 +219,13 @@ def _build_checked(
     return checked, plans, mods
 
 
-def _save(
+def save(
     session: Session, checked: str, names: list[str], rejected: int, stamp: Mapping[str, object]
 ) -> str:
+    """Add ``checked``'s rejected rows to this task run's; the first call clears earlier ones."""
     rejects = f"{session.target}__rejects"
     present = {name.lower() for name, _ in session.columns(rejects)}
-    return save_rejects(
+    saved = save_rejects(
         RejectSaveRequest(
             dialect=session.dialect,
             target=session.target,
@@ -230,6 +234,7 @@ def _save(
             rejected=rejected,
             stamp=stamp,
             task_run_id=session.task_run_id,
+            clear=not session.rejects_cleared,
             existing_columns=present,
             run_query=session.run,
             create_side_table=lambda tbl, sql: session.create_side_table(
@@ -237,3 +242,5 @@ def _save(
             ),
         )
     )
+    session.rejects_cleared = True
+    return saved

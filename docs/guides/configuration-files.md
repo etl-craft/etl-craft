@@ -414,6 +414,9 @@ substitute for secret management. Anyone who can change the connector repository
 can read the connectors, which is why `CODEOWNERS`, required reviews, and protected
 environments are essential there.
 
+Engineers get no deploy right in this layout: see [who deploys](remote-cli.md#who-deploys) for the
+grants of engineers, CI and administrators.
+
 ### Local development
 
 Developers keep a personal gitignored `craft-connector.yml` at the project root for local

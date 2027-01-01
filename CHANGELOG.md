@@ -41,8 +41,18 @@ All notable changes are recorded here. The format follows
 - `WarehouseUnansweredError` (exit code `39`) distinguishes unanswered warehouse control requests
   (timeout, dropped connection, failed handshake) from HTTP refusals.
 
+- `LOCK_LEVEL` in a steward's file says what each row locks: `COLUMN` (or empty) the cells it
+  supplies, `ROW` the whole row, `NONE` nothing, releasing existing locks.
+- A source row that a row lock keeps out is saved in `<target>__rejects` with the reason
+  `ROW_LOCKED: row locked by <account>`, and counted as rejected.
+- `BLANK_COLUMNS`, an optional column of a `PRESERVE_TARGET` merge's SELECT, names the cells to set
+  to NULL, so an upload can both leave cells unchanged and clear them, for every type.
+
 ### Changed
 
+- **Breaking:** the upload control `LOCKED` (true/false) is replaced by `LOCK_LEVEL`: use `COLUMN`
+  for true and `NONE` for false, in a text landing column. A new uploaded row is no longer always
+  row-locked; it follows its `LOCK_LEVEL`. `UploadReader.rows()` no longer takes `schema`.
 - Strict defaults apply to managed SQL tasks even without `load_rules.csv` rows: declared
   `VARCHAR(N)` lengths in `columns.csv` are enforced on DuckDB, Iceberg, and Databricks; text
   dates load only as ISO 8601 unless `DATE_FORMAT` is set; whole-number and decimal columns refuse
@@ -65,6 +75,14 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- An upload into a `PRESERVE_TARGET` merge recorded NULL for the cells it kept, so the next merge
+  refused the target as changed from outside.
+- `PRESERVE_TARGET` no longer refuses an empty cell of a `NOT NULL` column whose target row already
+  has a value.
+- On Snowflake with `Table_format: ICEBERG`, a `<target>__rejects` table can gain a column when the
+  SELECT returns a new one; Snowflake used to refuse the statement.
+- When one run merges several files, each file's rejected rows stay in `<target>__rejects`; the
+  last file's used to replace the others.
 - Databricks query-stop confirmation now allows a 15 s connection timeout per try, retries
   unanswered requests within `STOP_WAIT_SECONDS`, bounds extra pagination to 5 s, fails at once on
   HTTP 401/403 refusals, and preserves the original task failure in the raised error and audit rows

@@ -8,7 +8,7 @@ import importlib
 import math
 import struct
 import zipfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
 from decimal import Decimal
@@ -16,7 +16,7 @@ from pathlib import Path
 from types import ModuleType
 from xml.parsers import expat
 
-from etl_craft.core.enums_uploads import UploadFormat
+from etl_craft.core.enums_uploads import LockLevel, UploadFormat
 from etl_craft.core.errors import HandlerError
 from etl_craft.core.uploads import CheckedFile
 
@@ -33,23 +33,40 @@ class UploadReader:
     encoding: str = "utf-8"
     sheet_name: str = ""
 
-    def rows(
-        self, schema: Mapping[str, type[object]] | None = None
-    ) -> Iterator[tuple[object, ...]]:
-        """Yield the header and rows, optionally checking ``schema={"LOCKED": bool}``.
+    def rows(self) -> Iterator[tuple[object, ...]]:
+        """Yield the header and rows with their original types, checking ``LOCK_LEVEL``.
 
-        CSV booleans are trimmed, case-insensitive true/false; empty means None.
-        XLSX requires native boolean cells or empty cells. Missing schema columns are
-        optional. Other values fail with the upload, row, column and remedy. Only bool
-        schemas are supported; without a schema, values retain their original types.
+        A ``LOCK_LEVEL`` column yields ``ROW``, ``COLUMN`` or ``NONE`` in upper case, or None
+        when empty. Any other value fails with the upload, row, value and remedy.
         """
-        if schema is not None:
-            yield from self._typed_rows(schema)
+        rows = self._raw_rows()
+        header = next(rows, None)
+        if header is None:
             return
-        yield from self._raw_rows()
+        yield header
+        names = [str(name).strip().upper() for name in header]
+        if "LOCK_LEVEL" not in names:
+            yield from rows
+            return
+        index = names.index("LOCK_LEVEL")
+        for number, row in enumerate(rows, 2):
+            if index < len(row):
+                row = (*row[:index], self._lock_level(row[index], number), *row[index + 1 :])
+            yield row
+
+    def _lock_level(self, value: object, number: int) -> str | None:
+        text = "" if value is None else str(value).strip().upper()
+        if not text:
+            return None
+        if text not in set(LockLevel):
+            raise HandlerError(
+                f"{self.upload.label}, row {number}, column LOCK_LEVEL: value={value!r}; expected "
+                f"{', '.join(LockLevel)} or empty; correct the value and upload a corrected file"
+            )
+        return text
 
     def _raw_rows(self) -> Iterator[tuple[object, ...]]:
-        """Keep text fields and workbook values unchanged without an explicit schema."""
+        """Keep text fields and workbook values unchanged."""
         if self.file_format == UploadFormat.XLSX:
             yield from self._workbook()
         else:
@@ -64,47 +81,6 @@ class UploadReader:
                     f"{self.encoding} pipe-delimited text ({error}); expected RFC 4180 "
                     "quoting with | separators; upload a corrected file"
                 ) from error
-
-    def _typed_rows(self, schema: Mapping[str, type[object]]) -> Iterator[tuple[object, ...]]:
-        if any(kind is not bool for kind in schema.values()):
-            raise HandlerError(
-                f"{self.upload.ref}: schema={schema!r}; expected bool fields only; "
-                "declare boolean columns with bool and validate other types in the script"
-            )
-        rows = self._raw_rows()
-        header = next(rows, None)
-        if header is None:
-            return
-        positions = {i: str(name) for i, name in enumerate(header) if name in schema}
-        yield header
-        for number, row in enumerate(rows, 2):
-            values = list(row)
-            for index, column in positions.items():
-                if self.file_format == UploadFormat.XLSX and index >= len(values):
-                    values.extend([None] * (index + 1 - len(values)))
-                if index < len(values):
-                    values[index] = self._boolean(values[index], number, column)
-            yield tuple(values)
-
-    def _boolean(self, value: object, number: int, column: str) -> bool | None:
-        if value is None or isinstance(value, bool):
-            return value
-        if self.file_format != UploadFormat.XLSX and isinstance(value, str):
-            text = value.strip().lower()
-            if text == "":
-                return None
-            if text in {"true", "false"}:
-                return text == "true"
-        allowed = (
-            "boolean cells or empty (NULL)"
-            if self.file_format == UploadFormat.XLSX
-            else "true, false (case-insensitive), or empty (NULL)"
-        )
-        raise HandlerError(
-            f"{self.upload.label}, row {number}, "
-            f"column {column}: value={value!r}; expected {allowed}; "
-            "correct the boolean value and upload a corrected file"
-        )
 
     def _workbook(self) -> Iterator[tuple[object, ...]]:
         excel = _excel(self.upload)

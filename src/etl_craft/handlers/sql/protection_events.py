@@ -7,6 +7,7 @@ from sqlalchemy.engine import RowMapping
 
 from etl_craft.core.enums import ActorKind
 from etl_craft.core.enums_protection import ProtectionKind
+from etl_craft.core.enums_uploads import LockLevel
 from etl_craft.core.protection import MAX_PROTECTION_COLUMNS, ProtectionEvent
 from etl_craft.core.protection_state import ProtectionRequest, RowProtection
 
@@ -21,20 +22,24 @@ def plan(
     events: list[ProtectionEvent] = []
     changed = {}
     guard.unlocking.clear()
+    guard.locking.clear()
     guard.mutating_rows = sum(bool(row["mutating"]) for row in incoming)
     guard.business_changes = bool(guard.mutating_rows)
     for row in incoming:
         key = str(row["key_hash"])
         hashes = {c: str(row[f"cell_{i}"]) for i, c in enumerate(guard.business)}
         old = guard.states.get(key)
-        release = (
+        names = tuple(
+            c for c, h in hashes.items() if old is None or old.cells[c].get("value_hash") != h
+        )
+        if (
             request.upload_id is not None
             and request.actor.kind == ActorKind.USER
-            and row["upload_locked"] is False
-        )
-        if release:
+            and row["lock_level"] == LockLevel.NONE
+        ):
             guard.unlocking.add(key)
-        row_events = _row_events(guard, old, row, hashes, request, release)
+        guard.locking[key] = _locks(guard, key, names, request, row["lock_level"])
+        row_events = _row_events(guard, old, row, hashes, names)
         if row_events:
             changed[key] = hashes
             events.append(
@@ -49,35 +54,50 @@ def plan(
     return events, changed
 
 
+def _locks(
+    guard: "Protection",
+    key: str,
+    changed: tuple[str, ...],
+    request: ProtectionRequest,
+    level: str | None,
+) -> frozenset[str]:
+    """Name the cells this write locks; ``*`` is the whole row."""
+    if request.actor.kind != ActorKind.USER or key in guard.unlocking:
+        return frozenset()
+    if request.upload_id is None:
+        if key not in guard.states:
+            return frozenset({"*"})
+        return frozenset({*changed, "*"} if guard.row_lock else changed)
+    if level == LockLevel.ROW:
+        return frozenset({"*"})
+    return guard.supplied.get(key, frozenset(guard.business))
+
+
 def _row_events(
     guard: "Protection",
     old: RowProtection | None,
     row: RowMapping,
     hashes: dict[str, str],
-    request: ProtectionRequest,
-    release: bool,
+    changed: tuple[str, ...],
 ) -> list[ProtectionEvent]:
     key = str(row["key_hash"])
-    names = tuple(
-        c for c, h in hashes.items() if old is None or old.cells[c].get("value_hash") != h
-    )
-    human = request.actor.kind == ActorKind.USER
-    if human and request.upload_id is not None and not release:
-        names = tuple(
-            c for c in hashes if c in names or old is None or not old.cells[c].get("locked")
-        )
-    events = []
-    if names:
-        kind = ProtectionKind.LOCK if human and not release else ProtectionKind.WRITE
-        events.append(ProtectionEvent(kind, key, names, tuple(hashes[c] for c in names)))
-    if not names and (guard.activating or row["mutating"]):
+    locks = guard.locking[key]
+    held = {c for c, cell in old.cells.items() if cell.get("locked")} if old else set()
+    locked = tuple(c for c in hashes if c in locks and (c in changed or c not in held))
+    written = tuple(c for c in changed if c not in locks)
+    events = [
+        ProtectionEvent(kind, key, names, tuple(hashes[c] for c in names))
+        for kind, names in ((ProtectionKind.LOCK, locked), (ProtectionKind.WRITE, written))
+        if names
+    ]
+    if not events and (guard.activating or row["mutating"]):
         kind = ProtectionKind.VERSION if row["mutating"] else ProtectionKind.ENABLE
         events.append(
             ProtectionEvent(kind, key, guard.key_columns, (None,) * len(guard.key_columns))
         )
-    if human and not release and (old is None or guard.row_lock):
+    if "*" in locks and "*" not in held:
         events.append(ProtectionEvent(ProtectionKind.LOCK, key, ("*",), (None,)))
-    if release:
+    if key in guard.unlocking:
         events.extend(_release_events(key, hashes, old))
     return events
 

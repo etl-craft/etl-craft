@@ -391,7 +391,7 @@ def test_warehouse_columns_add_types(project, tmp_path):
 
 
 @pytest.mark.parametrize("action", ["SCD1_MERGE", "SCD2_MERGE", "APPEND_TABLE"])
-def test_catalog_excludes_locked_only_from_merge_targets(project, action):
+def test_catalog_excludes_lock_level_only_from_merge_targets(project, action):
     engine, config, _ = project
     params: dict[str, str] = {}
     with engine.begin() as conn:
@@ -402,13 +402,13 @@ def test_catalog_excludes_locked_only_from_merge_targets(project, action):
             "publish",
             SQL_ACTION=action,
             TARGET_OBJECT="stage.corrections",
-            SELECT_QUERY="SELECT 1 AS id, CAST(NULL AS BOOLEAN) AS LOCKED",
+            SELECT_QUERY="SELECT 1 AS id, CAST(NULL AS VARCHAR) AS LOCK_LEVEL",
             **params,
         )
     catalog = build_catalog(engine, config)
     columns = catalog.tables["stage.corrections"].columns
     assert "id" in columns
-    assert ("locked" in columns) == (action == "APPEND_TABLE")
+    assert ("lock_level" in columns) == (action == "APPEND_TABLE")
 
 
 def test_gap_snapshot_and_rows_show_both_directions_and_types(project, tmp_path):

@@ -213,8 +213,8 @@ def test_upload_and_feed_share_one_scd2_target_through_the_real_pipelines(feed_w
     # A second steward replaces the locked value, and the feed still cannot.
     steward("bob", b"id|name\n1|bob-a\n", {1: "bob-a"})
     feed({1: "feed-a3"})
-    # LOCKED=false releases key 1, and the next feed run owns it again.
-    steward("alice", b"id|name|LOCKED\n1|alice-final|false\n", {1: "alice-final"}, lock=False)
+    # LOCK_LEVEL=NONE releases key 1, and the next feed run owns it again.
+    steward("alice", b"id|name|LOCK_LEVEL\n1|alice-final|NONE\n", {1: "alice-final"}, lock=False)
     # The same run deletes key 2 but not alice's locked key 3.
     feed({1: "feed-a4"}, gone=(2, 3))
     # The feed revives key 2 as a new version.

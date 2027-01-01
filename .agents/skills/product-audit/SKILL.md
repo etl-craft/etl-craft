@@ -35,12 +35,22 @@ candidate as it will be published: the wheel and images, not the repository chec
 ### 1. First use, by agents with no context
 
 - Start fresh subagents that know nothing about the project. Give each only the published
-  docs site and the wheel.
-- Tasks, one subagent each:
-  - install, set up, sign in, run the demo;
-  - deploy the multi-project layout with an API server, a UI copy and an agent;
-  - break a task, find out why from the product alone, fix it and recover;
-  - grant a colleague access to one pipeline, and check they can't see anything else.
+  docs site and the wheel. Use the cheapest, least capable models: a small local model for short
+  tasks where one is available, the smallest hosted model for long ones, never a frontier model.
+  Tell the owner the expected cost before each phase.
+- Work in phases, with as many tasks in each as needed, one subagent each. Repeat a phase with
+  new subagents until they finish unaided; the release waits for that.
+  1. **Start:** install, set up, sign in, run the demo.
+  2. **Build:** write a pipeline from files, SQL and a Python script; add load rules, business
+     rules and a steward upload with each `LOCK_LEVEL`; find a rejected row and its reason.
+  3. **Deploy:** a multi-project server with a UI copy and an agent; the enterprise layout, with
+     CI on `--only code`, administrators on `--only connector` and engineers without a deploy
+     right (an engineer who tries to deploy must be refused clearly); the laptop path for someone
+     alone; a config row changed with SQL in development, explaining what the next deploy does.
+  4. **Operate:** break a task, find out why from the product alone, fix it and recover; upgrade;
+     rerun a day; pause and resume.
+  5. **Understand and control:** trace a value to its source, read a run's history, grant a
+     colleague access to one pipeline and check they can't see anything else.
 - Each one reports every point where it got stuck, guessed or read source code. Each of those
   is a finding.
 - Each refusal a subagent met is checked against `docs/deploying/troubleshooting.md`. A

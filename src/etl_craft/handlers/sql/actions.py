@@ -75,7 +75,13 @@ from etl_craft.handlers.sql.tables import (
     refuse_null_keys,
     require_target,
 )
-from etl_craft.handlers.sql.upload_controls import boolean_problem, is_upload_control
+from etl_craft.handlers.sql.upload_controls import (
+    check_controls,
+    fill_and_protect,
+    has_blanks,
+    is_upload_control,
+    lock_levels,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -342,23 +348,22 @@ def _merge_stage(
         stage, rejected, lr_counts = screen(session, stage, task, source, action.stamp)
         count_target = None
         hashed = False
-    locked = any(c.lower() == "locked" for c, _ in session.columns(stage))
+    label = f"{action.context.pipeline_code}.{action.context.task_code}"
+    levels = lock_levels(name for name, _ in session.columns(stage))
     counts = session.run(
-        session.dialect.key_counts(stage, task.merge_key, count_target, locked=locked),
+        session.dialect.key_counts(stage, task.merge_key, count_target, levels=levels),
         step="NULL merge keys",
     ).one()
     source = int(counts.source_rows) if source is None else source
-    if locked and (
-        problem := boolean_problem(
-            f"{action.context.pipeline_code}.{action.context.task_code}", str(counts.locked_type)
-        )
-    ):
-        raise SqlGuardError(problem)
+    check_controls(session, stage, task, label, counts.wrong_level if levels else None)
     refuse_null_keys(session, stage, task.merge_key, int(counts.null_keys))
     stage = dedupe(session, stage, task.merge_key, task.dedupe_order, int(counts.duplicate_keys))
     check_or_evolve(session, stage, kind, schema_evolution=task.schema_evolution)
-    if session.protection is not None and action.respect_protection:
-        stage = session.protection.stage(stage)
+    filled = fill_and_protect(session, action, stage)
+    hashed = hashed and filled == stage
+    stage = filled
+    if session.protection is not None:
+        rejected = (rejected or 0) + session.protection.rejected_rows
     if not hashed:
         add_hash_key(session, stage, task.merge_compare_columns)
     if session.protection is not None:
@@ -390,12 +395,15 @@ def scd1_merge(session: Session, action: ActionContext) -> HandlerResult:
     stage, input_counts, new, lr_counts = _merge_stage(session, action, SqlAction.SCD1_MERGE)
     if metadata_only := metadata_result(session, stage, input_counts):
         return metadata_only
+    staged_names = [name for name, _ in session.columns(stage)]
     stage_columns = [
         name
-        for name, _ in session.columns(stage)
+        for name in staged_names
         if name.upper() not in PROTECTION_COLUMNS and not is_upload_control(name)
     ]
-    assignments, condition = _scd1_update(session, action, stage_columns)
+    # A protected or cleared stage already holds the kept values.
+    preserve = task.preserve_target and session.protection is None and not has_blanks(staged_names)
+    assignments, condition = _scd1_update(session, action, stage_columns, preserve=preserve)
     target = session.target
     key_match = _key_match(task.merge_key)
     if session.dialect.supports_insert_merge(session.conn):
@@ -457,7 +465,7 @@ def scd1_merge(session: Session, action: ActionContext) -> HandlerResult:
 
 
 def _scd1_update(
-    session: Session, action: ActionContext, stage_columns: list[str]
+    session: Session, action: ActionContext, stage_columns: list[str], *, preserve: bool
 ) -> tuple[dict[str, str], str]:
     """Compare and stamp changed rows, including restored and preserved target values."""
     task = action.task
@@ -470,13 +478,13 @@ def _scd1_update(
             task.merge_compare_columns,
         )
 
-    compared = kept_hash("t") if task.preserve_target else "s.HASH_KEY"
+    compared = kept_hash("t") if preserve else "s.HASH_KEY"
     condition = f"(t.HASH_KEY IS DISTINCT FROM {compared} OR t.DELETE_FLAG = 'Y')"
     condition = edit_condition(action, business_columns(tuple(non_key)), condition)
     assignments = {}
     for column in non_key:
         value = f"s.{column}"
-        if task.preserve_target:
+        if preserve:
             value = (
                 kept_hash("t") if column.lower() == "hash_key" else f"COALESCE({value}, t.{column})"
             )
@@ -492,7 +500,7 @@ def _scd1_update(
     )
     business = business_columns(stage_columns)
     baseline(session, task, business)
-    assignments.update(_protection_assignments(session, business, preserve=task.preserve_target))
+    assignments.update(_protection_assignments(session, business, preserve=preserve))
     if session.protection is not None and session.protection.request_id is not None:
         session.bindings["protection_request_id"] = session.protection.request_id
         condition = f"({condition} OR s.ETL_PROTECTION_REQUEST_ID=:protection_request_id)"

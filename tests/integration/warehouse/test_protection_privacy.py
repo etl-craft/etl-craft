@@ -166,12 +166,12 @@ def test_protected_sql_binds_hostile_values_and_refuses_hostile_controls(sql_wor
             values={"name": "forged"},
             reason="bound hostile key",
         )
-    with pytest.raises(HandlerError, match="expected BOOLEAN"):
+    with pytest.raises(HandlerError, match="LOCK_LEVEL='maybe'"):
         w.run(
             "hostile_control",
             **{
                 **params,
-                "SELECT_QUERY": params["SELECT_QUERY"] + ",CAST('maybe' AS VARCHAR(10)) AS LOCKED",
+                "SELECT_QUERY": params["SELECT_QUERY"] + ",'maybe' AS LOCK_LEVEL",
             },
         )
     assert w.rows(f"SELECT name FROM {w.name('protected')}") == [(value,)]

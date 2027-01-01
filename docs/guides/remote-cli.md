@@ -36,12 +36,55 @@ on that server, not a local directory. If a local `craft-connector.yml` selects 
 project, use that project's own directory instead; conflicting selections are refused.
 Read-only commands need no local connector file when you pass `--project`.
 
+## Who deploys
+
+| | Working alone, or on a local setup | Enterprise team |
+|---|---|---|
+| Who deploys | you, from your laptop | CI, with its own service account |
+| What a deploy carries | code and connector together | CI: `--only code`. An administrator: `--only connector` |
+
+In an enterprise team, access control decides what an engineer can change. Give each one only
+what the work needs:
+
+| Who | Development projects | Production projects |
+|---|---|---|
+| Engineers | `CAN_RUN`, and the action `pipelines re-parse` | `CAN_RUN`, or `CAN_VIEW` |
+| CI's service account | the action `deploy` | the action `deploy` |
+| Administrators | deployment role `admin` | deployment role `admin` |
+
+```bash
+etl-craft access grant --group engineers --role CAN_RUN --project sales_dev --reason "Development"
+etl-craft access grant --group engineers --action "pipelines re-parse" --project sales_dev --reason "Try SQL changes"
+etl-craft access grant --account ci --action deploy --project sales_dev --reason "Deploys"
+```
+
+Engineers cannot deploy with these grants, and `pipelines re-parse` works only in `RELAXED`
+projects, which a production project can never be.
+
+### Trying a change in development with SQL
+
+On a PostgreSQL Engine DB, an engineer can change the config rows of a `RELAXED` project directly
+and refresh the pipeline with `etl-craft pipelines re-parse --pipeline SALES_DAILY`. The controller
+also picks the change up on its own. What happens at the next deploy:
+
+| Change made with SQL | After the next deploy |
+|---|---|
+| a value that the config files hold | the file's value is back |
+| a row deactivated that the files keep active | active again |
+| a row added that no file has | stays, since a deploy never retires a row that is missing from the files |
+
+To keep a change, put it in the config files; `etl-craft config export` writes the current rows to
+copy from. Remove an experiment by setting its `ACTIVE_FLAG` to `N`.
+
 ## Plan and deploy from a laptop
+
+This is for someone working alone, or for a local setup. In an enterprise team, CI
+[deploys](#deploy-from-ci).
 
 Start with your team's checked-out project directory, containing `craft-connector.yml` and
 its `config/`, scripts and any `seeds/`. Connection secrets in the connector remain variable
-names; you do not need their values locally. Ask the administrator for a developer account
-with project management permission and a server project configured with `Artifacts.Store`.
+names; you do not need their values locally. You need
+`CAN_MANAGE` on the project, and a server project configured with `Artifacts.Store`.
 Remote deploy requires that store; without it, deploy reads the server's host directory and
 refuses API deployment. Changing the approved connection contract requires an admin.
 
@@ -57,7 +100,7 @@ To deploy the connector and project code from separate repositories, pass `--onl
 etl-craft deploy --project SALES --project-dir ./connectors/SALES --only connector --plan
 etl-craft deploy --project SALES --project-dir ./connectors/SALES --only connector
 
-# Project CI / developer: publish code and config while keeping the last published connector
+# Project CI: publish code and config while keeping the last published connector
 etl-craft deploy --project SALES --project-dir ./sales-project --only code --plan
 etl-craft deploy --project SALES --project-dir ./sales-project --only code
 ```
@@ -83,7 +126,9 @@ reviewed migrations there using the [migration guide](configuration-migrations.m
 
 ## Deploy from CI
 
-Have an administrator issue a SERVICE account token with the required developer permissions.
+Have an administrator issue a SERVICE account token and grant that account the action `deploy` on
+the project, plus `run` if the job starts runs. Add `--only code` when administrators publish the
+connector ([who deploys](#who-deploys)).
 Store it in your CI secret store and inject it as `ETL_CRAFT_TOKEN`; never put its value in the
 repository or a command argument. Service tokens do not refresh. Rotate them before expiry.
 With the project checked out and the token injected, the job runs:
