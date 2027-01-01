@@ -10,6 +10,7 @@ from etl_craft.core.enums import TableFormat
 from etl_craft.core.errors import HandlerError
 from etl_craft.dialects.warehouse import for_key
 from etl_craft.handlers.sql.session import Session
+from etl_craft.warehouse.screening import REJECT_AUDIT, RejectSaveRequest, save_rejects
 
 pytestmark = pytest.mark.unit
 
@@ -138,6 +139,31 @@ def test_an_iceberg_tasks_native_stage_uses_native_alter():
     assert dialect.add_column_sql("target", "value", "VARCHAR", target=True) == (
         "ALTER ICEBERG TABLE target ADD COLUMN value VARCHAR"
     )
+
+
+def test_an_iceberg_targets_native_rejects_table_gains_columns_with_native_alter():
+    """Snowflake refuses ALTER ICEBERG TABLE on the ordinary table that holds rejected rows."""
+    statements = []
+    save_rejects(
+        RejectSaveRequest(
+            dialect=for_key("snowflake_iceberg"),
+            target="orders",
+            checked="checked",
+            names=["id", "added"],
+            rejected=0,
+            stamp={},
+            task_run_id=1,
+            existing_columns={
+                "id",
+                *(name.lower() for name in REJECT_AUDIT),
+                "reject_reason",
+                "reject_column",
+            },
+            run_query=lambda sql, params=None, *, step: statements.append(sql),
+            create_side_table=Mock(),
+        )
+    )
+    assert statements[0] == "ALTER TABLE orders__rejects ADD COLUMN added VARCHAR"
 
 
 @pytest.mark.parametrize(

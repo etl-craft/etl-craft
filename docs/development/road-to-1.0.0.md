@@ -255,6 +255,7 @@ item's text, or work done early under another item.
 | S7.CD Warehouse variants of project scripts | Done | #635 | One project runs on several warehouses: a script resolves to its warehouse's variant file, or deploy refuses |
 | S7.CE The 0.9.0 schema baseline | Done | #665 | Fold `0001`..`000N` into the 0.9.0 `schema.sql` baseline per dialect, land schema cleanups blocked by the additive rule, drop alpha upgrade support, and reset S7.G to post-0.9.0 migrations |
 | S7.CF Load rules | In progress | #676, #678 | Slice 1 (#676) and slice 2 (#678) done (Python script landing `replace_landing` with scoped `__rejects`, Excel whole-number exponent reading, UI per-attempt counts & Python reject breakdown, alert `$$load_rule_counts`, `NaN`/`Infinity` `BAD_NUMBER`). Remaining: the demo's move to `load_rules.csv` |
+| S7.CG Lock levels and cleared cells | Done | #682 | A steward's file says what each row locks (`LOCK_LEVEL`), a partial upload can clear a cell (`BLANK_COLUMNS`), and source rows a row lock keeps out are saved with the reason |
 | S7.Q A generic ANSI SQL warehouse | In progress | #681 | Slice 1: the address, the safety check, every SQL action and `validate`. Slice 2: Python landings, load rules, business rules, seeds. Slice 3: uploads and protected rows. A `generic` dialect over SQLAlchemy for any other database: ANSI SQL only, tables described by `columns.csv`, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
@@ -267,6 +268,18 @@ item's text, or work done early under another item.
 
 - **S7.Q is back before 0.9.0 (owner, 2026-12-30).** It follows S7.CF. This replaces the
   2026-11-01 decision below that moved it after 0.9.0; S7.AE stays after 0.9.0.
+- **S7.CG Decisions (owner, 2026-12-31).** Uploads into a `PRESERVE_TARGET` merge keep the target's
+  value for an empty cell; the marker a team accepts for NULL, such as `#BLANK#`, is read by its
+  loading script and reaches the merge as `BLANK_COLUMNS`. `LOCKED` became `LOCK_LEVEL` (`ROW`,
+  `COLUMN`, `NONE`; empty is `COLUMN`), and new rows follow it too. Only row-locked rows are stored,
+  in `<target>__rejects`, without alerts; they do not count towards `ROW_LIMIT` and are not replayed.
+  The guides advise stewarding SCD1 tables and loading SCD2 from them. Laptop deploys are for
+  builders; in an enterprise team CI deploys and engineers have no deploy right. The product audit's
+  first area runs in five phases with inexpensive models, repeated until agents finish unaided.
+- **S7.CG Acceptance availability.** The whole `tests/integration/warehouse` folder ran (2,097
+  tests); its ten failures were two tests that still expected `LOCKED`, which pass since. The
+  affected cloud tests passed on Snowflake (40) and Databricks (40). Not run: the complete cloud
+  suites, and the generic warehouse on MySQL, where uploads are refused until S7.Q slice 3.
 - **S7.Q Choices that differ from the item text (owner, 2026-12-31).** The item ships as three
   slices. `CREATE_TABLE` is for quick prototypes, so its target needs no `columns.csv` rows, and an
   existing table or changed view is replaced rather than refused where each DDL commits by itself:

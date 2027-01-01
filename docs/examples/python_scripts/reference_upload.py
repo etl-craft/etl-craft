@@ -8,7 +8,7 @@ def run(task):
 
     def rows():
         for upload in task.uploads:
-            source = UploadReader(upload, "CSV").rows(schema={"LOCKED": bool})
+            source = UploadReader(upload, "CSV").rows()
             header = next(source)
             for row in source:
                 yield {name.lower(): value for name, value in zip(header, row, strict=True)} | {

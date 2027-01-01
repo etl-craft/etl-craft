@@ -485,11 +485,10 @@ paths it writes land in the project directory and the copy stays unchanged. Read
 own files through `task.config.project_dir`; bytecode is not written into the cache.
 
 For stewardship files, import `UploadReader` from `etl_craft.scripting` and stream
-`UploadReader(upload, "CSV").rows(schema={"LOCKED": bool})`. The header is preserved; the optional
-column becomes bool or None. CSV accepts trimmed case-insensitive true/false or empty NULL;
-XLSX accepts boolean cells or empty NULL. Other values fail with upload, row, column and remedy.
-Only bool schemas are supported. Without `schema`, the reader returns its original raw values.
-Carry the typed control into a BOOLEAN landing column and explicitly SELECT it beside UPLOAD_ID.
+`UploadReader(upload, "CSV").rows()`. Values keep their original types, except an optional
+`LOCK_LEVEL` column: it becomes `ROW`, `COLUMN`, `NONE` or None, and any other value fails with
+the upload, row, value and remedy. Carry it into a text landing column and explicitly SELECT it
+beside UPLOAD_ID.
 See the [reference loader](../examples/python_scripts/reference_upload.py) and
 [validator](../examples/validation_scripts/reference.py), and the [stewardship guide](stewardship.md).
 

@@ -48,9 +48,9 @@ from etl_craft.scripting import PermanentError, ValidationTask
 
 
 def validate(task: ValidationTask) -> None:
-    rows = task.reader.rows(schema={"LOCKED": bool})
+    rows = task.reader.rows()
     header = next(rows, None)
-    if header not in (("id", "name"), ("id", "name", "LOCKED")):
+    if header not in (("id", "name"), ("id", "name", "LOCK_LEVEL")):
         raise PermanentError(f"row 1 header={header!r}; expected id|name; upload a corrected file")
     for number, row in enumerate(rows, 2):
         if len(row) != len(header) or not str(row[0]).isdigit():
@@ -87,7 +87,7 @@ must SELECT that column explicitly; `$$upload_ids` expands to bound ids of this 
 files. Set `MERGE_DEDUPE_ORDER=UPLOAD_ID ASC` on stewardship merges. The engine binds the account
 for each staged row's upload, refuses missing or foreign ids before mutation, and stamps
 `CREATED_BY`/`UPDATED_BY` from that mapping: both on a row it inserts, and only `UPDATED_BY` on a
-row it changes, closes or deletes, so a row keeps its creator. Landing rows carry `UPLOAD_ID` (and `LOCKED` when used) as ordinary declared columns.
+row it changes, closes or deletes, so a row keeps its creator. Landing rows carry `UPLOAD_ID` (and `LOCK_LEVEL` when used) as ordinary declared columns.
 `task.replace_landing` adds no actor columns. Carry `UPLOAD_ID` explicitly through PRS,
 CDC and PRE_ODS to each merge. Every upload-bound APPEND_TABLE, OVERWRITE_TABLE and SCD
 merge requires UPLOAD_ID in both the SELECT and target, and refuses missing or foreign ids
@@ -96,25 +96,74 @@ any actor columns they declare are stamped from the upload mapping. Protected ta
 SCD merge targets still require the full audit columns. The next merge binds each account
 from UPLOAD_ID even when intervening stages have no actor columns. Later uploads win for overlapping keys.
 
-Optional `LOCKED` controls each USER upload row. Declare it as BOOLEAN in landing, carry it
-through the loading script and select it explicitly in the merge SELECT, alongside `UPLOAD_ID`.
-TRUE, NULL or an absent column locks as before. FALSE writes the uploaded values without new
-locks and releases every existing value lock and the row lock on that key, including an
-administrator's locks. A later upload wins, including its control: TRUE after FALSE locks again.
-For SCD2, the release follows the current key into later versions. Service-account uploads
-create no locks; their FALSE never releases existing locks. `LOCKED` is never stored in the
-merge target, compared or hashed; rename any target business column with that name.
+### Choosing what a row locks
 
-`UploadReader.rows(schema={"LOCKED": bool})` checks this optional file column. CSV accepts trimmed,
-case-insensitive `true`/`false`, or empty for NULL. XLSX accepts native boolean cells or empty
-cells, never strings or numbers. Any other value refuses validation with upload, row, column,
-value and remedy. The merge engine requires an actual BOOLEAN SQL column and never parses text:
-use `CAST(LOCKED AS BOOLEAN)` in the SELECT or a boolean landing column. Omit the schema argument
-for the reader's original untyped values. Only bool schemas are currently supported.
+An optional `LOCK_LEVEL` column says what each row of a USER upload locks against later source
+writes:
+
+| `LOCK_LEVEL` | What later source rows can change |
+|---|---|
+| `COLUMN`, or empty | every cell except the ones this row supplied, which keep the steward's value |
+| `ROW` | nothing: the source's row is rejected and kept in `<target>__rejects` |
+| `NONE` | everything. Every existing lock on the key is released too, including an administrator's |
+
+New rows follow the same choice. Locks add up: `COLUMN` on a row that is already row-locked keeps
+the row lock, and only `NONE` or an explicit [unlock](human-overrides.md) releases one. A later
+upload wins, including its choice. For SCD2, locks follow the key into later versions.
+Service-account uploads create no locks and release none.
+
+`UploadReader.rows()` accepts the three words in any case and returns them in upper case, or None
+for an empty cell. Any other value refuses the file, naming the upload, row, value and remedy.
+Carry the column through landing as text and select it in the merge, beside `UPLOAD_ID`. It is
+never stored in the merge target, compared or hashed, and a target column of that name is refused.
+
+### Finding the source rows a lock kept out
+
+A source row for a row-locked key is not lost. The merge writes it, as the source sent it, to
+`<target>__rejects`, with the run, the time and the reason `ROW_LOCKED: row locked by <account>`.
+It is counted as rejected on the run's Statistics tab, and never counts towards a load rule's
+`ROW_LIMIT`:
+
+```sql
+SELECT customer_id, name, reject_reason, create_date
+FROM sales.customers__rejects
+WHERE reject_reason LIKE 'ROW_LOCKED%'
+```
+
+A source row equal to the locked one changes nothing and is not rejected. After an unlock, the next
+source row loads as usual; rows rejected earlier stay in the table and are not replayed. Values a
+column lock kept out are counted as `PROTECTED_VALUES` in the task log and stored nowhere else.
+Deletes that a lock prevents are counted as `PROTECTED_ROWS`.
+
+### Correcting single cells, and clearing them
+
+By default an upload replaces the whole row, and an empty cell stores NULL. For uploads that carry
+the key and only the cells to correct, set `PRESERVE_TARGET=true` on the `SCD1_MERGE`: an empty
+cell then keeps the target's value and is not locked.
+
+To clear a value in such an upload, name the cell in an optional `BLANK_COLUMNS` column of the
+merge's SELECT: column names separated by `|`. The merge stores NULL there and locks the cell like
+any other correction. This works for every type, since the marker never reaches the typed column. A
+loading script can accept a marker of your choice in the file, such as `#BLANK#`:
+
+```python
+MARKER = "#BLANK#"
+
+for row in rows:
+    cells = dict(zip(header, row, strict=True))
+    blank = [name for name, value in cells.items() if value == MARKER]
+    values = {name: None if value in ("", MARKER) else value for name, value in cells.items()}
+    values["BLANK_COLUMNS"] = "|".join(blank) or None
+```
+
+The validation script should refuse the marker in a `MERGE_KEY` column. The merge refuses it too,
+as well as a name the SELECT does not return, a cleared cell that also has a value, and
+`BLANK_COLUMNS` without `PRESERVE_TARGET=true`, before it writes anything. Clearing a `NOT NULL`
+column is a `NULL_VALUE` [load rule](sql-tasks.md) problem.
 
 The hash-only event audit retains the verified `UPLOAD_ID` for upload writes and unlocks.
 Provenance derives the uploader from its receipt and reports releases as
-`upload <id>: LOCKED=false`; it never accepts a caller-supplied uploader or reason.
+`upload <id>: LOCK_LEVEL=NONE`; it never accepts a caller-supplied uploader or reason.
 
 Stewarded SCD1/SCD2 uploads use in-row human-write protection on every supported warehouse.
 Each file's merge writes values, per-cell writers and locks in one target MERGE, then finalizes
@@ -130,29 +179,25 @@ verify size and SHA-256 before any script sees the file. No host path or storage
 sent to an agent.
 
 
-## A target that stewards and a feed both write
+## Steward current tables, and load history from them
 
-Stewards usually correct a current-state (SCD1) layer, and history layers derive from it. When
-your architecture stewards a history table directly, one SCD2 target can take both an upload
-pipeline's merge and a source pipeline's merge:
+Upload corrections into a current-state (SCD1) table only, and load any history (SCD2) table from
+it with an ordinary pipeline. The corrected value then reaches the history as one more change, with
+its own version, and everything in this guide applies in one place: single-cell corrections,
+clearing, locks and rejected source rows. A pipeline of two tasks is enough: the SCD1 merge that
+stewards and the feed share, and an `SCD2_MERGE` that reads the SCD1 table.
 
-- Both tasks use `SCD2_MERGE` on the same `TARGET_OBJECT`. `validate` (and so `deploy`) refuses
-  SCD1 and SCD2 writers of one target, naming each `PIPELINE.TASK (ACTION)`; a run that reaches
-  such a merge fails the same way before it writes.
+- `validate` (and so `deploy`) refuses SCD1 and SCD2 writers of one target, naming each
+  `PIPELINE.TASK (ACTION)`; a run that reaches such a merge fails the same way before it writes.
 - The source pipeline's SELECT returns the target's `UPLOAD_ID` column as
   `CAST(NULL AS BIGINT) AS UPLOAD_ID`, since merge targets never lose a column. Its rows are
   written by the service account.
-- An uploaded value stays locked through every later feed run, which versions the key's other
-  values as usual and counts what it could not change as `PROTECTED_VALUES` (business columns
-  only, never `UPLOAD_ID`). Another steward may replace the locked value; an upload with
-  `LOCKED=false` releases it, and the next feed run owns the key again.
-- A feed's `DELETE_ROWS` never deletes a locked key; it counts it as `PROTECTED_ROWS`. A key the
-  feed deleted comes back as a new version when the feed sends it again.
+- A feed's `DELETE_ROWS` never deletes a locked key.
 
-Each version records its writer in `CREATED_BY`, the writer that closed it in `UPDATED_BY`, and
-the upload it came from in `UPLOAD_ID`.
-[`test_scd2_stewardship_feed.py`](https://github.com/etl-craft/etl-craft/blob/main/tests/integration/warehouse/test_scd2_stewardship_feed.py)
-runs this through both pipelines and compares the history with an independently computed one.
+An `SCD2_MERGE` can take uploads directly, with the same locks, but `PRESERVE_TARGET` and
+`BLANK_COLUMNS` do not work there: every uploaded row must be complete. Each version records its
+writer in `CREATED_BY`, the writer that closed it in `UPDATED_BY`, and the upload it came from in
+`UPLOAD_ID`.
 
 ## Storage, retention and recovery
 

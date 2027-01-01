@@ -839,11 +839,11 @@ def test_etl_merge_stamps_engine_writer_instead_of_warehouse_login(customers, ac
 
 
 @pytest.mark.parametrize("kind", ["SCD1_MERGE", "SCD2_MERGE"])
-def test_merge_setup_and_reload_never_store_the_locked_control(sql_world, kind):
+def test_merge_setup_and_reload_never_store_the_lock_level_control(sql_world, kind):
     w = sql_world
-    source = "SELECT 1 AS id,CAST('value' AS VARCHAR(30)) AS name,CAST(FALSE AS BOOLEAN) AS LOCKED"
+    source = "SELECT 1 AS id,CAST('value' AS VARCHAR(30)) AS name,'NONE' AS LOCK_LEVEL"
     w.setup("control", source, kind)
-    assert "locked" not in w.columns("control")
+    assert "lock_level" not in w.columns("control")
     params = {
         "SQL_ACTION": kind,
         "TARGET_OBJECT": "control",
@@ -855,7 +855,7 @@ def test_merge_setup_and_reload_never_store_the_locked_control(sql_world, kind):
     second = w.run("control_load", **params)
     assert first.insert_count == 1
     assert second.insert_count == second.update_count == 0
-    assert "locked" not in w.columns("control")
+    assert "lock_level" not in w.columns("control")
 
 
 def test_setup_table_builds_the_contract_and_refuses_what_cannot_build_it(sql_world):

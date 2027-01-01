@@ -6,9 +6,9 @@ from etl_craft.scripting import PermanentError
 def validate(task):
     """Refuse malformed headers, widths and reference keys before ingestion."""
     expected = tuple(task.input_params["columns"])
-    rows = task.reader.rows(schema={"LOCKED": bool})
+    rows = task.reader.rows()
     header = next(rows, None)
-    if header not in (expected, (*expected, "LOCKED")):
+    if header not in (expected, (*expected, "LOCK_LEVEL")):
         raise PermanentError(
             f"row 1 header={header!r}; expected {expected}; upload a corrected pipe-delimited file"
         )

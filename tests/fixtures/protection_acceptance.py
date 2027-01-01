@@ -7,12 +7,30 @@ from etl_craft.services.protection import problems
 from fixtures.actions import act
 
 
+def check_cleared_cells(w, task, target, params):
+    """Clear one cell and keep the other, on a protected SCD1 target; then load the row again."""
+    partial = (
+        "SELECT 1 AS id,CAST(NULL AS VARCHAR(30)) AS name,CAST(NULL AS INTEGER) AS amount,"
+        "CAST('name' AS VARCHAR(60)) AS BLANK_COLUMNS"
+    )
+    read = f"SELECT name,amount FROM {w.name(target)} WHERE id=1"
+    before = w.rows(read)
+    w.run(task, **{**params, "SELECT_QUERY": partial, "PRESERVE_TARGET": "true"})
+    assert w.rows(read) == [(None, before[0][1])]
+    w.run(task, **params)
+    assert w.rows(read) == before
+
+
 def check_locked_deletion(w, ctx, task, target, params):
     """Keep human rows on reload/hard delete, then account for explicit erasure."""
     base = {"pipeline_code": "P", "task_code": task, "key": {"id": 2}}
     act(ctx, ActionName.DATA_EDIT, **base, values={"name": "Human", "amount": 30}, reason="insert")
     reload = params["SELECT_QUERY"].replace("1 AS id", "2 AS id")
-    w.run(task, **{**params, "SELECT_QUERY": reload})
+    held = w.run(task, **{**params, "SELECT_QUERY": reload})
+    assert held.reject_count == 1
+    assert w.rows(f"SELECT name,reject_reason FROM {w.name(target)}__rejects") == [
+        ("Source", f"ROW_LOCKED: row locked by {ctx.actor.name}")
+    ]
     assert w.rows(f"SELECT name,amount FROM {w.name(target)} WHERE id=2 AND ACTIVE_FLAG='Y'") == [
         ("Human", 30)
     ]

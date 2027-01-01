@@ -1,11 +1,11 @@
 """Canonical row-local lock and writer state, without business values."""
 
 import json
+from collections.abc import Container
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from etl_craft.core.actor import Actor
-from etl_craft.core.enums import ActorKind
 from etl_craft.core.errors import SqlGuardError
 
 
@@ -89,11 +89,9 @@ class RowProtection:
         hashes: dict[str, str],
         request: ProtectionRequest,
         *,
-        inserted: bool = False,
-        row_lock: bool = False,
-        locked: bool = True,
+        lock: Container[str] = (),
     ) -> tuple[str, ...]:
-        """Update actual changed cell writers while preserving every other cell's owner."""
+        """Update changed cell writers, and lock the cells in ``lock`` (``*`` is the row)."""
         actor, reason, request_id, now = (
             request.actor,
             request.reason,
@@ -105,7 +103,7 @@ class RowProtection:
         for column, value_hash in hashes.items():
             old = self.cells.get(column)
             if old is not None and old.get("value_hash") == value_hash:
-                if request.upload_id is not None and actor.kind == ActorKind.USER and locked:
+                if column in lock:
                     old.update(
                         locked=True,
                         actor=actor.name,
@@ -119,8 +117,7 @@ class RowProtection:
             changes.append(column)
             self.cells[column] = {
                 "value_hash": value_hash,
-                "locked": bool(old and old.get("locked"))
-                or (actor.kind == ActorKind.USER and not inserted and locked),
+                "locked": bool(old and old.get("locked")) or column in lock,
                 "writer": actor.name,
                 "writer_kind": actor.kind,
                 "actor": actor.name,
@@ -130,7 +127,7 @@ class RowProtection:
                 "request_id": request_id,
                 "revision": self.revision,
             }
-        if actor.kind == ActorKind.USER and locked and (inserted or row_lock):
+        if "*" in lock:
             self.cells["*"] = {
                 "value_hash": None,
                 "locked": True,

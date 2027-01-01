@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from sqlalchemy.engine import RowMapping
@@ -17,7 +17,7 @@ from etl_craft.core.protection_state import ProtectionRequest as ProtectionReque
 from etl_craft.core.protection_state import RowProtection
 from etl_craft.core.redaction import registering
 from etl_craft.dialects.warehouse.merges import matched_merge
-from etl_craft.dialects.warehouse.protection import ProtectionSql, bound_relation
+from etl_craft.dialects.warehouse.protection import KeptValues, ProtectionSql, bound_relation
 from etl_craft.handlers.sql.protection_columns import (
     business_columns,
     contract,
@@ -29,7 +29,12 @@ from etl_craft.handlers.sql.spec import SqlTask
 from etl_craft.handlers.sql.tables import check_target_audit
 
 MERGES = frozenset({SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE})
-_STATE = (("key_hash", "VARCHAR"), ("column_name", "VARCHAR"), ("locked", "BOOLEAN"))
+_STATE = (
+    ("key_hash", "VARCHAR"),
+    ("column_name", "VARCHAR"),
+    ("locked", "BOOLEAN"),
+    ("locked_by", "VARCHAR"),
+)
 
 
 def exists(session: Session) -> bool:
@@ -111,6 +116,9 @@ class Protection:
             fingerprint(session, self.business, "t", "t.ETL_PROTECTION"),
         )
         self.unlocking: set[str] = set()
+        self.locking: dict[str, frozenset[str]] = {}
+        self.supplied: dict[str, frozenset[str]] = {}
+        self.rejected_rows = 0
         self.activating = False
         self.enabled = False
         self.loaded = False
@@ -192,7 +200,7 @@ class Protection:
             self.states[str(row["key_hash"])] = state
             self.stamps[str(row["key_hash"])] = row["request_id"]
         data = [
-            (key, column, cell.get("locked"))
+            (key, column, cell.get("locked"), cell.get("actor"))
             for key, state in self.states.items()
             for column, cell in state.cells.items()
         ]
@@ -244,30 +252,77 @@ class Protection:
                     s.run(f"INSERT INTO {name} {body}", params, step="bind protection metadata")
         return name
 
-    def stage(self, stage: str, *, delete: bool = False) -> str:
-        """Overlay locked cells before computing hashes or deleting rows."""
+    def note_supplied(self, stage: str, kept: KeptValues) -> None:
+        """Remember which cells each uploaded row gives, before the others are filled in."""
+        s = self.session
+        key = self.sql.key_hash.replace("t.", "s.")
+        flags = ", ".join(
+            f"CASE WHEN {kept.supplied(column)} THEN 1 ELSE 0 END AS given_{i}"
+            for i, column in enumerate(self.business)
+        )
+        rows = s.run(
+            f"SELECT {key} AS key_hash, {flags} FROM {stage} s", step="read the supplied cells"
+        )
+        self.supplied = {
+            str(row["key_hash"]): frozenset(
+                column for i, column in enumerate(self.business) if row[f"given_{i}"]
+            )
+            for row in rows.mappings()
+        }
+
+    def stage(
+        self,
+        stage: str,
+        *,
+        delete: bool = False,
+        kept: KeptValues | None = None,
+        stamp: Mapping[str, object] | None = None,
+    ) -> str:
+        """Overlay locked cells, setting row-locked rows aside, before hashing or deleting."""
         self.check()
         if not self.loaded:
             self._load(stage)
         s = self.session
         columns = tuple(c for c, _ in s.columns(stage))
-        attempts = self.sql.prevented(stage, business_columns(columns), delete=delete)
+        kept = kept or KeptValues()
+        attempts = self.sql.prevented(stage, business_columns(columns), delete=delete, kept=kept)
         self.prevented_rows += s.count(
             f"SELECT COUNT(DISTINCT key_hash) FROM ({attempts}) p", step="prevented row changes"
         )
         self.prevented_values += s.count(
             f"SELECT COUNT(*) FROM ({attempts}) p", step="prevented value changes"
         )
+        if stamp is not None:
+            self.rejected_rows = self._set_aside(stage, columns, kept, stamp)
         protected = s.scratch("protected")
         protected = s.create_scratch(
             protected,
-            self.sql.protect_stage(
-                stage, columns, delete=delete, preserve=self.task.preserve_target
-            ),
+            self.sql.protect_stage(stage, columns, delete=delete, kept=kept),
             step="respect human locks",
         )
         s.drop(stage)
         return protected
+
+    def _set_aside(
+        self, stage: str, columns: tuple[str, ...], kept: KeptValues, stamp: Mapping[str, object]
+    ) -> int:
+        """Keep each source row that a row lock holds out in ``<target>__rejects``."""
+        from etl_craft.handlers.sql.rejects import save
+
+        s = self.session
+        names = [name for name in columns if name.lower() != "hash_key"]
+        if not any(state.cells.get("*", {}).get("locked") for state in self.states.values()):
+            save(s, stage, names, 0, stamp)
+            return 0
+        held = s.create_scratch(
+            s.scratch("row_locked"),
+            self.sql.locked_rows(stage, tuple(names), s.dialect.string_type, kept),
+            step="find the rows a row lock keeps out",
+        )
+        count = s.count(f"SELECT COUNT(*) FROM {held}", step="rows a row lock keeps out")
+        save(s, held, names, count, stamp)
+        s.drop(held)
+        return count
 
     def _incoming(self, stage: str, condition: str) -> Sequence[RowMapping]:
         """Read hashes only from the already-protected effective stage."""
@@ -290,7 +345,7 @@ class Protection:
                     stage,
                     key + active,
                     changed,
-                    locked="locked" in {c.lower() for c, _ in s.columns(stage)},
+                    lock_level="lock_level" in {c.lower() for c, _ in s.columns(stage)},
                     include_unchanged=include_unchanged,
                 ),
                 step="fingerprint effective values",
@@ -328,16 +383,10 @@ class Protection:
                 operation = replace(request, request_id=self.request_id)
                 if key in self.unlocking:
                     operation = replace(
-                        operation, reason=f"upload {request.upload_id}: LOCKED=false"
+                        operation, reason=f"upload {request.upload_id}: LOCK_LEVEL=NONE"
                     )
                     state.unlocked((), operation)
-                state.changed(
-                    changed[key],
-                    operation,
-                    inserted=key not in self.states,
-                    row_lock=self.row_lock,
-                    locked=key not in self.unlocking,
-                )
+                state.changed(changed[key], operation, lock=self.locking[key])
             metadata.append(
                 (key, state.encoded(), self.request_id if key in changed else self.stamps.get(key))
             )

@@ -22,9 +22,9 @@ VALIDATOR = """
 from etl_craft.scripting import PermanentError
 
 def validate(task):
-    rows = task.reader.rows(schema={"LOCKED": bool})
+    rows = task.reader.rows()
     header = next(rows, None)
-    if header not in (("id", "name"), ("id", "name", "LOCKED")):
+    if header not in (("id", "name"), ("id", "name", "LOCK_LEVEL")):
         raise PermanentError(
             f"row 1 header={header!r}; expected id|name with a pipe separator; "
             "upload a corrected file"
@@ -50,8 +50,8 @@ def configure_upload_world(w, kind, *, prefix="", file_format="CSV"):
     uploaded = prefix + "uploaded"
     source, target = w.name(prefix + "landed"), w.name(uploaded)
     w.execute(
-        f"CREATE TABLE {source} (id INTEGER,name {text_type},LOCKED BOOLEAN,UPLOAD_ID BIGINT,"
-        f"CREATED_BY {text_type},UPDATED_BY {text_type})"
+        f"CREATE TABLE {source} (id INTEGER,name {text_type},LOCK_LEVEL {text_type},"
+        f"UPLOAD_ID BIGINT,CREATED_BY {text_type},UPDATED_BY {text_type})"
     )
     if kind == "APPEND_TABLE":
         w.execute(
@@ -77,7 +77,7 @@ def run(task):
                 text("DELETE FROM SOURCE_TABLE WHERE UPLOAD_ID=:upload"),
                 {"upload": upload.upload_id},
             )
-            rows = UploadReader(upload, "FILE_FORMAT").rows(schema={"LOCKED": bool})
+            rows = UploadReader(upload, "FILE_FORMAT").rows()
             header = next(rows)
             records = [dict(zip(header, row)) for row in rows]
             for start in range(0, len(records), 128):
@@ -88,11 +88,11 @@ def run(task):
                     params.update({
                         f"id{i}": int(values["id"]),
                         f"name{i}": values["name"],
-                        f"locked{i}": values.get("LOCKED"),
+                        f"locked{i}": values.get("LOCK_LEVEL"),
                     })
                     groups.append(f"(:id{i},:name{i},:locked{i},:upload,:account,:account)")
                 conn.execute(text(
-                    "INSERT INTO SOURCE_TABLE (id,name,LOCKED,UPLOAD_ID,CREATED_BY,UPDATED_BY) "
+                    "INSERT INTO SOURCE_TABLE (id,name,LOCK_LEVEL,UPLOAD_ID,CREATED_BY,UPDATED_BY) "
                     "VALUES " + ",".join(groups)
                 ), params)
                 written += len(batch)
@@ -140,7 +140,7 @@ def run(task):
             (
                 ("id", "INTEGER"),
                 ("name", text_type),
-                ("LOCKED", "BOOLEAN"),
+                ("LOCK_LEVEL", text_type),
                 ("UPLOAD_ID", "BIGINT"),
                 ("CREATED_BY", text_type),
                 ("UPDATED_BY", text_type),
@@ -182,7 +182,7 @@ def run(task):
             ),
             TARGET_OBJECT=f"{w.schema}.{uploaded}",
             SELECT_QUERY=(
-                f"SELECT id,name,UPLOAD_ID{',LOCKED' if kind != 'APPEND_TABLE' else ''} "
+                f"SELECT id,name,UPLOAD_ID{',LOCK_LEVEL' if kind != 'APPEND_TABLE' else ''} "
                 f"FROM {source} WHERE UPLOAD_ID IN ($$upload_ids)"
             ),
         )
@@ -274,7 +274,9 @@ def check_upload_controls(
         reparsed = act(owner, ActionName.PIPELINE_REPARSE, pipeline_code="P")
         assert not reparsed.failed, reparsed.reparses[0].findings
         path = tmp_path / "release.csv"
-        path.write_bytes(b"id|name|LOCKED\n1|admin|false\n2|changed|true\n3|new|false\n4|null|\n")
+        path.write_bytes(
+            b"id|name|LOCK_LEVEL\n1|admin|NONE\n2|changed|COLUMN\n3|new|NONE\n4|null|\n"
+        )
         assert (
             main(
                 [
@@ -338,7 +340,7 @@ def check_upload_controls(
         assert not any(c["locked"] for c in states[1]["cells"].values())
         assert not any(c["locked"] for c in states[3]["cells"].values())
         assert states[2]["cells"]["name"]["locked"]
-        assert states[4]["cells"]["*"]["locked"]
+        assert states[4]["cells"]["name"]["locked"] and "*" not in states[4]["cells"]
         assert "locked" not in states[1]["cells"]
         with w.engine_db.connect() as conn:
             events = (
@@ -362,7 +364,7 @@ def check_upload_controls(
             owner, ActionName.DATA_PROVENANCE, pipeline_code="P", task_code="apply", key={"id": 1}
         )
         assert any(
-            event["reason"] == f"upload {second['upload_id']}: LOCKED=false"
+            event["reason"] == f"upload {second['upload_id']}: LOCK_LEVEL=NONE"
             and event["actor"] == "alice"
             for event in evidence.history
         )
@@ -371,7 +373,7 @@ def check_upload_controls(
         response = client.post(
             "/api/v1/projects/default/uploads?pipeline_code=P",
             headers=headers,
-            files={"file": ("relock.csv", b"id|name|LOCKED\n1|admin|TRUE\n", "text/csv")},
+            files={"file": ("relock.csv", b"id|name|LOCK_LEVEL\n1|admin|COLUMN\n", "text/csv")},
         )
         assert response.status_code == 200, response.text
         result = drive_upload(w, response.json()["pipeline_run_id"])
@@ -448,7 +450,7 @@ def check_upload_recovery(upload_world, monkeypatch, point, *, table="uploaded",
                 reason="reset",
             )
         uploaded = submit(
-            owner, "bob", f"id|name|LOCKED\n1|released-{recovery}-{point}|false\n".encode()
+            owner, "bob", f"id|name|LOCK_LEVEL\n1|released-{recovery}-{point}|NONE\n".encode()
         )
         monkeypatch.setenv("ETL_CRAFT_FAULT", "protection." + point + ":kill")
         result = drive_upload(w, uploaded["pipeline_run_id"])

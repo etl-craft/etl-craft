@@ -22,6 +22,7 @@ from etl_craft.dialects.warehouse.load_rules import (
     build_column_plan,
 )
 from etl_craft.dialects.warehouse.metadata import declared_type
+from etl_craft.dialects.warehouse.protection import blanked
 
 ScreenCheck = tuple[str, str, LoadProblem, LoadAction, str]
 """(sql_condition, column_name, problem, action, reason)."""
@@ -49,6 +50,8 @@ class ScreenShape:
     not_null: set[str]
     keys: list[str]
     flag_positions: Mapping[str, int] = field(default_factory=dict)
+    kept_from: str | None = None
+    """The target whose value ``PRESERVE_TARGET`` keeps where a NOT NULL column is NULL."""
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,7 @@ class RejectSaveRequest:
     run_query: RunQuery
     create_side_table: Callable[[str, str], None]
     scope: RejectScope | None = None
+    clear: bool = True
 
 
 def build_screening_sql(
@@ -88,8 +92,8 @@ def build_screening_sql(
     """Build the three-pass screening query (value checks, stored-value NULLs, duplicate keys)."""
     text_type = dialect.string_type
     pass1, plans, mods, bad_indices = _pass1_sql(dialect, conn, stage, rules, shape, text_type)
-    p2_fail, p2_reject = _pass2_checks(rules, shape, bad_indices)
-    body = _wrap_pass2(pass1, shape.names, mods, p2_fail, p2_reject, text_type)
+    p2_fail, p2_reject = _pass2_checks(rules, shape, bad_indices, text_type)
+    body = _wrap_pass2(pass1, shape, mods, (p2_fail, p2_reject), text_type)
     body = _pass3_dedupe(body, rules, shape, mods, text_type, dedupe_order=dedupe_order)
     return body, plans, mods
 
@@ -336,7 +340,7 @@ def _adapt_native_fractional_int(
 
 
 def _pass2_checks(
-    rules: tuple[LoadRule, ...], shape: ScreenShape, bad_indices: set[int]
+    rules: tuple[LoadRule, ...], shape: ScreenShape, bad_indices: set[int], text_type: str
 ) -> tuple[list[ScreenCheck], list[ScreenCheck]]:
     name_to_idx = {n.lower(): i for i, n in enumerate(shape.names)}
     p2_fail: list[ScreenCheck] = []
@@ -361,6 +365,10 @@ def _pass2_checks(
                 if idx in bad_indices
                 else f"p1.etl_val_{idx} IS NULL"
             )
+            if shape.kept_from is not None and low in shape.physical_types:
+                blank = "blank_columns" in name_to_idx
+                cleared = f" OR {blanked(name, text_type, 'p1')}" if blank else ""
+                cond = f"({cond} AND (t.{name} IS NULL{cleared}))"
             entry = (
                 cond,
                 name,
@@ -438,15 +446,21 @@ def _value_expression(
 
 def _wrap_pass2(
     pass1: str,
-    names: list[str],
+    shape: ScreenShape,
     mods: list[ScreenMod],
-    p2_fail: list[ScreenCheck],
-    p2_reject: list[ScreenCheck],
+    checks: tuple[list[ScreenCheck], list[ScreenCheck]],
     text_type: str,
 ) -> str:
     """Merge pass-2 NULL checks with pass-1 outcomes preserving FAIL > REJECT precedence."""
+    names = shape.names
+    p2_fail, p2_reject = checks
     if not p2_fail and not p2_reject:
         return pass1
+    kept = ""
+    if shape.kept_from is not None:
+        position = {name.lower(): i for i, name in enumerate(names)}
+        match = " AND ".join(f"t.{k} = p1.etl_val_{position[k.lower()]}" for k in shape.keys)
+        kept = f" LEFT JOIN {shape.kept_from} t ON {match}"
     passthrough = (
         [f"p1.{n}" for n in names]
         + [f"p1.etl_val_{i}" for i in range(len(names))]
@@ -470,7 +484,7 @@ def _wrap_pass2(
         f"{_pick(2, 'etl_problem')} AS etl_problem, "
         f"{_pick(1, 'etl_column')} AS etl_column, "
         f"{_pick(4, 'etl_reason')} AS etl_reason "
-        f"FROM ({pass1}) p1"
+        f"FROM ({pass1}) p1{kept}"
     )
 
 
@@ -625,7 +639,10 @@ def save_rejects(req: RejectSaveRequest) -> str:
     for name, kind in wanted:
         if req.existing_columns and name.lower() not in req.existing_columns:
             req.run_query(
-                dialect.add_column_sql(rejects, name, kind, target=True),
+                # The side table is never in the target's own storage format.
+                dialect.add_column_sql(
+                    rejects, name, dialect.evolution_column_type(kind), target=False
+                ),
                 step=f"add column {name} to {rejects}",
             )
     if is_landing and req.scope is not None:
@@ -639,7 +656,7 @@ def save_rejects(req: RejectSaveRequest) -> str:
             del_params,
             step="clear this landing scope's earlier rejects",
         )
-    else:
+    elif req.clear:
         req.run_query(
             f"DELETE FROM {rejects} WHERE TASK_RUN_ID = :task_run_id",
             {"task_run_id": req.task_run_id},

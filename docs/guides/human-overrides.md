@@ -14,7 +14,8 @@ a business-value lock or an editable value.
 - A permitted human can edit a locked value. Its protection remains until an explicit unlock.
 - ETL and authenticated service-account integrations create no human locks. They preserve
   existing locks, even when the pipeline was started by a person.
-- Row locks prevent ETL updates and SCD2 closure. Any active value or row lock prevents both
+- Row locks prevent ETL updates and SCD2 closure. A source row they keep out is saved in
+  [`<target>__rejects`](stewardship.md#finding-the-source-rows-a-lock-kept-out) with the reason. Any active value or row lock prevents both
   hard and soft deletion. Locks follow the ordered, typed `MERGE_KEY`, across versions.
 - Column locks preserve the effective value while other columns change. Hashing and normal
   insert/update counts use the effective values. Input that differs only in a protected value
@@ -51,7 +52,7 @@ curl --fail-with-body "$SERVER/api/v1/projects/$PROJECT/values/unlock" \
 These edit and unlock endpoints require admin. Provenance reads require viewer. Service accounts with admin
 may use the write endpoint for automated integrations, with their own identity and no automatic
 locks; only USER admins may request a row lock or unlock through these endpoints. A permitted
-USER steward can also release row and value locks through an upload with `LOCKED=FALSE`;
+USER steward can also release row and value locks through an upload with `LOCK_LEVEL=NONE`;
 [stewardship permissions](stewardship.md) govern those files.
 
 Supply exactly the non-NULL key columns. Key and engine-managed columns cannot be edited.
@@ -67,7 +68,7 @@ state, request ID, current per-column records and at most 100 recent events for 
 including an unlock. Pre-existing values have an explicitly unknown writer (`null`); actor
 strings on the business table are never interpreted as proof. An untracked target returns
 `enabled: false`. Evidence remains readable by key after deletion. Upload history includes the
-verified `upload_id` and a derived `reason`, including `upload <id>: LOCKED=false` for releases.
+verified `upload_id` and a derived `reason`, including `upload <id>: LOCK_LEVEL=NONE` for releases.
 
 ## Python service
 
@@ -166,7 +167,7 @@ value to a scalar type in the SELECT. No locked column is omitted from the finge
 stewardable merge targets.
 
 Stewards can also release an existing row lock and all value locks through a USER upload row
-with optional BOOLEAN `LOCKED=FALSE`. Its uploaded values still belong to that uploader.
+with `LOCK_LEVEL=NONE`. Its uploaded values still belong to that uploader.
 TRUE, NULL or an absent column locks as usual; service-account uploads never release locks.
 See [stewardship](stewardship.md) for file validation and landing requirements.
 

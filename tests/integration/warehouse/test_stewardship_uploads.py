@@ -134,8 +134,8 @@ def test_staged_xlsx_runs_the_team_validator(sql_world, request, engine_kind, mi
     script.write_text(script.read_text().replace("not row[0].isdigit()", "type(row[0]) is not int"))
 
     workbook = openpyxl.Workbook()
-    workbook.active.append(("id",) if missing_column else ("id", "name", "LOCKED"))
-    workbook.active.append((1,) if missing_column else (1, "Ada", True))
+    workbook.active.append(("id",) if missing_column else ("id", "name", "LOCK_LEVEL"))
+    workbook.active.append((1,) if missing_column else (1, "Ada", "column"))
     with BytesIO() as content:
         workbook.save(content)
         data = content.getvalue()
@@ -194,8 +194,8 @@ def test_complete_protected_upload_flow_orders_files_and_locks_each_writer(uploa
             )
         )
     warmup = submit(owner, "alice", b"id|name\n0|warmup\n")
-    alice = submit(owner, "alice", b"id|name|LOCKED\n1|first|false\n2|only alice|true\n")
-    bob = submit(owner, "bob", b"id|name|LOCKED\n1|newest|true\n3|only bob|true\n")
+    alice = submit(owner, "alice", b"id|name|LOCK_LEVEL\n1|first|NONE\n2|only alice|COLUMN\n")
+    bob = submit(owner, "bob", b"id|name|LOCK_LEVEL\n1|newest|COLUMN\n3|only bob|COLUMN\n")
     result = drive_upload(w, warmup["pipeline_run_id"])
     assert result.status == RunStatus.SUCCESS, result.message
     admit_pending(owner)
@@ -591,7 +591,7 @@ def test_first_upload_refuses_nested_target_before_any_target_write(upload_world
 
 @warehouses("duckdb", "postgres", "trino_iceberg", "duckdb_iceberg")
 @pytest.mark.parametrize("upload_world", ["SCD1_MERGE", "SCD2_MERGE"], indirect=True)
-def test_upload_false_releases_row_and_cells_and_true_relocks(
+def test_upload_none_releases_row_and_cells_and_column_relocks(
     upload_world, monkeypatch, capsys, tmp_path
 ):
     from fixtures.stewardship import check_upload_controls
@@ -601,9 +601,9 @@ def test_upload_false_releases_row_and_cells_and_true_relocks(
 
 @warehouses("duckdb", "postgres", "trino_iceberg", "duckdb_iceberg")
 @pytest.mark.parametrize("upload_world", ["SCD1_MERGE"], indirect=True)
-def test_upload_schema_refuses_invalid_locked_value_without_target_write(upload_world):
+def test_upload_refuses_an_invalid_lock_level_without_target_write(upload_world):
     w, owner = upload_world
-    uploaded = submit(owner, "alice", b"id|name|LOCKED\n1|bad|maybe\n")
+    uploaded = submit(owner, "alice", b"id|name|LOCK_LEVEL\n1|bad|maybe\n")
     result = drive_upload(w, uploaded["pipeline_run_id"])
     assert result.status == RunStatus.FAILED
     with w.engine_db.connect() as conn:
@@ -614,11 +614,9 @@ def test_upload_schema_refuses_invalid_locked_value_without_target_write(upload_
     for part in (
         str(uploaded["upload_id"]),
         "row 2",
-        "LOCKED",
+        "LOCK_LEVEL",
         "maybe",
-        "true",
-        "false",
-        "NULL",
+        "ROW, COLUMN, NONE",
         "corrected file",
     ):
         assert part in reason, reason
@@ -627,17 +625,17 @@ def test_upload_schema_refuses_invalid_locked_value_without_target_write(upload_
 
 @warehouses("duckdb", "postgres", "trino_iceberg", "duckdb_iceberg")
 @pytest.mark.parametrize("upload_world", ["SCD1_MERGE", "SCD2_MERGE"], indirect=True)
-def test_staged_locked_text_is_refused_before_target_write(upload_world):
+def test_staged_unknown_lock_level_is_refused_before_target_write(upload_world):
     w, owner = upload_world
     with w.engine_db.begin() as conn:
         conn.execute(
             text(
                 "UPDATE CFG_TASK_PARAMETERS SET PARAMETER_VALUE=replace(PARAMETER_VALUE,"
-                "',LOCKED ',',CAST(LOCKED AS VARCHAR) AS LOCKED ') "
+                "',LOCK_LEVEL ',',LOWER(LOCK_LEVEL) AS LOCK_LEVEL ') "
                 "WHERE PARAMETER_NAME='SELECT_QUERY'"
             )
         )
-    uploaded = submit(owner, "alice", b"id|name|LOCKED\n1|valid file|true\n")
+    uploaded = submit(owner, "alice", b"id|name|LOCK_LEVEL\n1|valid file|COLUMN\n")
     result = drive_upload(w, uploaded["pipeline_run_id"])
     assert result.status == RunStatus.FAILED
     with w.engine_db.connect() as conn:
@@ -648,8 +646,12 @@ def test_staged_locked_text_is_refused_before_target_write(upload_world):
             ),
             {"run": uploaded["pipeline_run_id"]},
         ).scalar_one()
-    found_type = "CHARACTER VARYING" if w.kind == "postgres" else "VARCHAR"
-    for part in ("P.apply", "LOCKED", found_type, "BOOLEAN", "CAST", "landing"):
+    for part in (
+        "P.apply",
+        "LOCK_LEVEL='column'",
+        "ROW, COLUMN, NONE",
+        "correct the uploaded file",
+    ):
         assert part in message, message
     assert w.rows(f"SELECT COUNT(*) FROM {w.name('uploaded')}") == [(0,)]
     with w.engine_db.connect() as conn:
@@ -658,7 +660,7 @@ def test_staged_locked_text_is_refused_before_target_write(upload_world):
 
 @warehouses("duckdb", "postgres", "trino_iceberg", "duckdb_iceberg")
 @pytest.mark.parametrize("upload_world", ["SCD1_MERGE", "SCD2_MERGE"], indirect=True)
-def test_service_upload_false_neither_creates_nor_releases_locks(upload_world):
+def test_service_upload_none_neither_creates_nor_releases_locks(upload_world):
     import json
 
     from fastapi.testclient import TestClient
@@ -678,7 +680,11 @@ def test_service_upload_false_neither_creates_nor_releases_locks(upload_world):
             "/api/v1/projects/default/uploads?pipeline_code=P",
             headers={"Authorization": "Bearer " + token.token},
             files={
-                "file": ("service.csv", b"id|name|LOCKED\n1|robot|false\n2|new|true\n", "text/csv")
+                "file": (
+                    "service.csv",
+                    b"id|name|LOCK_LEVEL\n1|robot|NONE\n2|new|COLUMN\n",
+                    "text/csv",
+                )
             },
         )
         assert response.status_code == 200, response.text
@@ -688,7 +694,7 @@ def test_service_upload_false_neither_creates_nor_releases_locks(upload_world):
         f"SELECT id,name,ETL_PROTECTION FROM {w.name('uploaded')} WHERE ACTIVE_FLAG='Y' ORDER BY id"
     )
     assert rows[0][1] == "human"
-    assert json.loads(rows[0][2])["cells"]["*"]["locked"]
+    assert json.loads(rows[0][2])["cells"]["name"]["locked"]
     assert rows[1][1] == "new"
     assert not any(cell["locked"] for cell in json.loads(rows[1][2])["cells"].values())
     with w.engine_db.connect() as conn:
@@ -711,7 +717,9 @@ def test_service_upload_false_neither_creates_nor_releases_locks(upload_world):
 @pytest.mark.parametrize(
     "point", ["before_pending", "after_pending", "after_merge", "after_committed"]
 )
-def test_false_upload_unlock_events_recover_with_the_same_merge(upload_world, monkeypatch, point):
+def test_released_upload_unlock_events_recover_with_the_same_merge(
+    upload_world, monkeypatch, point
+):
     from fixtures.stewardship import check_upload_recovery
 
     check_upload_recovery(upload_world, monkeypatch, point)

@@ -10,6 +10,7 @@ from etl_craft.handlers.registry import HandlerResult
 from etl_craft.handlers.sql.session import Session
 from etl_craft.handlers.sql.spec import SqlTask
 from etl_craft.handlers.sql.tables import ENGINE_COLUMNS
+from etl_craft.handlers.sql.upload_controls import CONTROLS
 
 
 def business_columns(columns: list[str] | tuple[str, ...]) -> tuple[str, ...]:
@@ -17,7 +18,7 @@ def business_columns(columns: list[str] | tuple[str, ...]) -> tuple[str, ...]:
     return tuple(
         c.lower()
         for c in columns
-        if c.lower() not in ENGINE_COLUMNS and c.lower() not in {"upload_id", "locked"}
+        if c.lower() not in ENGINE_COLUMNS and c.lower() not in {"upload_id", *CONTROLS}
     )
 
 

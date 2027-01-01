@@ -261,7 +261,7 @@ PRESERVE_TARGET_SPEC = ParameterSpec[bool](
     name="PRESERVE_TARGET",
     value_type=ParamType.BOOL,
     handlers=frozenset({Handler.SQL}),
-    description="Keep existing target rows when OVERWRITE_TABLE receives an empty SELECT.",
+    description="Keep the target's value where an SCD1_MERGE SELECT returns NULL (default false).",
     default=False,
     allowed=("true", "false"),
 )

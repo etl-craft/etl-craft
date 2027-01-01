@@ -980,8 +980,8 @@ def test_stewardable_nested_merge_columns_fail_early_in_validate_and_refresh(pro
 
 
 @pytest.mark.parametrize("entrypoint", ["validate", "re-parse"])
-@pytest.mark.parametrize("problem", ["target", "stage"])
-def test_locked_upload_control_refused_early_by_validate_and_refresh(project, entrypoint, problem):
+@pytest.mark.parametrize("control", ["LOCK_LEVEL", "BLANK_COLUMNS"])
+def test_target_named_like_an_upload_control_is_refused_early(project, entrypoint, control):
     from etl_craft.core.actor import SYSTEM_ACTOR
     from etl_craft.core.enums import ActionName, ApiRole, RunStatus
     from etl_craft.services.operations import OperationContext
@@ -1001,17 +1001,12 @@ def test_locked_upload_control_refused_early_by_validate_and_refresh(project, en
             "merge",
             SQL_ACTION="SCD1_MERGE",
             TARGET_OBJECT="main.people",
-            SELECT_QUERY=(
-                "SELECT 1 AS id,'a' AS name,CAST('true' AS VARCHAR) AS LOCKED,1 AS UPLOAD_ID"
-            )
-            if problem == "stage"
-            else "SELECT 1 AS id,'a' AS name,1 AS UPLOAD_ID",
+            SELECT_QUERY="SELECT 1 AS id,'a' AS name,1 AS UPLOAD_ID",
             MERGE_KEY="id",
             MERGE_COMPARE_COLUMNS="name",
             MERGE_DEDUPE_ORDER="UPLOAD_ID ASC",
         )
-        if problem == "target":
-            add_source_column(conn, "main.people", "LOCKED", "BOOLEAN", 1)
+        add_source_column(conn, "main.people", control, "VARCHAR", 1)
     if entrypoint == "validate":
         result = validate(engine, config)
         assert result.failed
@@ -1030,12 +1025,7 @@ def test_locked_upload_control_refused_early_by_validate_and_refresh(project, en
         result = act(ctx, ActionName.PIPELINE_REPARSE).reparses[0]
         assert result.status == RunStatus.FAILED
         messages = [finding.message for finding in result.findings]
-    parts = (
-        ("main.people", "LOCKED", "rename")
-        if problem == "target"
-        else ("merge", "LOCKED", "TEXT", "BOOLEAN", "CAST", "landing")
-    )
-    for part in parts:
+    for part in ("main.people", control, "rename"):
         assert any(part in message for message in messages), messages
 
 

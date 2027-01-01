@@ -22,6 +22,14 @@ class UploadFormat(StrEnum):
     XLSX = "XLSX"
 
 
+class LockLevel(StrEnum):
+    """What one uploaded row locks against later source writes."""
+
+    ROW = "ROW"
+    COLUMN = "COLUMN"
+    NONE = "NONE"
+
+
 class MultipartState(StrEnum):
     """Bounded input decoder phases."""
 

@@ -90,6 +90,7 @@ class Session:
         self.protection_active: bool | None = None
         self.protection_store: TaskStore | None = None
         self.protection_requests: list[str] = []
+        self.rejects_cleared = False
         self.uploads: tuple[UploadWriter, ...] = ()
         self.bindings: dict[str, object] = {}
         database, self.schema, self.table = split_object_ref(target_object)

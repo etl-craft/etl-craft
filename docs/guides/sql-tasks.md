@@ -541,7 +541,7 @@ GROUP BY REJECT_COLUMN, REJECT_REASON;
 | `SETUP_FOR` | `SETUP_TABLE` | the action whose audit columns the table gets: `CREATE_TABLE`, `OVERWRITE_TABLE`, `APPEND_TABLE`, `SCD1_MERGE` or `SCD2_MERGE` |
 | `ALLOW_EMPTY` | `CREATE_TABLE`, `OVERWRITE_TABLE` | `false` fails the task, before the target changes, when the SELECT returns no rows; absent or `true` replaces the target with no rows. See [Replacement failures](#replacement-failures-and-table-properties) |
 | `SCHEMA_EVOLUTION` | `OVERWRITE_TABLE` and the merges | `true` appends nullable columns the SELECT returns but the target lacks, with their complete types |
-| `PRESERVE_TARGET` | `SCD1_MERGE` | `true` keeps the target's value where the SELECT returns NULL |
+| `PRESERVE_TARGET` | `SCD1_MERGE` | `true` keeps the target's value where the SELECT returns NULL. An optional `BLANK_COLUMNS` column of the SELECT names the cells to set to NULL instead, separated by `\|` ([clearing cells](stewardship.md#correcting-single-cells-and-clearing-them)) |
 | `HARD_DELETE` | `DELETE_ROWS` | `true` deletes rows instead of flagging them |
 | `SECURE_VIEW` | `CREATE_VIEW` | `true` creates a secure view: `SECURE` on Snowflake, `security_barrier` on PostgreSQL; other warehouses have none, and the task fails |
 | `TABLE_FORMAT` | all | `NATIVE` or `ICEBERG`, for this task's target, where the warehouse lets a task choose |

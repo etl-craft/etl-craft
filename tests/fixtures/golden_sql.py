@@ -158,7 +158,7 @@ def answer(sql: str) -> Result:
         return Result([(1,)])
     if "NULL_KEYS" in upper:
         keys = ("source_rows", "duplicate_rows", "null_keys", "duplicate_keys", "new_keys")
-        return Result([(1, 0, 0, 0, 1, None)], (*keys, "locked_type"))
+        return Result([(1, 0, 0, 0, 1, None)], (*keys, "wrong_level"))
     if "AS CLOSED" in upper and "AS INSERTED" in upper:
         return Result([(1, 1)], ("closed", "inserted"))
     if "FROM PG_CLASS" in upper:

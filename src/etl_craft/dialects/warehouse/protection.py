@@ -3,6 +3,49 @@
 from dataclasses import dataclass
 
 
+def blanked(column: str, text_type: str, alias: str = "s") -> str:
+    """Whether the staged row names ``column`` in its ``BLANK_COLUMNS``."""
+    names = f"REPLACE(LOWER(CAST({alias}.BLANK_COLUMNS AS {text_type})), ' ', '')"
+    return f"POSITION('|{column.lower()}|' IN '|' || {names} || '|') > 0"
+
+
+@dataclass(frozen=True)
+class KeptValues:
+    """How ``PRESERVE_TARGET`` fills a staged NULL from target row ``t``."""
+
+    preserve: bool = False
+    blank_type: str | None = None
+    """The warehouse's text type when the stage has ``BLANK_COLUMNS``."""
+
+    def value(self, column: str) -> str:
+        """Return the value the merge writes for ``column``, before any lock."""
+        if not self.preserve:
+            return f"s.{column}"
+        kept = f"COALESCE(s.{column}, t.{column})"
+        if self.blank_type is None:
+            return kept
+        return f"CASE WHEN {blanked(column, self.blank_type)} THEN NULL ELSE {kept} END"
+
+    def supplied(self, column: str) -> str:
+        """Whether the staged row gives ``column`` a value or clears it."""
+        given = f"s.{column} IS NOT NULL"
+        if self.blank_type is None:
+            return given
+        return f"({given} OR COALESCE({blanked(column, self.blank_type)}, FALSE))"
+
+
+def filled_stage(
+    stage: str, target: str, columns: tuple[str, ...], keys: tuple[str, ...], kept: KeptValues
+) -> str:
+    """Read the stage with every kept value taken from the target; ``columns`` excludes hashes."""
+    fixed = {key.lower() for key in keys} | {"lock_level", "blank_columns"}
+    selection = ", ".join(
+        f"s.{c}" if c.lower() in fixed else f"{kept.value(c)} AS {c}" for c in columns
+    )
+    match = " AND ".join(f"t.{key} = s.{key}" for key in keys)
+    return f"SELECT {selection} FROM {stage} s LEFT JOIN {target} t ON {match}"
+
+
 @dataclass(frozen=True)
 class ProtectionSql:
     """Build row-state projections without persistent warehouse side tables."""
@@ -51,7 +94,7 @@ class ProtectionSql:
         match: str,
         changed: str,
         *,
-        locked: bool,
+        lock_level: bool,
         include_unchanged: bool,
     ) -> str:
         """Project mutation flags with one set-based join, including unchanged uploads."""
@@ -60,29 +103,28 @@ class ProtectionSql:
         )
         mutating = "p.ROW_ID IS NULL"
         selected = "TRUE" if include_unchanged else mutating
-        control = "t.LOCKED" if locked else "NULL"
+        control = "t.LOCK_LEVEL" if lock_level else "NULL"
         return (
-            f"SELECT DISTINCT {self.key_hash} AS key_hash,{control} AS upload_locked{cells},"
+            f"SELECT DISTINCT {self.key_hash} AS key_hash,{control} AS lock_level{cells},"
             f"{mutating} AS mutating FROM {stage} t LEFT JOIN {self.target} p "
             f"ON {match} AND NOT ({changed}) WHERE {selected}"
         )
 
     def protect_stage(
-        self, stage: str, columns: tuple[str, ...], *, delete: bool, preserve: bool = False
+        self, stage: str, columns: tuple[str, ...], *, delete: bool, kept: KeptValues | None = None
     ) -> str:
         """Exclude protected rows and overlay locked values before hashing the source."""
         key = self.key_hash.replace("t.", "s.")
         state = self.state()
         lock = f"EXISTS (SELECT 1 FROM ({state}) p WHERE p.key_hash = {key} AND p.locked"
         selection = ", ".join(f"s.{column}" for column in columns)
+        kept = kept or KeptValues()
         if not delete:
             selection = ", ".join(
                 f"s.{column}"
-                if column.lower() == "locked"
+                if column.lower() in {"lock_level", "blank_columns"}
                 else f"CASE WHEN {lock} AND p.column_name = '{column.lower()}') "
-                f"THEN t.{column} ELSE "
-                + (f"COALESCE(s.{column}, t.{column})" if preserve else f"s.{column}")
-                + f" END AS {column}"
+                f"THEN t.{column} ELSE {kept.value(column)} END AS {column}"
                 for column in columns
             )
         join = (
@@ -93,14 +135,35 @@ class ProtectionSql:
         row_lock = lock + (")" if delete else " AND p.column_name = '*')")
         return f"SELECT {selection} FROM {stage} s{join} WHERE NOT {row_lock}"
 
+    def locked_rows(
+        self, stage: str, columns: tuple[str, ...], text_type: str, kept: KeptValues
+    ) -> str:
+        """Read the staged rows a row lock keeps out, apart from unchanged input."""
+        key = self.key_hash.replace("t.", "s.")
+        listed = ", ".join(f"s.{column}" for column in columns)
+        differs = " OR ".join(
+            f"{kept.value(column)} IS DISTINCT FROM t.{column}"
+            for column in self.cell_hashes
+            if column in {name.lower() for name in columns}
+        )
+        return (
+            f"SELECT {listed}, 'REJECT' AS etl_action, "
+            "'ROW_LOCKED: row locked by ' || p.locked_by AS etl_reason, "
+            f"CAST(NULL AS {text_type}) AS etl_column FROM {stage} s "
+            f"JOIN ({self.current(self.keys_in(stage))}) t ON {self.key_hash} = {key} "
+            f"JOIN ({self.state()}) p ON p.key_hash = {key} "
+            f"WHERE p.locked AND p.column_name = '*' AND ({differs})"
+        )
+
     def prevented(
-        self, stage: str, columns: tuple[str, ...], *, delete: bool, preserve: bool = False
+        self, stage: str, columns: tuple[str, ...], *, delete: bool, kept: KeptValues | None = None
     ) -> str:
         """Count attempted changes to locked business ``columns``, apart from unchanged input."""
         key = self.key_hash.replace("t.", "s.")
         current = self.current(self.keys_in(stage))
         join = f"FROM {stage} s JOIN ({current}) t ON {self.key_hash} = {key} "
         state = self.state()
+        kept = kept or KeptValues()
         if delete:
             return (
                 f"SELECT DISTINCT {key} AS key_hash, p.column_name {join} "
@@ -108,7 +171,7 @@ class ProtectionSql:
             )
         return " UNION ALL ".join(
             f"SELECT {key} AS key_hash, '{column.lower()}' AS column_name {join} "
-            f"WHERE s.{column} IS DISTINCT FROM t.{column} AND EXISTS "
+            f"WHERE {kept.value(column)} IS DISTINCT FROM t.{column} AND EXISTS "
             f"(SELECT 1 FROM ({state}) p WHERE p.key_hash = {key} AND p.locked "
             f"AND p.column_name IN ('*', '{column.lower()}'))"
             for column in columns
