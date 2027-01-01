@@ -61,11 +61,14 @@ export function BulkReparse({ code, pipelines, batched }: { code: string; pipeli
   const [lines, setLines] = React.useState<string[]>([]);
   const single = useActionAvailability(code, undefined, !batched);
   const availability = batched ?? single;
-  const answer = availability.data?.actions.find((action) => action.action === "pipelines re-parse");
+  // Each pipeline has its own answer: an account may re-parse some pipelines and not others.
+  const answers = pipelines.map((code) =>
+    (availability.data?.pipelines?.[code] ?? availability.data?.actions)?.find((action) => action.action === "pipelines re-parse"));
+  const refused = answers.find((answer) => answer?.available === false);
   const unavailable = !pipelines.length
     ? "Select pipelines first."
-    : answer?.available === false
-      ? answer.reason ?? "Re-parse is unavailable."
+    : refused
+      ? refused.reason || "Re-parse is unavailable."
       : availability.isPending
         ? "Checking re-parse availability…"
         : undefined;

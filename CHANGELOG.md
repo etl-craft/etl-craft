@@ -75,6 +75,11 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- The action `pipelines re-parse` granted on one pipeline or tag now allows re-parsing those pipelines.
+  Before, only a grant on the whole project did, and the refusal asked for `CAN_MANAGE`; it now names
+  the action to grant. `CAN_MANAGE` on one pipeline includes re-parsing it. Re-parsing every pipeline
+  still needs the action on the project. The browser offers **Re-parse selected** by each selected
+  pipeline's own answer.
 - An upload into a `PRESERVE_TARGET` merge recorded NULL for the cells it kept, so the next merge
   refused the target as changed from outside.
 - `PRESERVE_TARGET` no longer refuses an empty cell of a `NOT NULL` column whose target row already

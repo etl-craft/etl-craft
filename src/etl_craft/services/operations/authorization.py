@@ -44,7 +44,7 @@ PROJECT_MANAGE_ACTIONS = frozenset(
         ActionName.GENERATE_DOCS,
     }
 )
-"""Project actions only a binding gives (CAN_MANAGE or a custom role), never the account role."""
+"""Actions only a binding gives (CAN_MANAGE, a custom role, the action), never the account role."""
 
 EVERY_PIPELINE = frozenset({ActionName.RECONCILE, ActionName.LINEAGE_REPARSE})
 """Project-wide run actions that need the action on every pipeline of the project."""
@@ -175,11 +175,7 @@ def authorize(
         elif snapshot.permission is None and action.name not in found.project:
             raise project_not_found(ctx.project)
         if action.name in PROJECT_MANAGE_ACTIONS:
-            # Escalated to admin, only the account role allows it; otherwise a binding does.
-            if required == ApiRole.ADMIN:
-                require_role(ctx, action, required)
-            if action.name not in found.project:
-                require_project(conn, ctx, needed=Permission.CAN_MANAGE)
+            _require_binding(conn, ctx, action, request, required, found)
             return
         if (
             action.scope == ActionScope.PIPELINE
@@ -190,6 +186,35 @@ def authorize(
         if action.name in found.project:
             return
         require_role(ctx, action, required)
+
+
+def _require_binding(
+    conn: Connection,
+    ctx: OperationContext,
+    action: Action,
+    request: object,
+    required: ApiRole | None,
+    found: Held,
+) -> None:
+    """Decide an action only a binding gives; a re-parse may be bound on the pipeline it names."""
+    # Escalated to admin, only the account role allows it; otherwise a binding does.
+    if required == ApiRole.ADMIN:
+        require_role(ctx, action, required)
+    if action.name in found.project:
+        return
+    if action.name != ActionName.PIPELINE_REPARSE:
+        require_project(conn, ctx, needed=Permission.CAN_MANAGE)
+        return
+    codes = request_codes(conn, action, request)
+    for code in codes:
+        require_on(conn, ctx, found, code, action)
+    if not codes:
+        raise PermissionDeniedError(
+            f"account {ctx.actor.name!r}: project {ctx.project!r}: re-parsing every pipeline "
+            f"needs the action '{action.name}' on the project; name one pipeline with --pipeline, "
+            "or ask an administrator or CAN_MANAGE holder to grant the action on the project "
+            f"(etl-craft access grant --action '{action.name}' --project {ctx.project})"
+        )
 
 
 def _require_visible_project(
@@ -264,7 +289,8 @@ def require_on(
         if roles := roles_granting(conn, found, str(action.name)):
             raise PermissionDeniedError(
                 f"{refused}roles that include it: {', '.join(roles)}; ask an administrator or "
-                "CAN_MANAGE holder to bind one of them"
+                "CAN_MANAGE holder to bind one of them, or to grant the action alone "
+                f"(etl-craft access grant --action '{action.name}' --pipeline {code})"
             )
         raise PermissionDeniedError(
             f"{refused}no active role includes it; ask an administrator to add it to a role "

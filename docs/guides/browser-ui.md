@@ -36,7 +36,7 @@ action. Form fields remain editable when their selected target is refused.
 | Mark status and reset offset/watermark | Missing operator permission; no selected run; a running task or a task without the requested checkpoint kind |
 | Item rerun/cancel/mark and rerun failed items | Missing operator permission; task/attempt/item state or no failed items |
 | Upload | Missing CAN_UPLOAD; inactive or non-stewardable pipeline |
-| Re-parse pipeline/all | Missing management grant or STRICT governance |
+| Re-parse pipeline/selected/all | Missing `pipelines re-parse` action on the pipeline, each selected pipeline or the project; or STRICT governance |
 | Rebuild catalog, re-parse lineage, record versions and Check now | Missing role/grant; on-demand warehouse checks disabled where applicable |
 | Validate and table Data preview | Missing view/developer access; restricted pipeline scope, missing warehouse or a table outside the catalog |
 | Look up, edit and unlock values | Missing role; a non-merge task or conflicting merge definition; unlock requires a human administrator |
@@ -249,7 +249,7 @@ same pipelines, with the same `next_run`, `schedule_problem` and `recent_runs` f
 Use **Re-parse all** on the Pipelines list or **Re-parse pipeline** on a pipeline's detail
 page to validate the current definitions and record the versions that pass. Hover over,
 focus or tap a disabled control to read the server's reason, such as STRICT governance
-or missing project management permission. **Rebuild catalog** is on the Catalog page.
+or a missing `pipelines re-parse` action. **Rebuild catalog** is on the Catalog page.
 
 A pipeline's **Runs** tab keeps its run identifiers, outcomes, durations and filters; the
 workspace grid compares the same runs by task. Select a run's bar to tint its column, a task's

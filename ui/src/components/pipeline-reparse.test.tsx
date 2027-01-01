@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { PipelineReparse } from "@/components/pipeline-reparse";
+import { BulkReparse, PipelineReparse } from "@/components/pipeline-reparse";
 import { getJson } from "@/lib/api";
 
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -47,4 +47,24 @@ it.each([
   await waitFor(() => expect(getJson).toHaveBeenCalledWith(
     "/api/v1/projects/sales/capabilities", { definition: true, pipeline_code: pipeline },
   ));
+});
+
+it.each([
+  [["daily"], undefined],
+  [["daily", "weekly"], "Ask for the action on weekly."],
+])("offers re-parsing the selection %s by each pipeline's own answer", (pipelines, reason) => {
+  const answer = (available: boolean, text = "") => [{ action: "pipelines re-parse", endpoint: "", method: "POST", available, reason: text }];
+  const batched = {
+    data: { actions: answer(false, "Needs the whole project."), pipelines: { daily: answer(true), weekly: answer(false, "Ask for the action on weekly.") } },
+    error: null,
+    isPending: false,
+  };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <BulkReparse code="sales" pipelines={pipelines} batched={batched} />
+    </QueryClientProvider>,
+  );
+  const button = screen.getByRole("button", { name: "Re-parse selected" });
+  if (reason) expect(button).toHaveAccessibleDescription(reason);
+  else expect(button).not.toHaveAttribute("aria-disabled", "true");
 });

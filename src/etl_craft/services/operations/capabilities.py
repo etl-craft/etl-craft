@@ -641,6 +641,7 @@ def _pipeline_availability(
     target = replace(request, pipeline_code=code, pipeline_codes=())
     scoped = {
         **pipeline_requests(target),
+        ActionName.PIPELINE_REPARSE: ReparseInput(pipeline_code=code),
         ActionName.RECONCILE: ReconcileInput(pipeline_code=code),
         ActionName.ACCESS_GRANT: access.AccessWrite(project=ctx.project, pipeline=code, reason=""),
         ActionName.ACCESS_REVOKE: access.AccessWrite(project=ctx.project, pipeline=code, reason=""),
