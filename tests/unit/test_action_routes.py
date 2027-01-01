@@ -221,11 +221,11 @@ def operations(monkeypatch):
     )
 
     def held_by_role(conn, ctx, project_id):
-        """Every action the account role reaches; manage actions keep the project check."""
+        """Every action the role reaches; manage actions but re-parse keep the project check."""
         names = frozenset(
             str(name)
             for name, spec in ACTIONS.items()
-            if name not in actions.PROJECT_MANAGE_ACTIONS
+            if name not in actions.PROJECT_MANAGE_ACTIONS - {ActionName.PIPELINE_REPARSE}
             and spec.role != ApiRole.AGENT
             and actions.has_role(ctx.role, spec.role)
         )

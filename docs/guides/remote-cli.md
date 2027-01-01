@@ -58,6 +58,8 @@ etl-craft access grant --group engineers --action "pipelines re-parse" --project
 etl-craft access grant --account ci --action deploy --project sales_dev --reason "Deploys"
 ```
 
+Add `--pipeline SALES_DAILY` to the second grant to allow refreshing that pipeline alone.
+
 Engineers cannot deploy with these grants, and `pipelines re-parse` works only in `RELAXED`
 projects, which a production project can never be.
 

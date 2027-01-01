@@ -163,7 +163,7 @@ def jwt(**changes):
         {"azp": "other"},
         {"exp": 1},
         {"exp": True},
-        {"iat": time.time() + 1000},
+        {"iat": time.time() + 86400},
         {"sub": ""},
     ],
 )

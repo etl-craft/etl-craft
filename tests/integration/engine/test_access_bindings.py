@@ -9,6 +9,7 @@ from etl_craft.core.enums import ActionName, ApiRole
 from etl_craft.core.errors import PermissionDeniedError, ResourceNotFoundError, UsageError
 from etl_craft.services.operations import OperationContext
 from etl_craft.services.operations.actions import admitted
+from etl_craft.services.operations.pipeline_reparse import ReparseInput
 from etl_craft.services.operations.requests import RunRequest
 from fixtures.actions import act
 from fixtures.metadata import add_pipeline
@@ -277,3 +278,99 @@ def test_custom_batch_admission_requires_every_named_pipeline(estate):
     grant(admin, account="ana", action="control bulk", project="sales", pipeline="P2")
     with admitted(scoped, ActionName.CONTROL_BULK, batch):
         pass
+
+
+def reparse_refusal(ctx, projects, pipeline=None, project="sales"):
+    """None when the re-parse is admitted, otherwise its refusal."""
+    scoped = replace(ctx, project=project, project_id=projects[project])
+    try:
+        with admitted(scoped, ActionName.PIPELINE_REPARSE, ReparseInput(pipeline_code=pipeline)):
+            return None
+    except (PermissionDeniedError, ResourceNotFoundError) as error:
+        return error
+
+
+@pytest.fixture
+def relaxed(estate):
+    admin, ana, projects = estate
+    act(admin, ActionName.PROJECT_SET, project="sales", governance="RELAXED", reason="development")
+    return admin, ana, projects
+
+
+@pytest.mark.parametrize("what", [{"action": "pipelines re-parse"}, {"role": "refresher"}])
+@pytest.mark.parametrize("where", ["pipeline", "tag"])
+def test_the_re_parse_right_on_one_pipeline_allows_that_pipeline_alone(relaxed, what, where):
+    from sqlalchemy import text
+
+    admin, ana, projects = relaxed
+    act(admin, ActionName.ROLE_CREATE, name="refresher", actions=("pipelines re-parse",))
+    with acting_as(OWNER), admin.engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE CFG_PIPELINES SET PIPELINE_PARAMETERS=:p "
+                "WHERE PROJECT_ID=:i AND PIPELINE_CODE='P1'"
+            ),
+            {"p": '{"TAGS": ["daily"]}', "i": projects["sales"]},
+        )
+    target = {"pipeline": "P1"} if where == "pipeline" else {"tag": "daily"}
+    grant(admin, account="ana", project="sales", **what, **target)
+    assert reparse_refusal(ana, projects, "P1") is None
+    hidden = reparse_refusal(ana, projects, "P2")
+    assert isinstance(hidden, ResourceNotFoundError)
+    grant(admin, account="ana", role="CAN_RUN", project="sales")
+    visible = reparse_refusal(ana, projects, "P2")
+    assert isinstance(visible, PermissionDeniedError)
+    assert "pipeline 'P2': action 'pipelines re-parse'" in str(visible)
+    assert "access grant --action 'pipelines re-parse' --pipeline P2" in str(visible)
+    everything = reparse_refusal(ana, projects)
+    assert isinstance(everything, PermissionDeniedError)
+    assert "needs the action 'pipelines re-parse' on the project" in str(everything)
+    assert "--pipeline" in str(everything)
+    assert not may_run(ana, "hr", projects["hr"], "P1")
+
+
+def test_the_re_parse_right_on_the_project_allows_every_pipeline(relaxed):
+    admin, ana, projects = relaxed
+    grant(admin, account="ana", action="pipelines re-parse", project="sales")
+    for pipeline in ("P1", "P2", None):
+        assert reparse_refusal(ana, projects, pipeline) is None
+    assert not may_run(ana, "sales", projects["sales"], "P1")
+
+
+def test_managing_one_pipeline_includes_re_parsing_it(relaxed):
+    admin, ana, projects = relaxed
+    grant(admin, account="ana", role="CAN_MANAGE", project="sales", pipeline="P1")
+    assert reparse_refusal(ana, projects, "P1") is None
+    assert isinstance(reparse_refusal(ana, projects, "P2"), ResourceNotFoundError)
+
+
+@pytest.mark.parametrize("role", [ApiRole.OPERATOR, ApiRole.DEVELOPER])
+def test_an_account_role_never_gives_the_re_parse_right(relaxed, role):
+    admin, ana, projects = relaxed
+    grant(admin, account="ana", role="CAN_RUN", project="sales")
+    for pipeline in ("P1", None):
+        refused = reparse_refusal(replace(ana, role=role), projects, pipeline)
+        assert isinstance(refused, PermissionDeniedError)
+
+
+def test_the_re_parse_right_does_not_pass_strict_governance(estate):
+    admin, ana, projects = estate
+    grant(admin, account="ana", action="pipelines re-parse", project="hr", pipeline="P1")
+    refused = reparse_refusal(ana, projects, "P1", project="hr")
+    assert isinstance(refused, PermissionDeniedError)
+    assert "requires RELAXED" in str(refused)
+
+
+def test_the_browser_is_told_which_pipelines_an_account_may_re_parse(relaxed):
+    admin, ana, projects = relaxed
+    grant(admin, account="ana", role="CAN_VIEW", project="sales")
+    grant(admin, account="ana", action="pipelines re-parse", project="sales", pipeline="P1")
+    scoped = replace(ana, project="sales", project_id=projects["sales"])
+    view = act(scoped, ActionName.CAPABILITIES, definition=True, pipeline_codes=("P1", "P2"))
+
+    def available(answers):
+        return next(a.available for a in answers if a.action == ActionName.PIPELINE_REPARSE)
+
+    assert available(view.pipelines["P1"])
+    assert not available(view.pipelines["P2"])
+    assert not available(view.actions)
