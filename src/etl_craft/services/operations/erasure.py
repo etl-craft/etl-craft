@@ -100,7 +100,7 @@ def _erase(ctx: OperationContext, request: EraseInput) -> ErasureReport:
     with (
         registering(key),
         open_warehouse(
-            ctx.config, LocalLocker(ctx.engine, ctx.config), hide_parameters=True
+            ctx.config, LocalLocker(ctx.engine, ctx.config), hide_parameters=True, standard_sql=True
         ) as warehouse,
     ):
         check_column(warehouse, ctx.config, table, column)

@@ -14,6 +14,14 @@ DATABASE_ONLY = frozenset({LoadProblem.BAD_DATE, LoadProblem.BAD_NUMBER, LoadPro
 """Problems only the database itself can find, by failing the statement."""
 
 
+def uploads_problem(target: str) -> str:
+    """Say why uploaded rows cannot go into a table that every run replaces."""
+    return (
+        f"CREATE_TABLE {target}: uploaded rows need a table that is kept on a generic warehouse; "
+        "create it with SETUP_TABLE and write it with another action"
+    )
+
+
 def rule_problems(rules: Iterable[LoadRule]) -> list[str]:
     """Say which rules a generic warehouse cannot apply, and what to write instead."""
     found = []

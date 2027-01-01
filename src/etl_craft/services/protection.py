@@ -11,14 +11,13 @@ from etl_craft.config.targets import active_catalog
 from etl_craft.core.enums import SqlAction
 from etl_craft.core.errors import ConfigurationError, LockTimeoutError
 from etl_craft.dialects.warehouse import WarehouseDialect
-from etl_craft.dialects.warehouse.protection import recovery_candidates
 from etl_craft.engine import locks
 from etl_craft.engine.project_scope import configured_project
 from etl_craft.engine.protection_events import target_identity
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.pipelines import current_project_id
 from etl_craft.engine.task_store import LocalTaskStore
-from etl_craft.handlers.protection_recovery import recover
+from etl_craft.handlers.protection_recovery import key_hashes, recover
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.handlers.sql.session import Session
 from etl_craft.warehouse.connection import open_warehouse, warehouse_dialect
@@ -37,7 +36,7 @@ def startup(engine: Engine, config: ConnectorConfig) -> None:
         return
     locker = LocalLocker(engine, config)
     try:
-        with open_warehouse(config, locker) as warehouse, warehouse.connect():
+        with open_warehouse(config, locker, standard_sql=True) as warehouse, warehouse.connect():
             pass
     except (ConfigurationError, SQLAlchemyError, OSError) as error:
         logger.info(
@@ -66,7 +65,7 @@ def _recover_target(engine: Engine, config: ConnectorConfig, target: str) -> Non
     store = LocalTaskStore.standalone(engine, config, locker)
     with (
         locks.target(target_identity(config, target)[1], active_catalog(config)).hold(locker),
-        open_warehouse(config, locker) as warehouse,
+        open_warehouse(config, locker, standard_sql=True) as warehouse,
         warehouse.begin() as conn,
     ):
         session = _session(conn, warehouse_dialect(config), config, target)
@@ -139,7 +138,6 @@ def _missing(
     key: str,
 ) -> set[str]:
     from etl_craft.core.privacy import PrivacyDomain, fingerprint
-    from etl_craft.core.protection import MAX_PROTECTION_EVENTS
 
     if not expected:
         return set()
@@ -150,7 +148,7 @@ def _missing(
         groups[columns].append(key_hash)
     with (
         locks.target(target_identity(config, target)[1], active_catalog(config)).hold(locker),
-        open_warehouse(config, locker) as warehouse,
+        open_warehouse(config, locker, standard_sql=True) as warehouse,
         warehouse.begin() as conn,
     ):
         session = _session(conn, warehouse_dialect(config), config, target)
@@ -158,21 +156,14 @@ def _missing(
             if not session.target_columns():
                 return set(expected)
             for columns in groups:
-                from etl_craft.dialects.business_rules import quote_output_key
-
-                hashed = session.hash(
-                    [f"t.{quote_output_key(c, session.dialect.sqlglot_dialect)}" for c in columns],
-                    columns,
-                )
-                with session.run(
-                    recovery_candidates(session.target, hashed),
-                    step="doctor compare locked key membership",
-                ) as rows:
-                    for page in rows.scalars().partitions(MAX_PROTECTION_EVENTS):
+                with key_hashes(
+                    session, columns, step="doctor compare locked key membership"
+                ) as pages:
+                    for page in pages:
                         found.update(
                             private
                             for value in page
-                            if (private := fingerprint(key, PrivacyDomain.KEY, target, str(value)))
+                            if (private := fingerprint(key, PrivacyDomain.KEY, target, value))
                             in expected
                         )
                         if expected.keys() <= found:

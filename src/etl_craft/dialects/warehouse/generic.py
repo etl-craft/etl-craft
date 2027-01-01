@@ -79,6 +79,12 @@ class GenericWarehouse(WarehouseDialect):
         """Return each column's CAST to its own type, with ``VALUE`` where the value goes."""
         return {name: _cast(kind, conn.dialect) for name, kind in self._types(conn, table).items()}
 
+    def bound_match(self, conn: Connection, table: str, column: str, parameter: str) -> str:
+        """Cast the parameter to any type but text, whose collation a cast could lose."""
+        kind = self._types(conn, table)[column.lower()]
+        value = parameter if isinstance(kind, String) else _cast(kind, conn.dialect)
+        return f"{column} = {value.replace(VALUE, parameter)}"
+
     def _types(self, conn: Connection, table: str) -> dict[str, TypeEngine[object]]:
         relation = self._found(conn, table)
         if relation is None:
@@ -113,7 +119,7 @@ class GenericWarehouse(WarehouseDialect):
     def audit_column_type(self, column: str) -> str:
         """Plain UTC timestamps, and a length on every text column, as the standard requires."""
         if column == "ETL_PROTECTION":
-            return "VARCHAR(4000)"
+            return self.text_storage()
         kind = AUDIT_COLUMN_TYPES[column]
         return "TIMESTAMP(6)" if kind.startswith("TIMESTAMP") else kind
 
@@ -235,6 +241,9 @@ def _spelled(name: str, names: Sequence[str]) -> str | None:
 
 
 def _cast(kind: TypeEngine[Any], driver: Dialect) -> str:
+    """Render a CAST; a column's own collation stays with the column, as no CAST can name it."""
+    if isinstance(kind, String):
+        kind = kind.adapt(type(kind), collation=None)
     return str(Cast(literal_column(VALUE), kind).compile(dialect=driver))
 
 

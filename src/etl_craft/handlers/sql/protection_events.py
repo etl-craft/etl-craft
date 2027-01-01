@@ -1,9 +1,7 @@
 """Exact row-change and upload lock intents, computed from effective staged hashes."""
 
-from collections.abc import Sequence
-from typing import TYPE_CHECKING
-
-from sqlalchemy.engine import RowMapping
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
 from etl_craft.core.enums import ActorKind
 from etl_craft.core.enums_protection import ProtectionKind
@@ -12,11 +10,11 @@ from etl_craft.core.protection import MAX_PROTECTION_COLUMNS, ProtectionEvent
 from etl_craft.core.protection_state import ProtectionRequest, RowProtection
 
 if TYPE_CHECKING:
-    from etl_craft.handlers.sql.protection import Protection
+    from etl_craft.handlers.sql.protection_guard import ProtectionGuard
 
 
 def plan(
-    guard: "Protection", incoming: Sequence[RowMapping], request: ProtectionRequest
+    guard: "ProtectionGuard", incoming: Sequence[Mapping[str, Any]], request: ProtectionRequest
 ) -> tuple[list[ProtectionEvent], dict[str, dict[str, str]]]:
     """Record writes and lock-only changes together before their one target MERGE."""
     events: list[ProtectionEvent] = []
@@ -55,7 +53,7 @@ def plan(
 
 
 def _locks(
-    guard: "Protection",
+    guard: "ProtectionGuard",
     key: str,
     changed: tuple[str, ...],
     request: ProtectionRequest,
@@ -74,9 +72,9 @@ def _locks(
 
 
 def _row_events(
-    guard: "Protection",
+    guard: "ProtectionGuard",
     old: RowProtection | None,
-    row: RowMapping,
+    row: Mapping[str, Any],
     hashes: dict[str, str],
     changed: tuple[str, ...],
 ) -> list[ProtectionEvent]:

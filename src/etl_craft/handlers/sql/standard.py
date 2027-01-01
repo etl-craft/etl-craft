@@ -4,7 +4,8 @@ Every action first loads the SELECT into work tables, whose columns have the typ
 ``columns.csv`` declares, so a value the target cannot hold fails before the target is touched.
 The target is then written in one transaction with no DDL in it, because many databases commit
 at every CREATE and DROP. Work tables are recorded in the Engine DB before they are created, so
-the next try drops what a killed one left.
+the next try drops what a killed one left. Locks and erasures change the work tables too, and the
+states of protected rows are stored in the target's own transaction.
 
 Merges compare the columns themselves instead of a stored hash; ``HASH_KEY`` stays NULL.
 """
@@ -12,19 +13,32 @@ Merges compare the columns themselves instead of a stored hash; ``HASH_KEY`` sta
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
-from etl_craft.core.enums import SqlAction
+from etl_craft.core.actor import Actor
+from etl_craft.core.enums import ActorKind, SqlAction
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.faults import fault_point
+from etl_craft.core.protection_state import ProtectionRequest
 from etl_craft.core.text import as_subquery
-from etl_craft.dialects.warehouse.standard_rules import rule_problems
+from etl_craft.dialects.warehouse.standard_rules import rule_problems, uploads_problem
+from etl_craft.dialects.warehouse.uploads import writer_expression
 from etl_craft.handlers.registry import HandlerResult
 from etl_craft.handlers.sql.actions import create_view, drop_table, empties_target
 from etl_craft.handlers.sql.context import ActionContext
 from etl_craft.handlers.sql.creation import setup_table
 from etl_craft.handlers.sql.deletes import check_soft
+from etl_craft.handlers.sql.protection import MERGES
+from etl_craft.handlers.sql.protection_columns import business_columns
 from etl_craft.handlers.sql.session import Session
+from etl_craft.handlers.sql.standard_erasure import drop_erased
+from etl_craft.handlers.sql.standard_protection import (
+    Blanks,
+    StandardGuard,
+    checked_controls,
+    fill_kept,
+    guard_for,
+)
 from etl_craft.handlers.sql.standard_stage import (
     Staged,
     create_stage,
@@ -42,6 +56,7 @@ from etl_craft.handlers.sql.tables import (
     require_target,
     tied_order_error,
 )
+from etl_craft.handlers.sql.uploaded import admitted_uploads, upload_request
 from etl_craft.warehouse.connection import warehouse_relation
 from etl_craft.warehouse.screening import plain_utc
 
@@ -68,16 +83,15 @@ def run_standard(session: Session, action: ActionContext) -> HandlerResult:
 def _refuse_unsupported(session: Session, action: ActionContext) -> None:
     label = f"{action.context.pipeline_code}.{action.context.task_code}"
     warehouse_relation(action.context.config, session.target)
-    if action.uploads:
-        raise SqlGuardError(
-            f"{label}: {session.target}: a generic warehouse does not take uploaded files; "
-            "load them on a supported warehouse"
-        )
+    if action.uploads and action.task.action == SqlAction.CREATE_TABLE:
+        raise SqlGuardError(f"{label}: {uploads_problem(session.target)}")
     if problems := rule_problems(action.task.load_rules):
         raise SqlGuardError(f"{label}: " + "; ".join(problems))
     problem = session.dialect.unsuitable(session.conn.engine, session.schema)
     if problem is not None:
         raise SqlGuardError(f"{session.action} {session.target}: {problem}")
+    if action.task.action not in MERGES | {SqlAction.DELETE_ROWS}:
+        guard_for(session, action.task)
 
 
 def _numbered(base: int) -> str:
@@ -114,6 +128,7 @@ def _create_table(session: Session, action: ActionContext) -> HandlerResult:
         f"{int(context.task_run_id)} AS TASK_RUN_ID, {_numbered(base)} AS ROW_ID "
         f"FROM {as_subquery(action.select_sql)} etl_src",
     )
+    drop_erased(session, built)
     session.conn.commit()
     source = session.count(f"SELECT COUNT(*) FROM {built}", step="source rows")
     if not action.task.allow_empty:
@@ -132,6 +147,7 @@ def _create_table(session: Session, action: ActionContext) -> HandlerResult:
 def _overwrite_table(session: Session, action: ActionContext) -> HandlerResult:
     """Delete every row and insert the SELECT's, in one transaction."""
     staged = declared_stage(session, action)
+    action.check_uploads(session, staged.table)
     if not action.task.allow_empty:
         refuse_empty(session, staged.source, action.context.task_code)
     base = session.row_id_base(staged.rows)
@@ -144,6 +160,7 @@ def _overwrite_table(session: Session, action: ActionContext) -> HandlerResult:
 def _append_table(session: Session, action: ActionContext) -> HandlerResult:
     """Replace this task run's own rows, so a retry never repeats them."""
     staged = declared_stage(session, action)
+    action.check_uploads(session, staged.table)
     base = session.row_id_base(staged.rows)
     if empties_target(session, action):
         session.run(f"DELETE FROM {session.relation}", step="empty the target for a full refresh")
@@ -183,6 +200,12 @@ def _insert(
     """Insert the stage's rows with the audit columns this action writes, numbered."""
     written = {"PIPELINE_RUN_ID", *AUDIT_COLUMNS[action.task.action]}
     audit = {name: value for name, value in _INSERTED.items() if name in written}
+    if action.uploads and action.task.action not in MERGES:
+        present = {name.lower() for name, _ in session.target_columns()}
+        writer = writer_expression(action.uploads, "s.UPLOAD_ID")
+        audit |= dict.fromkeys(
+            (name for name in ("CREATED_BY", "UPDATED_BY") if name.lower() in present), writer
+        )
     columns = ", ".join((*names, *audit, "ROW_ID"))
     values = ", ".join((*(f"s.{name}" for name in names), *audit.values(), _numbered(base)))
     session.run(
@@ -261,20 +284,28 @@ def _match(keys: tuple[str, ...], target: str) -> str:
     return " AND ".join(f"s.{key} = {target}.{key}" for key in keys)
 
 
-def _changed(columns: Sequence[str], target: str, *, preserve: bool = False) -> str:
-    """Compare columns so that NULL equals NULL; ``preserve`` ignores a NULL in the SELECT."""
+def _changed(columns: Sequence[str], target: str) -> str:
+    """Compare columns so that NULL equals NULL."""
     parts = []
     for column in columns:
         old, new = f"{target}.{column}", f"s.{column}"
         parts.append(f"{old} <> {new}")
         parts.append(f"({old} IS NULL AND {new} IS NOT NULL)")
-        if not preserve:
-            parts.append(f"({old} IS NOT NULL AND {new} IS NULL)")
+        parts.append(f"({old} IS NOT NULL AND {new} IS NULL)")
     return " OR ".join((*parts, f"{target}.DELETE_FLAG = 'Y'"))
 
 
-def _merge_stage(session: Session, action: ActionContext) -> tuple[Staged, int | None]:
-    """Return the stage with one row per key, and the duplicates left out by an order."""
+@dataclass(frozen=True)
+class _Merged:
+    """What one source, the SELECT or one uploaded file, changed in the target."""
+
+    updated: int
+    inserted: int
+    duplicates: int
+
+
+def _merge(session: Session, action: ActionContext) -> HandlerResult:
+    """Merge the SELECT's rows, each uploaded file by itself and in its steward's name."""
     task = action.task
     staged = declared_stage(session, action)
     returned = {name.lower() for name in staged.names}
@@ -285,67 +316,145 @@ def _merge_stage(session: Session, action: ActionContext) -> tuple[Staged, int |
             f"{', '.join(missing)}, which the SELECT does not return; return them or correct "
             "MERGE_COMPARE_COLUMNS"
         )
-    assert action.state is not None
-    types = [(name, kind) for name, kind, _ in action.state.declared]
-    keyed, duplicates = _keyed_stage(session, action, staged.table, types)
-    return replace(staged, table=keyed), duplicates if task.dedupe_order else None
+    label = f"{action.context.pipeline_code}.{action.context.task_code}"
+    blanks = checked_controls(session, staged.table, task, label)
+    if action.uploads:
+        return _uploaded_merge(session, action, staged, blanks)
+    guard = guard_for(session, task)
+    if guard is not None:
+        writer = Actor(action.user, ActorKind.SYSTEM)
+        guard.request = ProtectionRequest.create(writer, f"ETL {task.action}")
+    merged = _merge_source(session, action, staged, blanks, guard)
+    return _merge_result(action, staged, [merged], [guard] if guard is not None else [])
 
 
-def _scd1_merge(session: Session, action: ActionContext) -> HandlerResult:
-    """Update changed rows in place, then insert the keys the target does not have."""
-    task = action.task
-    staged, duplicates = _merge_stage(session, action)
-    stage, names = staged.table, staged.names
-    target = session.table
-    match = _match(task.merge_key, target)
-    changed = _changed(task.merge_compare_columns, target, preserve=task.preserve_target)
-    keys = {key.lower() for key in task.merge_key}
+def _uploaded_merge(
+    session: Session, action: ActionContext, staged: Staged, blanks: Blanks
+) -> HandlerResult:
+    """Commit each file's merge, and then its events, before the next one starts."""
+    # Imported here: protection_recovery imports the SQL package, which imports this module.
+    from etl_craft.handlers.protection_recovery import committed
 
-    def new_value(column: str) -> str:
-        value = f"(SELECT s.{column} FROM {stage} s WHERE {match})"
-        return f"COALESCE({value}, {target}.{column})" if task.preserve_target else value
+    inputs = admitted_uploads(action)
+    action.check_uploads(session, staged.table)
+    store = session.protection_store
+    assert store is not None
+    merged, guards = [], []
+    for upload in inputs:
+        guard = guard_for(session, action.task)
+        request = upload_request(upload, action.now)
+        if guard is None:
+            guard = StandardGuard(session, action.task)
+            guard.enable(request)
+        guard.request = request
+        part = f"(SELECT * FROM {staged.table} WHERE UPLOAD_ID = {int(upload.upload_id)}) etl_part"
+        writer = replace(action, user=upload.account)
+        merged.append(_merge_source(session, writer, replace(staged, table=part), blanks, guard))
+        guards.append(guard)
+        fault_point("sql.standard.before_commit")
+        session.conn.commit()
+        committed(store, session.target, session.protection_requests)
+        session.protection_requests.clear()
+    return _merge_result(action, staged, merged, guards)
 
-    assignments = {name: new_value(name) for name in names if name.lower() not in keys} | {
-        name: value for name, value in _INSERTED.items() if not name.startswith("CREATE")
+
+def _merge_result(
+    action: ActionContext, staged: Staged, merged: list[_Merged], guards: list[StandardGuard]
+) -> HandlerResult:
+    updated, inserted = sum(m.updated for m in merged), sum(m.inserted for m in merged)
+    versioned = action.task.action == SqlAction.SCD2_MERGE
+    held = sum(guard.rejected_rows for guard in guards)
+    # An SCD2 change closes one version and inserts the next: it is one update, two rows.
+    result = staged.result(
+        insert_count=inserted - updated if versioned else inserted,
+        update_count=updated,
+        rows_written=inserted + updated if versioned else None,
+        duplicate_count=sum(m.duplicates for m in merged) if action.task.dedupe_order else None,
+    )
+    if not guards:
+        return result
+    return replace(
+        result, reject_count=(staged.rejected or 0) + held, variables=_protected_counts(guards)
+    )
+
+
+def _protected_counts(guards: Sequence[StandardGuard]) -> dict[str, object]:
+    """Return how much the locks held back."""
+    return {
+        "PROTECTED_ROWS": sum(guard.prevented_rows for guard in guards),
+        "PROTECTED_VALUES": sum(guard.prevented_values for guard in guards),
     }
-    updated, inserted = _write_merge(
+
+
+def _merge_source(
+    session: Session,
+    action: ActionContext,
+    staged: Staged,
+    blanks: Blanks,
+    guard: StandardGuard | None,
+) -> _Merged:
+    """Merge one source: one row per key, without what locks hold back, in one transaction."""
+    task = action.task
+    stage, duplicates = _keyed_stage(session, action, staged.table, staged.types)
+    compared: Sequence[str] = task.merge_compare_columns
+    if guard is not None:
+        guard.apply(stage, blanks, action.stamp)
+        if action.uploads:
+            # A person's file changes any column, not only those the loads compare.
+            keys = {key.lower() for key in task.merge_key}
+            compared = [n for n in business_columns(staged.names) if n not in keys]
+    if task.preserve_target:
+        fill_kept(session, stage, task, blanks)
+    write = _scd1_write if task.action == SqlAction.SCD1_MERGE else _scd2_write
+    updated, inserted = write(session, action, (stage, staged.names), compared)
+    if guard is not None:
+        guard.stamp()
+    return _Merged(updated, inserted, duplicates)
+
+
+def _scd1_write(
+    session: Session, action: ActionContext, staged: tuple[str, list[str]], compared: Sequence[str]
+) -> tuple[int, int]:
+    """Update changed rows in place, then insert the keys the target does not have."""
+    stage, names = staged
+    target = session.table
+    match = _match(action.task.merge_key, target)
+    keys = {key.lower() for key in action.task.merge_key}
+    assignments = {
+        name: f"(SELECT s.{name} FROM {stage} s WHERE {match})"
+        for name in names
+        if name.lower() not in keys
+    } | {name: value for name, value in _INSERTED.items() if not name.startswith("CREATE")}
+    return _write_merge(
         session,
         action,
-        (stage, names),
+        staged,
         assignments,
-        f"EXISTS (SELECT 1 FROM {stage} s WHERE {match} AND ({changed}))",
+        f"EXISTS (SELECT 1 FROM {stage} s WHERE {match} AND ({_changed(compared, target)}))",
         f"SELECT 1 FROM {session.relation} WHERE {match}",
     )
-    return staged.result(insert_count=inserted, update_count=updated, duplicate_count=duplicates)
 
 
-def _scd2_merge(session: Session, action: ActionContext) -> HandlerResult:
+def _scd2_write(
+    session: Session, action: ActionContext, staged: tuple[str, list[str]], compared: Sequence[str]
+) -> tuple[int, int]:
     """Close the active version of each changed key, then insert keys with no active version."""
-    task = action.task
-    staged, duplicates = _merge_stage(session, action)
-    stage, names = staged.table, staged.names
+    stage = staged[0]
     target = session.table
-    match = _match(task.merge_key, target)
-    changed = _changed(task.merge_compare_columns, target)
+    match = _match(action.task.merge_key, target)
     assignments = {
         name: value
         for name, value in _INSERTED.items()
         if not name.startswith("CREATE") and name != "DELETE_FLAG"
     } | {"ACTIVE_FLAG": "'N'"}
-    closed, inserted = _write_merge(
+    return _write_merge(
         session,
         action,
-        (stage, names),
+        staged,
         assignments,
         f"{target}.ACTIVE_FLAG = 'Y' AND "
-        f"EXISTS (SELECT 1 FROM {stage} s WHERE {match} AND ({changed}))",
+        f"EXISTS (SELECT 1 FROM {stage} s WHERE {match} AND ({_changed(compared, target)}))",
         f"SELECT 1 FROM {session.relation} WHERE {match} AND {target}.ACTIVE_FLAG = 'Y'",
-    )
-    return staged.result(
-        insert_count=inserted - closed,
-        update_count=closed,
-        rows_written=inserted + closed,
-        duplicate_count=duplicates,
     )
 
 
@@ -397,10 +506,13 @@ def _delete_rows(session: Session, action: ActionContext) -> HandlerResult:
             f"{label}: the SELECT does not return MERGE_KEY column(s) {', '.join(missing)}; "
             "return them"
         )
+    guard = guard_for(session, task)
     stage = create_stage(session, [(name, present[name.lower()]) for name in names])
     fill_stage(session, action, stage, names)
+    action.check_uploads(session, stage)
     source = session.count(f"SELECT COUNT(*) FROM {stage}", step="source rows")
     refuse_null_keys(session, stage, task.merge_key)
+    request = guard.hold_back_deletes(stage, hard=task.hard_delete) if guard else None
     target, relation = session.table, session.relation
     matched = f"EXISTS (SELECT 1 FROM {stage} s WHERE {_match(task.merge_key, target)})"
     if not task.hard_delete:
@@ -411,12 +523,26 @@ def _delete_rows(session: Session, action: ActionContext) -> HandlerResult:
     else:
         session.run(
             f"UPDATE {relation} SET DELETE_FLAG = 'Y', ACTIVE_FLAG = 'N', UPDATE_DATE = :now, "
-            "UPDATED_BY = :updated_by, PIPELINE_RUN_ID = :pipeline_run_id, "
-            f"PIPELINE_ID = :pipeline_id, TASK_RUN_ID = :task_run_id WHERE {matched}",
-            _stamp(action),
+            "PIPELINE_RUN_ID = :pipeline_run_id, PIPELINE_ID = :pipeline_id, "
+            f"TASK_RUN_ID = :task_run_id{_deleted_by(session, action, stage, request)} "
+            f"WHERE {matched}",
+            {**_stamp(action), "etl_request": request},
             step="flag the rows deleted",
         )
-    return HandlerResult(source_count=source, delete_count=count)
+    result = HandlerResult(source_count=source, delete_count=count)
+    return replace(result, variables=_protected_counts([guard])) if guard else result
+
+
+def _deleted_by(session: Session, action: ActionContext, stage: str, request: str | None) -> str:
+    """Return the assignments that say who deleted a row, and under which protection request."""
+    stamped = "" if request is None else ", ETL_PROTECTION_REQUEST_ID = :etl_request"
+    if not action.uploads:
+        return f", UPDATED_BY = :updated_by{stamped}"
+    match = _match(action.task.merge_key, session.table)
+    upload = f"(SELECT MAX(s.UPLOAD_ID) FROM {stage} s WHERE {match})"
+    return (
+        f", UPDATED_BY = {writer_expression(action.uploads, upload)}, UPLOAD_ID = {upload}{stamped}"
+    )
 
 
 _ACTIONS: dict[SqlAction, Callable[[Session, ActionContext], HandlerResult]] = {
@@ -424,8 +550,8 @@ _ACTIONS: dict[SqlAction, Callable[[Session, ActionContext], HandlerResult]] = {
     SqlAction.SETUP_TABLE: setup_table,
     SqlAction.OVERWRITE_TABLE: _overwrite_table,
     SqlAction.APPEND_TABLE: _append_table,
-    SqlAction.SCD1_MERGE: _scd1_merge,
-    SqlAction.SCD2_MERGE: _scd2_merge,
+    SqlAction.SCD1_MERGE: _merge,
+    SqlAction.SCD2_MERGE: _merge,
     SqlAction.DROP_TABLE: drop_table,
     SqlAction.DELETE_ROWS: _delete_rows,
     SqlAction.CREATE_VIEW: create_view,

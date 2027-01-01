@@ -53,13 +53,45 @@ def check_controls(
 ) -> None:
     """Refuse controls the merge cannot follow exactly, before any target write."""
     if wrong_level is not None:
-        raise SqlGuardError(
-            f"{label}: LOCK_LEVEL={wrong_level!r}; expected {', '.join(LockLevel)} or NULL; "
-            "correct the uploaded file or the SELECT"
-        )
+        raise wrong_level_error(label, wrong_level)
     names = [name.lower() for name, _ in session.columns(stage)]
     if not has_blanks(names):
         return
+    values = session.run(
+        f"SELECT DISTINCT CAST(BLANK_COLUMNS AS {session.dialect.string_type}) AS value "
+        f"FROM {stage} WHERE BLANK_COLUMNS IS NOT NULL",
+        step="read the BLANK_COLUMNS values",
+    )
+    blanks = named_blanks(task, label, names, values.scalars())
+    named = {column for columns in blanks.values() for column in columns}
+    for column in sorted(named):
+        both = f"s.{column} IS NOT NULL AND {blanked(column, session.dialect.string_type)}"
+        if count := session.count(
+            f"SELECT COUNT(*) FROM {stage} s WHERE {both}", step="cleared cells with a value"
+        ):
+            raise cleared_value_error(label, count, column)
+
+
+def wrong_level_error(label: str, level: str) -> SqlGuardError:
+    """Refuse a LOCK_LEVEL that names no lock."""
+    return SqlGuardError(
+        f"{label}: LOCK_LEVEL={level!r}; expected {', '.join(LockLevel)} or NULL; "
+        "correct the uploaded file or the SELECT"
+    )
+
+
+def cleared_value_error(label: str, count: int, column: str) -> SqlGuardError:
+    """Refuse cells that are cleared and given a value at once."""
+    return SqlGuardError(
+        f"{label}: {count} row(s) name {column} in BLANK_COLUMNS and also give it a "
+        "value; return NULL for a cleared cell"
+    )
+
+
+def named_blanks(
+    task: SqlTask, label: str, names: Iterable[str], values: Iterable[str]
+) -> dict[str, frozenset[str]]:
+    """Return the columns each BLANK_COLUMNS value clears, refusing any it cannot clear."""
     if not task.preserve_target:
         raise SqlGuardError(
             f"{label}: the SELECT returns BLANK_COLUMNS without PRESERVE_TARGET=true, where NULL "
@@ -71,17 +103,11 @@ def check_controls(
         for n in names
         if n not in keys and not is_upload_control(n) and n not in {"hash_key", "upload_id"}
     ]
-    values = session.run(
-        f"SELECT DISTINCT CAST(BLANK_COLUMNS AS {session.dialect.string_type}) AS value "
-        f"FROM {stage} WHERE BLANK_COLUMNS IS NOT NULL",
-        step="read the BLANK_COLUMNS values",
-    )
-    named = {
-        part.strip().lower()
-        for value in values.scalars()
-        for part in value.split("|")
-        if part.strip()
+    blanks = {
+        value: frozenset(part.strip().lower() for part in value.split("|") if part.strip())
+        for value in values
     }
+    named = {column for columns in blanks.values() for column in columns}
     if locked := sorted(named & keys):
         raise SqlGuardError(
             f"{label}: BLANK_COLUMNS names the MERGE_KEY column {', '.join(locked)}, which cannot "
@@ -92,15 +118,7 @@ def check_controls(
             f"{label}: BLANK_COLUMNS names {', '.join(unknown)}; expected columns the SELECT "
             f"returns ({', '.join(allowed)}), separated by |; correct the names"
         )
-    for column in sorted(named):
-        both = f"s.{column} IS NOT NULL AND {blanked(column, session.dialect.string_type)}"
-        if count := session.count(
-            f"SELECT COUNT(*) FROM {stage} s WHERE {both}", step="cleared cells with a value"
-        ):
-            raise SqlGuardError(
-                f"{label}: {count} row(s) name {column} in BLANK_COLUMNS and also give it a "
-                "value; return NULL for a cleared cell"
-            )
+    return blanks
 
 
 def fill_and_protect(session: Session, action: ActionContext, stage: str) -> str:

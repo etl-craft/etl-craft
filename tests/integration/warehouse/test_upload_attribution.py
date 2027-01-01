@@ -8,6 +8,7 @@ from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.uploads import UploadWriter
 from etl_craft.handlers import sql
 from etl_craft.warehouse.connection import warehouse_dialect
+from fixtures.sql_warehouse import everywhere
 
 pytestmark = pytest.mark.usefixtures("selected_default_project")
 
@@ -146,6 +147,7 @@ def test_unowned_upload_rows_fail_before_target_changes(sql_world, value):
     assert w.rows(f"SELECT COUNT(*) FROM {w.name('unowned')}") == [(0,)]
 
 
+@everywhere
 @pytest.mark.parametrize("action", ["APPEND_TABLE", "OVERWRITE_TABLE"])
 @pytest.mark.parametrize("declared_actors", [True, False])
 def test_ordinary_upload_rows_retain_ids_and_stamp_declared_actors(
@@ -156,7 +158,7 @@ def test_ordinary_upload_rows_retain_ids_and_stamp_declared_actors(
     w = sql_world
     target = "uploaded_append_" + uuid4().hex[:10]
     try:
-        source = "SELECT 1 AS id, CAST(10 AS BIGINT) AS upload_id"
+        source = f"SELECT 1 AS id, {w.typed(10, 'BIGINT')} AS upload_id"
         uploads = (UploadWriter(10, "alice"), UploadWriter(11, "bob"))
         w.declare(target, source)
         setup = w.task(

@@ -12,6 +12,7 @@ from etl_craft.core.erasure import ErasureSelection
 from etl_craft.core.errors import HandlerError
 from etl_craft.dialects.business_rules import quote_output_key
 from etl_craft.dialects.warehouse.base import REJECT_COLUMNS, WarehouseDialect
+from etl_craft.dialects.warehouse.generic import GenericWarehouse
 
 
 def columns(warehouse: Engine, dialect: WarehouseDialect, table: str) -> tuple[str, ...]:
@@ -85,6 +86,23 @@ class ErasureDelete:
             f"WHERE {match} AND NOT COALESCE(({self.predicate}),FALSE))"
         )
 
+    def selected_rows(self, keys: tuple[str, ...], *, whole: bool) -> str:
+        """Narrow ``t`` to the rows being erased, in standard SQL only.
+
+        ``whole`` keeps the business keys that will have no protected version left.
+        """
+        if not whole:
+            return f" AND {self.predicate}"
+        names = [quote_output_key(key, None) for key in keys]
+        match = " AND ".join(
+            f"(other.{n} = t.{n} OR (other.{n} IS NULL AND t.{n} IS NULL))" for n in names
+        )
+        return (
+            f" AND {self.predicate} AND NOT EXISTS (SELECT 1 FROM {self.target} other "
+            f"WHERE {match} AND other.ETL_PROTECTION IS NOT NULL "
+            f"AND CASE WHEN {self.predicate} THEN 1 ELSE 0 END = 0)"
+        )
+
     def statement(self, keys: tuple[str, ...], dialect: WarehouseDialect, conn: Connection) -> str:
         """One MERGE deletes the selected keys, with PostgreSQL's pre-15 DELETE fallback."""
         from etl_craft.dialects.warehouse.merges import delete_merge
@@ -101,7 +119,9 @@ def deletion_plan(
 ) -> ErasureDelete:
     """Resolve a case-aware predicate using only declared types and quoted identifiers."""
     native = dialect.erasure_table(conn, table)
-    target = ".".join(quote_output_key(p, dialect.sqlglot_dialect) for p in native.split("."))
+    target = ".".join(
+        quote_output_key(p, dialect.sqlglot_dialect) for p in dialect.relation(native).split(".")
+    )
     types = dialect.full_column_types(conn, dialect.erasure_metadata_table(native))
     missing = {column.lower() for column in selected} - types.keys()
     if missing:
@@ -110,6 +130,9 @@ def deletion_plan(
             "expected complete column types; restore warehouse "
             "metadata and retry erasure"
         )
+    if isinstance(dialect, GenericWarehouse):
+        matches = [dialect.bound_match(conn, native, c, ":erasure_value") for c in selected]
+        return ErasureDelete(target, native, f"({' OR '.join(matches)})", types)
     predicate = " OR ".join(
         f"{quote_output_key(column, dialect.sqlglot_dialect)}=CAST(:erasure_value "
         f"AS {types[column.lower()]})"
@@ -177,7 +200,7 @@ def resolved_column(
         for name in found
         if (
             name.lower() == column.lower()
-            if lineage
+            if lineage or dialect.standard_sql
             else language.normalize_identifier(exp.to_identifier(name, quoted=True)).name == column
         )
     ]

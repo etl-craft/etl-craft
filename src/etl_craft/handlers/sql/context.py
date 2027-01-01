@@ -90,15 +90,12 @@ class ActionContext:
             )
         invalid = invalid_upload_rows(stage, self.uploads)
         parameters = writer_parameters(self.uploads)
-        count = session.run(
-            f"SELECT COUNT(*) FROM ({invalid}) invalid_uploads",
+        count, sample = session.run(
+            f"SELECT COUNT(*), MIN(UPLOAD_ID) FROM ({invalid}) invalid_uploads",
             parameters,
             step="count rows without an admitted upload",
-        ).scalar_one()
+        ).one()
         if count:
-            sample = session.run(
-                f"{invalid} LIMIT 1", parameters, step="sample an unowned upload row"
-            ).scalar_one()
             raise SqlGuardError(
                 f"{label}: {count} staged rows have invalid UPLOAD_ID, "
                 f"sample={sample!r}; expected run upload ids {ids}; correct the load "

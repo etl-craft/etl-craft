@@ -19,7 +19,7 @@ from etl_craft.dialects.warehouse.erasure import ErasureDelete, deletion_plan, s
 from etl_craft.engine.repository.normalization import object_identity
 from etl_craft.engine.repository.tasks import fetch_all_task_parameters
 from etl_craft.engine.task_store import LocalTaskStore, TaskStore
-from etl_craft.handlers.protection_recovery import committed, pending, recover
+from etl_craft.handlers.protection_recovery import committed, key_hashes, pending, recover
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.handlers.sql.session import Session
 from etl_craft.warehouse.connection import warehouse_dialect
@@ -163,6 +163,13 @@ def _intent(
     business = _contract_keys(engine, config, session)
 
     def events(keys: tuple[str, ...], whole: bool) -> Iterator[ProtectionEvent]:
+        step = "fingerprint exact erasure keys"
+        if session.dialect.standard_sql:
+            where = plan.selected_rows(keys, whole=whole)
+            with key_hashes(session, keys, step=step, where=where, **params) as pages:
+                for key in chain.from_iterable(pages):
+                    yield ProtectionEvent(ProtectionKind.ERASURE, key, keys, (None,) * len(keys))
+            return
         hashed = session.hash(
             [f"t.{quote_output_key(c, session.dialect.sqlglot_dialect)}" for c in keys], keys
         )
@@ -172,7 +179,7 @@ def _intent(
             else plan.hashes(hashed)
         )
         sql += " AND t.ETL_PROTECTION IS NOT NULL"
-        for key in session.run(sql, params, step="fingerprint exact erasure keys").scalars():
+        for key in session.run(sql, params, step=step).scalars():
             yield ProtectionEvent(ProtectionKind.ERASURE, str(key), keys, (None,) * len(keys))
 
     store = session.protection_store

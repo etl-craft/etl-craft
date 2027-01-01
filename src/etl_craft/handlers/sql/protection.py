@@ -6,8 +6,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-
-from sqlalchemy.engine import RowMapping
+from typing import Any
 
 from etl_craft.core.enums import ActorKind, SqlAction
 from etl_craft.core.enums_protection import ProtectionKind
@@ -20,9 +19,13 @@ from etl_craft.dialects.warehouse.merges import matched_merge
 from etl_craft.dialects.warehouse.protection import KeptValues, ProtectionSql, bound_relation
 from etl_craft.handlers.sql.protection_columns import (
     business_columns,
-    contract,
     fingerprint,
     type_problems,
+)
+from etl_craft.handlers.sql.protection_guard import (
+    ProtectionGuard,
+    drift_error,
+    invalid_keys_error,
 )
 from etl_craft.handlers.sql.session import Session
 from etl_craft.handlers.sql.spec import SqlTask
@@ -43,6 +46,10 @@ def exists(session: Session) -> bool:
         return False
     if "etl_protection" not in {c.lower() for c, _ in session.target_columns()}:
         return False
+    if session.dialect.standard_sql:
+        # Only rows that were ever protected have a state there.
+        held = f"SELECT COUNT(*) FROM {session.relation} WHERE ETL_PROTECTION IS NOT NULL"
+        return bool(session.count(held, step="protected rows"))
     row = session.run(
         f"SELECT ETL_PROTECTION AS protection FROM {session.target} "
         "WHERE ETL_PROTECTION IS NOT NULL AND ETL_PROTECTION "
@@ -77,29 +84,17 @@ def refuse_replacement(session: Session) -> None:
         )
 
 
-class Protection:
+class Protection(ProtectionGuard):
     """Stage exact events and row-local protection for one target mutation."""
 
     def __init__(self, session: Session, task: SqlTask) -> None:
         """Bind the admitted business shape and typed hash expressions."""
-        self.session, self.task = session, task
         columns = tuple(c for c, _ in check_target_audit(session, task.action))
+        super().__init__(session, task, columns)
         if problems := type_problems(
             session.dialect, session.target, session.hash_types(session.target)
         ):
             raise SqlGuardError("; ".join(problems))
-        self.business = business_columns(columns)
-        names = {c.lower(): c for c in columns}
-        self.key_columns = tuple(names[c.lower()] for c in task.merge_key)
-        self.contract = contract(task, self.business)
-        self.states: dict[str, RowProtection] = {}
-        self.stamps: dict[str, str | None] = {}
-        self.prevented_rows = self.prevented_values = 0
-        self.row_lock = False
-        self.business_changes = False
-        self.mutating_rows = 0
-        self.request: ProtectionRequest | None = None
-        self.request_id: str | None = None
         self.state_table = session.scratch("lock_state")
         types = session.hash_types(session.target)
 
@@ -115,11 +110,6 @@ class Protection:
             {c: hashed((c,)) for c in self.business},
             fingerprint(session, self.business, "t", "t.ETL_PROTECTION"),
         )
-        self.unlocking: set[str] = set()
-        self.locking: dict[str, frozenset[str]] = {}
-        self.supplied: dict[str, frozenset[str]] = {}
-        self.rejected_rows = 0
-        self.activating = False
         self.enabled = False
         self.loaded = False
 
@@ -138,11 +128,7 @@ class Protection:
             step="validate protected business keys",
         )
         if invalid:
-            raise SqlGuardError(
-                f"{self.session.target}: {invalid} NULL or duplicate "
-                "current business keys; expected unique non-NULL "
-                "keys; repair the target before protection"
-            )
+            raise invalid_keys_error(self.session.target, invalid)
         self.enabled = True
         self.activating = True
         self.request = request
@@ -151,12 +137,7 @@ class Protection:
         """Refuse rows whose business values or protection state drifted."""
         self.acquire()
         if self.session.count(self.sql.drift(), step="check unobserved writes"):
-            raise SqlGuardError(
-                f"{self.session.target}: unobserved warehouse writes "
-                "differ from the in-row fingerprint; expected authenticated "
-                "writers; restore a consistent backup and route "
-                "outside writers through the service"
-            )
+            raise drift_error(self.session.target)
 
     def _load(self, stage: str | None = None, key: str | None = None) -> None:
         s = self.session
@@ -181,23 +162,8 @@ class Protection:
         for row in rows.mappings():
             state = RowProtection.load(row["protection"], self.contract, s.target)
             self.enabled |= bool(state.revision)
-            for i, column in enumerate(self.business):
-                state.cells.setdefault(
-                    column,
-                    {
-                        "value_hash": row[f"cell_{i}"],
-                        "locked": False,
-                        "writer": None,
-                        "writer_kind": None,
-                        "actor": None,
-                        "actor_kind": None,
-                        "happened_at": self.request.now.isoformat() if self.request else None,
-                        "request_id": None,
-                        "reason": "",
-                        "revision": 0,
-                    },
-                )
-            self.states[str(row["key_hash"])] = state
+            hashes = {column: row[f"cell_{i}"] for i, column in enumerate(self.business)}
+            self.know(str(row["key_hash"]), state, hashes)
             self.stamps[str(row["key_hash"])] = row["request_id"]
         data = [
             (key, column, cell.get("locked"), cell.get("actor"))
@@ -324,7 +290,7 @@ class Protection:
         s.drop(held)
         return count
 
-    def _incoming(self, stage: str, condition: str) -> Sequence[RowMapping]:
+    def _incoming(self, stage: str, condition: str) -> list[dict[str, Any]]:
         """Read hashes only from the already-protected effective stage."""
         s = self.session
         key = " AND ".join(f"p.{c}=t.{c}" for c in self.task.merge_key)
@@ -339,20 +305,17 @@ class Protection:
                 and self.request.actor.kind == ActorKind.USER
             )
         )
-        return (
-            s.run(
-                self.sql.incoming(
-                    stage,
-                    key + active,
-                    changed,
-                    lock_level="lock_level" in {c.lower() for c, _ in s.columns(stage)},
-                    include_unchanged=include_unchanged,
-                ),
-                step="fingerprint effective values",
-            )
-            .mappings()
-            .all()
+        rows = s.run(
+            self.sql.incoming(
+                stage,
+                key + active,
+                changed,
+                lock_level="lock_level" in {c.lower() for c, _ in s.columns(stage)},
+                include_unchanged=include_unchanged,
+            ),
+            step="fingerprint effective values",
         )
+        return [{str(name): row[name] for name in row} for row in rows.mappings()]
 
     def prepare(self, stage: str, request: ProtectionRequest, condition: str) -> str:
         """Compute exact cell events from effective staged values before the target MERGE."""
@@ -369,31 +332,15 @@ class Protection:
     def _stage_metadata(
         self,
         stage: str,
-        incoming: Sequence[RowMapping],
+        incoming: Sequence[Mapping[str, Any]],
         changed: dict[str, dict[str, str]],
         request: ProtectionRequest,
     ) -> str:
         s = self.session
-        metadata = []
-        for row in incoming:
-            key = str(row["key_hash"])
-            state = self.states.get(key) or RowProtection(self.contract)
-            if key in changed:
-                assert self.request_id is not None
-                operation = replace(request, request_id=self.request_id)
-                if key in self.unlocking:
-                    operation = replace(
-                        operation, reason=f"upload {request.upload_id}: LOCK_LEVEL=NONE"
-                    )
-                    state.unlocked((), operation)
-                state.changed(changed[key], operation, lock=self.locking[key])
-            metadata.append(
-                (key, state.encoded(), self.request_id if key in changed else self.stamps.get(key))
-            )
         table = self._table(
             s.scratch("protection_values"),
             (("key_hash", "VARCHAR"), ("protection", "VARCHAR"), ("request_id", "VARCHAR")),
-            metadata,
+            self.advance(incoming, changed, request),
         )
         result = s.scratch("effective_protection")
         hashed = self.sql.key_hash.replace("t.", "v.")
@@ -407,22 +354,6 @@ class Protection:
         )
         s.drop(stage)
         return result
-
-    def pending(self, events: list[ProtectionEvent]) -> str:
-        """Append bounded hash-only intent before the warehouse mutation."""
-        from etl_craft.handlers.protection_recovery import pending
-
-        store = self.session.protection_store
-        assert store is not None
-        request = pending(
-            store,
-            self.session.target,
-            events,
-            self.session.protection_requests,
-            self.request.upload_id if self.request else None,
-        )
-        assert request is not None
-        return request
 
     def refresh(self, key: str) -> None:
         """Read the just-written row state rather than an earlier mutation's staging cache."""
@@ -531,22 +462,27 @@ def for_task(session: Session, task: SqlTask) -> Protection | None:
         step="read protected writer contract",
     ).scalar_one()
     if task.action not in MERGES:
-        saved = json.loads(sample)["contract"]
-        if task.action == SqlAction.DELETE_ROWS and task.merge_key != tuple(saved[1]):
-            raise SqlGuardError(
-                f"{session.target}: DELETE_ROWS MERGE_KEY={task.merge_key}; expected "
-                f"{tuple(saved[1])} from protection; configure the same business key"
-            )
-        task = replace(
-            task,
-            action=SqlAction(saved[0]),
-            merge_key=tuple(saved[1]),
-            merge_compare_columns=tuple(saved[2]),
-        )
+        task = contract_task(session, task, sample)
     guard = Protection(session, task)
     RowProtection.load(sample, guard.contract, session.target)
     guard.check()
     return guard
+
+
+def contract_task(session: Session, task: SqlTask, state: str) -> SqlTask:
+    """Return ``task`` with the merge contract that a protected row's ``state`` records."""
+    saved = json.loads(state)["contract"]
+    if task.action == SqlAction.DELETE_ROWS and task.merge_key != tuple(saved[1]):
+        raise SqlGuardError(
+            f"{session.target}: DELETE_ROWS MERGE_KEY={task.merge_key}; expected "
+            f"{tuple(saved[1])} from protection; configure the same business key"
+        )
+    return replace(
+        task,
+        action=SqlAction(saved[0]),
+        merge_key=tuple(saved[1]),
+        merge_compare_columns=tuple(saved[2]),
+    )
 
 
 def refuse_evidence_target(session: Session) -> None:

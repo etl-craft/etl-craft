@@ -1,7 +1,8 @@
 """Evidence-based protection recovery at the process that can read the warehouse."""
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 
 from etl_craft.core.enums_protection import ProtectionEvidence, ProtectionKind, ProtectionStatus
 from etl_craft.core.faults import fault_point
@@ -71,7 +72,7 @@ def _stamped(session: Session, request_id: str) -> bool:
         return False
     return bool(
         session.run(
-            f"SELECT COUNT(*) FROM {session.target} WHERE ETL_PROTECTION_REQUEST_ID=:request",
+            f"SELECT COUNT(*) FROM {session.relation} WHERE ETL_PROTECTION_REQUEST_ID=:request",
             {"request": request_id},
             step="recover protection request stamp",
         ).scalar_one()
@@ -101,32 +102,22 @@ def _absent(session: Session, records: list[ProtectionRecord]) -> bool:
 def _keys_absent(session: Session, records: list[ProtectionRecord]) -> bool:
     from etl_craft.core.errors import SqlGuardError
     from etl_craft.core.protection import ProtectionCandidates
-    from etl_craft.dialects.business_rules import quote_output_key
 
     first = records[0]
     assert first.event is not None
     columns = first.event.columns
-    hashed = session.hash(
-        [f"t.{quote_output_key(c, session.dialect.sqlglot_dialect)}" for c in columns], columns
-    )
     store = session.protection_store
     assert store is not None
     matched: set[int] = set()
     from itertools import chain
 
-    with session.run(
-        recovery_candidates(session.target, hashed),
-        step="recover protected deletion candidates",
-    ) as rows:
-        pages = rows.scalars().partitions(MAX_PROTECTION_EVENTS)
+    with key_hashes(session, columns, step="recover protected deletion candidates") as pages:
         for candidates in chain((next(pages, ()),), pages):
             cursor = 0
             while True:
                 result = store.protection_match(
                     session.target,
-                    ProtectionCandidates(
-                        first.request_id, columns, tuple(str(value) for value in candidates), cursor
-                    ),
+                    ProtectionCandidates(first.request_id, columns, tuple(candidates), cursor),
                 )
                 matched.update(result.matched)
                 if result.cursor is None:
@@ -141,6 +132,31 @@ def _keys_absent(session: Session, records: list[ProtectionRecord]) -> bool:
             "warehouse backup before retrying recovery"
         )
     return not matched
+
+
+@contextmanager
+def key_hashes(
+    session: Session, columns: tuple[str, ...], *, step: str, where: str = "", **params: object
+) -> Iterator[Iterator[Sequence[str]]]:
+    """Yield pages of the protected rows' key fingerprints, as their events hold them.
+
+    ``where`` narrows the rows on a warehouse whose keys are fingerprinted in Python.
+    """
+    from etl_craft.core.value_hashes import value_hash
+    from etl_craft.dialects.business_rules import quote_output_key
+
+    names = [f"t.{quote_output_key(c, session.dialect.sqlglot_dialect)}" for c in columns]
+    if session.dialect.standard_sql:
+        sql = (
+            f"SELECT DISTINCT {', '.join(names)} FROM {session.relation} t "
+            f"WHERE t.ETL_PROTECTION IS NOT NULL{where}"
+        )
+        with session.run(sql, params, step=step) as rows:
+            yield ([value_hash(r) for r in p] for p in rows.partitions(MAX_PROTECTION_EVENTS))
+        return
+    hashed = session.hash(names, columns)
+    with session.run(recovery_candidates(session.target, hashed), step=step) as rows:
+        yield ([str(v) for v in p] for p in rows.scalars().partitions(MAX_PROTECTION_EVENTS))
 
 
 def committed(store: TaskStore, target: str, requests: list[str]) -> None:

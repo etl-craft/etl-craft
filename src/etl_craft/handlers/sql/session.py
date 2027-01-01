@@ -22,6 +22,7 @@ from sqlalchemy.engine import Connection, CursorResult
 from sqlalchemy.exc import SQLAlchemyError, StatementError
 
 from etl_craft.core.enums import SqlAction, TableFormat
+from etl_craft.core.erasure import ErasureFilter
 from etl_craft.core.error_anchors import error_fields
 from etl_craft.core.errors import HandlerError, SqlGuardError
 from etl_craft.core.redaction import mask_text
@@ -93,6 +94,8 @@ class Session:
         self.rejects_cleared = False
         self.uploads: tuple[UploadWriter, ...] = ()
         self.bindings: dict[str, object] = {}
+        self.erased: tuple[ErasureFilter, ...] = ()
+        """The erased keys to keep out of work tables, where the SELECT cannot be filtered."""
         database, self.schema, self.table = split_object_ref(target_object)
         # A target that names its database is written there; otherwise in the active one.
         self.catalog = database or catalog
@@ -248,6 +251,22 @@ class Session:
         else:
             logger.info("%s: %d row(s) (%.2fs)", step, rows, elapsed)
         return result
+
+    def run_each(self, sql: str, rows: Sequence[Mapping[str, Any]], *, step: str) -> None:
+        """Run one statement once for each row of bound values."""
+        if not rows:
+            return
+        logger.info("%s, for %d row(s):\n%s", step, len(rows), shown_statement(sql))
+        try:
+            self.conn.execute(text(sql), list(rows))
+        except SQLAlchemyError as error:
+            logger.error(
+                "%s failed; the statement was:\n%s",
+                step,
+                sql,
+                extra=error_fields(logger, error, self.dialect.classify_failure(error), step=step),
+            )
+            self._fail(step, error)
 
     def count(self, sql: str, *, step: str) -> int:
         """Return the single integer ``sql`` selects."""
