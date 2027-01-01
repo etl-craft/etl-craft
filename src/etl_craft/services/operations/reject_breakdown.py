@@ -118,10 +118,14 @@ def _qualified(ctx: OperationContext, target: str) -> str:
 
 def _reasons(ctx: OperationContext, attempt: AttemptView, table: str) -> tuple[RejectReason, ...]:
     try:
-        with open_warehouse(ctx.config) as warehouse, warehouse.connect() as conn:
-            if relation_kind(warehouse_dialect(ctx.config), conn, table) is None:
+        with (
+            open_warehouse(ctx.config, standard_sql=True) as warehouse,
+            warehouse.connect() as conn,
+        ):
+            dialect = warehouse_dialect(ctx.config)
+            if relation_kind(dialect, conn, table) is None:
                 return ()
-            query = reject_breakdown_statement(table)
+            query = reject_breakdown_statement(dialect.relation(table))
             rows = conn.execute(
                 query,
                 {

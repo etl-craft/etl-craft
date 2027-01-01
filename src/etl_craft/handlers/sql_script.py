@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.engine.interfaces import DBAPICursor
+from sqlalchemy.pool import PoolProxiedConnection
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import sql_script
@@ -133,7 +134,7 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
     ):
         raise SqlGuardError("; ".join(refusals))
     dialect = warehouse_dialect(context.config)
-    with open_warehouse(context.config, store) as warehouse:
+    with open_warehouse(context.config, store, standard_sql=True) as warehouse:
         connection = warehouse.raw_connection()
         try:
             driver = connection.driver_connection
@@ -143,11 +144,25 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
             try:
                 for index, sql in enumerate(script.statements, 1):
                     _execute(cursor, warehouse, script, index, sql)
+                    if dialect.standard_sql:
+                        _commit(connection, script, index)
             finally:
                 cursor.close()
         finally:
             connection.close()
     return HandlerResult(variables={"STATEMENTS": len(script.statements)})
+
+
+def _commit(connection: PoolProxiedConnection, script: Script, index: int) -> None:
+    """Keep a statement's work: autocommit is switched on differently by every driver."""
+    try:
+        connection.commit()
+    except Exception as error:
+        # Native-driver boundary: name the statement whose work the database did not keep.
+        raise HandlerError(
+            f"SQL_SCRIPT {script.name} statement {index} could not be committed: "
+            f"{mask_text(str(error))}; correct the file before retrying from statement 1"
+        ) from error
 
 
 def _execute(cursor: DBAPICursor, warehouse: Engine, script: Script, index: int, sql: str) -> None:

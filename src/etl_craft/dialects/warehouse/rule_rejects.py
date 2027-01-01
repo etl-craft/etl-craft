@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from sqlalchemy.engine import Connection
 from sqlglot import exp
 
+from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.load_rules import ColumnKind, classify_type
 from etl_craft.dialects.business_rules import quote_output_key
 from etl_craft.dialects.warehouse.base import REJECT_COLUMNS, WarehouseDialect
@@ -31,9 +32,16 @@ def copied_columns(columns: Sequence[str], dialect: WarehouseDialect) -> list[st
     ]
 
 
-def text_literal(dialect: WarehouseDialect, value: str) -> str:
+def text_literal(dialect: WarehouseDialect | None, value: str) -> str:
     """Write ``value`` as a literal that SQLAlchemy never reads a bind name in."""
-    return exp.Literal.string(value).sql(dialect=dialect.sqlglot_dialect).replace(":", r"\:")
+    if dialect is not None and dialect.standard_sql and "\\" in value:
+        raise SqlGuardError(
+            f"the value {value!r} has a backslash, which some databases read as an escape inside "
+            "a text literal; expected none on a generic warehouse; rename the file or key at its "
+            "source, or read the value in a Python task, which binds it"
+        )
+    name = dialect.sqlglot_dialect if dialect is not None else None
+    return exp.Literal.string(value).sql(dialect=name).replace(":", r"\:")
 
 
 def column_texts(
@@ -41,7 +49,7 @@ def column_texts(
 ) -> dict[str, str]:
     """Render each quoted column as text; Trino cannot cast nested and binary values to it."""
     if dialect.sqlglot_dialect != "trino":
-        return {name: f"CAST({name} AS {dialect.string_type})" for name in columns}
+        return {name: dialect.as_text(name) for name in columns}
     types = dialect.full_column_types(conn, table)
     rendered = {}
     for name in columns:
@@ -65,11 +73,23 @@ def rejected_rows(
     """Return the relation of ``table``'s rows in scope whose text key is one of the keys."""
     scope, key, keys = condition
     values = ", ".join(f"{value} AS {name}" for name, value in texts.items())
+    if dialect.standard_sql:
+        # Bound, because databases disagree on what a backslash in a literal means.
+        shown, chosen = ":rule_reason", ", ".join(f":rule_key_{i}" for i in range(len(keys)))
+    else:
+        shown, chosen = text_literal(dialect, reason), key_set(dialect, keys)
     return (
-        f"(SELECT {values}, 'REJECT' AS etl_action, {text_literal(dialect, reason)} AS etl_reason, "
-        f"CAST(NULL AS {dialect.string_type}) AS etl_column FROM {table} t "
-        f"WHERE {scope} AND {key} IN ({key_set(dialect, keys)})) etl_rule_rows"
+        f"(SELECT {values}, 'REJECT' AS etl_action, {shown} AS etl_reason, "
+        f"{dialect.typed_text('NULL')} AS etl_column FROM {table} t "
+        f"WHERE {scope} AND {key} IN ({chosen or 'NULL'})) etl_rule_rows"
     )
+
+
+def rejected_binds(dialect: WarehouseDialect, reason: str, keys: Sequence[str]) -> dict[str, str]:
+    """Return the values ``rejected_rows`` leaves to bind."""
+    if not dialect.standard_sql:
+        return {}
+    return {"rule_reason": reason} | {f"rule_key_{i}": key for i, key in enumerate(keys)}
 
 
 def count_rejects(rejects: str) -> str:

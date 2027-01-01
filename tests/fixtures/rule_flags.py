@@ -109,6 +109,7 @@ def check_rule_flags(w):
 
     w.execute(f"DROP TABLE {w.name(filtered)}")
     w.execute(f"DROP TABLE {w.name(orders)}")
+    w.execute(f"DROP TABLE IF EXISTS {w.name(orders + '__rejects')}")
 
 
 def check_literal_keys(w):
@@ -155,3 +156,4 @@ def check_literal_keys(w):
 
     w.execute(f"DROP TABLE {w.name(filtered)}")
     w.execute(f"DROP TABLE {w.name(orders)}")
+    w.execute(f"DROP TABLE IF EXISTS {w.name(orders + '__rejects')}")

@@ -14,6 +14,7 @@ from etl_craft.dialects.warehouse.load_rules_dates import (
     validated_pg_cast_type,
 )
 from etl_craft.dialects.warehouse.metadata import declared_type
+from etl_craft.dialects.warehouse.standard_rules import column_sql
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Connection
@@ -35,6 +36,8 @@ class ColumnPlanOptions:
     time_zone: str | None = None
     check_value_changes: bool = False
     conn: Connection | None = None
+    standard_cast: str = ""
+    """On a generic warehouse, the CAST to the target column's type."""
 
 
 @dataclass(frozen=True)
@@ -334,6 +337,17 @@ def _target_info(dialect: WarehouseDialect, target_type: str) -> ColumnTypeInfo:
     return replace(info, stored=declared_type(dialect, info.raw) or info.raw)
 
 
+def _standard_plan(
+    dialect: WarehouseDialect, col: str, types: tuple[str, str], opts: ColumnPlanOptions
+) -> ColumnPlan:
+    """Plan a column with the checks standard SQL can make."""
+    info = classify_type(types[0])
+    problems, value, trimmed = column_sql(
+        col, info, opts.standard_cast, dialect.as_text, named_empty_text=opts.named_empty_text
+    )
+    return ColumnPlan(col, info, classify_type(types[1]), problems, value, trimmed)
+
+
 def build_column_plan(
     dialect: WarehouseDialect,
     col: str,
@@ -345,6 +359,8 @@ def build_column_plan(
 ) -> ColumnPlan:
     """Build load-rule problem predicates and final cast expression for one column."""
     base_opts = opts or ColumnPlanOptions()
+    if dialect.standard_sql:
+        return _standard_plan(dialect, col, (target_type, source_type), base_opts)
     effective_conn = conn if conn is not None else base_opts.conn
     options = ColumnPlanOptions(
         base_opts.named_empty_text,

@@ -27,7 +27,7 @@ from etl_craft.config.targets import WarehouseUrl, active_catalog, parse_warehou
 from etl_craft.core.enums import TableFormat, enum_value
 from etl_craft.core.errors import ConfigurationError, LockTimeoutError, SqlGuardError
 from etl_craft.core.ownership import ResourceLocker
-from etl_craft.core.text import public_url_query
+from etl_craft.core.text import public_url_query, qualify
 from etl_craft.dialects import credentials
 from etl_craft.dialects.warehouse import WarehouseDialect, resolve
 
@@ -101,7 +101,7 @@ def warehouse_target_label(config: ConnectorConfig) -> str:
 def warehouse_dialect(config: ConnectorConfig) -> WarehouseDialect:
     """Return the dialect the active warehouse profile and the default table format select."""
     url = parse_warehouse_url(_active_profile(config).jdbc_url)
-    return resolve(url.dialect, config.warehouse_table_format)
+    return resolve(url.dialect, config.warehouse_table_format).bound(url.drivername)
 
 
 def task_warehouse_dialect(config: ConnectorConfig, params: Mapping[str, str]) -> WarehouseDialect:
@@ -121,7 +121,20 @@ def task_warehouse_dialect(config: ConnectorConfig, params: Mapping[str, str]) -
             f"on {dialect.spec.display_name} the table format is fixed by the connection "
             f"(Warehouse.Table_format={default}); TABLE_FORMAT={written} cannot change it"
         )
-    return dialect
+    return dialect.bound(url.drivername)
+
+
+def warehouse_relation(config: ConnectorConfig, table: str) -> str:
+    """Return how SQL names ``table``; a generic warehouse has one database only."""
+    dialect, active = warehouse_dialect(config), active_catalog(config)
+    full = qualify(table, active)
+    database = full.split(".")[0]
+    if dialect.standard_sql and database.lower() != active.lower():
+        raise SqlGuardError(
+            f"{table} is in database {database}; a generic warehouse works only in the database "
+            f"its Jdbc_url names ({active}); write the table as schema.table"
+        )
+    return dialect.relation(full)
 
 
 def build_warehouse_engine(
@@ -316,8 +329,7 @@ def open_warehouse(
     if not standard_sql and warehouse_dialect(config).standard_sql:
         raise ConfigurationError(
             f"{warehouse_target_label(config)}: this operation is not available on a generic "
-            "warehouse, which takes managed SQL tasks (HANDLER=SQL) only; use a supported "
-            "warehouse for it"
+            "warehouse, which is reached with standard SQL only; use a supported warehouse for it"
         )
     scope = _TASK_ENGINES.get()
     tag = locks.session_tag if locks is not None else session_tag

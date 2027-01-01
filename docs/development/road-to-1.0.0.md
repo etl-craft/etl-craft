@@ -256,7 +256,7 @@ item's text, or work done early under another item.
 | S7.CE The 0.9.0 schema baseline | Done | #665 | Fold `0001`..`000N` into the 0.9.0 `schema.sql` baseline per dialect, land schema cleanups blocked by the additive rule, drop alpha upgrade support, and reset S7.G to post-0.9.0 migrations |
 | S7.CF Load rules | In progress | #676, #678 | Slice 1 (#676) and slice 2 (#678) done (Python script landing `replace_landing` with scoped `__rejects`, Excel whole-number exponent reading, UI per-attempt counts & Python reject breakdown, alert `$$load_rule_counts`, `NaN`/`Infinity` `BAD_NUMBER`). Remaining: the demo's move to `load_rules.csv` |
 | S7.CG Lock levels and cleared cells | Done | #682 | A steward's file says what each row locks (`LOCK_LEVEL`), a partial upload can clear a cell (`BLANK_COLUMNS`), and source rows a row lock keeps out are saved with the reason |
-| S7.Q A generic ANSI SQL warehouse | In progress | #681 | Slice 1: the address, the safety check, every SQL action and `validate`. Slice 2: Python landings, load rules, business rules, seeds. Slice 3: uploads and protected rows. A `generic` dialect over SQLAlchemy for any other database: ANSI SQL only, tables described by `columns.csv`, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
+| S7.Q A generic ANSI SQL warehouse | In progress | #681, #686 | Slice 1: the address, the safety check, every SQL action and `validate`. Slice 2: Python landings, load rules, business rules, seeds. Slice 3: uploads and protected rows. A `generic` dialect over SQLAlchemy for any other database: ANSI SQL only, tables described by `columns.csv`, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -289,7 +289,18 @@ item's text, or work done early under another item.
   action depends on it. `validate` compares column names only: how a database stores a declared type is
   known by the database alone, so each task compares types through its work table. Uploads and
   protected rows will use a hash computed in Python (slice 3); ordinary merges store none.
-- **S7.Q Acceptance availability.** Every SQL action ran as `generic` on MySQL 8.4, PostgreSQL 16 and
+- **S7.Q Slice 2 choices.** Besides landings, load rules, business rules and seeds, the slice covers SQL
+  scripts, `EVENT_SQL`, `$$rule_flags` and the reject breakdown. Erasure moves to slice 3 with
+  protected rows: it needs the same way to keep a person's rows out of later loads. Load rules for
+  SQL tasks run in a work table, and for landings in Python, which binds each value as its column's
+  type. Seeds replace rows with `DELETE` and `INSERT`. Flagged keys are read from a work table, so a
+  view cannot use them. Business rules now compare their keys with `UNION ALL` instead of a full
+  join on every warehouse, because MySQL has no full join. Reject tables are not purged. A landing
+  without its target table is refused on every warehouse.
+- **S7.Q Slice 2 acceptance.** The whole `tests/integration/warehouse` folder passed (2,313), with
+  `generic` on MySQL 8.4, PostgreSQL 16 and DuckDB. The parts whose SQL changed passed on Snowflake
+  and Databricks (33 tests each).
+- **S7.Q Slice 1 acceptance.** Every SQL action ran as `generic` on MySQL 8.4, PostgreSQL 16 and
   DuckDB (117 tests, with an error and a killed process at each step of the loading actions), and
   the whole `tests/integration/warehouse` folder passed (2,088). Not run: Snowflake and Databricks,
   whose SQL this slice does not change (the recorded SQL files are identical).

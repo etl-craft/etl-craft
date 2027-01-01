@@ -42,8 +42,6 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import PurePosixPath
 
-from sqlglot import exp
-
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.project import sql_script
 from etl_craft.core.enums import WITHOUT_SELECT, Handler, OffsetType, RefreshType, SqlAction
@@ -76,6 +74,7 @@ from etl_craft.core.text import (
 )
 from etl_craft.dialects.query_analysis import read_only_problem, read_outcome
 from etl_craft.dialects.warehouse.base import STORAGE_PARAMETERS
+from etl_craft.dialects.warehouse.rule_rejects import text_literal
 from etl_craft.engine.repository.offsets import StoredOffset
 from etl_craft.handlers.registry import TaskContext, require_event_files_unchanged
 from etl_craft.handlers.sql.upload_controls import check_keys as check_upload_keys
@@ -531,10 +530,8 @@ def _dedupe_order(value: str | None) -> str | None:
 
 def event_literals(config: ConnectorConfig, values: tuple[str, ...]) -> str:
     """Render paths and signal ids with the same dialect-aware literal escaping."""
-    dialect = warehouse_dialect(config).sqlglot_dialect if config.warehouse is not None else None
-    return ", ".join(
-        exp.Literal.string(value).sql(dialect=dialect).replace(":", "\\:") for value in values
-    )
+    dialect = warehouse_dialect(config) if config.warehouse is not None else None
+    return ", ".join(text_literal(dialect, value) for value in values)
 
 
 def read_select(config: ConnectorConfig, params: Mapping[str, str]) -> tuple[str, str]:

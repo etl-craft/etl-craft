@@ -143,8 +143,6 @@ class WarehouseDialect(Relations, LiveReads):
     """Embedded query execution ends with the owning task process."""
 
     single_writer: bool = False
-    # The type values are cast to before hashing.
-    string_type: str = "VARCHAR"
     # The case unquoted identifiers fold to ("lower" or "upper"), or None where the database
     # keeps them as written and matches them case-insensitively.
     identifier_case: str | None = None

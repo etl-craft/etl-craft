@@ -16,6 +16,7 @@ from etl_craft.core.enums import OffsetType, SqlAction
 from etl_craft.core.errors import HandlerError, SqlGuardError
 from etl_craft.core.text import is_safe_identifier
 from etl_craft.core.time import as_utc
+from etl_craft.dialects.warehouse.rule_rejects import text_literal
 from etl_craft.engine.repository.offsets import StoredOffset
 from etl_craft.engine.task_store import TaskStore
 from etl_craft.handlers.registry import TaskContext
@@ -46,8 +47,7 @@ class Watermark:
                 # Databases disagree on an offset in a literal; UTC without one means the same.
                 value = as_utc(value).replace(tzinfo=None)
             return f"TIMESTAMP {exp.Literal.string(value.isoformat(sep=' ')).sql(dialect=dialect)}"
-        # SQLAlchemy text() reads even a quoted :name as a bind without this escape.
-        return exp.Literal.string(str(value)).sql(dialect=dialect).replace(":", "\\:")
+        return text_literal(warehouse, str(value))
 
     def literals(self, config: ConnectorConfig, bounded: bool) -> dict[str, str]:
         """Render low and optional admitted high with the same checked SQL escaping."""

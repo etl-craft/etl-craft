@@ -41,11 +41,16 @@ def scope_cte(table: str, scope: str, name: str, dialect: str | None) -> str:
 
 
 def key_identifier(key: str, dialect: str | None) -> str:
-    """Quote a metadata identifier using its warehouse's unquoted-name normalization."""
+    """Quote a metadata identifier using its warehouse's unquoted-name normalization.
+
+    A generic warehouse, which has no sqlglot dialect, normalizes the plain name itself.
+    """
     if not is_safe_identifier(key):
         raise SqlGuardError(
             f"BUSINESS_RULE_KEY_COLUMN={key!r}: expected a plain column name; correct the rule"
         )
+    if dialect is None:
+        return key
     language = Dialect.get_or_raise(dialect)
     identifier = language.normalize_identifier(exp.to_identifier(key))
     identifier.set("quoted", True)
@@ -74,7 +79,12 @@ def converted_rule(sql: str, key: str, dialect: str | None) -> str:
 
 
 def quote_output_key(name: str, dialect: str | None) -> str:
-    """Quote an actual SELECT output label without changing its case."""
+    """Quote an actual SELECT output label without changing its case.
+
+    A generic warehouse gets a plain name unquoted: not every database quotes with ``"``.
+    """
+    if dialect is None and is_safe_identifier(name):
+        return name
     return exp.to_identifier(name, quoted=True).sql(dialect=dialect)
 
 

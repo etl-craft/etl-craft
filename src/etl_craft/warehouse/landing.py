@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import json
 import logging
-import math
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
-from decimal import Decimal
-from uuid import UUID
+from datetime import UTC, datetime
 
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, CursorResult
@@ -28,7 +24,6 @@ from etl_craft.core.load_rules import (
     resolve_rule,
 )
 from etl_craft.core.text import sha256_hex
-from etl_craft.core.time import as_utc
 from etl_craft.dialects.warehouse.base import WarehouseDialect
 from etl_craft.dialects.warehouse.copying import STATEMENT_BYTES, value_bytes
 from etl_craft.dialects.warehouse.landing import (
@@ -44,11 +39,8 @@ from etl_craft.dialects.warehouse.row_ids import (
     next_id_sql,
     writer_floor,
 )
+from etl_craft.warehouse.landing_values import encode_value
 from etl_craft.warehouse.screening import (
-    FLAG_DATE,
-    FLAG_DATETIME,
-    FLAG_FRACTIONAL_INT,
-    FLAG_NONE,
     RejectSaveRequest,
     RejectScope,
     ScreenShape,
@@ -56,12 +48,14 @@ from etl_craft.warehouse.screening import (
     collect_counts,
     exceeded_limits,
     fail_error,
+    over_limit,
     over_limit_error,
     save_rejects,
 )
+from etl_craft.warehouse.standard_insert import BATCH_VALUES
+from etl_craft.warehouse.standard_landing import refuse_unsuitable, stage_rows
 
 ROW_BYTES = 16 * 1024 * 1024
-_NUMBER_KINDS = frozenset({ColumnKind.INTEGER, ColumnKind.DECIMAL, ColumnKind.FLOAT})
 logger = logging.getLogger(__name__)
 
 
@@ -75,181 +69,6 @@ class _StreamSpec:
     flagged_indices: tuple[int, ...]
     has_flags: bool
     fail_max_lengths: tuple[int | None, ...]
-
-
-def _bad_python_type(
-    label: str, index: int, col_name: str, value: object, expected: str
-) -> HandlerError:
-    return HandlerError(
-        f"{label}: row {index}, column {col_name}: unsupported Python type "
-        f"{type(value).__name__}; expected {expected}; convert the value before replace_landing"
-    )
-
-
-def _unwrap_numpy(value: object) -> object:
-    """Convert 0-d NumPy scalars via ``.item()`` without importing ``numpy``."""
-    if type(value).__module__.split(".", 1)[0] == "numpy" and getattr(value, "ndim", None) == 0:
-        item = getattr(value, "item", None)
-        if callable(item):
-            return item()
-    return value
-
-
-def _round_half_away_from_zero(dec: Decimal) -> int:
-    """Round a finite fractional Decimal half away from zero with no context-precision limit."""
-    sign, digits, exp = dec.as_tuple()
-    if not isinstance(exp, int) or exp >= 0:
-        return int(dec)
-    num = int("".join(str(d) for d in digits))
-    scale: int = int(10 ** (-exp))
-    quot, rem = divmod(num, scale)
-    rounded = quot + (1 if rem * 2 >= scale else 0)
-    return -rounded if sign else rounded
-
-
-def _encode_temporal(value: date, info: ColumnTypeInfo) -> tuple[str, str]:
-    is_temporal_col = info.kind in {ColumnKind.DATE, ColumnKind.TIMESTAMP}
-    if isinstance(value, datetime):
-        flag = FLAG_DATETIME if is_temporal_col else FLAG_NONE
-        if value.tzinfo is not None:
-            utc = as_utc(value)
-            if info.kind == ColumnKind.TIMESTAMP and not info.with_tz:
-                return utc.replace(tzinfo=None).isoformat(sep=" "), flag
-            return utc.isoformat(sep=" "), flag
-        return value.isoformat(sep=" "), flag
-    return value.isoformat(), (FLAG_DATE if is_temporal_col else FLAG_NONE)
-
-
-def _encode_number(value: int | float | Decimal, info: ColumnTypeInfo) -> tuple[str, str]:
-    if isinstance(value, int):
-        return str(value), FLAG_NONE
-    if isinstance(value, float):
-        if math.isnan(value):
-            return "NaN", FLAG_NONE
-        if math.isinf(value):
-            return ("-Infinity" if value < 0 else "Infinity"), FLAG_NONE
-        dec = Decimal(str(value))
-    else:
-        if value.is_nan():
-            return "NaN", FLAG_NONE
-        if value.is_infinite():
-            return ("-Infinity" if value.is_signed() else "Infinity"), FLAG_NONE
-        dec = value
-    if dec == dec.to_integral_value():
-        return format(dec.to_integral_value(), "f"), FLAG_NONE
-    flag = FLAG_NONE
-    if info.kind == ColumnKind.INTEGER and info.min_int is not None and info.max_int is not None:
-        rounded = _round_half_away_from_zero(dec)
-        if info.min_int <= rounded <= info.max_int:
-            flag = FLAG_FRACTIONAL_INT
-    return format(dec, "f"), flag
-
-
-def _encode_bool(
-    value: bool, info: ColumnTypeInfo, label: str, index: int, col_name: str
-) -> tuple[str, str]:
-    if info.kind in _NUMBER_KINDS:
-        return ("1" if value else "0"), FLAG_NONE
-    if info.kind in {ColumnKind.BOOLEAN, ColumnKind.TEXT}:
-        return ("true" if value else "false"), FLAG_NONE
-    raise _bad_python_type(label, index, col_name, value, f"a value compatible with {info.raw}")
-
-
-def _encode_json_scalar(val: object, label: str, index: int, col_name: str) -> str:
-    """Serialize one non-container Python value to strict JSON."""
-    if val is None:
-        return "null"
-    if isinstance(val, bool):
-        return "true" if val else "false"
-    if isinstance(val, int):
-        return str(val)
-    if isinstance(val, float):
-        if math.isnan(val) or math.isinf(val):
-            raise _bad_python_type(label, index, col_name, val, "a finite JSON number")
-        return json.dumps(val, allow_nan=False)
-    if isinstance(val, Decimal):
-        if not val.is_finite():
-            raise _bad_python_type(label, index, col_name, val, "a finite JSON number")
-        return format(val, "f")
-    if isinstance(val, str):
-        return json.dumps(val)
-    if isinstance(val, datetime):
-        return json.dumps(as_utc(val).isoformat() if val.tzinfo is not None else val.isoformat())
-    if isinstance(val, (date, time)):
-        return json.dumps(val.isoformat())
-    if isinstance(val, UUID):
-        return json.dumps(str(val))
-    raise _bad_python_type(label, index, col_name, val, "a JSON-serializable value")
-
-
-def _encode_json(value: object, label: str, index: int, col_name: str) -> str:
-    """Serialize a Python value to strict JSON: ISO dates/times, UUID text, exact Decimal."""
-    val = _unwrap_numpy(value)
-    if isinstance(val, (list, tuple)):
-        return "[" + ",".join(_encode_json(item, label, index, col_name) for item in val) + "]"
-    if isinstance(val, dict):
-        parts: list[str] = []
-        for k, v in val.items():
-            if not isinstance(k, str):
-                raise _bad_python_type(label, index, col_name, k, "a string JSON object key")
-            parts.append(f"{json.dumps(k)}:{_encode_json(v, label, index, col_name)}")
-        return "{" + ",".join(parts) + "}"
-    return _encode_json_scalar(val, label, index, col_name)
-
-
-def _encode_complex(
-    value: object, info: ColumnTypeInfo, label: str, index: int, col_name: str
-) -> tuple[object, str]:
-    upper = info.raw.strip().upper()
-    if upper.endswith("[]") or upper.startswith("ARRAY"):
-        if isinstance(value, (list, tuple)):
-            return [_unwrap_numpy(item) for item in value], FLAG_NONE
-        raise _bad_python_type(label, index, col_name, value, f"a list or tuple for {info.raw}")
-    if isinstance(value, dict):
-        return {k: _unwrap_numpy(v) for k, v in value.items()}, FLAG_NONE
-    raise _bad_python_type(label, index, col_name, value, f"a dict for {info.raw}")
-
-
-def _encode_scalar(
-    val: object, info: ColumnTypeInfo, label: str, index: int, col_name: str
-) -> tuple[object, str]:
-    if isinstance(val, str):
-        return val, FLAG_NONE
-    if isinstance(val, (int, float, Decimal)):
-        return _encode_number(val, info)
-    if isinstance(val, date):
-        return _encode_temporal(val, info)
-    if isinstance(val, time):
-        return val.isoformat(), FLAG_NONE
-    if isinstance(val, timedelta):
-        return f"{val.days} days {val.seconds}.{val.microseconds:06d} seconds", FLAG_NONE
-    if isinstance(val, UUID):
-        return str(val), FLAG_NONE
-    raise _bad_python_type(label, index, col_name, val, f"a supported value for {info.raw}")
-
-
-def _encode_value(
-    value: object, info: ColumnTypeInfo, label: str, index: int, col_name: str
-) -> tuple[object, str]:
-    """Convert one Python value to its staged form plus single-char flag, no str() fallback."""
-    val = _unwrap_numpy(value)
-    if val is None:
-        return None, FLAG_NONE
-    if info.kind == ColumnKind.BINARY:
-        if isinstance(val, (bytes, bytearray, memoryview)):
-            return bytes(val), FLAG_NONE
-        raise _bad_python_type(label, index, col_name, val, "bytes, bytearray, or memoryview")
-    if info.kind == ColumnKind.COMPLEX:
-        return _encode_complex(val, info, label, index, col_name)
-    if isinstance(val, (bytes, bytearray, memoryview)):
-        raise _bad_python_type(label, index, col_name, val, f"non-binary value for {info.raw}")
-    if isinstance(val, bool):
-        return _encode_bool(val, info, label, index, col_name)
-    if isinstance(val, (dict, list, tuple)):
-        if info.kind == ColumnKind.JSON:
-            return _encode_json(val, label, index, col_name), FLAG_NONE
-        raise _bad_python_type(label, index, col_name, val, f"a scalar value for {info.raw}")
-    return _encode_scalar(val, info, label, index, col_name)
 
 
 def _stream_spec(
@@ -293,6 +112,7 @@ def batches(
     names: tuple[str, ...],
     bound_values: int,
     spec: _StreamSpec | None = None,
+    label: str = "replace_landing",
 ) -> Iterator[list[tuple[object, ...]]]:
     """Bound each batch by bind values and bytes while encoding rows in a single pass."""
     chunk: list[tuple[object, ...]] = []
@@ -300,7 +120,7 @@ def batches(
     col_count = len(names) + (1 if spec is not None and spec.has_flags else 0)
     width = max(1, bound_values // max(1, col_count))
     name_set = set(names)
-    err_prefix = spec.label if spec is not None else "replace_landing"
+    err_prefix = spec.label if spec is not None else label
     for index, row in enumerate(rows, 1):
         if set(row) != name_set:
             raise HandlerError(
@@ -329,7 +149,7 @@ def _encode_row(spec: _StreamSpec, row: Mapping[str, object], index: int) -> tup
     encoded_vals: list[object] = []
     tags: list[str] = []
     for name, info, max_len in zip(spec.names, spec.infos, spec.fail_max_lengths, strict=True):
-        val, tag = _encode_value(row[name], info, spec.label, index, name)
+        val, tag = encode_value(row[name], info, spec.label, index, name)
         if max_len is not None and isinstance(val, str) and len(val) > max_len:
             raise SqlGuardError(
                 f"{spec.label}: row {index}, column {name} "
@@ -390,7 +210,14 @@ def publish(
     kinds = columns(dialect, write)
     target = write.contract.target
     label = write.label or f"replace_landing {target}"
+    if dialect.standard_sql:
+        refuse_unsuitable(conn, dialect, write, label)
     actual = dialect.full_column_types(conn, target)
+    if not actual:
+        raise HandlerError(
+            f"{label}: the target does not exist; expected a table with the columns columns.csv "
+            "declares; remedy: add a SETUP_TABLE task for it that runs first"
+        )
     if "hash_key" in actual or "etl_protection" in actual:
         raise HandlerError(
             f"{label}: expected a non-SCD landing table; "
@@ -403,6 +230,8 @@ def publish(
     base_bare = (
         f"etl_landing_{write.contract.task_id}_" + sha256_hex(f"{target}:{item}".encode())[:24]
     )
+    if dialect.standard_sql:
+        return _publish_standard(conn, dialect, write, rows, (kinds, actual), (label, base_bare))
     declared_map = {n.lower(): t for n, t in write.contract.columns}
     names = tuple(kinds)
     spec, flag_positions = _stream_spec(label, names, declared_map, write.load_rules)
@@ -446,10 +275,46 @@ def publish(
         _publish_source(conn, dialect, write, kept_subquery, (kinds, actual), landed)
         return LandingResult(landed, rejected, counts, bool(write.load_rules))
     finally:
-        _cleanup_scratch(conn, label, reversed(scratch_tables))
+        _cleanup_scratch(conn, dialect, label, reversed(scratch_tables))
 
 
-def _cleanup_scratch(conn: Connection, label: str, tables: Iterable[str]) -> None:
+def _publish_standard(
+    conn: Connection,
+    dialect: WarehouseDialect,
+    write: LandingWrite,
+    rows: Iterable[Mapping[str, object]],
+    shapes: tuple[Mapping[str, str], Mapping[str, str]],
+    named: tuple[str, str],
+) -> LandingResult:
+    """Apply the load rules before the database sees a value, then publish the rows that fit."""
+    label, base_bare = named
+    names = list(shapes[0])
+    kept, rejects = (
+        _scratch_name(dialect, dialect.relation(write.contract.target), base_bare, suffix)
+        for suffix in ("raw", "chk")
+    )
+    try:
+        chunks = batches(rows, tuple(names), BATCH_VALUES, label=label)
+        found = stage_rows(conn, dialect, write, chunks, label, (kept, rejects))
+        over = exceeded_limits(write.load_rules, found.counts, found.source)
+        written = "nothing was written"
+        if write.load_rules and not (over and write.skip_rejects_over_limit):
+            saved = _save_landing_rejects(conn, dialect, write, rejects, names, found.rejected)
+            conn.commit()
+            written = f"the target was not written; the rows are in {saved}"
+            fault_point("landing.after_rejects")
+        if over:
+            raise over_limit(label, over, (found.source, found.counts, written), found.reasons)
+        landed = found.source - found.rejected
+        _publish_source(conn, dialect, write, kept, shapes, landed)
+        return LandingResult(landed, found.rejected, found.counts, bool(write.load_rules))
+    finally:
+        _cleanup_scratch(conn, dialect, label, (rejects, kept))
+
+
+def _cleanup_scratch(
+    conn: Connection, dialect: WarehouseDialect, label: str, tables: Iterable[str]
+) -> None:
     """Drop scratch tables without letting a cleanup error mask the caller's exception."""
     try:
         conn.rollback()
@@ -457,7 +322,7 @@ def _cleanup_scratch(conn: Connection, label: str, tables: Iterable[str]) -> Non
         logger.error("%s: rollback before scratch cleanup failed: %s", label, error)
     for tbl in tables:
         try:
-            conn.execute(text(f"DROP TABLE IF EXISTS {tbl}"))
+            dialect.drop_scratch(conn, tbl)
         except SQLAlchemyError as error:
             logger.error("%s: failed to drop scratch table %s: %s", label, tbl, error)
     try:
@@ -522,12 +387,13 @@ def _screen_landing(
     if over:
         if write.skip_rejects_over_limit:
             raise over_limit_error(
-                _run, label, checked, over, (source_count, counts, "nothing was written")
+                _run, dialect, label, checked, over, (source_count, counts, "nothing was written")
             )
         rejects = _save_landing_rejects(conn, dialect, write, checked, names, rejected)
         conn.commit()
         raise over_limit_error(
             _run,
+            dialect,
             label,
             checked,
             over,
@@ -586,7 +452,8 @@ def _publish_source(
         write.task_run_id,
         int(
             conn.execute(
-                text(next_id_sql(target)), {"floor": floor, "ceiling": floor + WRITER_SPAN}
+                text(next_id_sql(dialect.relation(target))),
+                {"floor": floor, "ceiling": floor + WRITER_SPAN},
             ).scalar_one()
         ),
         landed,
