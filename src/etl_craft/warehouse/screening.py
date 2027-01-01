@@ -78,6 +78,8 @@ class RejectSaveRequest:
     create_side_table: Callable[[str, str], None]
     scope: RejectScope | None = None
     clear: bool = True
+    reason: str | None = None
+    """Clear only this task run's rows with this reason, not all of them."""
 
 
 def build_screening_sql(
@@ -637,7 +639,7 @@ def save_rejects(req: RejectSaveRequest) -> str:
         )
         req.create_side_table(rejects, f"SELECT {shape_sql} FROM {req.checked} WHERE 1 = 0")
     for name, kind in wanted:
-        if req.existing_columns and name.lower() not in req.existing_columns:
+        if req.existing_columns and name.strip('"`').lower() not in req.existing_columns:
             req.run_query(
                 # The side table is never in the target's own storage format.
                 dialect.add_column_sql(
@@ -657,9 +659,11 @@ def save_rejects(req: RejectSaveRequest) -> str:
             step="clear this landing scope's earlier rejects",
         )
     elif req.clear:
+        only = {} if req.reason is None else {"reject_reason": req.reason}
         req.run_query(
-            f"DELETE FROM {rejects} WHERE TASK_RUN_ID = :task_run_id",
-            {"task_run_id": req.task_run_id},
+            f"DELETE FROM {rejects} WHERE TASK_RUN_ID = :task_run_id"
+            + (" AND REJECT_REASON = :reject_reason" if only else ""),
+            {"task_run_id": req.task_run_id, **only},
             step="clear this task run's earlier rejects",
         )
     if req.rejected:

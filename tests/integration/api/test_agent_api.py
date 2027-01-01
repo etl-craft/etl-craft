@@ -1737,6 +1737,52 @@ def test_rule_publication_requires_its_own_live_rule_lock(agent_scene):
     assert row.rule == own and row.key == "11" and row.active == "Y"
 
 
+@pytest.mark.parametrize(("rule_type", "status"), [("REJECT", 200), ("REPORT", 403)])
+def test_a_rules_task_may_lock_only_the_tables_it_copies_rejects_for(
+    agent_scene, rule_type, status
+):
+    from etl_craft.config.targets import active_catalog
+    from etl_craft.engine import locks
+    from fixtures.metadata import add_table, insert
+
+    db, client, headers, _, _, config = agent_scene
+    with db.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "REJECTS")
+        task = add_task(conn, pipeline, "T", "BUSINESS_RULES")
+        insert(
+            conn,
+            "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME,PIPELINE_ID,TASK_ID,"
+            "BUSINESS_RULE_SQL,BUSINESS_RULE_TYPE,BUSINESS_RULE_KEY_COLUMN,TARGET_TABLE_ID,"
+            "SEQUENCE_NUMBER) VALUES "
+            "('check',:pipeline,:task,'SELECT id FROM $$rows_in_scope',:type,'id',:target,1)",
+            "BUSINESS_RULE_ID",
+            pipeline=pipeline,
+            task=task,
+            type=rule_type,
+            target=add_table(conn, "main.orders"),
+        )
+        run = transitions.create_run(conn, pipeline, SYSTEM_ACTOR)
+        summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
+        attempt = transitions.queue_attempt(conn, summary, SYSTEM_ACTOR)
+    claim = client.post(
+        "/api/v1/agent/claim",
+        headers=headers,
+        json={"version": __version__, "free_kinds": ["warehouse"]},
+    )
+    assert claim.json()["data"]["task"]["attempt_id"] == attempt
+    catalog = active_catalog(config)
+    for table, expected in (("main.orders", status), ("main.customers", 403)):
+        answer = post(
+            agent_scene,
+            "report",
+            attempt_id=attempt,
+            operation="LOCK",
+            lock_key=locks.target(table, catalog).key,
+            lock_wait_seconds=0.01,
+        )
+        assert answer.status_code == expected, answer.text
+
+
 def test_an_agent_is_told_from_which_run_its_task_reads(agent_scene):
     from fixtures.metadata import upstream_run
 

@@ -45,6 +45,11 @@ All notable changes are recorded here. The format follows
   supplies, `ROW` the whole row, `NONE` nothing, releasing existing locks.
 - A source row that a row lock keeps out is saved in `<target>__rejects` with the reason
   `ROW_LOCKED: row locked by <account>`, and counted as rejected.
+- The rows that break a `REJECT` row rule are copied into `<checked table>__rejects` with the reason
+  `BUSINESS_RULE: <rule name>`, one copy per broken rule, and counted as rejected by the rules task.
+  They now count in run statistics, in alerts on rejected rows and in conditions such as
+  `check_orders.REJECTED > 0`. The warehouse user of a rules task needs the right to create and write
+  tables in the checked table's schema.
 - `BLANK_COLUMNS`, an optional column of a `PRESERVE_TARGET` merge's SELECT, names the cells to set
   to NULL, so an upload can both leave cells unchanged and clear them, for every type.
 

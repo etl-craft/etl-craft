@@ -217,9 +217,25 @@ length. The task stopped before it wrote anything. In an ordinary run, so many r
 mean that the source or the rule is wrong. A full refresh checks every row of the table, so it also
 finds what earlier runs rejected over months. To get past the limit:
 
-- correct or delete the rejected rows. `AUD_BUSINESS_RULES_RESULTS` lists their keys;
+- correct or delete the rejected rows, which `<checked table>__rejects` lists with their reasons;
 - or repeat the rule's condition in the task's SELECT, for example `AND amount >= 0`, and drop the
   token.
+
+## A business rule cannot write its reject table
+
+```text
+1 of 1 business rule(s) failed in wave SEQUENCE_NUMBER=1: negative_amount on
+analytics.sales.orders: copy the rejected rows to analytics.sales.orders__rejects failed:
+InsufficientPrivilege: permission denied for schema sales
+```
+
+A `REJECT` row rule copies the rows it rejects into `<checked table>__rejects`, so its warehouse user
+needs more than the right to read the checked table. Grant it the right to create tables in that
+schema, or create the table once as the user who runs the task, then recover the run. If the rule
+checks a table in a schema you may not write, use the type `REPORT`, which only records the keys.
+
+`lock unavailable` in this message means that another task was loading the checked table for more
+than 30 seconds. Recover the run when that task has ended.
 
 ## Scheduled pipelines never start
 

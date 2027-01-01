@@ -12,6 +12,7 @@ from typing import TypeVar
 
 from etl_craft.config.targets import active_catalog
 from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
+from etl_craft.core.business_rules import copies_rejects
 from etl_craft.core.enums import (
     ActionName,
     AgentReport,
@@ -158,6 +159,9 @@ def _lock(ctx: OperationContext, task: TaskContext, request: AgentTask) -> Agent
         for rule in _store(ctx, task).state().rules:
             lock = locks.business_rule(rule.business_rule_id, rule.business_rule_name)
             allowed[lock.key] = lock.name
+            if copies_rejects(rule.business_rule_level, rule.business_rule_type):
+                lock = locks.target(rule.target_table, active_catalog(task.config))
+                allowed[lock.key] = lock.name
     if is_single_writer(task.config):
         allowed[WAREHOUSE_LOCK_KEY] = "warehouse"
     if key not in allowed:

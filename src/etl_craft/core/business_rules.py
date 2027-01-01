@@ -23,6 +23,16 @@ def rule_shape_problem(level: str, key: str | None, rule_type: str) -> str | Non
     return None
 
 
+def copies_rejects(level: str, rule_type: str) -> bool:
+    """Whether the rule's broken rows are copied into ``<checked table>__rejects``."""
+    return level == BusinessRuleLevel.ROW and rule_type == "REJECT"
+
+
+def reject_reason(rule_name: str) -> str:
+    """Name the broken rule as the reject table's ``REJECT_REASON``."""
+    return f"BUSINESS_RULE: {rule_name}"
+
+
 def table_columns_problem(columns: Sequence[str]) -> str | None:
     """Require one PASSED and only its optional text fields."""
     names = [name.upper() for name in columns]
