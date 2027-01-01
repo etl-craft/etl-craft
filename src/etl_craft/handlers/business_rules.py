@@ -3,6 +3,8 @@
 Normal checks judge the active rows of the runs that ``PIPELINE_RUN_ID_FILTER`` selects, this
 run's unless it says otherwise, and retire flags for absent keys. A forced check judges every row,
 and so does a one-time full refresh, in which the tasks after the rules read every row.
+
+The rows that break a ``REJECT`` rule are copied into ``<checked table>__rejects``.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from etl_craft.core.binds import bind_batches
 from etl_craft.core.business_rules import (
     RULE_TEXT_LIMIT,
     TableRuleResult,
+    copies_rejects,
     rule_shape_problem,
     table_columns_problem,
     table_result,
@@ -56,6 +59,7 @@ from etl_craft.engine import locks
 from etl_craft.engine.repository.business_rules import BusinessRule
 from etl_craft.engine.task_store import RuleEnding, TaskStore
 from etl_craft.handlers.registry import HandlerResult, TaskContext, task_store
+from etl_craft.handlers.rule_rejects import BrokenRows, RuleRejects
 from etl_craft.warehouse.connection import open_warehouse, warehouse_dialect
 
 logger = logging.getLogger(__name__)
@@ -68,7 +72,7 @@ class RuleOutcome:
     """What one rule did: the keys it flagged and cleared, or that it had already run.
 
     ``flagged`` counts the keys that had no flag yet, ``failing`` all that break the rule in this
-    run.
+    run, and ``rejected`` the rows copied into the reject table (None for a rule that copies none).
     """
 
     rule_id: int = 0
@@ -79,6 +83,7 @@ class RuleOutcome:
     cleared: int = 0
     gone: int = 0
     skipped: bool = False
+    rejected: int | None = None
     result: TableRuleResult | None = None
 
 
@@ -88,6 +93,11 @@ class _Rule:
 
     rule: BusinessRule
     table: str
+
+    @property
+    def copies(self) -> bool:
+        """Whether its broken rows are copied into the reject table."""
+        return copies_rejects(self.rule.business_rule_level, self.rule.business_rule_type)
 
 
 class _RuleFailedError(Exception):
@@ -119,6 +129,7 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
         checked_rows,
     )
     failing = cleared = 0
+    rejected: list[int] = []
     values: dict[str, object] = {}
     with open_warehouse(
         config,
@@ -148,8 +159,14 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
                     }
             failing += sum(outcome.failing for outcome in outcomes)
             cleared += sum(outcome.cleared for outcome in outcomes)
+            rejected += [o.rejected for o in outcomes if o.rejected is not None]
     logger.info("business rules done: %d key(s) break a rule, %d cleared", failing, cleared)
-    return HandlerResult(insert_count=failing, update_count=cleared, variables=values)
+    return HandlerResult(
+        insert_count=failing,
+        update_count=cleared,
+        reject_count=sum(rejected) if rejected else None,
+        variables=values,
+    )
 
 
 def _run_scope(context: TaskContext, since_run_id: int) -> tuple[str, str]:
@@ -285,6 +302,34 @@ def check_output(checked: _Rule, context: TaskContext, warehouse: Engine) -> str
     return quote_output_key(found, dialect)
 
 
+def _log_outcome(checked: _Rule, outcome: RuleOutcome, new: list[str], seconds: float) -> None:
+    """Log a row rule's counts and the first newly flagged keys."""
+    name = checked.rule.business_rule_name
+    logger.info(
+        "rule %s on %s: %d returned, %d flagged, %d cleared, %d gone, %d dropped (%.2fs)",
+        name,
+        checked.table,
+        outcome.returned,
+        outcome.flagged,
+        outcome.cleared,
+        outcome.gone,
+        outcome.dropped,
+        seconds,
+    )
+    if outcome.rejected:
+        logger.info(
+            "rule %s: %d row(s) copied to %s__rejects", name, outcome.rejected, checked.table
+        )
+    if new:
+        logger.info(
+            "rule %s flagged keys (%d of %d): %s",
+            name,
+            min(len(new), FLAGGED_KEYS_LOGGED),
+            len(new),
+            ", ".join(str(key) for key in new[:FLAGGED_KEYS_LOGGED]),
+        )
+
+
 class _RuleRunner:
     """Runs rules against one warehouse engine, recording each in the Engine DB."""
 
@@ -301,6 +346,7 @@ class _RuleRunner:
         self.warehouse = warehouse
         self.scope = scope
         self.string_type = string_type
+        self.rejects = RuleRejects(context, store, warehouse)
 
     def wave(self, number: int, rules: list[_Rule]) -> list[RuleOutcome]:
         """Run one wave's rules in parallel; ``HandlerError`` naming every rule that failed."""
@@ -343,14 +389,15 @@ class _RuleRunner:
                 "rule %s already succeeded under this task run; not run again",
                 rule.business_rule_name,
             )
-            return RuleOutcome(failing=binding.flagged, skipped=True)
+            copied = self._recorded_rejects(checked, binding.flagged) if checked.copies else None
+            return RuleOutcome(failing=binding.flagged, skipped=True, rejected=copied)
         if rule.business_rule_level == BusinessRuleLevel.TABLE:
             return self._table(checked, binding.business_rule_run_id)
         started = time.monotonic()
         step = "prepare"
         try:
             step = "read the table's columns"
-            scope, versions = self._scopes(checked)
+            scope, versions, columns = self._scopes(checked)
             step = "find the keys that break the rule"
             failing, in_scope, returned, dropped = self._keys(checked, scope)
             active = self.store.rule_keys(rule.business_rule_id)
@@ -360,6 +407,14 @@ class _RuleRunner:
             every_row = self.context.force or self.context.full_refresh
             gone = outside if every_row else self._gone(checked, versions, outside)
             passing = sorted(((active & in_scope) - failing) | gone)
+            rejected = None
+            if checked.copies:
+                # Before the flags, so that a rule never ends SUCCESS without its copies.
+                step = f"copy the rejected rows to {checked.table}__rejects"
+                key, keys = self._text_key(checked), tuple(sorted(failing))
+                rejected = self.rejects.replace(
+                    BrokenRows(rule.business_rule_name, checked.table, columns, scope, key, keys)
+                )
             step = "record the flags"
             self.store.end_rule(
                 RuleEnding(
@@ -386,26 +441,7 @@ class _RuleRunner:
                 f"{rule.business_rule_name} on {checked.table}: {step} failed: "
                 f"{type(cause).__name__}: {detail}{end_failure}"
             ) from error
-        logger.info(
-            "rule %s on %s: %d returned, %d flagged, %d cleared, %d gone, %d dropped (%.2fs)",
-            rule.business_rule_name,
-            checked.table,
-            returned,
-            len(new),
-            len(passing),
-            len(gone),
-            dropped,
-            time.monotonic() - started,
-        )
-        if new:
-            logger.info(
-                "rule %s flagged keys (%d of %d): %s",
-                rule.business_rule_name,
-                min(len(new), FLAGGED_KEYS_LOGGED),
-                len(new),
-                ", ".join(str(key) for key in new[:FLAGGED_KEYS_LOGGED]),
-            )
-        return RuleOutcome(
+        outcome = RuleOutcome(
             rule.business_rule_id,
             returned,
             dropped,
@@ -413,7 +449,16 @@ class _RuleRunner:
             len(failing),
             len(passing),
             len(gone),
+            rejected=rejected,
         )
+        _log_outcome(checked, outcome, new, time.monotonic() - started)
+        return outcome
+
+    def _recorded_rejects(self, checked: _Rule, flagged: int) -> int:
+        """Count what a rule that an earlier attempt finished rejected."""
+        if not flagged:
+            return 0
+        return self.rejects.recorded(checked.table, checked.rule.business_rule_name)
 
     def _table(self, checked: _Rule, run_id: int) -> RuleOutcome:
         rule = checked.rule
@@ -500,13 +545,14 @@ class _RuleRunner:
             )
         return ""
 
-    def _scopes(self, checked: _Rule) -> tuple[str, str]:
-        """Predicates for this run and for key existence across runs, both on active versions."""
+    def _scopes(self, checked: _Rule) -> tuple[str, str, tuple[str, ...]]:
+        """Predicates for this run and for key existence across runs, and the table's columns."""
         table = table_identifier(
             checked.table, warehouse_dialect(self.context.config).sqlglot_dialect
         )
         rows = self._query(f"SELECT * FROM {table} WHERE 1 = 0", keys=True)
-        columns = {str(name).lower() for name in rows}
+        names = tuple(str(name) for name in rows)
+        columns = {name.lower() for name in names}
         if "pipeline_id" in self.scope and "pipeline_id" not in columns:
             raise HandlerError(
                 f"{checked.table} has no PIPELINE_ID column; PIPELINE_RUN_ID_FILTER="
@@ -516,8 +562,8 @@ class _RuleRunner:
             )
         if "active_flag" in columns:
             versions = "t.ACTIVE_FLAG = 'Y'"
-            return f"{self.scope} AND {versions}", versions
-        return self.scope, "1=1"
+            return f"{self.scope} AND {versions}", versions, names
+        return self.scope, "1=1", names
 
     def _text_key(self, checked: _Rule) -> str:
         column = checked.rule.business_rule_key_column
@@ -596,7 +642,9 @@ class _RuleRunner:
                 )
                 try:
                     if keys:
-                        return list(result.keys())
+                        assert result.cursor is not None
+                        # As the warehouse spells them: keys() lowers Snowflake's ORDER_ID.
+                        return [column[0] for column in result.cursor.description]
                     return [tuple(row) for row in result]
                 finally:
                     result.close()

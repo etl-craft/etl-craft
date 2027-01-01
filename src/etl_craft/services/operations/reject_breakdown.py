@@ -8,6 +8,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
 from etl_craft.config.targets import active_catalog
+from etl_craft.core.business_rules import copies_rejects
 from etl_craft.core.enums import ActionName, ActionOutcome, AttemptStatus
 from etl_craft.core.errors import HandlerError, ResourceNotFoundError, UsageError
 from etl_craft.core.redaction import mask_log
@@ -15,6 +16,7 @@ from etl_craft.core.text import is_safe_object_ref, qualify
 from etl_craft.dialects.warehouse.retention import reject_breakdown_statement, relation_kind
 from etl_craft.engine.connection import read_snapshot
 from etl_craft.engine.queries import statement
+from etl_craft.engine.repository.business_rules import fetch_business_rules_for_task
 from etl_craft.engine.repository.pipelines import resolve_pipeline_id
 from etl_craft.engine.repository.tasks import fetch_task_parameters, resolve_task_id
 from etl_craft.engine.run_definitions import for_run
@@ -71,9 +73,37 @@ def reject_breakdown(ctx: OperationContext, request: TaskSelection) -> RejectBre
                 AttemptStatus.RUNNING,
             }:
                 return RejectBreakdown(0)
-            target = fetch_task_parameters(conn, task_id).get("TARGET_OBJECT")
-    if not target:
+            written = _written_tables(conn, task_id)
+    if not written:
         return RejectBreakdown(count)
+    targets = list(dict.fromkeys(_qualified(ctx, target) for target in written))
+    tables = ", ".join(f"{target}__rejects" for target in targets)
+    rows = tuple(
+        reason for target in targets for reason in _reasons(ctx, attempt, f"{target}__rejects")
+    )
+    if rows or task.end_date is None:
+        return RejectBreakdown(count, tables, rows)
+    with read_snapshot(ctx.engine) as conn:
+        removals = [
+            _retention_removal(conn, ctx, target, f"{target}__rejects", task.end_date)
+            for target in targets
+        ]
+    removed_at = max((removal for removal in removals if removal is not None), default=None)
+    return RejectBreakdown(count, tables, retention_removed_at=removed_at)
+
+
+def _written_tables(conn: Connection, task_id: int) -> list[str]:
+    """Name the tables whose reject tables the task writes: its target, or its rules' tables."""
+    if target := fetch_task_parameters(conn, task_id).get("TARGET_OBJECT"):
+        return [target]
+    return [
+        rule.target_table
+        for rule in fetch_business_rules_for_task(conn, task_id)
+        if copies_rejects(rule.business_rule_level, rule.business_rule_type)
+    ]
+
+
+def _qualified(ctx: OperationContext, target: str) -> str:
     if not is_safe_object_ref(target):
         raise HandlerError(
             f"TARGET_OBJECT={target!r}: expected a safe qualified table; fix metadata"
@@ -83,13 +113,7 @@ def reject_breakdown(ctx: OperationContext, request: TaskSelection) -> RejectBre
         raise HandlerError(
             f"Target {target!r}: expected safe identifiers; fix warehouse configuration"
         )
-    table = f"{target}__rejects"
-    rows = _reasons(ctx, attempt, table)
-    if rows or task.end_date is None:
-        return RejectBreakdown(count, table, rows)
-    with read_snapshot(ctx.engine) as conn:
-        removal = _retention_removal(conn, ctx, target, table, task.end_date)
-    return RejectBreakdown(count, table, retention_removed_at=removal)
+    return target
 
 
 def _reasons(ctx: OperationContext, attempt: AttemptView, table: str) -> tuple[RejectReason, ...]:

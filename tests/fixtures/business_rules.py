@@ -38,6 +38,12 @@ def run_rules(w, *, force=False, rerun=False, full_refresh=False, **params):
     return business_rules.run(context, w.engine_db)
 
 
+def rule_rejects(w, table, *columns):
+    """The reasons and named columns of the rows copied into ``<table>__rejects``."""
+    chosen = ", ".join(("reject_reason", *columns))
+    return sorted(w.rows(f"SELECT {chosen} FROM {w.name(table + '__rejects')}"), key=repr)
+
+
 def check_business_rule_queries(w):
     target = f"etl_craft_rule_{uuid4().hex[:8]}"
     table = w.name(target)
@@ -67,16 +73,59 @@ def check_business_rule_queries(w):
         result = run_rules(w)
         assert result.insert_count == 14
         assert result.update_count == 0
+        assert result.reject_count == 14
+        assert ("BUSINESS_RULE: native_1", "2", "-1") in rule_rejects(
+            w, target, "order_id", "amount"
+        )
         for values in result.variables.values():
             assert values["dropped"] == 0
         w.execute(f"UPDATE {table} SET amount=9")
-        assert run_rules(w, rerun=True).update_count == 6
+        corrected = run_rules(w, rerun=True)
+        assert corrected.update_count == 6
+        assert corrected.reject_count == len(rule_rejects(w, target)) == 8
         w.execute(f"DELETE FROM {table} WHERE order_id=3")
         retired = run_rules(w, rerun=True)
         assert retired.update_count == 3
         assert sum(value["gone"] for value in retired.variables.values()) == 2
     finally:
         w.execute(f"DROP TABLE IF EXISTS {table}")
+        w.execute(f"DROP TABLE IF EXISTS {table}__rejects")
+
+
+def check_rule_reject_types(w):
+    """Copy a row whose columns are a reserved word, a list and bytes."""
+    from sqlalchemy import text
+
+    from etl_craft.warehouse.connection import warehouse_dialect
+
+    nested, binary, quote = {
+        "trino": ("ARRAY[1, 2]", "to_utf8('ab')", '"'),
+        "postgres": ("ARRAY[1, 2]", "CAST('ab' AS BYTEA)", '"'),
+        "snowflake": ("ARRAY_CONSTRUCT(1, 2)", "TO_BINARY('ab', 'UTF-8')", '"'),
+        "databricks": ("ARRAY(1, 2)", "CAST('ab' AS BINARY)", "`"),
+        "duckdb": ("[1, 2]", "CAST('ab' AS BLOB)", '"'),
+    }[warehouse_dialect(w.config).sqlglot_dialect]
+    table = f"etl_rule_types_{uuid4().hex[:8]}"
+    try:
+        # Another tool made this table: a managed task refuses to create such a column.
+        w.execute(
+            f"CREATE TABLE {w.name(table)} AS SELECT 1 AS id, 7 AS {quote}order{quote}, "
+            f"{nested} AS parts, {binary} AS raw_bytes, {w.pipeline_run_id} AS pipeline_run_id"
+        )
+        w.task("rules")
+        with w.engine_db.begin() as conn:
+            conn.execute(text("UPDATE CFG_BUSINESS_RULES SET ACTIVE_FLAG='N'"))
+        add_rule(w, "every_row", "SELECT id FROM $$rows_in_scope", key="id", target=table)
+        assert run_rules(w).reject_count == 1
+        ((_, key, order, parts, raw),) = rule_rejects(
+            w, table, "id", f"{quote}order{quote}", "parts", "raw_bytes"
+        )
+        assert (key, order) == ("1", "7")
+        assert "".join(parts.split()) in {"[1,2]", "{1,2}"}
+        assert raw
+    finally:
+        w.execute(f"DROP TABLE IF EXISTS {w.name(table)}")
+        w.execute(f"DROP TABLE IF EXISTS {w.name(table)}__rejects")
 
 
 def check_table_business_rules(w):

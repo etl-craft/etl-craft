@@ -18,12 +18,19 @@ from etl_craft.engine.audit import ActionRequest
 from etl_craft.services.operations import OperationContext
 from etl_craft.warehouse.connection import open_warehouse
 from fixtures.actions import act
-from fixtures.metadata import add_pipeline, add_task, finish_run, start_run
+from fixtures.metadata import (
+    add_pipeline,
+    add_table,
+    add_task,
+    finish_run,
+    insert,
+    start_run,
+)
 
 
 @pytest.mark.parametrize(
     "case",
-    ["present", "gone", "removal_after", "removal_before", "zero", "retried"],
+    ["present", "gone", "removal_after", "removal_before", "zero", "retried", "rules"],
 )
 def test_reject_breakdown(engine_db, tmp_path, case):
     config = replace(
@@ -43,7 +50,23 @@ def test_reject_breakdown(engine_db, tmp_path, case):
     count = 0 if case == "zero" else 3
     with ctx.engine.begin() as conn:
         pipeline = add_pipeline(conn, "P")
-        task = add_task(conn, pipeline, "load", TARGET_OBJECT="main.sales")
+        if case == "rules":
+            task = add_task(conn, pipeline, "load", "BUSINESS_RULES")
+            for rule_type in ("REJECT", "REPORT"):
+                insert(
+                    conn,
+                    "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME,PIPELINE_ID,TASK_ID,"
+                    "BUSINESS_RULE_SQL,BUSINESS_RULE_TYPE,BUSINESS_RULE_KEY_COLUMN,"
+                    "TARGET_TABLE_ID,SEQUENCE_NUMBER) VALUES "
+                    "(:type,:pipeline,:task,'SELECT id FROM $$rows_in_scope',:type,'id',:target,1)",
+                    "BUSINESS_RULE_ID",
+                    type=rule_type,
+                    pipeline=pipeline,
+                    task=task,
+                    target=add_table(conn, "main.sales" if rule_type == "REJECT" else "main.other"),
+                )
+        else:
+            task = add_task(conn, pipeline, "load", TARGET_OBJECT="main.sales")
         run = start_run(conn, pipeline)
         task_run = transitions.find_or_create_task_run(conn, task, run).task_run_id
         if case == "retried":
@@ -58,7 +81,7 @@ def test_reject_breakdown(engine_db, tmp_path, case):
                 "TASK_RUN_ID BIGINT, REJECT_REASON VARCHAR)"
             )
         )
-        if case in {"present", "retried"}:
+        if case in {"present", "retried", "rules"}:
             conn.execute(
                 text(f"INSERT INTO {table} VALUES (:pipeline,:run,:task,:reason)"),
                 [
@@ -97,7 +120,7 @@ def test_reject_breakdown(engine_db, tmp_path, case):
     assert document["reject_table"] == (table if count else None)
     assert document["rows"] == (
         [{"reason": "invalid integer", "count": 2}, {"reason": "overflow", "count": 1}]
-        if case in {"present", "retried"}
+        if case in {"present", "retried", "rules"}
         else []
     )
     assert bool(document["retention_removed_at"]) == (case == "removal_after")

@@ -2,7 +2,8 @@
 
 A task with `HANDLER = 'BUSINESS_RULES'` checks warehouse tables. A `ROW` rule flags the
 individual rows that break it in `AUD_BUSINESS_RULES_RESULTS`. A `TABLE` rule records one
-result on `AUD_BUSINESS_RULES_RUN_LOG`. The warehouse tables are only read.
+result on `AUD_BUSINESS_RULES_RUN_LOG`. The checked tables are only read. The rows that break a
+`REJECT` row rule are also copied into [`<checked table>__rejects`](#rejected-rows).
 
 ## Writing a rule
 
@@ -77,6 +78,45 @@ checks before pending upgrades and again inside the migration transaction. Confl
 legacy flags stop the upgrade with their rule, key and result IDs. Use the previous package
 and an explicit project migration to clear the conflicts while retaining inactive evidence;
 then retry the upgrade. The engine never deletes history or selects a winner automatically.
+
+## Rejected rows
+
+When a `REJECT` row rule finds bad rows, the task copies them into `<checked table>__rejects`, in the
+checked table's schema, so you can see what was rejected and why even after the row changes. Load
+rules and row locks use the [same kind of table](sql-tasks.md#load-rules).
+
+| Column | Holds |
+|---|---|
+| the checked table's columns | each value as text, as it was when the rule rejected the row |
+| `PIPELINE_RUN_ID`, `PIPELINE_ID`, `TASK_RUN_ID` | the run and the rules task that rejected it |
+| `CREATE_DATE`, `CREATED_BY` | when, and the warehouse user the task ran as |
+| `REJECT_REASON` | `BUSINESS_RULE: <rule name>` |
+| `REJECT_COLUMN` | empty: a rule judges the row, not one column |
+
+```sql
+SELECT order_id, amount, reject_reason, create_date
+FROM sales.orders__rejects
+WHERE reject_reason LIKE 'BUSINESS_RULE%'
+```
+
+- `INCOMPLETE` and `REPORT` rules copy nothing, because their rows still load. `TABLE` rules have no
+  rows to copy.
+- A row that breaks two rules is copied twice, once per reason.
+- The row also stays in the checked table. The next task skips it with
+  [`$$rule_flags`](sql-tasks.md#recorded-business-rule-flags).
+- A copy is history: it stays when the row is corrected later. A retry replaces its own copies. With
+  `--force` and in a full refresh, a row that is still bad is copied again.
+- `REJECT_COUNT` of the rules task is the number of copies, so the condition
+  `check_orders.REJECTED > 0` and alerts on rejected rows count them.
+- `HASH_KEY` and the engine's private `ETL_` columns are left out.
+- [`REJECT_RETENTION_DAYS`](configuration-files.md) deletes old copies. [Erasure](erasure.md) covers
+  them when a managed task writes the checked table. For a table that etl-craft does not write,
+  delete the person's rows from its reject table together with the table's own.
+
+The task creates the reject table when it first rejects a row, so the warehouse user needs the right
+to create and write tables in the checked table's schema. While copying, it waits up to 30 seconds
+for a task that is loading the same table. If the copy fails, the rule fails and no flag is recorded;
+see [A business rule cannot write its reject table](../deploying/troubleshooting.md#a-business-rule-cannot-write-its-reject-table).
 
 ## Table rules
 
