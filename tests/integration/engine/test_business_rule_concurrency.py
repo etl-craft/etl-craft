@@ -7,7 +7,7 @@ import pytest
 
 from etl_craft.engine import locks
 from etl_craft.handlers import business_rules
-from fixtures.business_rules import add_rule
+from fixtures.business_rules import add_rule, rule_rejects
 from fixtures.metadata import add_pipeline, start_run
 from fixtures.races import two_at_once
 from fixtures.sql_warehouse import warehouses
@@ -28,6 +28,10 @@ def rule_world(sql_world, engine_db):
         pipeline_run_id=run,
         tasks={},
     )
+    w.execute(
+        f"CREATE TABLE {w.name('orders')} AS SELECT 11 AS order_id, {run} AS pipeline_run_id "
+        f"UNION ALL SELECT 12, {run}"
+    )
     w.task("rules")
     return w
 
@@ -37,7 +41,6 @@ def test_concurrent_checks_cannot_publish_competing_snapshots(rule_world, monkey
     w = rule_world
     add_rule(w, "one", "SELECT order_id FROM $$rows_in_scope")
     context = replace(w.task("rules"), handler="BUSINESS_RULES", force=True)
-    monkeypatch.setattr(business_rules._RuleRunner, "_scopes", lambda self, checked: ("1=1", "1=1"))
     monkeypatch.setattr(
         business_rules._RuleRunner, "_keys", lambda self, checked, scope: ({"11"}, {"11"}, 1, 0)
     )
@@ -63,6 +66,7 @@ def test_concurrent_checks_cannot_publish_competing_snapshots(rule_world, monkey
         )
     assert {row["key"] for row in rows} == {"11"}
     assert [row["active"] for row in rows].count("Y") == 1
+    assert rule_rejects(w, "orders", "order_id") == [("BUSINESS_RULE: one", "11")]
 
 
 @warehouses("postgres")
@@ -72,16 +76,20 @@ def test_different_rules_check_in_parallel(rule_world, monkeypatch):
     add_rule(w, "two", "SELECT order_id FROM $$rows_in_scope")
     context = replace(w.task("rules"), handler="BUSINESS_RULES")
     barrier = threading.Barrier(2, timeout=10)
-    monkeypatch.setattr(business_rules._RuleRunner, "_scopes", lambda self, checked: ("1=1", "1=1"))
+
+    found = business_rules._RuleRunner._keys
 
     def keys(self, checked, scope):
         barrier.wait()
-        return {str(checked.rule.business_rule_id)}, {str(checked.rule.business_rule_id)}, 1, 0
+        return found(self, checked, scope)
 
     monkeypatch.setattr(business_rules._RuleRunner, "_keys", keys)
     result = business_rules.run(context, w.engine_db)
-    assert result.insert_count == 2
+    assert result.insert_count == result.reject_count == 4
     assert result.update_count == 0
+    assert rule_rejects(w, "orders", "order_id") == [
+        (f"BUSINESS_RULE: {name}", key) for name in ("one", "two") for key in ("11", "12")
+    ]
 
 
 def test_a_bounded_rule_lock_failure_names_the_rule_and_remedy(engine_db):
