@@ -6,12 +6,15 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.dialects import mysql
 
 from etl_craft.config import ConnectionProfile, ConnectorConfig, SourceConfig
 from etl_craft.config.auth import warehouse_spec
 from etl_craft.config.targets import parse_warehouse_url
 from etl_craft.core.errors import ConfigurationError
+from etl_craft.dialects.warehouse.generic import _cast
 from etl_craft.dialects.warehouse.registry import resolve
+from etl_craft.dialects.warehouse.standard_rules import VALUE
 from etl_craft.warehouse.connection import build_warehouse_engine
 
 pytestmark = pytest.mark.unit
@@ -51,6 +54,12 @@ def test_unknown_database_names_the_generic_form() -> None:
     """A database is never assumed to be generic; the refusal says how to ask for it."""
     with pytest.raises(ConfigurationError, match="write Jdbc_url as jdbc:generic:<SQLAlchemy"):
         warehouse_spec("mysql+pymysql", "NATIVE")
+
+
+def test_a_cast_leaves_out_the_collation_of_its_column() -> None:
+    """MySQL refuses a COLLATE inside CAST; the column itself still has it."""
+    kind = mysql.VARCHAR(30, collation="utf8mb4_0900_bin")
+    assert _cast(kind, mysql.dialect()) == f"CAST({VALUE} AS CHAR(30))"
 
 
 def test_iceberg_is_refused() -> None:

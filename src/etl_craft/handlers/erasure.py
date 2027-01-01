@@ -260,7 +260,9 @@ def apply_entries(
         )
         with (
             warehouse_task(),
-            open_warehouse(config, LocalLocker(engine, config), hide_parameters=True) as warehouse,
+            open_warehouse(
+                config, LocalLocker(engine, config), hide_parameters=True, standard_sql=True
+            ) as warehouse,
         ):
             for entry, reached, unfollowed in plans:
                 check_column(warehouse, config, entry.table, entry.column)
@@ -280,7 +282,9 @@ def apply_entries(
                     else nullcontext(),
                     locks.target(name, active_catalog(config)).hold(locker),
                     warehouse_task(),
-                    open_warehouse(config, locker, hide_parameters=True) as warehouse,
+                    open_warehouse(
+                        config, locker, hide_parameters=True, standard_sql=True
+                    ) as warehouse,
                 ):
                     if store is not None:
                         store.state()

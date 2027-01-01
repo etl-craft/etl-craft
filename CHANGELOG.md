@@ -14,8 +14,9 @@ All notable changes are recorded here. The format follows
   merges compare columns instead of a stored hash. `doctor` and each task first refuse a database
   that keeps a rolled-back row, treats `a` and `A` as equal, or stores text in a number column.
   Python landings, load rules, business rules, seeds, SQL scripts and `EVENT_SQL` work there too.
-  Bad dates and numbers can only fail a load, with the database's own message. Uploads, protected
-  rows, erasure and cloning are refused there by name. Tested on MySQL 8.4, PostgreSQL 16 and DuckDB.
+  So do steward uploads with their locks, rejected rows and protection checks, and erasure. Bad dates
+  and numbers can only fail a load, with the database's own message. Single-value edits and cloning
+  are refused there by name. Tested on MySQL 8.4, PostgreSQL 16 and DuckDB.
 - Load rules (`CFG_LOAD_RULES`, `config/load_rules.csv`) let managed SQL tasks (`APPEND_TABLE`,
   `OVERWRITE_TABLE`, `SCD1_MERGE`, `SCD2_MERGE`) and Python script landings
   (`task.replace_landing`) declare per-column or task-wide handling

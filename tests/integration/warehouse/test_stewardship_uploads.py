@@ -11,7 +11,7 @@ from etl_craft.core.redaction import mask_log
 from etl_craft.engine import transitions
 from etl_craft.engine.runlog import RunSelector
 from fixtures.actions import act
-from fixtures.sql_warehouse import warehouses
+from fixtures.sql_warehouse import everywhere, warehouses
 from fixtures.stewardship import configure_upload_world, drive_upload, submit
 
 
@@ -28,6 +28,7 @@ def upload_world(sql_world, request):
     return configure_upload_world(w, kind)
 
 
+@everywhere
 def test_complete_upload_flow_keeps_each_stewards_account(upload_world):
     from etl_craft.controller.uploads import admit_pending
 
@@ -88,6 +89,7 @@ def test_complete_upload_flow_keeps_each_stewards_account(upload_world):
     ]
 
 
+@everywhere
 def test_bad_stewardship_file_never_reaches_a_project_table(upload_world):
     w, owner = upload_world
     receipt = submit(owner, "alice", b"id,name\n1,bad separator\n")
@@ -109,9 +111,9 @@ def test_bad_stewardship_file_never_reaches_a_project_table(upload_world):
         assert expected in row["reason"]
     with w.warehouse.connect() as conn:
         assert (
-            conn.execute(text(f"SELECT COUNT(*) AS rows FROM {w.name('uploaded')}"))
+            conn.execute(text(f"SELECT COUNT(*) AS loaded FROM {w.name('uploaded')}"))
             .mappings()
-            .one()["rows"]
+            .one()["loaded"]
             == 0
         )
 
@@ -177,7 +179,7 @@ def test_staged_xlsx_runs_the_team_validator(sql_world, request, engine_kind, mi
         assert rows == [{"id": 1, "name": "Ada", "upload_id": receipt["upload_id"]}]
 
 
-@warehouses("duckdb", "postgres", "duckdb_iceberg", "trino_iceberg")
+@everywhere
 @pytest.mark.parametrize("upload_world", ["SCD1_MERGE", "SCD2_MERGE"], indirect=True)
 def test_complete_protected_upload_flow_orders_files_and_locks_each_writer(upload_world):
     from etl_craft.controller.uploads import admit_pending
@@ -232,7 +234,10 @@ def test_complete_protected_upload_flow_orders_files_and_locks_each_writer(uploa
         (2, "only alice", "alice"),
         (3, "only bob", "bob"),
     ]
-    for key, writer in [(1, "bob"), (2, "alice"), (3, "bob")]:
+    # Value history stays with the warehouses whose every row has a protection state.
+    for key, writer in (
+        [] if w.kind.startswith("generic_") else [(1, "bob"), (2, "alice"), (3, "bob")]
+    ):
         evidence = act(
             owner, ActionName.DATA_PROVENANCE, pipeline_code="P", task_code="apply", key={"id": key}
         )
@@ -262,6 +267,7 @@ def test_complete_protected_upload_flow_orders_files_and_locks_each_writer(uploa
     assert accounts == ["alice", "bob"]
 
 
+@everywhere
 def test_one_refused_file_does_not_prevent_another_file_loading(upload_world):
     from etl_craft.controller.uploads import admit_pending
 
@@ -599,7 +605,7 @@ def test_upload_none_releases_row_and_cells_and_column_relocks(
     check_upload_controls(upload_world, monkeypatch, capsys, tmp_path)
 
 
-@warehouses("duckdb", "postgres", "trino_iceberg", "duckdb_iceberg")
+@everywhere
 @pytest.mark.parametrize("upload_world", ["SCD1_MERGE"], indirect=True)
 def test_upload_refuses_an_invalid_lock_level_without_target_write(upload_world):
     w, owner = upload_world
@@ -623,7 +629,7 @@ def test_upload_refuses_an_invalid_lock_level_without_target_write(upload_world)
     assert w.rows(f"SELECT COUNT(*) FROM {w.name('uploaded')}") == [(0,)]
 
 
-@warehouses("duckdb", "postgres", "trino_iceberg", "duckdb_iceberg")
+@everywhere
 @pytest.mark.parametrize("upload_world", ["SCD1_MERGE", "SCD2_MERGE"], indirect=True)
 def test_staged_unknown_lock_level_is_refused_before_target_write(upload_world):
     w, owner = upload_world
@@ -658,7 +664,7 @@ def test_staged_unknown_lock_level_is_refused_before_target_write(upload_world):
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_PROTECTION_EVENTS")).scalar_one() == 0
 
 
-@warehouses("duckdb", "postgres", "trino_iceberg", "duckdb_iceberg")
+@everywhere
 @pytest.mark.parametrize("upload_world", ["SCD1_MERGE", "SCD2_MERGE"], indirect=True)
 def test_service_upload_none_neither_creates_nor_releases_locks(upload_world):
     import json

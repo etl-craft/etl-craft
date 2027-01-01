@@ -10,10 +10,12 @@ from etl_craft.core.errors import ConfigurationError, HandlerError, SqlGuardErro
 from fixtures.actions import act
 from fixtures.erasure import erasure_world as erasure_world
 from fixtures.erasure import killed_erasure
+from fixtures.sql_warehouse import everywhere
 
 KEY = "private-world-key"
 
 
+@everywhere
 @pytest.mark.parametrize("write_action", ["DROP", "ANONYMIZE"])
 def test_preview_resends_lift_double_lift_and_registration(erasure_world, write_action):
     from etl_craft.core.enums_privacy import ErasureAction
@@ -68,6 +70,7 @@ def test_preview_resends_lift_double_lift_and_registration(erasure_world, write_
     assert listed.entries[0]["action"] == action and KEY not in str(listed)
 
 
+@everywhere
 def test_an_unregistered_target_does_not_trace_erasure_lineage(erasure_world, monkeypatch):
     from sqlalchemy import event
 
@@ -101,11 +104,14 @@ def test_an_unregistered_target_does_not_trace_erasure_lineage(erasure_world, mo
     assert len(register_reads) == 1 and "TABLE_NAME=" in register_reads[0]
 
 
+@everywhere
 def test_anonymize_not_null_refuses_before_writing(erasure_world):
     from etl_craft.core.enums_privacy import ErasureAction
 
     ctx, w = erasure_world
-    w.execute(f"CREATE TABLE {w.name('required_person')} (person VARCHAR NOT NULL, n INTEGER)")
+    w.execute(
+        f"CREATE TABLE {w.name('required_person')} (person {w.text_type} NOT NULL, n INTEGER)"
+    )
     act(
         ctx,
         ActionName.ERASE,
@@ -127,6 +133,7 @@ def test_anonymize_not_null_refuses_before_writing(erasure_world):
     assert w.rows(f"SELECT count(*) FROM {w.name('required_person')}") == [(0,)]
 
 
+@everywhere
 def test_missing_secret_and_unknown_objects_change_nothing(erasure_world, monkeypatch):
     ctx, w = erasure_world
     args = {"table": w.name("landing"), "column": "person", "value": KEY, "reason": "request"}
@@ -142,6 +149,7 @@ def test_missing_secret_and_unknown_objects_change_nothing(erasure_world, monkey
     assert w.rows(f"SELECT COUNT(*) FROM {w.name('landing')} WHERE person=:key", key=KEY) == [(1,)]
 
 
+@everywhere
 def test_process_loss_after_first_table_is_completed_by_repeating_erase(erasure_world):
     ctx, w = erasure_world
     w.warehouse.dispose()

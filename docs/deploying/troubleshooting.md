@@ -378,6 +378,38 @@ Set the value to NULL or leave the row out in the SELECT, where you can use the 
 functions. The [load rule table](../connectors/warehouses.md#any-other-database) lists what each
 problem allows.
 
+## A generic warehouse refuses CREATE_TABLE for uploads
+
+```text
+CREATE_TABLE sales.dwh.corrections: uploaded rows need a table that is kept on a generic warehouse;
+create it with SETUP_TABLE and write it with another action
+```
+
+`CREATE_TABLE` makes a new table on every run there. Declare the table in `columns.csv`, create it
+with `SETUP_TABLE`, and load it with `APPEND_TABLE`, `OVERWRITE_TABLE` or a merge.
+
+## A generic warehouse does not find the written rows by their key
+
+```text
+sales.dwh.people: 2 of 3 written rows were found again by their MERGE_KEY; expected every one; use
+key columns whose values the database returns as they are stored
+```
+
+A merge into a table with locks writes the values, then stores who wrote them beside each row, which
+it finds by the key. The database returned a key that no longer equals the stored one, usually a
+`FLOAT`. Nothing was written. Use a whole number, `DECIMAL` or text as the key.
+
+## An operation is not available on a generic warehouse
+
+```text
+WAREHOUSE.dev: this operation is not available on a generic warehouse, which is reached with standard
+SQL only; use a supported warehouse for it
+```
+
+Editing or unlocking one value, its history, cloning, table maintenance and `adopt-target` need a
+[supported warehouse](../connectors/warehouses.md). To correct or unlock a row, upload it again, with
+`LOCK_LEVEL` `NONE` to release its lock.
+
 ## A generic warehouse refuses a value with a backslash
 
 ```text

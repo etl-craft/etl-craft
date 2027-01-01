@@ -19,7 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from etl_craft.config import ConnectorConfig
 from etl_craft.config.targets import active_catalog
-from etl_craft.core.actor import Actor
+from etl_craft.core.actor import Actor as Actor
 from etl_craft.core.enums import ActorKind, RefreshType, SqlAction
 from etl_craft.core.enums_privacy import ErasureAction
 from etl_craft.core.erasure import ErasureFilter, HostErasure
@@ -49,7 +49,9 @@ from etl_craft.handlers.sql.session import Session
 from etl_craft.handlers.sql.spec import MERGES as MERGES
 from etl_craft.handlers.sql.spec import SqlTask, lifecycle_conflict, read_sql_task
 from etl_craft.handlers.sql.standard import run_standard
+from etl_craft.handlers.sql.standard_erasure import missing_column
 from etl_craft.handlers.sql.standard_stage import flagged_keys
+from etl_craft.handlers.sql.uploaded import admitted_uploads, upload_request
 from etl_craft.handlers.sql.watermarks import source_pipelines
 from etl_craft.warehouse.connection import (
     open_warehouse,
@@ -169,14 +171,11 @@ def _erasure_filtered(
     filters = _locked_filters(store, config, task.target_object)
     if not filters:
         return task, ()
-    if session.dialect.standard_sql:
-        raise SqlGuardError(
-            f"{session.target}: {len(filters)} active erasure registration(s) apply to this "
-            "target, which a generic warehouse cannot filter; lift them or load the target on a "
-            "supported warehouse"
-        )
     _require_nullable(session, task, filters)
     keys = tuple(key for erased in filters for key in erased.keys)
+    if session.dialect.standard_sql:
+        session.erased = filters
+        return task, keys
     with registering(*keys):
         columns = _output_types(session, task.select_sql)
     types = {name.lower(): kind for name, kind in columns}
@@ -187,10 +186,7 @@ def _erasure_filtered(
         name = erased.column.lower()
         kind = types.get(name)
         if kind is None:
-            raise SqlGuardError(
-                f"{session.target}: erasure registers column {erased.column}, but the SELECT "
-                "does not return it; correct the SELECT or lift the erasure entry"
-            )
+            raise missing_column(session.target, erased)
         column = quote_output_key(names[name], session.dialect.sqlglot_dialect)
         values = _erasure_bindings(session, erased, index, kind)
         if erased.action == ErasureAction.DROP:
@@ -436,13 +432,7 @@ def _checked_dialect(context: TaskContext, task: SqlTask) -> WarehouseDialect:
 
 def _uploaded_merge(session: Session, action: ActionContext) -> HandlerResult:
     """Commit each uploader's atomic target mutation before finalizing its hash-only intent."""
-    context = action.context
-    inputs = context.upload_inputs
-    if tuple(u.upload_id for u in inputs) != tuple(u.upload_id for u in action.uploads):
-        raise SqlGuardError(
-            f"{context.pipeline_code}.{context.task_code}: upload account metadata differs; "
-            "expected the run's recorded upload ids and accounts; reload the admitted task"
-        )
+    inputs = admitted_uploads(action)
     guard = Protection(session, action.task)
     guard.acquire()
     full = action.build_stage(session)
@@ -467,13 +457,7 @@ def _uploaded_merge(session: Session, action: ActionContext) -> HandlerResult:
             guard = Protection(session, action.task)
             guard.check()
             session.protection = guard
-        guard.request = ProtectionRequest(
-            Actor(upload.account, upload.actor_kind),
-            f"upload {upload.upload_id}",
-            "",
-            action.now,
-            upload.upload_id,
-        )
+        guard.request = upload_request(upload, action.now)
         results.append(
             ACTIONS[action.task.action](
                 session,

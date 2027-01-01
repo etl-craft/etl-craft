@@ -108,6 +108,14 @@ these on a small work table, and refuse a database that fails one:
   `SETUP_TABLE` and a writing action for a table to keep.
 - `CREATE_VIEW` checks a changed SELECT, then drops the view and creates it, with the same gap on
   those databases. Grants on the old view go with it, and it cannot use `$$rule_flags`.
+- Uploads, row and cell locks, and erasure work as on any warehouse. `ETL_PROTECTION` is filled only
+  for rows that a person or an upload wrote, and a write compares those rows in Python, so its extra
+  time follows the number of edited rows, not the size of the load. On other rows, etl-craft keeps no
+  value history and does not notice a change made outside it.
+- To release a lock, upload the row again with `LOCK_LEVEL` `NONE`. Editing, unlocking and the value
+  history in the browser and the CLI need a supported warehouse.
+- Uploaded rows need a kept table: a task with uploads cannot use `CREATE_TABLE`. A cell that
+  `BLANK_COLUMNS` clears must be in a column that allows NULL.
 - Python scripts land rows with `replace_landing`. Each value is sent as its column's type, and a
   refused one is named with its row and column.
 - A seed replaces the table's rows in one transaction. When its columns change, the table is dropped
@@ -127,8 +135,8 @@ left out, and `validate` names a rule that makes one:
 | `VALUE_CHANGES` | `LOAD` |
 
 **What it does not do.** `validate` names each task that needs secure views, `TABLE_FORMAT`
-`ICEBERG` or storage parameters. Uploaded files, protected rows, erasure, cloning, table
-maintenance and `adopt-target` are refused where they are asked for. `REJECT_RETENTION_DAYS` is
+`ICEBERG` or storage parameters. Single-value edits, cloning, table maintenance and `adopt-target`
+are refused where they are asked for. `REJECT_RETENTION_DAYS` is
 refused too, so the rows in reject tables stay until you delete them. Tasks run on one machine:
 `Deployment.Topology` is `LAPTOP` or `CONTROLLER`, because standard SQL cannot stop another
 session's statement.

@@ -7,7 +7,7 @@ killed one left.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from etl_craft.core.enums import SqlAction, YesNo
@@ -25,9 +25,18 @@ from etl_craft.core.text import as_subquery
 from etl_craft.dialects.warehouse.generic import GenericWarehouse
 from etl_craft.handlers.registry import HandlerResult
 from etl_craft.handlers.sql.context import ActionContext
+from etl_craft.handlers.sql.protection import exists
 from etl_craft.handlers.sql.rejects import save
 from etl_craft.handlers.sql.session import Session
-from etl_craft.handlers.sql.tables import ENGINE_COLUMNS, check_column_names, check_target_audit
+from etl_craft.handlers.sql.spec import MERGES
+from etl_craft.handlers.sql.standard_erasure import drop_erased
+from etl_craft.handlers.sql.tables import (
+    ENGINE_COLUMNS,
+    check_column_names,
+    check_target_audit,
+    protected_shape_error,
+)
+from etl_craft.handlers.sql.upload_controls import is_upload_control
 from etl_craft.handlers.sql.watermarks import record_range
 from etl_craft.warehouse.screening import (
     ScreenMod,
@@ -56,6 +65,8 @@ class Staged:
 
     table: str
     names: list[str]
+    """The target's columns; the work table may also have LOCK_LEVEL and BLANK_COLUMNS."""
+    types: tuple[tuple[str, str], ...]
     source: int
     rejected: int | None = None
     counts: tuple[LoadRuleCount, ...] = ()
@@ -148,6 +159,7 @@ def fill_stage(session: Session, action: ActionContext, stage: str, returned: li
         f"INSERT INTO {stage} ({', '.join(returned)}) {as_subquery(action.select_sql)}",
         step="stage the SELECT",
     )
+    drop_erased(session, stage)
     session.conn.commit()
     _record_range(session, action, stage)
 
@@ -172,7 +184,11 @@ def declared_stage(session: Session, action: ActionContext) -> Staged:
     selected = select_columns(session, action)
     returned = {name.lower() for name in selected}
     names = [name for name, _ in declared]
-    known = {name.lower() for name in names}
+    if action.task.action in MERGES:
+        # A merge reads LOCK_LEVEL and BLANK_COLUMNS, but never writes them.
+        storage = session.dialect.text_storage()
+        declared += [(name, storage) for name in selected if is_upload_control(name)]
+    known = {name.lower() for name, _ in declared}
     if extra := sorted(returned - known):
         raise SqlGuardError(
             f"{label}: the SELECT returns {', '.join(extra)}, which columns.csv does not declare "
@@ -191,11 +207,11 @@ def declared_stage(session: Session, action: ActionContext) -> Staged:
     stage = create_stage(session, declared)
     _match_target(session, action, stage, names)
     if action.task.load_rules:
-        return _screened(session, action, stage, declared)
+        return replace(_screened(session, action, stage, declared), names=names)
     fill_stage(session, action, stage, selected)
     source = session.count(f"SELECT COUNT(*) FROM {stage}", step="source rows")
     _refuse_long_text(session, stage, declared, source)
-    return Staged(stage, names, source)
+    return Staged(stage, names, tuple(declared), source)
 
 
 def _match_target(session: Session, action: ActionContext, stage: str, names: list[str]) -> None:
@@ -224,6 +240,8 @@ def _match_target(session: Session, action: ActionContext, stage: str, names: li
             f"{label}: columns.csv declares column(s) {', '.join(added)} that the table does not "
             "have; set SCHEMA_EVOLUTION=true to add them"
         )
+    if any(name.lower() != "upload_id" for name in added) and exists(session):
+        raise protected_shape_error(session.target, added)
     assert action.state is not None
     types = {name: kind for name, kind, _ in action.state.declared}
     for name in added:
@@ -296,7 +314,7 @@ def _screened(
         step="keep the rows that fit",
     )
     session.conn.commit()
-    return Staged(stage, names, source, rejected, counts)
+    return Staged(stage, names, tuple(declared), source, rejected, counts)
 
 
 def _checked(
@@ -314,7 +332,7 @@ def _checked(
         session.conn,
         as_subquery(action.select_sql),
         task.load_rules,
-        _shape(session, action, stage),
+        _shape(session, action, stage, declared),
         dedupe_order=task.dedupe_order,
     )
     marks = [alias for alias, _, _, _, _ in mods]
@@ -343,12 +361,15 @@ def _checked(
         + f" FROM ({body}) etl_rows",
         step="stage the SELECT through the load rules",
     )
+    drop_erased(session, checked, {n.lower(): raw for n, raw in zip(names, kept, strict=True)})
     session.conn.commit()
     texts = ", ".join(f"{column} AS {name}" for column, name in zip(kept, names, strict=True))
     return checked, f"(SELECT {texts}, {', '.join(OUTCOME)} FROM {checked}) etl_texts", mods
 
 
-def _shape(session: Session, action: ActionContext, stage: str) -> ScreenShape:
+def _shape(
+    session: Session, action: ActionContext, stage: str, declared: Sequence[tuple[str, str]]
+) -> ScreenShape:
     """Return the target's declared types, NOT NULL columns and keys, as the rules need them."""
     task, dialect = action.task, session.dialect
     assert action.state is not None
@@ -358,12 +379,12 @@ def _shape(session: Session, action: ActionContext, stage: str) -> ScreenShape:
             task.label, rule.column_name, rule.problem, task.merge_key
         ):
             raise SqlGuardError(problem)
-    types = {name.lower(): kind for name, kind, _ in action.state.declared}
+    types = {name.lower(): kind for name, kind in declared}
     required = session.not_null_columns(session.target) | {
         name.lower() for name, _, null in action.state.declared if null == YesNo.NO
     }
     required = (required & set(types)) - {key.lower() for key in task.merge_key}
-    named = {name.lower(): name for name, _, _ in action.state.declared}
+    named = {name.lower(): name for name, _ in declared}
     return ScreenShape(
         names=list(named.values()),
         source_types=dict.fromkeys(types, "VARCHAR"),

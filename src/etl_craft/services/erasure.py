@@ -109,7 +109,9 @@ def _problems(
 ) -> Findings:
     if not check_coverage:
         secret(config)
-        with open_warehouse(config, LocalLocker(engine, config), hide_parameters=True) as warehouse:
+        with open_warehouse(
+            config, LocalLocker(engine, config), hide_parameters=True, standard_sql=True
+        ) as warehouse:
             for entry in entries:
                 check_column(warehouse, config, entry.table, entry.column)
         return [], []

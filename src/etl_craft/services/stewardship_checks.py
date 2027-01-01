@@ -6,6 +6,7 @@ from sqlalchemy.engine import Connection
 
 from etl_craft.core.enums import EdgeKind, Handler, SqlAction, YesNo
 from etl_craft.dialects.query_analysis import output_columns
+from etl_craft.dialects.warehouse.standard_rules import uploads_problem
 from etl_craft.engine.protection_events import target_identity
 from etl_craft.engine.queries import statement
 from etl_craft.engine.repository.source_columns import fetch_source_columns
@@ -112,7 +113,9 @@ def sql_problems(conn: Connection, context: TaskContext, spec: SqlTask) -> list[
         return problems
     dialect = task_dialect(context)
     where = f"{context.pipeline_code}.{context.task_code}, target {spec.target_object}"
-    if spec.action in MERGES:
+    if spec.action == SqlAction.CREATE_TABLE and dialect.standard_sql:
+        problems.append(f"{where}: {uploads_problem(spec.target_object)}")
+    if spec.action in MERGES and not dialect.standard_sql:
         problems.extend(type_problems(dialect, spec.target_object, types))
     if spec.action in WRITERS | {SqlAction.DELETE_ROWS}:
         names = output_columns(spec.select_sql or "", dialect=dialect.sqlglot_dialect)

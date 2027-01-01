@@ -523,8 +523,11 @@ def test_snowflake_sso_sts_and_key_pair(captured):
 
 
 def test_the_snowflake_connector_accepts_every_argument_the_dialect_sends():
-    from snowflake.connector.connection import DEFAULT_CONFIGURATION
+    from dataclasses import fields
 
+    from snowflake.connector.connection_config import ConnectionConfig
+
+    accepted = {field.name for field in fields(ConnectionConfig)} | set(ConnectionConfig._ALIAS_MAP)
     dialect = for_key("snowflake")
     url = parse_warehouse_url(SNOWFLAKE)
     for mode in ("OAUTH", "SSO", "STS", "KEY_FILE"):
@@ -532,7 +535,7 @@ def test_the_snowflake_connector_accepts_every_argument_the_dialect_sends():
             mode, SNOWFLAKE, client_id="c", token_url="https://idp/t", scope="s", key_file="/k"
         )
         presented = dialect.present(warehouse, "secret", url)
-        assert set(presented.connect_args) <= set(DEFAULT_CONFIGURATION), mode
+        assert set(presented.connect_args) <= accepted, mode
 
 
 def test_a_duckdb_file_is_addressed_by_its_path(captured):

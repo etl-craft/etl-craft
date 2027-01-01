@@ -378,7 +378,8 @@ def _pass2_checks(
                 else f"p1.etl_val_{idx} IS NULL"
             )
             if shape.kept_from is not None and low in shape.physical_types:
-                blank = "blank_columns" in name_to_idx
+                # A generic warehouse refuses a cleared NOT NULL column before its merge.
+                blank = "blank_columns" in name_to_idx and not shape.casts
                 cleared = f" OR {blanked(name, text_type, 'p1')}" if blank else ""
                 cond = f"({cond} AND (t.{name} IS NULL{cleared}))"
             entry = (

@@ -27,7 +27,7 @@ from etl_craft.engine import transitions
 from etl_craft.engine.repository.pipelines import selected_project
 from etl_craft.handlers import sql
 from etl_craft.handlers.registry import HandlerResult, TaskContext
-from etl_craft.warehouse.connection import build_warehouse_engine
+from etl_craft.warehouse.connection import build_warehouse_engine, warehouse_dialect
 from fixtures.engine_db import prepared_sqlite_engine_db
 from fixtures.metadata import add_pipeline, add_task, pipeline_project_id, start_run
 from fixtures.services import (
@@ -71,6 +71,25 @@ class SqlWorld:
         if self.kind.startswith("generic_"):
             return f"{self.schema}.{table}"
         return f"{self.catalog}.{self.schema}.{table}"
+
+    def identity(self, table: str) -> str:
+        """Return the full name under which etl-craft records a table."""
+        return f"{self.catalog}.{self.schema}.{table}"
+
+    @property
+    def text_type(self) -> str:
+        """A text column's type; standard SQL asks for a length."""
+        if self.kind.startswith("generic_"):
+            return "VARCHAR(1000)"
+        return warehouse_dialect(self.config).string_type
+
+    def typed(self, value: object, kind: str) -> str:
+        """Cast one literal or expression; MySQL has its own names for the standard's types."""
+        if self.kind == "generic_mysql":
+            kind = {"INTEGER": "SIGNED", "BIGINT": "SIGNED"}.get(kind, kind).replace(
+                "VARCHAR", "CHAR"
+            )
+        return f"CAST({value} AS {kind})"
 
     def execute(self, sql_text: str, **params: Any) -> None:
         """Run a statement on the warehouse, committed."""
@@ -304,15 +323,17 @@ GENERIC = (
 """Databases reached as ``jdbc:generic:``, with nothing but standard SQL."""
 
 on_generic = pytest.mark.parametrize("sql_world", GENERIC, indirect=True)
+everywhere = pytest.mark.parametrize("sql_world", (*WAREHOUSES, *GENERIC), indirect=True)
 
 
 def warehouses(*kinds: str) -> pytest.MarkDecorator:
     """Parametrize ``sql_world`` with ``kinds`` only, each with its suite marker."""
-    known = [param.values[0] for param in WAREHOUSES]
+    everything = (*WAREHOUSES, *GENERIC)
+    known = [param.values[0] for param in everything]
     unknown = sorted(set(kinds) - set(known))
     if unknown:
         raise ValueError(f"unknown warehouses {unknown}; use {known}")
-    chosen = [param for param in WAREHOUSES if param.values[0] in kinds]
+    chosen = [param for param in everything if param.values[0] in kinds]
     return pytest.mark.parametrize("sql_world", chosen, indirect=True)
 
 

@@ -13,7 +13,6 @@ from etl_craft.engine.runlog import RunSelector
 from etl_craft.execution.pipeline import run_pipeline
 from etl_craft.services.operations import OperationContext
 from etl_craft.services.operations.uploads import UploadRequest, receive
-from etl_craft.warehouse.connection import warehouse_dialect
 from fixtures.actions import act
 from fixtures.engine_db import profile_block
 from fixtures.metadata import add_dependency, add_source_column, add_task
@@ -46,7 +45,7 @@ def configure_upload_world(w, kind, *, prefix="", file_format="CSV"):
     (root / "validation_scripts").mkdir()
     (root / "python_scripts").mkdir()
     (root / "validation_scripts/check.py").write_text(VALIDATOR)
-    text_type = warehouse_dialect(w.config).string_type
+    text_type = w.text_type
     uploaded = prefix + "uploaded"
     source, target = w.name(prefix + "landed"), w.name(uploaded)
     w.execute(
@@ -54,11 +53,17 @@ def configure_upload_world(w, kind, *, prefix="", file_format="CSV"):
         f"UPLOAD_ID BIGINT,CREATED_BY {text_type},UPDATED_BY {text_type})"
     )
     if kind == "APPEND_TABLE":
+        stamp = "TIMESTAMP(6)" if w.kind.startswith("generic_") else "TIMESTAMP WITH TIME ZONE"
+        with w.engine_db.begin() as conn:
+            for position, (name, kind_of) in enumerate(
+                (("id", "INTEGER"), ("name", text_type), ("UPLOAD_ID", "BIGINT")), 1
+            ):
+                add_source_column(conn, f"{w.schema}.{uploaded}", name, kind_of, position)
         w.execute(
             f"CREATE TABLE {target} (id INTEGER,name {text_type},UPLOAD_ID BIGINT,"
             f"CREATED_BY {text_type},UPDATED_BY {text_type},"
             "PIPELINE_RUN_ID BIGINT,PIPELINE_ID BIGINT,"
-            "TASK_RUN_ID BIGINT,CREATE_DATE TIMESTAMP WITH TIME ZONE,ROW_ID BIGINT)"
+            f"TASK_RUN_ID BIGINT,CREATE_DATE {stamp},ROW_ID BIGINT)"
         )
     else:
         w.setup(uploaded, f"SELECT id,name,UPLOAD_ID FROM {source}", kind)
@@ -112,7 +117,7 @@ def run(task):
                 "duckdb_iceberg": "DuckDB",
                 "postgres": "Postgres",
                 "trino_iceberg": "Trino",
-            }[w.kind]
+            }.get(w.kind, "Generic")
             if w.kind != "cloud"
             else yaml.safe_load(w.config.config_path.read_text())["Warehouse"]["Name"],
             "Table_format": str(w.config.warehouse_table_format),

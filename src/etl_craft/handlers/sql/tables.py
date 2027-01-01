@@ -306,11 +306,16 @@ def check_or_evolve(session: Session, stage: str, action: str, *, schema_evoluti
             "have; set SCHEMA_EVOLUTION=true to add them"
         )
     if session.protection is not None and any(c.lower() != "upload_id" for c in new):
-        raise SqlGuardError(
-            f"{session.target}: new columns {new} differ from the protected business shape; "
-            "expected the recorded contract; back up, recreate the target, and re-apply locks"
-        )
+        raise protected_shape_error(session.target, new)
     evolve(session, [(name, stage_types[name.lower()]) for name in new])
+
+
+def protected_shape_error(target: str, new: list[str]) -> SqlGuardError:
+    """Refuse columns that the recorded protection contract does not know."""
+    return SqlGuardError(
+        f"{target}: new columns {new} differ from the protected business shape; "
+        "expected the recorded contract; back up, recreate the target, and re-apply locks"
+    )
 
 
 def evolve(session: Session, columns: list[tuple[str, str]]) -> None:

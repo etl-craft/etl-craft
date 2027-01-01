@@ -54,13 +54,14 @@ def erasure_world(sql_world, monkeypatch):
     from etl_craft.services.operations.context import OperationContext
 
     w = sql_world
+    retained = "'retained'"
     monkeypatch.setenv("ERASURE_HMAC", "test-hmac-secret")
     config = w.config = replace(w.config, privacy_hmac_secret="ERASURE_HMAC")
     w.run(
         "land",
         SQL_ACTION="CREATE_TABLE",
         TARGET_OBJECT="landing",
-        SELECT_QUERY="SELECT 'retained' AS person, 1 AS n",
+        SELECT_QUERY=f"SELECT {w.typed(retained, 'VARCHAR(100)')} AS person, 1 AS n",
     )
     w.execute(
         f"INSERT INTO {w.name('landing')} (person,n,row_id) VALUES (:key,2,2)",
