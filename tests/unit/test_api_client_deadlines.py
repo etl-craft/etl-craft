@@ -134,7 +134,7 @@ def test_timeout_reports_the_sent_action_and_unknown_outcome(delayed_api):
     api, arrived, _ = delayed_api
     with pytest.raises(EtlCraftError) as error:
         api.invoke(ActionName.HEALTH, NoInput())
-    assert arrived.is_set()
+    assert arrived.wait(5)
     assert error.value.exit_code == 33
     for part in (api.url, "health", "0.1", "may still be completing", "audit"):
         assert part in str(error.value)
