@@ -14,21 +14,19 @@ import pytest
 from sqlalchemy import text
 
 from etl_craft.config import CloningConfig
-from etl_craft.core.enums_load_rules import LoadAction, LoadProblem
 from etl_craft.core.errors import (
     ConfigurationError,
     HandlerError,
     InjectedFaultError,
     SqlGuardError,
 )
-from etl_craft.core.load_rules import LoadRule
 from etl_craft.core.text import qualify
 from etl_craft.handlers import sql
 from etl_craft.services.cloning import cloning_problem
 from etl_craft.services.doctor import Status
 from etl_craft.services.validate import validate
 from etl_craft.warehouse.connection import open_warehouse
-from fixtures.metadata import add_source_column, add_task
+from fixtures.metadata import add_source_column
 from fixtures.sql_warehouse import SqlWorld, on_generic, run_killed_sql
 
 pytestmark = on_generic
@@ -337,11 +335,8 @@ def test_validate_names_what_the_warehouse_cannot_do(sql_world: SqlWorld) -> Non
         SELECT_QUERY=ROW,
         SECURE_VIEW="true",
     )
-    with sql_world.engine_db.begin() as conn:
-        add_task(conn, sql_world.pipeline_id, "rules", "BUSINESS_RULES")
     found = "\n".join(failures(sql_world))
     assert "nowhere has no active columns in columns.csv" in found
-    assert "HANDLER=BUSINESS_RULES is not available on a generic warehouse" in found
     assert "Generic has no secure views" in found
 
 
@@ -355,26 +350,15 @@ def test_other_operations_are_refused(sql_world: SqlWorld) -> None:
     assert "Cloning is not available on a generic warehouse" in problem
 
 
-def test_a_load_rule_and_another_database_are_refused(world: SqlWorld) -> None:
-    """Neither is ignored, and the target is not written."""
-    create(world, "APPEND_TABLE")
-    rule = LoadRule("name", LoadProblem.EMPTY_TEXT, LoadAction.SET_NULL, "5%")
-    with pytest.raises(SqlGuardError, match=r"load_rules\.csv has active rules"):
-        world.run(
-            "load",
-            load_rules=(rule,),
-            SQL_ACTION="APPEND_TABLE",
-            TARGET_OBJECT="t",
-            SELECT_QUERY=FIRST,
-        )
-    with pytest.raises(SqlGuardError, match="writes only to the database its Jdbc_url names"):
+def test_another_database_is_refused(world: SqlWorld) -> None:
+    """A generic warehouse is one database."""
+    with pytest.raises(SqlGuardError, match="works only in the database its Jdbc_url names"):
         world.run(
             "far",
             SQL_ACTION="CREATE_TABLE",
             TARGET_OBJECT=f"elsewhere.{world.schema}.x",
             SELECT_QUERY="SELECT 1 AS x",
         )
-    assert read(world) == []
 
 
 STEPS = [

@@ -366,6 +366,38 @@ MySQL gives a column made from a date written in the SELECT, such as
 The old table is untouched. Read the date from a table, or use `SETUP_TABLE` with the column
 declared in `columns.csv`, and `OVERWRITE_TABLE`.
 
+## A generic warehouse refuses a load rule
+
+```text
+load_rules.csv: COLUMN_NAME=amount, PROBLEM=BAD_NUMBER, ACTION=REJECT: a generic warehouse can only
+FAIL there, because standard SQL cannot test whether a value converts; write ACTION=FAIL, or clean
+the value in the SELECT or the script
+```
+
+Set the value to NULL or leave the row out in the SELECT, where you can use the database's own
+functions. The [load rule table](../connectors/warehouses.md#any-other-database) lists what each
+problem allows.
+
+## A generic warehouse refuses a value with a backslash
+
+```text
+the value 'C:\\in\\orders.csv' has a backslash, which some databases read as an escape inside a text
+literal; expected none on a generic warehouse; rename the file or key at its source, or read the value
+in a Python task, which binds it
+```
+
+`$$event_files`, `$$event_keys` and a text watermark are written into the SELECT. MySQL would read
+`\o` in such a text as `o`, and other databases as two characters.
+
+## A landing's target does not exist
+
+```text
+sales.land_orders replace_landing sales.raw.orders: the target does not exist; ...
+```
+
+`replace_landing` writes rows but never creates their table. Declare its columns in `columns.csv` and
+run a `SETUP_TABLE` task for it before the script.
+
 ## The daily purge fails on one of the project's warehouses
 
 ```text

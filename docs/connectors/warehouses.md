@@ -107,12 +107,29 @@ these on a small work table, and refuse a database that fails one:
   such as MySQL, a crash between the two leaves no table until the task runs again. Use
   `SETUP_TABLE` and a writing action for a table to keep.
 - `CREATE_VIEW` checks a changed SELECT, then drops the view and creates it, with the same gap on
-  those databases. Grants on the old view go with it.
+  those databases. Grants on the old view go with it, and it cannot use `$$rule_flags`.
+- Python scripts land rows with `replace_landing`. Each value is sent as its column's type, and a
+  refused one is named with its row and column.
+- A seed replaces the table's rows in one transaction. When its columns change, the table is dropped
+  and created first, with the same gap as `CREATE_TABLE`.
+- Each statement of a SQL script is committed when it ends, as it is on Snowflake and Databricks.
+- Business rules run as on any warehouse, as long as their SQL works on the database.
+- `$$event_files`, `$$event_keys` and a text watermark refuse a value with a backslash, because
+  databases read one inside a text literal differently.
 
-**What it does not do.** `validate` names each task that needs one of these: business rules,
-SQL scripts, `EVENT_SQL`, landing rows from Python, load rules, secure views, `TABLE_FORMAT`
-`ICEBERG` and storage parameters. Uploaded files, protected rows, erasure, seeds, cloning, table
-maintenance and `adopt-target` are refused where they are asked for. Tasks run on one machine:
+**Load rules.** Standard SQL cannot try a conversion and go on when it fails, so some choices are
+left out, and `validate` names a rule that makes one:
+
+| Problem | Actions on a generic warehouse |
+| --- | --- |
+| `TEXT_TOO_LONG`, `EMPTY_TEXT`, `NULL_VALUE`, `NULL_KEY`, `DUPLICATE_KEY` | all, as elsewhere |
+| `BAD_DATE`, `BAD_NUMBER`, `BAD_VALUE` | `FAIL`, with the database's own message; no `DATE_FORMAT` or `TIME_ZONE` |
+| `VALUE_CHANGES` | `LOAD` |
+
+**What it does not do.** `validate` names each task that needs secure views, `TABLE_FORMAT`
+`ICEBERG` or storage parameters. Uploaded files, protected rows, erasure, cloning, table
+maintenance and `adopt-target` are refused where they are asked for. `REJECT_RETENTION_DAYS` is
+refused too, so the rows in reject tables stay until you delete them. Tasks run on one machine:
 `Deployment.Topology` is `LAPTOP` or `CONTROLLER`, because standard SQL cannot stop another
 session's statement.
 

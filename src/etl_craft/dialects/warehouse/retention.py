@@ -20,6 +20,9 @@ def rejects_statement(
 
 def relation_kind(dialect: WarehouseDialect, conn: Connection, table: str) -> str | None:
     """Read an existing relation kind through its dialect's catalog query."""
+    found = dialect.relation_kinds(conn, (table,))
+    if found is not None:
+        return found.get(0)
     query, params = dialect.relation_type_query(table)
     return conn.execute(text(query), params).scalar_one_or_none()
 

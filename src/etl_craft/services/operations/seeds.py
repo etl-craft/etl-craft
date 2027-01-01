@@ -30,8 +30,10 @@ from etl_craft.engine.task_store import LocalTaskStore
 from etl_craft.handlers.resources import LocalLocker
 from etl_craft.handlers.sql.seed import replace_seed
 from etl_craft.handlers.sql.session import Session
+from etl_craft.handlers.sql.standard_seed import publish_seed
+from etl_craft.handlers.sql.standard_stage import create_stage, drop_work_tables
 from etl_craft.services.operations.context import OperationContext
-from etl_craft.services.seeds import Seed, cast_rows
+from etl_craft.services.seeds import Seed, cast_rows, load_rows
 from etl_craft.warehouse.connection import open_warehouse, warehouse_dialect
 
 
@@ -234,9 +236,11 @@ def _load(ctx: OperationContext, seed: Seed) -> bool:
     merge = _merge(ctx, seed)
     dialect = warehouse_dialect(config)
     locker = LocalLocker(ctx.engine, config)
-    with open_warehouse(config, locker) as warehouse:
+    with open_warehouse(config, locker, standard_sql=True) as warehouse:
+        if problem := dialect.unsuitable(warehouse, seed.identity[1]):
+            raise ConfigurationError(problem)
         with warehouse.connect() as conn:
-            rows = cast_rows(conn, seed, dialect)
+            rows = [] if dialect.standard_sql else cast_rows(conn, seed, dialect)
         with warehouse.connect() as conn:
             session = Session(
                 conn,
@@ -249,9 +253,32 @@ def _load(ctx: OperationContext, seed: Seed) -> bool:
             )
             session.protection_store = LocalTaskStore.standalone(ctx.engine, config, locker)
             try:
-                replace_seed(session, seed.columns, rows, merge, ctx.actor.name)
+                if dialect.standard_sql:
+                    _publish_standard(session, seed, merge, ctx.actor.name)
+                else:
+                    replace_seed(session, seed.columns, rows, merge, ctx.actor.name)
             finally:
                 session.sweep()
             conn.commit()
         fault_point("seed.after_warehouse_commit")
-    return merge is not None
+    # A generic warehouse compares columns, so its tables have no hashes to publish.
+    return merge is not None and not dialect.standard_sql
+
+
+def _publish_standard(
+    session: Session, seed: Seed, merge: tuple[SqlAction, tuple[str, ...]] | None, actor: str
+) -> None:
+    """Load the rows into a recorded work table, then publish them, or undo it."""
+    session.drop_leftovers()
+    try:
+        stage = create_stage(session, seed.columns, "seed")
+        rows = load_rows(session.conn, seed, session.dialect, stage)
+        writer = SqlAction.CREATE_TABLE if merge is None else merge[0]
+        publish_seed(session, seed.columns, stage, rows, writer, actor)
+        session.conn.commit()
+    except BaseException:
+        # Dropping the work table would commit a half-written target on many databases.
+        session.conn.rollback()
+        raise
+    finally:
+        drop_work_tables(session)

@@ -636,7 +636,7 @@ def _business_rules(conn: Connection, context: TaskContext, data: _Metadata) -> 
                 is None
             ):
                 # Schema-only reads cannot reserve the Engine DB during a deploy's config step.
-                with open_warehouse(config) as warehouse:
+                with open_warehouse(config, standard_sql=True) as warehouse:
                     check_output(checked, context, warehouse)
         except EtlCraftError as error:
             problems.append(str(error))

@@ -136,14 +136,19 @@ def screen(
     if over_rules:
         if task.skip_rejects_over_limit:
             failure = over_limit_error(
-                session.run, label, checked, over_rules, (source, counts, "nothing was written")
+                session.run,
+                session.dialect,
+                label,
+                checked,
+                over_rules,
+                (source, counts, "nothing was written"),
             )
             session.drop(checked)
             raise failure
         rejects = save(session, checked, shape.names, rejected, stamp)
         written = f"the target was not written; the rows are in {rejects}"
         failure = over_limit_error(
-            session.run, label, checked, over_rules, (source, counts, written)
+            session.run, session.dialect, label, checked, over_rules, (source, counts, written)
         )
         session.failure_to_commit = failure
         raise failure

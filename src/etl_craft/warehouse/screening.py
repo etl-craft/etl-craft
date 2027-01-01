@@ -6,8 +6,9 @@ Used by both managed SQL actions (``handlers/sql/rejects.py``) and Python script
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.engine import Connection
@@ -15,6 +16,7 @@ from sqlalchemy.engine import Connection
 from etl_craft.core.enums_load_rules import LIMIT_REQUIRED_ACTIONS, LoadAction, LoadProblem
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.load_rules import ColumnKind, LoadRule, LoadRuleCount, resolve_rule
+from etl_craft.core.time import as_utc
 from etl_craft.dialects.warehouse.base import REJECT_AUDIT, WarehouseDialect
 from etl_craft.dialects.warehouse.load_rules import (
     ColumnPlan,
@@ -30,8 +32,14 @@ ScreenCheck = tuple[str, str, LoadProblem, LoadAction, str]
 ScreenMod = tuple[str, str, LoadProblem, LoadAction, str]
 """(alias, column_name, problem, action, sql_condition) for TRIM / SET_NULL counters."""
 
+TypedText = Callable[[str], str]
+"""Gives a generated text expression the warehouse's text type."""
+
 RunQuery = Callable[..., Any]
 """Callable executing ``(sql, params=None, *, step=...)`` against the active warehouse."""
+
+EXAMPLES = 5
+"""Reasons quoted in a refusal."""
 
 FLAG_NONE = "0"
 FLAG_DATE = "1"
@@ -52,6 +60,8 @@ class ScreenShape:
     flag_positions: Mapping[str, int] = field(default_factory=dict)
     kept_from: str | None = None
     """The target whose value ``PRESERVE_TARGET`` keeps where a NOT NULL column is NULL."""
+    casts: Mapping[str, str] = field(default_factory=dict)
+    """On a generic warehouse, each column's CAST to its type."""
 
 
 @dataclass(frozen=True)
@@ -92,11 +102,11 @@ def build_screening_sql(
     dedupe_order: str | None = None,
 ) -> tuple[str, dict[str, ColumnPlan], list[ScreenMod]]:
     """Build the three-pass screening query (value checks, stored-value NULLs, duplicate keys)."""
-    text_type = dialect.string_type
-    pass1, plans, mods, bad_indices = _pass1_sql(dialect, conn, stage, rules, shape, text_type)
-    p2_fail, p2_reject = _pass2_checks(rules, shape, bad_indices, text_type)
-    body = _wrap_pass2(pass1, shape, mods, (p2_fail, p2_reject), text_type)
-    body = _pass3_dedupe(body, rules, shape, mods, text_type, dedupe_order=dedupe_order)
+    typed = dialect.typed_text
+    pass1, plans, mods, bad_indices = _pass1_sql(dialect, conn, stage, rules, shape)
+    p2_fail, p2_reject = _pass2_checks(rules, shape, bad_indices, dialect.string_type)
+    body = _wrap_pass2(pass1, shape, mods, (p2_fail, p2_reject), typed)
+    body = _pass3_dedupe(body, rules, shape, mods, typed, dedupe_order=dedupe_order)
     return body, plans, mods
 
 
@@ -106,7 +116,6 @@ def _pass1_sql(
     stage: str,
     rules: tuple[LoadRule, ...],
     shape: ScreenShape,
-    text_type: str,
 ) -> tuple[str, dict[str, ColumnPlan], list[ScreenMod], set[int]]:
     named_empty_cols = {
         r.column_name.lower()
@@ -133,7 +142,7 @@ def _pass1_sql(
             dialect,
             conn,
             name,
-            (target_type, source_type, flag_map.get(low)),
+            (target_type, source_type, flag_map.get(low), shape.casts.get(low, "")),
             rules,
             named_empty_cols,
         )
@@ -158,7 +167,7 @@ def _pass1_sql(
         f"CASE WHEN {cond} THEN 1 ELSE 0 END AS {alias}" for alias, _, _, _, cond in mods
     ]
     base_cols = [f"s.{n}" for n in shape.names] + val_exprs + mod_selects + bad_selects
-    sql = _pass1_select(base_cols, ordered, shape, (mods, bad_indices), (stage, text_type))
+    sql = _pass1_select(base_cols, ordered, shape, (mods, bad_indices), (stage, dialect.typed_text))
     return sql, plans, mods, bad_indices
 
 
@@ -167,17 +176,17 @@ def _pass1_select(
     ordered: list[ScreenCheck],
     shape: ScreenShape,
     extras: tuple[list[ScreenMod], set[int]],
-    ctx: tuple[str, str],
+    ctx: tuple[str, TypedText],
 ) -> str:
     mods, bad_indices = extras
-    stage, text_type = ctx
+    stage, typed = ctx
     if not ordered:
         pass1_cols = [
             *base_cols,
-            f"CAST(NULL AS {text_type}) AS etl_action",
-            f"CAST(NULL AS {text_type}) AS etl_problem",
-            f"CAST(NULL AS {text_type}) AS etl_column",
-            f"CAST(NULL AS {text_type}) AS etl_reason",
+            f"{typed('NULL')} AS etl_action",
+            f"{typed('NULL')} AS etl_problem",
+            f"{typed('NULL')} AS etl_column",
+            f"{typed('NULL')} AS etl_reason",
         ]
         return f"SELECT {', '.join(pass1_cols)} FROM {stage} s"
     chunk_size = 20
@@ -199,32 +208,32 @@ def _pass1_select(
         + [f"p0.{alias}" for alias, _, _, _, _ in mods]
         + [f"p0.etl_bad_{i}" for i in sorted(bad_indices)]
         + [
-            f"{_decode_hit(hit_expr, ordered, 3, text_type)} AS etl_action",
-            f"{_decode_hit(hit_expr, ordered, 2, text_type)} AS etl_problem",
-            f"{_decode_hit(hit_expr, ordered, 1, text_type)} AS etl_column",
-            f"{_decode_hit(hit_expr, ordered, 4, text_type)} AS etl_reason",
+            f"{_decode_hit(hit_expr, ordered, 3, typed)} AS etl_action",
+            f"{_decode_hit(hit_expr, ordered, 2, typed)} AS etl_problem",
+            f"{_decode_hit(hit_expr, ordered, 1, typed)} AS etl_column",
+            f"{_decode_hit(hit_expr, ordered, 4, typed)} AS etl_reason",
         ]
     )
     return f"SELECT {', '.join(outer_cols)} FROM ({inner}) p0"
 
 
-def _decode_hit(hit_expr: str, entries: list[ScreenCheck], field: int, text_type: str) -> str:
+def _decode_hit(hit_expr: str, entries: list[ScreenCheck], field: int, typed: TypedText) -> str:
     whens = " ".join(
         f"WHEN {idx} THEN '{str(entry[field]).replace(chr(39), chr(39) * 2)}'"
         for idx, entry in enumerate(entries, start=1)
     )
-    return f"CAST(CASE {hit_expr} {whens} END AS {text_type})"
+    return typed(f"CASE {hit_expr} {whens} END")
 
 
 def _column_plan(
     dialect: WarehouseDialect,
     conn: Connection,
     name: str,
-    types: tuple[str, str, int | None],
+    types: tuple[str, str, int | None, str],
     rules: tuple[LoadRule, ...],
     named_empty_cols: set[str],
 ) -> ColumnPlan:
-    target_type, source_type, flag_pos = types
+    target_type, source_type, flag_pos, standard_cast = types
     date_rule = resolve_rule(rules, name, LoadProblem.BAD_DATE)
     vc_rule = resolve_rule(rules, name, LoadProblem.VALUE_CHANGES)
     opts = ColumnPlanOptions(
@@ -232,6 +241,7 @@ def _column_plan(
         date_format=date_rule.date_format,
         time_zone=date_rule.time_zone,
         check_value_changes=vc_rule.action != LoadAction.LOAD,
+        standard_cast=standard_cast,
     )
     plan = build_column_plan(dialect, f"s.{name}", target_type, source_type, opts, conn=conn)
     if flag_pos is None:
@@ -387,7 +397,7 @@ def _pass3_dedupe(
     rules: tuple[LoadRule, ...],
     shape: ScreenShape,
     mods: list[ScreenMod],
-    text_type: str,
+    typed: TypedText,
     *,
     dedupe_order: str | None = None,
 ) -> str:
@@ -409,16 +419,16 @@ def _pass3_dedupe(
         + [alias for alias, _, _, _, _ in mods]
     )
     act_lit = dup_eff.action.value
+
+    def pick(found: str, column: str) -> str:
+        return typed(f"CASE WHEN {twice} THEN '{found}' ELSE {column} END") + f" AS {column}"
+
     return (
         f"SELECT {', '.join(passthrough)}, "
-        f"CAST(CASE WHEN {twice} THEN '{act_lit}' ELSE etl_action END AS {text_type}) "
-        "AS etl_action, "
-        f"CAST(CASE WHEN {twice} THEN '{LoadProblem.DUPLICATE_KEY.value}' "
-        f"ELSE etl_problem END AS {text_type}) AS etl_problem, "
-        f"CAST(CASE WHEN {twice} THEN '{key_label}' ELSE etl_column END AS {text_type}) "
-        "AS etl_column, "
-        f"CAST(CASE WHEN {twice} THEN 'DUPLICATE_KEY: MERGE_KEY returned more than once' "
-        f"ELSE etl_reason END AS {text_type}) AS etl_reason "
+        f"{pick(act_lit, 'etl_action')}, "
+        f"{pick(LoadProblem.DUPLICATE_KEY.value, 'etl_problem')}, "
+        f"{pick(key_label, 'etl_column')}, "
+        f"{pick('DUPLICATE_KEY: MERGE_KEY returned more than once', 'etl_reason')} "
         f"FROM ({body}) p3"
     )
 
@@ -451,7 +461,7 @@ def _wrap_pass2(
     shape: ScreenShape,
     mods: list[ScreenMod],
     checks: tuple[list[ScreenCheck], list[ScreenCheck]],
-    text_type: str,
+    typed: TypedText,
 ) -> str:
     """Merge pass-2 NULL checks with pass-1 outcomes preserving FAIL > REJECT precedence."""
     names = shape.names
@@ -478,7 +488,7 @@ def _wrap_pass2(
         for chk in p2_reject:
             val = str(chk[part_idx])
             branches.append(f"WHEN {chk[0]} THEN '{val.replace(chr(39), chr(39) * 2)}'")
-        return f"CAST(CASE {' '.join(branches)} END AS {text_type})"
+        return typed(f"CASE {' '.join(branches)} END")
 
     return (
         f"SELECT {', '.join(passthrough)}, "
@@ -560,21 +570,35 @@ def fail_error(
         f"SELECT etl_column, etl_problem, etl_reason, COUNT(*) FROM {checked} "
         "WHERE etl_action = 'FAIL' "
         "GROUP BY etl_column, etl_problem, etl_reason "
-        "ORDER BY COUNT(*) DESC, etl_column, etl_problem LIMIT 5",
+        f"ORDER BY COUNT(*) DESC, etl_column, etl_problem{dialect.limit(EXAMPLES)}",
         step="most common failing load problems",
-    ).all()
+    ).fetchmany(EXAMPLES)
     first_col = str(samples[0][0]) if samples else ""
     sample_val = ""
     if first_col and "," not in first_col:
+        value = dialect.as_text(first_col)
+        # Without a LIMIT, an aggregate keeps the driver from fetching every failing value.
+        value = f"MIN({value})" if dialect.standard_sql else value
         found = run_query(
-            f"SELECT CAST({first_col} AS {dialect.string_type}) FROM {checked} "
-            "WHERE etl_action = 'FAIL' AND etl_column = :col LIMIT 1",
+            f"SELECT {value} FROM {checked} "
+            f"WHERE etl_action = 'FAIL' AND etl_column = :col{dialect.limit(1)}",
             {"col": first_col},
             step="sample offending value",
-        ).scalar_one_or_none()
+        ).scalar()
         if found is not None:
             sample_val = f" (sample value: {str(found)[:80]!r})"
-    summary = "; ".join(f"{col} {reason} ({n} rows)" for col, _, reason, n in samples)
+    return failed_checks(label, counts, source, sample_val, [(c, r, n) for c, _, r, n in samples])
+
+
+def failed_checks(
+    label: str,
+    counts: tuple[LoadRuleCount, ...],
+    source: int,
+    sample_val: str,
+    common: Sequence[tuple[str, str, int]],
+) -> SqlGuardError:
+    """Word the refusal of rows that failed: ``common`` has columns, reasons and row counts."""
+    summary = "; ".join(f"{col} {reason} ({n} rows)" for col, reason, n in common)
     total_fail = sum(c.row_count for c in counts if c.action == LoadAction.FAIL)
     return SqlGuardError(
         f"{label}: {total_fail} of {source} row(s) failed load checks"
@@ -586,25 +610,37 @@ def fail_error(
 
 def over_limit_error(
     run_query: RunQuery,
+    dialect: WarehouseDialect,
     label: str,
     checked: str,
     over_rules: list[tuple[LoadRule, int, int]],
     outcome: tuple[int, tuple[LoadRuleCount, ...], str],
 ) -> SqlGuardError:
     """Return the error for one or more load rules exceeding their ``ROW_LIMIT``."""
+    reasons = run_query(
+        f"SELECT etl_column, etl_reason, COUNT(*) FROM {checked} WHERE etl_action = 'REJECT' "
+        "GROUP BY etl_column, etl_reason ORDER BY COUNT(*) DESC, etl_column, etl_reason"
+        f"{dialect.limit(EXAMPLES)}",
+        step="the most common reasons",
+    ).fetchmany(EXAMPLES)
+    return over_limit(label, over_rules, outcome, [(c, r, n) for c, r, n in reasons])
+
+
+def over_limit(
+    label: str,
+    over_rules: list[tuple[LoadRule, int, int]],
+    outcome: tuple[int, tuple[LoadRuleCount, ...], str],
+    common: Sequence[tuple[str, str, int]],
+) -> SqlGuardError:
+    """Word the refusal of too many rows: ``common`` has columns, reasons and row counts."""
     source, counts, written = outcome
     parts = [
         f"{rule.column_name or 'all columns'} {rule.problem.value}/{rule.action.value}: "
         f"{acted} of {source} row(s), more than ROW_LIMIT={rule.row_limit} allows ({allowed})"
         for rule, acted, allowed in over_rules
     ]
-    reasons = run_query(
-        f"SELECT etl_column, etl_reason, COUNT(*) FROM {checked} WHERE etl_action = 'REJECT' "
-        "GROUP BY etl_column, etl_reason ORDER BY COUNT(*) DESC, etl_column, etl_reason LIMIT 5",
-        step="the most common reasons",
-    ).all()
-    common = "; ".join(f"{column} {reason} ({count} rows)" for column, reason, count in reasons)
-    extra = f" Most common rejects: {common}." if common else ""
+    listed = "; ".join(f"{column} {reason} ({count} rows)" for column, reason, count in common)
+    extra = f" Most common rejects: {listed}." if listed else ""
     return SqlGuardError(
         f"{label}: load rule limit exceeded ({'; '.join(parts)}), "
         f"so {written}.{extra} Fix the source or SELECT, or raise ROW_LIMIT in "
@@ -613,11 +649,17 @@ def over_limit_error(
     )
 
 
+def plain_utc(moment: object) -> datetime:
+    """Return a time as UTC without an offset: drivers disagree on what to do with one."""
+    assert isinstance(moment, datetime)
+    return as_utc(moment).astimezone(UTC).replace(tzinfo=None)
+
+
 def save_rejects(req: RejectSaveRequest) -> str:
     """Replace this task run's or landing item's rows in ``<target>__rejects``."""
     dialect = req.dialect
-    rejects = f"{req.target}__rejects"
-    text_type = dialect.string_type
+    rejects = dialect.relation(f"{req.target}__rejects")
+    text_type = dialect.text_storage()
     wanted: list[tuple[str, str]] = [(name, text_type) for name in req.names]
     wanted += [
         (
@@ -626,13 +668,18 @@ def save_rejects(req: RejectSaveRequest) -> str:
         )
         for column in REJECT_AUDIT
     ]
-    wanted += [("REJECT_REASON", text_type), ("REJECT_COLUMN", text_type)]
+    # Unlimited text cannot be compared or grouped everywhere; these two are short.
+    short = "VARCHAR(1000)" if dialect.standard_sql else text_type
+    wanted += [("REJECT_REASON", short), ("REJECT_COLUMN", short)]
     is_landing = req.scope is not None and req.scope.landing_task_id is not None
     if is_landing:
         wanted += [("LANDING_TASK_ID", "BIGINT"), ("ITEM_KEY", "VARCHAR(512)")]
     if not req.existing_columns and not req.rejected:
         return rejects
-    if not req.existing_columns:
+    if not req.existing_columns and dialect.standard_sql:
+        declared = ", ".join(f"{name} {kind}" for name, kind in wanted)
+        req.run_query(f"CREATE TABLE {rejects} ({declared})", step=f"create {rejects}")
+    elif not req.existing_columns:
         shape_sql = ", ".join(
             f"CAST(NULL AS {declared_type(dialect, kind) or kind}) AS {name}"
             for name, kind in wanted
@@ -667,9 +714,11 @@ def save_rejects(req: RejectSaveRequest) -> str:
             step="clear this task run's earlier rejects",
         )
     if req.rejected:
-        values = ", ".join(f"CAST({name} AS {text_type})" for name in req.names)
+        values = ", ".join(dialect.as_text(name) for name in req.names)
         extra_vals = ""
         insert_params = dict(req.stamp)
+        if dialect.standard_sql:
+            insert_params["now"] = plain_utc(req.stamp["now"])
         if is_landing and req.scope is not None:
             extra_vals = ", :landing_owner, :landing_item"
             insert_params["landing_owner"] = req.scope.landing_task_id

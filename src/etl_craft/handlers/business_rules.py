@@ -55,12 +55,13 @@ from etl_craft.dialects.business_rules import (
     table_identifier,
 )
 from etl_craft.dialects.query_analysis import output_columns
+from etl_craft.dialects.warehouse import WarehouseDialect
 from etl_craft.engine import locks
 from etl_craft.engine.repository.business_rules import BusinessRule
 from etl_craft.engine.task_store import RuleEnding, TaskStore
 from etl_craft.handlers.registry import HandlerResult, TaskContext, task_store
 from etl_craft.handlers.rule_rejects import BrokenRows, RuleRejects
-from etl_craft.warehouse.connection import open_warehouse, warehouse_dialect
+from etl_craft.warehouse.connection import open_warehouse, warehouse_dialect, warehouse_relation
 
 logger = logging.getLogger(__name__)
 # The task log names at most this many newly flagged keys per rule; AUD_ holds them all.
@@ -118,10 +119,9 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
             "CFG_BUSINESS_RULES"
         )
     catalog = active_catalog(config)
-    sqlglot_dialect = warehouse_dialect(config).sqlglot_dialect
-    checked = [check_rule(rule, catalog, sqlglot_dialect) for rule in rules]
+    dialect = warehouse_dialect(config)
+    checked = [check_rule(rule, catalog, dialect.sqlglot_dialect) for rule in rules]
     scope, checked_rows = _run_scope(context, state.since_run_id)
-    string_type = warehouse_dialect(config).string_type
     logger.info(
         "%d business rule(s) in %d wave(s), over %s",
         len(checked),
@@ -137,8 +137,11 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
         poolclass=QueuePool,
         pool_size=min(max(config.limits.max_parallel_tasks, 1), len(checked)),
         max_overflow=0,
+        standard_sql=True,
     ) as warehouse:
-        runner = _RuleRunner(context, store, warehouse, scope, string_type)
+        if problem := dialect.unsuitable(warehouse, config.warehouse.schema):
+            raise HandlerError(f"{context.pipeline_code}.{context.task_code}: {problem}")
+        runner = _RuleRunner(context, store, warehouse, scope, dialect)
         for number, wave in itertools.groupby(checked, key=lambda r: r.rule.sequence_number):
             outcomes = runner.wave(number, list(wave))
             for outcome in outcomes:
@@ -264,8 +267,9 @@ def check_output(checked: _Rule, context: TaskContext, warehouse: Engine) -> str
     dialect = warehouse_dialect(context.config).sqlglot_dialect
     if key := output_key(rule.business_rule_sql, rule.business_rule_key_column, dialect):
         return key
+    table = warehouse_relation(context.config, checked.table)
     sql = (
-        f"WITH {scope_cte(checked.table, '1=0', rows, dialect)} "
+        f"WITH {scope_cte(table, '1=0', rows, dialect)} "
         f"SELECT * FROM {as_subquery(query)} {prefix}output WHERE 1=0"
     )
     try:
@@ -339,13 +343,13 @@ class _RuleRunner:
         store: TaskStore,
         warehouse: Engine,
         scope: str,
-        string_type: str,
+        dialect: WarehouseDialect,
     ) -> None:
         self.context = context
         self.store = store
         self.warehouse = warehouse
         self.scope = scope
-        self.string_type = string_type
+        self.dialect = dialect
         self.rejects = RuleRejects(context, store, warehouse)
 
     def wave(self, number: int, rules: list[_Rule]) -> list[RuleOutcome]:
@@ -547,9 +551,7 @@ class _RuleRunner:
 
     def _scopes(self, checked: _Rule) -> tuple[str, str, tuple[str, ...]]:
         """Predicates for this run and for key existence across runs, and the table's columns."""
-        table = table_identifier(
-            checked.table, warehouse_dialect(self.context.config).sqlglot_dialect
-        )
+        table = self._relation(checked)
         rows = self._query(f"SELECT * FROM {table} WHERE 1 = 0", keys=True)
         names = tuple(str(name) for name in rows)
         columns = {name.lower() for name in names}
@@ -566,16 +568,27 @@ class _RuleRunner:
         return self.scope, "1=1", names
 
     def _text_key(self, checked: _Rule) -> str:
+        """Return the table's key as text."""
         column = checked.rule.business_rule_key_column
         assert column is not None
-        dialect = warehouse_dialect(self.context.config).sqlglot_dialect
-        return f"CAST({key_identifier(column, dialect)} AS {self.string_type})"
+        return self._as_key(checked, key_identifier(column, self.dialect.sqlglot_dialect))
+
+    def _as_key(self, checked: _Rule, expression: str) -> str:
+        """Render a key as text; a generic warehouse's text column is compared as it is."""
+        if self.dialect.standard_sql:
+            with self.warehouse.connect() as conn:
+                text_columns = self.dialect.text_columns(conn, checked.table)
+            if (checked.rule.business_rule_key_column or "").lower() in text_columns:
+                return expression
+        return self.dialect.as_text(expression)
+
+    def _relation(self, checked: _Rule) -> str:
+        table = warehouse_relation(self.context.config, checked.table)
+        return table_identifier(table, self.dialect.sqlglot_dialect)
 
     def _gone(self, checked: _Rule, versions: str, candidates: set[str]) -> set[str]:
         """Look up only outstanding flags whose keys were outside this run."""
-        dialect = warehouse_dialect(self.context.config).sqlglot_dialect
-        table = table_identifier(checked.table, dialect)
-        key = self._text_key(checked)
+        table, key = self._relation(checked), self._text_key(checked)
         gone = candidates.copy()
         for batch in bind_batches(sorted(candidates)):
             rows = self._query(existing_flag_keys(table, key, versions, batch))
@@ -585,46 +598,42 @@ class _RuleRunner:
     def _keys(self, checked: _Rule, scope: str) -> tuple[set[str], set[str], int, int]:
         """Evaluate the rule once and intersect its distinct text keys with scoped keys."""
         rule = checked.rule
-        result_key = check_output(checked, self.context, self.warehouse)
-        dialect = warehouse_dialect(self.context.config).sqlglot_dialect
+        result_key = self._as_key(checked, check_output(checked, self.context, self.warehouse))
+        dialect = self.dialect.sqlglot_dialect
+        table = warehouse_relation(self.context.config, checked.table)
         key = self._text_key(checked)
         prefix = rule_namespace(rule.business_rule_sql)
         rows = prefix + "scope"
         query = expand_scope(rule.business_rule_sql, rows)
 
         sql = (
-            f"WITH {scope_cte(checked.table, scope, rows, dialect)}, "
+            f"WITH {scope_cte(table, scope, rows, dialect)}, "
             f"{prefix}returned AS {as_subquery(query)}, "
-            f"{prefix}keys AS (SELECT CAST({result_key} AS {self.string_type}) AS rule_key, "
-            f"COUNT(*) AS occurrences FROM {prefix}returned "
-            f"GROUP BY CAST({result_key} AS {self.string_type})), "
-            f"{prefix}scope_keys AS (SELECT DISTINCT {key} "
-            f"AS rule_key FROM {rows}) "
-            f"SELECT k.rule_key AS returned_key, s.rule_key AS scope_key, k.occurrences "
-            f"FROM {prefix}keys k FULL OUTER JOIN {prefix}scope_keys s "
-            "ON k.rule_key = s.rule_key"
+            f"{prefix}keys AS (SELECT {result_key} AS rule_key, COUNT(*) AS occurrences "
+            f"FROM {prefix}returned GROUP BY {result_key}), "
+            f"{prefix}scope_keys AS (SELECT DISTINCT {key} AS rule_key FROM {rows}) "
+            f"SELECT rule_key, occurrences, 0 AS in_scope FROM {prefix}keys "
+            f"UNION ALL SELECT rule_key, 0 AS occurrences, 1 AS in_scope FROM {prefix}scope_keys"
         )
-        failing: set[str] = set()
+        found: dict[str, int] = {}
         in_scope: set[str] = set()
-        returned = dropped = nulls = 0
-        for row in self._query(sql):
-            returned_key, scope_key, occurrences = row
-            returned += int(occurrences or 0)
-            if occurrences is not None and returned_key is None:
+        returned = nulls = 0
+        for rule_key, occurrences, scoped in self._query(sql):
+            returned += int(occurrences)
+            if rule_key is None:
                 nulls += int(occurrences)
-            if scope_key is not None:
-                in_scope.add(str(scope_key))
-                if occurrences is not None:
-                    failing.add(str(scope_key))
-            elif returned_key is not None:
-                dropped += int(occurrences)
+            elif scoped:
+                in_scope.add(str(rule_key))
+            else:
+                found[str(rule_key)] = int(occurrences)
         if nulls:
             raise HandlerError(
                 f"business rule {rule.business_rule_name!r}: returned {nulls} NULL key(s) in "
                 f"BUSINESS_RULE_KEY_COLUMN={rule.business_rule_key_column!r}; expected non-NULL "
                 "target row keys; correct BUSINESS_RULE_SQL to return a key for every flagged row"
             )
-        return failing, in_scope, returned, dropped
+        dropped = sum(count for key, count in found.items() if key not in in_scope)
+        return found.keys() & in_scope, in_scope, returned, dropped
 
     def _query(self, sql: str | TextClause, *, keys: bool = False) -> list[Any]:
         """Return the rows ``sql`` selects, or with ``keys`` the names of its columns."""
@@ -664,13 +673,14 @@ def table_query(
     )
     prefix = rule_namespace(rule.business_rule_sql)
     rows = prefix + "scope"
-    dialect = warehouse_dialect(context.config).sqlglot_dialect
+    dialect = warehouse_dialect(context.config)
+    table = warehouse_relation(context.config, checked.table)
     query = expand_scope(rule.business_rule_sql, rows)
     sql = (
-        f"WITH {scope_cte(checked.table, scope or '1=0', rows, dialect)} "
+        f"WITH {scope_cte(table, scope or '1=0', rows, dialect.sqlglot_dialect)} "
         f"SELECT * FROM {as_subquery(query)} {prefix}output "
     )
-    sql += "WHERE 1=0" if scope is None else "LIMIT 2"
+    sql += "WHERE 1=0" if scope is None else dialect.limit(2)
     with (
         warehouse.connect() as conn,
         conn.execute(

@@ -12,9 +12,9 @@ from etl_craft.handlers.sql.spec import read_sql_task
 from fixtures.metadata import add_task
 
 
-def check_event_queries(world, target):
+def check_event_queries(world, target, one="CAST(1 AS INTEGER)", path="/tmp/a\\b:batch'01.csv"):
     """An empty warehouse table waits; its first row releases and records the event."""
-    world.setup(target, "SELECT CAST(1 AS INTEGER) AS ready WHERE 1=0", "APPEND_TABLE")
+    world.setup(target, f"SELECT {one} AS ready WHERE 1=0", "APPEND_TABLE")
     with world.engine_db.begin() as conn:
         event = add_task(
             conn,
@@ -32,7 +32,7 @@ def check_event_queries(world, target):
         "insert",
         SQL_ACTION="APPEND_TABLE",
         TARGET_OBJECT=target,
-        SELECT_QUERY="SELECT CAST(1 AS INTEGER) AS ready",
+        SELECT_QUERY=f"SELECT {one} AS ready",
     )
     result = check_event(
         world.engine_db, world.config, world.pipeline_run_id, event, waiting.next_check_at
@@ -55,8 +55,9 @@ def check_event_queries(world, target):
         TARGET_OBJECT=target,
         SELECT_QUERY="SELECT $$event_files AS path",
     )
-    downstream = replace(downstream, event_files=("/tmp/a\\b:batch'01.csv",))
-    assert world.rows(read_sql_task(downstream).select_sql) == [("/tmp/a\\b:batch'01.csv",)]
+    downstream = replace(downstream, event_files=(path,))
+    assert world.rows(read_sql_task(downstream).select_sql) == [(path,)]
+    return downstream
 
 
 SIGNAL_KEY = "object/a\\b:batch'01@version-1"

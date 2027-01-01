@@ -12,32 +12,38 @@ Merges compare the columns themselves instead of a stored hash; ``HASH_KEY`` sta
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from datetime import UTC
+from dataclasses import replace
 
-from etl_craft.config.targets import active_catalog
 from etl_craft.core.enums import SqlAction
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.faults import fault_point
 from etl_craft.core.text import as_subquery
-from etl_craft.core.time import as_utc
+from etl_craft.dialects.warehouse.standard_rules import rule_problems
 from etl_craft.handlers.registry import HandlerResult
 from etl_craft.handlers.sql.actions import create_view, drop_table, empties_target
 from etl_craft.handlers.sql.context import ActionContext
 from etl_craft.handlers.sql.creation import setup_table
 from etl_craft.handlers.sql.deletes import check_soft
 from etl_craft.handlers.sql.session import Session
+from etl_craft.handlers.sql.standard_stage import (
+    Staged,
+    create_stage,
+    create_work_table,
+    declared_stage,
+    drop_work_tables,
+    fill_stage,
+    select_columns,
+)
 from etl_craft.handlers.sql.tables import (
     AUDIT_COLUMNS,
-    ENGINE_COLUMNS,
-    check_column_names,
-    check_target_audit,
     duplicate_keys_error,
     refuse_empty,
     refuse_null_keys,
     require_target,
     tied_order_error,
 )
-from etl_craft.handlers.sql.watermarks import record_range
+from etl_craft.warehouse.connection import warehouse_relation
+from etl_craft.warehouse.screening import plain_utc
 
 EXAMPLES = 5
 """Rows quoted in a refusal."""
@@ -55,150 +61,23 @@ def run_standard(session: Session, action: ActionContext) -> HandlerResult:
         session.conn.rollback()
         raise
     finally:
-        _drop_work_tables(session)
+        drop_work_tables(session)
     return result
 
 
 def _refuse_unsupported(session: Session, action: ActionContext) -> None:
     label = f"{action.context.pipeline_code}.{action.context.task_code}"
-    active = active_catalog(action.context.config)
-    if session.catalog.lower() != active.lower():
-        raise SqlGuardError(
-            f"{label}: {session.target} is in database {session.catalog}; a generic warehouse "
-            f"writes only to the database its Jdbc_url names ({active}); write TARGET_OBJECT as "
-            "schema.table"
-        )
+    warehouse_relation(action.context.config, session.target)
     if action.uploads:
         raise SqlGuardError(
             f"{label}: {session.target}: a generic warehouse does not take uploaded files; "
             "load them on a supported warehouse"
         )
-    if action.task.load_rules:
-        raise SqlGuardError(
-            f"{label}: {session.target}: load_rules.csv has active rules for this task, which a "
-            "generic warehouse does not apply; set their ACTIVE_FLAG to N"
-        )
+    if problems := rule_problems(action.task.load_rules):
+        raise SqlGuardError(f"{label}: " + "; ".join(problems))
     problem = session.dialect.unsuitable(session.conn.engine, session.schema)
     if problem is not None:
         raise SqlGuardError(f"{session.action} {session.target}: {problem}")
-
-
-# Work tables
-
-
-def _create_work_table(session: Session, suffix: str, ddl: str) -> str:
-    """Record, then create, a work table; ``{table}`` in ``ddl`` is its name."""
-    name = session.scratch(suffix)
-    assert session.protection_store is not None
-    session.protection_store.record_scratch_leftover(session.target, name, dropped=False)
-    session.run(ddl.replace("{table}", name), step=f"create work table {name}")
-    return name
-
-
-def _drop_work_tables(session: Session) -> None:
-    """Drop every work table; one that cannot be dropped stays recorded for the next try."""
-    assert session.protection_store is not None
-    for name in list(session.scratch_tables):
-        if session.drop_scratch(name):
-            session.protection_store.record_scratch_leftover(session.target, name, dropped=True)
-    session.scratch_tables.clear()
-
-
-def _select_columns(session: Session, action: ActionContext) -> list[str]:
-    """Return the SELECT's column names, without its rows."""
-    found = session.run(
-        f"SELECT * FROM {as_subquery(action.select_sql)} etl_src WHERE 1 = 0",
-        step="read the SELECT's columns",
-    )
-    names = list(map(str, found.keys()))
-    check_column_names(session, names)
-    return names
-
-
-def _stage(
-    session: Session, action: ActionContext, types: Sequence[tuple[str, str]], returned: list[str]
-) -> str:
-    """Load the SELECT once into a work table with ``types``, and commit it.
-
-    ``returned`` are the SELECT's columns in its order: the SELECT is the INSERT's own query, so
-    the database gives a bare NULL the column's type.
-    """
-    columns = ", ".join(f"{name} {kind}" for name, kind in types)
-    stage = _create_work_table(session, "stage", f"CREATE TABLE {{table}} ({columns})")
-    session.conn.commit()
-    session.run(
-        f"INSERT INTO {stage} ({', '.join(returned)}) {as_subquery(action.select_sql)}",
-        step="stage the SELECT",
-    )
-    session.conn.commit()
-    if action.task.watermark is not None:
-        record_range(session, stage, action.task.watermark, action.context, action.store)
-    return stage
-
-
-def _declared_stage(session: Session, action: ActionContext) -> tuple[str, list[str]]:
-    """Stage the SELECT with the declared types; the target must match the contract exactly."""
-    kind = action.task.action
-    check_target_audit(session, kind)
-    assert action.state is not None
-    declared = [(name, data_type) for name, data_type, _ in action.state.declared]
-    label = f"{session.action} {session.target}"
-    if not declared:
-        raise SqlGuardError(
-            f"{label}: the target has no active columns in columns.csv; a generic warehouse "
-            "checks every target against them: declare its columns (COLUMN_NAME, DATA_TYPE, "
-            "COLUMN_POSITION) and deploy"
-        )
-    selected = _select_columns(session, action)
-    returned = {name.lower() for name in selected}
-    names = [name for name, _ in declared]
-    known = {name.lower() for name in names}
-    if extra := sorted(returned - known):
-        raise SqlGuardError(
-            f"{label}: the SELECT returns {', '.join(extra)}, which columns.csv does not declare "
-            "for the target; declare them there and deploy, or remove them from the SELECT"
-        )
-    if missing := sorted(known - returned):
-        raise SqlGuardError(
-            f"{label}: columns.csv declares {', '.join(missing)}, which the SELECT does not "
-            "return; return them (NULL if need be), or set their ACTIVE_FLAG to N"
-        )
-    stage = _stage(session, action, declared, selected)
-    _match_target(session, action, stage, names)
-    return stage, names
-
-
-def _match_target(session: Session, action: ActionContext, stage: str, names: list[str]) -> None:
-    """Compare the target with the stage, which the database built from the same contract."""
-    wanted = {name.lower(): kind for name, kind in session.columns(stage)}
-    target = {name.lower(): kind for name, kind in session.target_columns()}
-    label = f"{session.action} {session.target}"
-    if unknown := [n for n in target if n not in wanted and n not in ENGINE_COLUMNS]:
-        raise SqlGuardError(
-            f"{label}: the table has column(s) {', '.join(unknown)} that columns.csv does not "
-            "declare; declare them there and deploy, or drop them from the table"
-        )
-    for name in names:
-        found = target.get(name.lower())
-        if found is not None and found != wanted[name.lower()]:
-            raise SqlGuardError(
-                f"{label}: column {name} is {found} in the table, but columns.csv declares a "
-                f"type this database stores as {wanted[name.lower()]}; correct DATA_TYPE in "
-                "columns.csv, or change the column in the table"
-            )
-    added = [name for name in names if name.lower() not in target]
-    if not added:
-        return
-    if not action.task.schema_evolution:
-        raise SqlGuardError(
-            f"{label}: columns.csv declares column(s) {', '.join(added)} that the table does not "
-            "have; set SCHEMA_EVOLUTION=true to add them"
-        )
-    assert action.state is not None
-    types = {name: kind for name, kind, _ in action.state.declared}
-    for name in added:
-        session.add_column(session.target, name, types[name])
-    session.conn.commit()
 
 
 def _numbered(base: int) -> str:
@@ -207,7 +86,7 @@ def _numbered(base: int) -> str:
 
 def _stamp(action: ActionContext) -> dict[str, object]:
     """Return the audit values, with the write time as plain UTC: drivers disagree on offsets."""
-    return {**action.stamp, "now": as_utc(action.now).astimezone(UTC).replace(tzinfo=None)}
+    return {**action.stamp, "now": plain_utc(action.now)}
 
 
 # Replacing and appending
@@ -219,7 +98,7 @@ def _create_table(session: Session, action: ActionContext) -> HandlerResult:
     Where the database commits at every DROP and CREATE, a crash in between leaves no table and
     the next try creates it. Tables to keep use SETUP_TABLE with a writing action instead.
     """
-    _select_columns(session, action)
+    select_columns(session, action)
     if session.target_relation_type() == "VIEW":
         raise SqlGuardError(
             f"CREATE_TABLE {session.target}: a view of that name exists; choose another "
@@ -227,7 +106,7 @@ def _create_table(session: Session, action: ActionContext) -> HandlerResult:
         )
     context = action.context
     base = session.row_id_base(0, existing=False)
-    built = _create_work_table(
+    built = create_work_table(
         session,
         "build",
         f"CREATE TABLE {{table}} AS SELECT etl_src.*, {int(context.pipeline_run_id)} AS "
@@ -252,22 +131,20 @@ def _create_table(session: Session, action: ActionContext) -> HandlerResult:
 
 def _overwrite_table(session: Session, action: ActionContext) -> HandlerResult:
     """Delete every row and insert the SELECT's, in one transaction."""
-    stage, names = _declared_stage(session, action)
-    source = session.count(f"SELECT COUNT(*) FROM {stage}", step="source rows")
+    staged = declared_stage(session, action)
     if not action.task.allow_empty:
-        refuse_empty(session, source, action.context.task_code)
-    base = session.row_id_base(source)
+        refuse_empty(session, staged.source, action.context.task_code)
+    base = session.row_id_base(staged.rows)
     session.run(f"DELETE FROM {session.relation}", step="empty the target")
     fault_point("sql.replace.after_clear")
-    _insert(session, action, stage, names, base)
-    return HandlerResult(source_count=source, insert_count=source)
+    _insert(session, action, staged.table, staged.names, base)
+    return staged.result(insert_count=staged.rows)
 
 
 def _append_table(session: Session, action: ActionContext) -> HandlerResult:
     """Replace this task run's own rows, so a retry never repeats them."""
-    stage, names = _declared_stage(session, action)
-    source = session.count(f"SELECT COUNT(*) FROM {stage}", step="source rows")
-    base = session.row_id_base(source)
+    staged = declared_stage(session, action)
+    base = session.row_id_base(staged.rows)
     if empties_target(session, action):
         session.run(f"DELETE FROM {session.relation}", step="empty the target for a full refresh")
     else:
@@ -277,9 +154,9 @@ def _append_table(session: Session, action: ActionContext) -> HandlerResult:
             step="clear this task run's previous append",
         )
     fault_point("sql.append.after_delete")
-    _insert(session, action, stage, names, base)
+    _insert(session, action, staged.table, staged.names, base)
     fault_point("sql.append.after_insert")
-    return HandlerResult(source_count=source, insert_count=source)
+    return staged.result(insert_count=staged.rows)
 
 
 _INSERTED = {
@@ -347,7 +224,7 @@ def _keyed_stage(
             f"ORDER BY {task.dedupe_order}) AS etl_rn FROM {stage}) ranked WHERE etl_rn = 1"
         )
     columns = ", ".join(f"{name} {kind}" for name, kind in types)
-    keyed = _create_work_table(
+    keyed = create_work_table(
         session, "keyed", f"CREATE TABLE {{table}} ({columns}, PRIMARY KEY ({keys}))"
     )
     session.conn.commit()
@@ -396,41 +273,39 @@ def _changed(columns: Sequence[str], target: str, *, preserve: bool = False) -> 
     return " OR ".join((*parts, f"{target}.DELETE_FLAG = 'Y'"))
 
 
-def _merge_stage(session: Session, action: ActionContext) -> tuple[str, list[str], int, int]:
-    """Return the keyed stage, its columns, the source rows and the duplicates left out."""
-    stage, names = _declared_stage(session, action)
-    assert action.state is not None
-    returned = {name.lower() for name in names}
+def _merge_stage(session: Session, action: ActionContext) -> tuple[Staged, int | None]:
+    """Return the stage with one row per key, and the duplicates left out by an order."""
     task = action.task
-    for setting, columns in (
-        ("MERGE_KEY", task.merge_key),
-        ("MERGE_COMPARE_COLUMNS", task.merge_compare_columns),
-    ):
-        if missing := [column for column in columns if column.lower() not in returned]:
-            raise SqlGuardError(
-                f"{session.action} {session.target}: {setting} names {', '.join(missing)}, which "
-                f"the SELECT does not return; return them or correct {setting}"
-            )
-    source = session.count(f"SELECT COUNT(*) FROM {stage}", step="source rows")
+    staged = declared_stage(session, action)
+    returned = {name.lower() for name in staged.names}
+    missing = [name for name in task.merge_compare_columns if name.lower() not in returned]
+    if missing:
+        raise SqlGuardError(
+            f"{session.action} {session.target}: MERGE_COMPARE_COLUMNS names "
+            f"{', '.join(missing)}, which the SELECT does not return; return them or correct "
+            "MERGE_COMPARE_COLUMNS"
+        )
+    assert action.state is not None
     types = [(name, kind) for name, kind, _ in action.state.declared]
-    keyed, duplicates = _keyed_stage(session, action, stage, types)
-    return keyed, names, source, duplicates
+    keyed, duplicates = _keyed_stage(session, action, staged.table, types)
+    return replace(staged, table=keyed), duplicates if task.dedupe_order else None
 
 
 def _scd1_merge(session: Session, action: ActionContext) -> HandlerResult:
     """Update changed rows in place, then insert the keys the target does not have."""
     task = action.task
-    stage, names, source, duplicates = _merge_stage(session, action)
+    staged, duplicates = _merge_stage(session, action)
+    stage, names = staged.table, staged.names
     target = session.table
     match = _match(task.merge_key, target)
     changed = _changed(task.merge_compare_columns, target, preserve=task.preserve_target)
     keys = {key.lower() for key in task.merge_key}
 
-    def staged(column: str) -> str:
+    def new_value(column: str) -> str:
         value = f"(SELECT s.{column} FROM {stage} s WHERE {match})"
         return f"COALESCE({value}, {target}.{column})" if task.preserve_target else value
 
-    assignments = {name: staged(name) for name in names if name.lower() not in keys} | {
+    assignments = {name: new_value(name) for name in names if name.lower() not in keys} | {
         name: value for name, value in _INSERTED.items() if not name.startswith("CREATE")
     }
     updated, inserted = _write_merge(
@@ -441,18 +316,14 @@ def _scd1_merge(session: Session, action: ActionContext) -> HandlerResult:
         f"EXISTS (SELECT 1 FROM {stage} s WHERE {match} AND ({changed}))",
         f"SELECT 1 FROM {session.relation} WHERE {match}",
     )
-    return HandlerResult(
-        source_count=source,
-        insert_count=inserted,
-        update_count=updated,
-        duplicate_count=duplicates if task.dedupe_order else None,
-    )
+    return staged.result(insert_count=inserted, update_count=updated, duplicate_count=duplicates)
 
 
 def _scd2_merge(session: Session, action: ActionContext) -> HandlerResult:
     """Close the active version of each changed key, then insert keys with no active version."""
     task = action.task
-    stage, names, source, duplicates = _merge_stage(session, action)
+    staged, duplicates = _merge_stage(session, action)
+    stage, names = staged.table, staged.names
     target = session.table
     match = _match(task.merge_key, target)
     changed = _changed(task.merge_compare_columns, target)
@@ -470,12 +341,11 @@ def _scd2_merge(session: Session, action: ActionContext) -> HandlerResult:
         f"EXISTS (SELECT 1 FROM {stage} s WHERE {match} AND ({changed}))",
         f"SELECT 1 FROM {session.relation} WHERE {match} AND {target}.ACTIVE_FLAG = 'Y'",
     )
-    return HandlerResult(
-        source_count=source,
+    return staged.result(
         insert_count=inserted - closed,
         update_count=closed,
         rows_written=inserted + closed,
-        duplicate_count=duplicates if task.dedupe_order else None,
+        duplicate_count=duplicates,
     )
 
 
@@ -515,7 +385,7 @@ def _delete_rows(session: Session, action: ActionContext) -> HandlerResult:
     if not task.hard_delete:
         check_soft(session)
     label = f"{session.action} {session.target}"
-    names = _select_columns(session, action)
+    names = select_columns(session, action)
     if unknown := [name for name in names if name.lower() not in present]:
         raise SqlGuardError(
             f"{label}: the SELECT returns {', '.join(unknown)}, which the target does not have; "
@@ -527,7 +397,8 @@ def _delete_rows(session: Session, action: ActionContext) -> HandlerResult:
             f"{label}: the SELECT does not return MERGE_KEY column(s) {', '.join(missing)}; "
             "return them"
         )
-    stage = _stage(session, action, [(name, present[name.lower()]) for name in names], names)
+    stage = create_stage(session, [(name, present[name.lower()]) for name in names])
+    fill_stage(session, action, stage, names)
     source = session.count(f"SELECT COUNT(*) FROM {stage}", step="source rows")
     refuse_null_keys(session, stage, task.merge_key)
     target, relation = session.table, session.relation

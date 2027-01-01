@@ -124,11 +124,15 @@ def probe(
                 LocalLocker(engine, config) if engine is not None else None,
                 wait_seconds=0.1,
                 session_tag=event.session_tag,
+                standard_sql=True,
             ) as warehouse,
             warehouse.connect() as conn,
         ):
-            sql = warehouse_dialect(config).event_probe_sql(event.sql, event.max_rows + 1)
-            with conn.execute(text(sql)) as result:
+            dialect = warehouse_dialect(config)
+            sql = dialect.event_probe_sql(event.sql, event.max_rows + 1)
+            # Without a LIMIT, streaming keeps the driver from fetching the whole result.
+            options = {"stream_results": True} if dialect.standard_sql else {}
+            with conn.execute(text(sql), execution_options=options) as result:
                 columns = list(result.keys())
                 rows = [dict(row) for row in result.mappings().fetchmany(event.max_rows + 1)]
             if len(rows) > event.max_rows:

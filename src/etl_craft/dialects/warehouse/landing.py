@@ -1,6 +1,7 @@
 """Dialect-owned single-publication replacement of an owned landing batch."""
 
 from collections.abc import Mapping
+from datetime import UTC, datetime
 
 from sqlalchemy import TextClause, text
 from sqlalchemy.engine import Connection
@@ -75,7 +76,7 @@ def publish_statements(
 ) -> tuple[tuple[str, ...], dict[str, object]]:
     """Delete owned old rows and insert new rows with one atomic target MERGE."""
     kinds, actual = shapes
-    target = write.contract.target
+    target = dialect.relation(write.contract.target)
     parameters: dict[str, object] = {
         "landing_owner": write.contract.task_id,
         "landing_item": write.item_key,
@@ -99,10 +100,15 @@ def publish_statements(
     for stamp in ("create_date", "update_date"):
         if stamp in actual:
             inserts[stamp] = actual[stamp]
-            expressions[stamp] = "CURRENT_TIMESTAMP"
-    parameters["landing_base"] = int(base)
+            expressions[stamp] = ":now" if dialect.standard_sql else "CURRENT_TIMESTAMP"
     inserts["row_id"] = "BIGINT"
-    expressions["row_id"] = row_number(":landing_base")
+    if dialect.standard_sql:
+        # Plain UTC and a literal base: the standard has no untyped bind value in a sum.
+        parameters["now"] = datetime.now(UTC).replace(tzinfo=None)
+        expressions["row_id"] = f"{int(base)} + ROW_NUMBER() OVER ()"
+    else:
+        parameters["landing_base"] = int(base)
+        expressions["row_id"] = row_number(":landing_base")
     deleting = ", ".join(f"CAST(NULL AS {kind}) AS {name}" for name, kind in inserts.items())
     creating = ", ".join(f"{expressions[name]} AS {name}" for name in inserts)
     names = ", ".join(inserts)

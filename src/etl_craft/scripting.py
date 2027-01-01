@@ -363,7 +363,10 @@ class ScriptTask:
         core.errors.LockTimeoutError for a bounded single-writer wait, and driver errors
         when connecting or executing SQL.
         """
-        with self._warehouse_mutex, open_warehouse(self.config, self._locks) as engine:
+        with (
+            self._warehouse_mutex,
+            open_warehouse(self.config, self._locks, standard_sql=True) as engine,
+        ):
             yield engine
 
 

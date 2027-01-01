@@ -2,20 +2,31 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING
+from functools import cached_property
+from typing import TYPE_CHECKING, Any, Self
 from uuid import uuid4
 
-from sqlalchemy import inspect, text
-from sqlalchemy.engine import Connection, Engine
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import Cast, String, Text, inspect, literal_column, text
+from sqlalchemy.engine import Connection, Dialect, Engine, make_url
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
+from sqlalchemy.types import TypeEngine
 
 from etl_craft.config.auth import warehouse_by_key
+from etl_craft.core.text import as_subquery
 from etl_craft.dialects.warehouse.base import AUDIT_COLUMN_TYPES, WarehouseDialect
 from etl_craft.dialects.warehouse.metadata import TableMetadata
+from etl_craft.dialects.warehouse.standard_rules import VALUE
 
 if TYPE_CHECKING:
+    from sqlalchemy.engine.interfaces import DBAPIConnection
+
     from etl_craft.config import CloningConfig
+
+CHECK_TABLE = "etl_check"
+CHECK_SECONDS = 3600
+"""A check table this old belongs to a process that died before dropping it."""
 
 
 class GenericWarehouse(WarehouseDialect):
@@ -30,6 +41,70 @@ class GenericWarehouse(WarehouseDialect):
     temporary_tables = False
     catalog_columns = False
     metadata_types_complete = True
+
+    def __init__(self, driver: str = "") -> None:
+        """Take the SQLAlchemy dialect's name, which ``as_text`` and ``text_storage`` need."""
+        self.driver = driver
+
+    def bound(self, driver: str) -> Self:
+        """Return the dialect for one SQLAlchemy dialect, which knows the names of types."""
+        return type(self)(driver)
+
+    @cached_property
+    def _driver(self) -> Dialect:
+        return make_url(f"{self.driver}://").get_dialect()()
+
+    def text_storage(self) -> str:
+        """Take SQLAlchemy's name for unlimited text: the standard's CLOB is rarely spelled so."""
+        return str(Text().compile(dialect=self._driver))
+
+    def as_text(self, expression: str) -> str:
+        """Cast through SQLAlchemy, which knows the type a CAST to text names here."""
+        return _cast(Text(), self._driver).replace(VALUE, expression)
+
+    def limit(self, rows: int) -> str:
+        """Leave it to the caller: the standard's FETCH FIRST is missing on MySQL."""
+        return ""
+
+    def typed_text(self, expression: str) -> str:
+        """Leave generated text as it is: the work table it goes into has the type."""
+        return "CASE WHEN 1 = 0 THEN '' END" if expression == "NULL" else expression
+
+    def text_columns(self, conn: Connection, table: str) -> frozenset[str]:
+        """Return the text columns: a cast could lose the collation that tells keys apart."""
+        types = self._types(conn, table)
+        return frozenset(name for name, kind in types.items() if isinstance(kind, String))
+
+    def column_casts(self, conn: Connection, table: str) -> dict[str, str]:
+        """Return each column's CAST to its own type, with ``VALUE`` where the value goes."""
+        return {name: _cast(kind, conn.dialect) for name, kind in self._types(conn, table).items()}
+
+    def _types(self, conn: Connection, table: str) -> dict[str, TypeEngine[object]]:
+        relation = self._found(conn, table)
+        if relation is None:
+            return {}
+        schema, name, _ = relation
+        columns = inspect(conn).get_columns(name, schema=schema)
+        return {str(column["name"]).lower(): column["type"] for column in columns}
+
+    def full_column_types(self, conn: Connection, table: str) -> dict[str, str]:
+        """Read the column types through SQLAlchemy."""
+        return {
+            name: kind.compile(dialect=conn.dialect)
+            for name, kind in self._types(conn, table).items()
+        }
+
+    def supports_insert_merge(self, conn: Connection) -> bool:
+        """MERGE is optional in the standard, and several databases have none."""
+        return False
+
+    def event_probe_sql(self, sql: str, max_rows: int) -> str:
+        """Wrap the query; the caller reads only as many rows as it needs."""
+        return f"SELECT * FROM {as_subquery(sql)} etl_craft_event"
+
+    def script_autocommit(self, engine: Engine, driver: DBAPIConnection) -> None:
+        """Change nothing: the script commits after each statement instead."""
+        return None
 
     def relation(self, name: str) -> str:
         """Name a table by schema only: not every database has a catalog above it."""
@@ -49,8 +124,8 @@ class GenericWarehouse(WarehouseDialect):
     def cloning_storage_problem(self, cloning: CloningConfig) -> str | None:
         """Refuse cloning, whose mirrors need more than standard SQL."""
         return (
-            "Cloning is not available on a generic warehouse, which takes managed SQL tasks "
-            "only; remove Cloning from craft-connector.yml, or query the Engine DB itself"
+            "Cloning is not available on a generic warehouse: standard SQL has no form for its "
+            "mirrors; remove Cloning from craft-connector.yml, or query the Engine DB itself"
         )
 
     def add_column_sql(self, table: str, column: str, kind: str, *, target: bool) -> str:
@@ -117,8 +192,9 @@ class GenericWarehouse(WarehouseDialect):
 
     def unsuitable(self, engine: Engine, schema: str) -> str | None:
         """Try, on a scratch table, what a load relies on and standard SQL does not promise."""
-        table = f"{schema}.etl_check_{uuid4().hex[:12]}"
+        table = check_table(schema)
         with engine.connect() as conn:
+            self._drop_old_checks(conn, schema, int(time.time()))
             conn.execute(text(f"CREATE TABLE {table} (K VARCHAR(10), N INTEGER)"))
             conn.commit()
             try:
@@ -128,12 +204,38 @@ class GenericWarehouse(WarehouseDialect):
                 conn.execute(text(f"DROP TABLE {table}"))
                 conn.commit()
 
+    def _drop_old_checks(self, conn: Connection, schema: str, now: int) -> None:
+        """Drop the check tables of processes that died before they could."""
+        inspector = inspect(conn)
+        schemas = [s.rsplit(".", 1)[-1].strip('"') for s in inspector.get_schema_names()]
+        for name in inspector.get_table_names(schema=_spelled(schema, schemas) or schema):
+            prefix, _, rest = name.lower().partition(f"{CHECK_TABLE}_")
+            written = rest.partition("_")[0]
+            if prefix or not written.isdigit() or now - int(written) < CHECK_SECONDS:
+                continue
+            try:
+                self.drop_scratch(conn, f"{schema}.{name}")
+            except SQLAlchemyError:
+                conn.rollback()
+                # Another process may have dropped it first; anything else is a real failure.
+                if self._found(conn, f"{schema}.{name}") is not None:
+                    raise
+
+
+def check_table(schema: str) -> str:
+    """Name a table for a check; the next ``unsuitable`` drops one its process left behind."""
+    return f"{schema}.{CHECK_TABLE}_{int(time.time())}_{uuid4().hex[:6]}"
+
 
 def _spelled(name: str, names: Sequence[str]) -> str | None:
     """Find ``name`` as written, else in the case the database keeps unquoted names in."""
     if name in names:
         return name
     return next((found for found in names if found.lower() == name.lower()), None)
+
+
+def _cast(kind: TypeEngine[Any], driver: Dialect) -> str:
+    return str(Cast(literal_column(VALUE), kind).compile(dialect=driver))
 
 
 def _problem(conn: Connection, table: str) -> str | None:

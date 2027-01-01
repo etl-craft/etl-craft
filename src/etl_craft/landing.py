@@ -34,9 +34,10 @@ def replace_landing(
         )
     from etl_craft.config.targets import active_catalog
     from etl_craft.engine import locks
-    from etl_craft.warehouse.connection import warehouse_dialect
+    from etl_craft.warehouse.connection import warehouse_dialect, warehouse_relation
     from etl_craft.warehouse.landing import publish
 
+    warehouse_relation(task.config, contract.target)
     if task._locks is None:
         raise HandlerError(
             f"{task.pipeline_code}.{task.task_code}: replace_landing needs an admitted target "

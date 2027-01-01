@@ -412,6 +412,27 @@ class Session:
             return False
         return True
 
+    def drop_leftovers(self) -> None:
+        """Drop the scratch tables earlier attempts on the target left, under its lock."""
+        store = self.protection_store
+        assert store is not None
+        for name in store.scratch_leftovers(self.target):
+            logger.info("%s %s: dropping leftover scratch table %s", self.action, self.target, name)
+            try:
+                self.dialect.drop_scratch(self.conn, name)
+                self.conn.commit()
+            except SQLAlchemyError as error:
+                cause = getattr(error, "orig", None) or error
+                detail = mask_text(
+                    str(cause).strip().splitlines()[0] if str(cause).strip() else repr(cause)
+                )
+                raise HandlerError(
+                    f"{self.action} {self.target}: could not drop leftover scratch table "
+                    f"{name}: {type(cause).__name__}: {detail}; "
+                    f"restore warehouse access or drop {name} on the warehouse, then retry"
+                ) from error
+            store.record_scratch_leftover(self.target, name, dropped=True)
+
     def sweep(self) -> None:
         """Drop every persistent scratch table, recording any failed drop for the next attempt."""
         for name in list(self.scratch_tables):

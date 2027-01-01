@@ -49,6 +49,7 @@ from etl_craft.handlers.sql.session import Session
 from etl_craft.handlers.sql.spec import MERGES as MERGES
 from etl_craft.handlers.sql.spec import SqlTask, lifecycle_conflict, read_sql_task
 from etl_craft.handlers.sql.standard import run_standard
+from etl_craft.handlers.sql.standard_stage import flagged_keys
 from etl_craft.handlers.sql.watermarks import source_pipelines
 from etl_craft.warehouse.connection import (
     open_warehouse,
@@ -84,7 +85,6 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
     ):
         state = _read_state(task, context, store)
         task = _positioned_task(task, context, store, state)
-        task = _rule_filtered_task(task, context, state, dialect)
         if context.started_at is None:
             raise SqlGuardError(
                 f"{context.pipeline_code}.{context.task_code}: recorded start is NULL; "
@@ -105,7 +105,8 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
             session.protection_store = store
             session.uploads, session.bindings = context.uploads, writer_parameters(context.uploads)
             if not dialect.temporary_tables or dialect.replace_strategy != "transactional":
-                _drop_scratch_leftovers(session, store)
+                session.drop_leftovers()
+            task = _rule_filtered_task(task, context, state, session)
             task, erased = _erasure_filtered(task, session, store, config)
             _recover_protection(session, store)
             action = ActionContext(
@@ -154,36 +155,6 @@ def _connect_warehouse(
         raise failure from (None if sensitive else error)
     with conn:
         yield conn
-
-
-def _drop_scratch_leftovers(session: Session, store: TaskStore) -> None:
-    """Drop recorded scratch leftovers under the target lock before starting new work."""
-    from sqlalchemy.exc import SQLAlchemyError
-
-    from etl_craft.core.errors import HandlerError
-    from etl_craft.core.redaction import mask_text
-
-    for scratch_object in store.scratch_leftovers(session.target):
-        logger.info(
-            "%s %s: dropping leftover scratch table %s",
-            session.action,
-            session.target,
-            scratch_object,
-        )
-        try:
-            session.dialect.drop_scratch(session.conn, scratch_object)
-            session.conn.commit()
-        except SQLAlchemyError as error:
-            cause = getattr(error, "orig", None) or error
-            detail = mask_text(
-                str(cause).strip().splitlines()[0] if str(cause).strip() else repr(cause)
-            )
-            raise HandlerError(
-                f"{session.action} {session.target}: could not drop leftover scratch table "
-                f"{scratch_object}: {type(cause).__name__}: {detail}; "
-                f"restore warehouse access or drop {scratch_object} on the warehouse, then retry"
-            ) from error
-        store.record_scratch_leftover(session.target, scratch_object, dropped=True)
 
 
 def _erasure_filtered(
@@ -322,7 +293,7 @@ def _read_state(task: SqlTask, context: TaskContext, store: TaskStore) -> TaskSt
 
 
 def _rule_filtered_task(
-    task: SqlTask, context: TaskContext, state: TaskState | None, dialect: WarehouseDialect
+    task: SqlTask, context: TaskContext, state: TaskState | None, session: Session
 ) -> SqlTask:
     """Expand recorded keys only after their successful upstream dependency committed."""
     from etl_craft.core.rule_flags import parse_scopes, placeholder
@@ -343,7 +314,11 @@ def _rule_filtered_task(
             ",".join(scope.types),
             len(keys),
         )
-        expanded = expanded.replace(placeholder(scope), key_set(dialect, keys), 1)
+        if session.dialect.standard_sql:
+            query = flagged_keys(session, keys)
+        else:
+            query = key_set(session.dialect, keys)
+        expanded = expanded.replace(placeholder(scope), query, 1)
     return replace(task, select_sql=expanded)
 
 

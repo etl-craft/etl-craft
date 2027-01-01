@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, CursorResult, Engine
 
 from etl_craft.config.targets import active_catalog
+from etl_craft.core.binds import BIND_BATCH
 from etl_craft.core.business_rules import reject_reason
 from etl_craft.core.rule_flags import KEY_CAP
 from etl_craft.dialects.business_rules import table_identifier
@@ -21,6 +22,7 @@ from etl_craft.dialects.warehouse.rule_rejects import (
     column_texts,
     copied_columns,
     count_rejects,
+    rejected_binds,
     rejected_rows,
 )
 from etl_craft.engine import locks
@@ -61,9 +63,10 @@ class RuleRejects:
         if not rows.keys and not again:
             return 0
         with self.one_at_a_time, self._target_lock(rows.table), self.warehouse.connect() as conn:
-            # A statement lists at most KEY_CAP keys; without keys one pass clears old copies.
-            for start in range(0, max(len(rows.keys), 1), KEY_CAP):
-                self._save(conn, rows, rows.keys[start : start + KEY_CAP], clear=start == 0)
+            # A statement lists so many keys at most; without keys one pass clears old copies.
+            size = BIND_BATCH if warehouse_dialect(context.config).standard_sql else KEY_CAP
+            for start in range(0, max(len(rows.keys), 1), size):
+                self._save(conn, rows, rows.keys[start : start + size], clear=start == 0)
             count = self._count(conn, rows.table, rows.rule_name) if rows.keys else 0
             conn.commit()
         return count
@@ -89,16 +92,17 @@ class RuleRejects:
     ) -> None:
         dialect = warehouse_dialect(self.context.config)
         names = copied_columns(rows.columns, dialect)
-        source = table_identifier(rows.table, dialect.sqlglot_dialect)
+        source = table_identifier(dialect.relation(rows.table), dialect.sqlglot_dialect)
         reason = reject_reason(rows.rule_name)
         texts = column_texts(conn, dialect, source, names)
+        binds = rejected_binds(dialect, reason, keys)
         present = dialect.read_metadata(conn, f"{rows.table}__rejects").columns
 
         def run_query(
             sql: str, params: Mapping[str, object] | None = None, *, step: str
         ) -> CursorResult[Any]:
             logger.debug("%s:\n%s", step, sql)
-            return conn.execute(text(sql), params or {})
+            return conn.execute(text(sql), {**binds, **(params or {})})
 
         save_rejects(
             RejectSaveRequest(
@@ -128,7 +132,8 @@ class RuleRejects:
         )
 
     def _count(self, conn: Connection, table: str, rule_name: str) -> int:
-        statement = text(count_rejects(f"{table}__rejects"))
+        rejects = warehouse_dialect(self.context.config).relation(f"{table}__rejects")
+        statement = text(count_rejects(rejects))
         found = conn.execute(
             statement,
             {"task_run_id": self.context.task_run_id, "reject_reason": reject_reason(rule_name)},
