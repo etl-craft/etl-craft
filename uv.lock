@@ -711,7 +711,7 @@ wheels = [
 
 [[package]]
 name = "etl-craft"
-version = "0.9.0a17"
+version = "0.9.0a18"
 source = { editable = "." }
 dependencies = [
     { name = "jinja2" },
