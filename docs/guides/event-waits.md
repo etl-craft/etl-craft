@@ -120,7 +120,7 @@ errors do not automatically retry or receive a fresh budget. To wait for a new d
 ## Evidence and downstream values
 
 Keyed SQL evidence records `keys` and `rows` (the selected columns other than the key).
-`AUD_EVENT_KEYS` records each key once per event task, with the task run, actor and timestamp.
+`AUD_CONSUMED_KEYS` records each key once per event task, with the task run, actor and timestamp.
 Its append-only rows commit with success exactly as file consumption does. A failed completion
 records no keys. A downstream failure keeps the original evidence for retry and recovery;
 new signals arriving after success wait for the next run. `task.event_keys` and
@@ -130,7 +130,7 @@ value `"$$event_keys"` becomes a list.
 
 The task summary and `AUD_TASK_ATTEMPTS.LOG_SUMMARY` contain `EVENT_EVIDENCE`: file paths, byte sizes and
 nanosecond modification times, or the query's first row. `AUD_TASK_EVENTS` keeps that evidence
-as immutable JSON. File consumption in `AUD_EVENT_FILES` commits with the successful attempt
+as immutable JSON. File consumption in `AUD_CONSUMED_FILES` commits with the successful attempt
 and its dependency consumption. A failed completion consumes nothing. Once this event task
 consumes a canonical path, later runs do not match it again, even if the file is rewritten;
 use a new filename for each delivery. Consumption is scoped to the event task's `TASK_ID`.

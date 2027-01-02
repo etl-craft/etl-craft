@@ -124,7 +124,7 @@ def test_evidence_and_consumption_rollback_with_outcome(world, monkeypatch):
     assert check_event(engine, config, run, task, datetime.now(UTC)).status == "SUCCESS"
 
 
-@pytest.mark.parametrize("table", ["AUD_TASK_EVENTS", "AUD_EVENT_FILES"])
+@pytest.mark.parametrize("table", ["AUD_TASK_EVENTS", "AUD_CONSUMED_FILES"])
 def test_evidence_and_consumption_are_immutable(world, table):
     engine, config, _, task, run = setup(world, EVENT_FILE="*.csv", EVENT_SETTLE_SECONDS="0")
     (config.project_dir / "data.csv").write_text("data")
@@ -351,7 +351,7 @@ def test_concurrent_checks_commit_one_success_and_one_consumption(world):
     assert all(result.status == "SUCCESS" or result.next_check_at for result in results)
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM AUD_TASK_EVENTS")).scalar_one() == 1
-        assert conn.execute(text("SELECT count(*) FROM AUD_EVENT_FILES")).scalar_one() == 1
+        assert conn.execute(text("SELECT count(*) FROM AUD_CONSUMED_FILES")).scalar_one() == 1
         assert conn.execute(text("SELECT count(*) FROM AUD_TASK_ATTEMPTS")).scalar_one() == 1
 
 

@@ -1433,11 +1433,11 @@ CREATE TABLE AUD_TASK_EVENTS (
 );
 
 -- The files an event task has already used, so none is used twice.
-CREATE TABLE AUD_EVENT_FILES (
+CREATE TABLE AUD_CONSUMED_FILES (
     TASK_ID     BIGINT NOT NULL REFERENCES CFG_TASKS(TASK_ID),
     FILE_PATH   VARCHAR NOT NULL,
     TASK_RUN_ID BIGINT NOT NULL REFERENCES AUD_TASK_EVENTS(TASK_RUN_ID),
-    CONSTRAINT pk_event_files PRIMARY KEY (TASK_ID, FILE_PATH)
+    CONSTRAINT pk_consumed_files PRIMARY KEY (TASK_ID, FILE_PATH)
 );
 
 -- Whether each file an event task found was accepted or refused, with the digest it was read at.
@@ -1454,7 +1454,7 @@ CREATE TABLE AUD_EVENT_FILE_DECISIONS (
         'now') || '000+00:00'),
     CONSTRAINT fk_event_file_decision_file
         FOREIGN KEY (TASK_ID, FILE_PATH)
-        REFERENCES AUD_EVENT_FILES(TASK_ID, FILE_PATH),
+        REFERENCES AUD_CONSUMED_FILES(TASK_ID, FILE_PATH),
     CONSTRAINT ck_event_file_decision_reason CHECK ((STATUS = 'REFUSED') = (REASON IS NOT NULL))
 );
 
@@ -1766,13 +1766,13 @@ CREATE TABLE SYS_ATTEMPT_LOG_CHUNKS (
 );
 
 -- The signals an event task has already used, so none is used twice.
-CREATE TABLE AUD_EVENT_KEYS (
+CREATE TABLE AUD_CONSUMED_KEYS (
     TASK_ID     BIGINT NOT NULL REFERENCES CFG_TASKS(TASK_ID),
     EVENT_KEY   VARCHAR NOT NULL,
     TASK_RUN_ID BIGINT NOT NULL REFERENCES AUD_TASK_EVENTS(TASK_RUN_ID),
     CREATED_BY  VARCHAR NOT NULL,
     CREATED_AT  TIMESTAMP NOT NULL,
-    CONSTRAINT pk_event_keys PRIMARY KEY (TASK_ID, EVENT_KEY)
+    CONSTRAINT pk_consumed_keys PRIMARY KEY (TASK_ID, EVENT_KEY)
 );
 
 -- Every pool version, with its actor and validity interval.
@@ -3971,32 +3971,32 @@ BEGIN
             ) END;
 END;
 
-CREATE TRIGGER trg_actor_guard_aud_event_files_insert BEFORE INSERT ON AUD_EVENT_FILES
+CREATE TRIGGER trg_actor_guard_aud_consumed_files_insert BEFORE INSERT ON AUD_CONSUMED_FILES
 BEGIN
     SELECT CASE
         WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
-            'AUD_EVENT_FILES is written only by etl-craft') END;
+            'AUD_CONSUMED_FILES is written only by etl-craft') END;
 END;
 
-CREATE TRIGGER trg_actor_guard_aud_event_files_update BEFORE UPDATE ON AUD_EVENT_FILES
+CREATE TRIGGER trg_actor_guard_aud_consumed_files_update BEFORE UPDATE ON AUD_CONSUMED_FILES
 BEGIN
     SELECT CASE
         WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
-            'AUD_EVENT_FILES is written only by etl-craft') END;
+            'AUD_CONSUMED_FILES is written only by etl-craft') END;
     SELECT CASE
         WHEN etl_craft_purpose() <> 'retention' THEN RAISE(ABORT,
-            'AUD_EVENT_FILES immutable history; use a new action or etl-craft retention'
+            'AUD_CONSUMED_FILES immutable history; use a new action or etl-craft retention'
             ) END;
 END;
 
-CREATE TRIGGER trg_actor_guard_aud_event_files_delete BEFORE DELETE ON AUD_EVENT_FILES
+CREATE TRIGGER trg_actor_guard_aud_consumed_files_delete BEFORE DELETE ON AUD_CONSUMED_FILES
 BEGIN
     SELECT CASE
         WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
-            'AUD_EVENT_FILES is written only by etl-craft') END;
+            'AUD_CONSUMED_FILES is written only by etl-craft') END;
     SELECT CASE
         WHEN etl_craft_purpose() <> 'retention' THEN RAISE(ABORT,
-            'AUD_EVENT_FILES immutable history; use a new action or etl-craft retention'
+            'AUD_CONSUMED_FILES immutable history; use a new action or etl-craft retention'
             ) END;
 END;
 
@@ -4101,32 +4101,32 @@ BEGIN SELECT RAISE(ABORT, 'CFG_GROUPS: use ACTIVE_FLAG=N instead of deleting'); 
 CREATE TRIGGER trg_cfg_group_members_no_delete BEFORE DELETE ON CFG_GROUP_MEMBERS
 BEGIN SELECT RAISE(ABORT, 'CFG_GROUP_MEMBERS: use ACTIVE_FLAG=N instead of deleting'); END;
 
-CREATE TRIGGER trg_actor_guard_aud_event_keys_insert BEFORE INSERT ON AUD_EVENT_KEYS
+CREATE TRIGGER trg_actor_guard_aud_consumed_keys_insert BEFORE INSERT ON AUD_CONSUMED_KEYS
 BEGIN
     SELECT CASE
         WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
-            'AUD_EVENT_KEYS is written only by etl-craft') END;
+            'AUD_CONSUMED_KEYS is written only by etl-craft') END;
 END;
 
-CREATE TRIGGER trg_actor_guard_aud_event_keys_update BEFORE UPDATE ON AUD_EVENT_KEYS
+CREATE TRIGGER trg_actor_guard_aud_consumed_keys_update BEFORE UPDATE ON AUD_CONSUMED_KEYS
 BEGIN
     SELECT CASE
         WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
-            'AUD_EVENT_KEYS is written only by etl-craft') END;
+            'AUD_CONSUMED_KEYS is written only by etl-craft') END;
     SELECT CASE
         WHEN etl_craft_purpose() <> 'retention' THEN RAISE(ABORT,
-            'AUD_EVENT_KEYS immutable history; use a new action or etl-craft retention'
+            'AUD_CONSUMED_KEYS immutable history; use a new action or etl-craft retention'
             ) END;
 END;
 
-CREATE TRIGGER trg_actor_guard_aud_event_keys_delete BEFORE DELETE ON AUD_EVENT_KEYS
+CREATE TRIGGER trg_actor_guard_aud_consumed_keys_delete BEFORE DELETE ON AUD_CONSUMED_KEYS
 BEGIN
     SELECT CASE
         WHEN etl_craft_actor() IS NULL THEN RAISE(ABORT,
-            'AUD_EVENT_KEYS is written only by etl-craft') END;
+            'AUD_CONSUMED_KEYS is written only by etl-craft') END;
     SELECT CASE
         WHEN etl_craft_purpose() <> 'retention' THEN RAISE(ABORT,
-            'AUD_EVENT_KEYS immutable history; use a new action or etl-craft retention'
+            'AUD_CONSUMED_KEYS immutable history; use a new action or etl-craft retention'
             ) END;
 END;
 

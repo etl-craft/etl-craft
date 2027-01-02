@@ -81,7 +81,7 @@ def scene(engine_db, tmp_path, request):
         for path in paths:
             conn.execute(
                 text(
-                    "INSERT INTO AUD_EVENT_FILES (TASK_ID, FILE_PATH, TASK_RUN_ID) "
+                    "INSERT INTO AUD_CONSUMED_FILES (TASK_ID, FILE_PATH, TASK_RUN_ID) "
                     "VALUES (:t, :p, :r)"
                 ),
                 {"t": wait, "p": path, "r": wait_run},

@@ -118,7 +118,7 @@ engine reads at most the limit plus one overflow row and fails if the query exce
 `EVENT_MAX_ROWS`. Narrow the window or increase the bound when that happens. It checks the
 bound before removing consumed keys, so retained old signals also count.
 
-Each selected, unconsumed id is recorded in `AUD_EVENT_KEYS`, unique on task and id, in the
+Each selected, unconsumed id is recorded in `AUD_CONSUMED_KEYS`, unique on task and id, in the
 same transaction as the wait's successful ending. A failed completion consumes nothing.
 Downstream failure keeps the wait's evidence for retry and recovery of that exact run. Signals
 arriving after the wait succeeds belong to a later run.

@@ -119,7 +119,7 @@ def check_signal_queries(world, target):
         consumed = conn.execute(
             text(
                 "SELECT EVENT_KEY AS event_key,TASK_RUN_ID AS task_run_id,CREATED_BY AS created_by "
-                "FROM AUD_EVENT_KEYS WHERE TASK_ID=:task"
+                "FROM AUD_CONSUMED_KEYS WHERE TASK_ID=:task"
             ),
             {"task": task},
         ).one()
@@ -184,4 +184,4 @@ def check_signal_queries(world, target):
     assert waiting.status is None and waiting.next_check_at is not None
     with world.engine_db.connect() as conn:
         assert run_event_data(conn, final_run).keys == ()
-        assert conn.execute(text("SELECT count(*) AS n FROM AUD_EVENT_KEYS")).scalar_one() == 2
+        assert conn.execute(text("SELECT count(*) AS n FROM AUD_CONSUMED_KEYS")).scalar_one() == 2

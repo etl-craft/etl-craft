@@ -1449,11 +1449,11 @@ CREATE TABLE AUD_TASK_EVENTS (
 );
 
 -- The files an event task has already used, so none is used twice.
-CREATE TABLE AUD_EVENT_FILES (
+CREATE TABLE AUD_CONSUMED_FILES (
     TASK_ID     BIGINT NOT NULL REFERENCES CFG_TASKS(TASK_ID),
     FILE_PATH   VARCHAR NOT NULL,
     TASK_RUN_ID BIGINT NOT NULL REFERENCES AUD_TASK_EVENTS(TASK_RUN_ID),
-    CONSTRAINT pk_event_files PRIMARY KEY (TASK_ID, FILE_PATH)
+    CONSTRAINT pk_consumed_files PRIMARY KEY (TASK_ID, FILE_PATH)
 );
 
 -- Whether each file an event task found was accepted or refused, with the digest it was read at.
@@ -1469,7 +1469,7 @@ CREATE TABLE AUD_EVENT_FILE_DECISIONS (
     DECIDED_AT             TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT fk_event_file_decision_file
         FOREIGN KEY (TASK_ID, FILE_PATH)
-        REFERENCES AUD_EVENT_FILES(TASK_ID, FILE_PATH),
+        REFERENCES AUD_CONSUMED_FILES(TASK_ID, FILE_PATH),
     CONSTRAINT ck_event_file_decision_reason CHECK ((STATUS = 'REFUSED') = (REASON IS NOT NULL))
 );
 
@@ -1765,13 +1765,13 @@ CREATE TABLE SYS_ATTEMPT_LOG_CHUNKS (
 );
 
 -- The signals an event task has already used, so none is used twice.
-CREATE TABLE AUD_EVENT_KEYS (
+CREATE TABLE AUD_CONSUMED_KEYS (
     TASK_ID     BIGINT NOT NULL REFERENCES CFG_TASKS(TASK_ID),
     EVENT_KEY   VARCHAR NOT NULL,
     TASK_RUN_ID BIGINT NOT NULL REFERENCES AUD_TASK_EVENTS(TASK_RUN_ID),
     CREATED_BY  VARCHAR NOT NULL,
     CREATED_AT  TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_event_keys PRIMARY KEY (TASK_ID, EVENT_KEY)
+    CONSTRAINT pk_consumed_keys PRIMARY KEY (TASK_ID, EVENT_KEY)
 );
 
 -- Every pool version, with its actor and validity interval.
@@ -2807,9 +2807,9 @@ BEGIN
             'aud_consumed_runs',
             'aud_gate_decisions',
             'aud_task_events',
-            'aud_event_files',
+            'aud_consumed_files',
             'aud_event_file_decisions',
-            'aud_event_keys',
+            'aud_consumed_keys',
             'aud_task_items',
             'aud_project_bundles',
             'sys_team_tables') THEN
@@ -3936,14 +3936,14 @@ ON AUD_TASK_EVENTS
 FOR EACH STATEMENT
 EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_actor_guard_aud_event_files
-BEFORE INSERT OR UPDATE OR DELETE ON AUD_EVENT_FILES
+CREATE TRIGGER trg_actor_guard_aud_consumed_files
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_CONSUMED_FILES
 FOR EACH ROW
 EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_event_files
+CREATE TRIGGER trg_truncate_aud_consumed_files
 BEFORE TRUNCATE
-ON AUD_EVENT_FILES
+ON AUD_CONSUMED_FILES
 FOR EACH STATEMENT
 EXECUTE FUNCTION etl_craft_guard();
 
@@ -3976,14 +3976,14 @@ FOR EACH STATEMENT EXECUTE FUNCTION cfg_groups_no_delete();
 CREATE TRIGGER trg_cfg_group_members_no_delete BEFORE DELETE OR TRUNCATE ON CFG_GROUP_MEMBERS
 FOR EACH STATEMENT EXECUTE FUNCTION cfg_group_members_no_delete();
 
-CREATE TRIGGER trg_actor_guard_aud_event_keys
-BEFORE INSERT OR UPDATE OR DELETE ON AUD_EVENT_KEYS
+CREATE TRIGGER trg_actor_guard_aud_consumed_keys
+BEFORE INSERT OR UPDATE OR DELETE ON AUD_CONSUMED_KEYS
 FOR EACH ROW
 EXECUTE FUNCTION etl_craft_guard();
 
-CREATE TRIGGER trg_truncate_aud_event_keys
+CREATE TRIGGER trg_truncate_aud_consumed_keys
 BEFORE TRUNCATE
-ON AUD_EVENT_KEYS
+ON AUD_CONSUMED_KEYS
 FOR EACH STATEMENT
 EXECUTE FUNCTION etl_craft_guard();
 

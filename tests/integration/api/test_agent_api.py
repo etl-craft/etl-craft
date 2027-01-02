@@ -3348,7 +3348,9 @@ def test_an_agent_reads_and_decides_only_the_files_its_named_wait_admitted(agent
             {"r": wait_run},
         )
         conn.execute(
-            text("INSERT INTO AUD_EVENT_FILES (TASK_ID, FILE_PATH, TASK_RUN_ID) VALUES (:t,:p,:r)"),
+            text(
+                "INSERT INTO AUD_CONSUMED_FILES (TASK_ID, FILE_PATH, TASK_RUN_ID) VALUES (:t,:p,:r)"
+            ),
             {"t": wait, "p": admitted, "r": wait_run},
         )
         summary = transitions.find_or_create_task_run(conn, validate, run).task_run_id

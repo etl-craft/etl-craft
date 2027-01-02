@@ -328,7 +328,7 @@ SEEDS = [
         RUNS + " CROSS JOIN generate_series(1,1) t",
     ),
     (
-        "AUD_EVENT_FILES",
+        "AUD_CONSUMED_FILES",
         "TASK_ID,FILE_PATH,TASK_RUN_ID",
         f"{TASK_ID},'plan/'||d,{TASK_RUN_ID}",
         RUNS + " CROSS JOIN generate_series(1,1) t",
@@ -346,7 +346,7 @@ SEEDS = [
         RUNS + " CROSS JOIN generate_series(1,1) t",
     ),
     (
-        "AUD_EVENT_KEYS",
+        "AUD_CONSUMED_KEYS",
         "TASK_ID,EVENT_KEY,TASK_RUN_ID,CREATED_BY,CREATED_AT",
         f"{TASK_ID},'signal/'||d,{TASK_RUN_ID},'plan',{DAY}",
         RUNS + " CROSS JOIN generate_series(1,1) t",

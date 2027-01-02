@@ -141,8 +141,8 @@ ROWS = {
     "AUD_OVERSEERS": [{"OVERSEER_ID": 1601, "VERSION": "0.9.0a1"}],
     "SYS_GATE_WAITS": [{}],
     "AUD_TASK_EVENTS": [{"EVENT_DETAILS": "{}"}],
-    "AUD_EVENT_FILES": [{"FILE_PATH": "/kept/file.csv"}],
-    "AUD_EVENT_KEYS": [{"EVENT_KEY": "kept-signal"}],
+    "AUD_CONSUMED_FILES": [{"FILE_PATH": "/kept/file.csv"}],
+    "AUD_CONSUMED_KEYS": [{"EVENT_KEY": "kept-signal"}],
     "AUD_TASK_ITEMS": [
         {
             "ITEM_KEY": "kept-item",

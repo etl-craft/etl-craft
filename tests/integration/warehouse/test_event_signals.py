@@ -50,7 +50,7 @@ def test_failed_signal_completion_rolls_back_keys_and_evidence(signal_world, mon
     with pytest.raises(InjectedFaultError):
         check_event(w.engine_db, w.config, w.pipeline_run_id, task, datetime.now(UTC))
     with w.engine_db.connect() as conn:
-        assert conn.execute(text("SELECT count(*) AS n FROM AUD_EVENT_KEYS")).scalar_one() == 0
+        assert conn.execute(text("SELECT count(*) AS n FROM AUD_CONSUMED_KEYS")).scalar_one() == 0
         assert run_event_data(conn, w.pipeline_run_id).keys == ()
         assert conn.execute(text("SELECT count(*) AS n FROM AUD_TASK_ATTEMPTS")).scalar_one() == 0
     monkeypatch.delenv("ETL_CRAFT_FAULT")
@@ -90,7 +90,7 @@ def test_two_outcomes_recording_one_key_at_once_let_only_one_consume_it(signal_w
     with w.engine_db.connect() as conn:
         assert consumed_keys(conn, task, [SIGNAL_KEY]) == {SIGNAL_KEY}
         recorded = conn.execute(
-            text("SELECT COUNT(*) AS n FROM AUD_EVENT_KEYS WHERE TASK_ID = :t"), {"t": task}
+            text("SELECT COUNT(*) AS n FROM AUD_CONSUMED_KEYS WHERE TASK_ID = :t"), {"t": task}
         ).scalar_one()
     assert recorded == 1
 
@@ -160,7 +160,7 @@ def test_bad_signal_queries_fail_validation_before_run_state_changes(signal_worl
     with w.engine_db.connect() as conn:
         assert conn.execute(text("SELECT count(*) AS n FROM AUD_TASK_ATTEMPTS")).scalar_one() == 0
         assert conn.execute(text("SELECT count(*) AS n FROM SYS_GATE_WAITS")).scalar_one() == 0
-        assert conn.execute(text("SELECT count(*) AS n FROM AUD_EVENT_KEYS")).scalar_one() == 0
+        assert conn.execute(text("SELECT count(*) AS n FROM AUD_CONSUMED_KEYS")).scalar_one() == 0
         assert (
             conn.execute(
                 text("SELECT STATUS AS status FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
@@ -179,7 +179,7 @@ def test_bad_signal_queries_fail_validation_before_run_state_changes(signal_worl
         ).one()
         assert row.status == RunStatus.FAILED
         assert row.message == failed.message
-        assert conn.execute(text("SELECT count(*) AS n FROM AUD_EVENT_KEYS")).scalar_one() == 0
+        assert conn.execute(text("SELECT count(*) AS n FROM AUD_CONSUMED_KEYS")).scalar_one() == 0
 
 
 def test_retry_and_recovery_keep_the_successful_waits_original_keys(signal_world, monkeypatch):
