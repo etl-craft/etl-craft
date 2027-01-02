@@ -376,7 +376,6 @@ class StepView:
     task_id: int
     task_code: str
     task_run_id: int | None
-    task_type: str
     handler: str
     run_condition: str | None
     parameters: Mapping[str, str]

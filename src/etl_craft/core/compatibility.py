@@ -31,6 +31,8 @@ def input_refusal(kind: InputKind, name: str) -> str:
             "REJECT_LIMIT was replaced by config/load_rules.csv; "
             "run `etl-craft validate` to print the config/load_rules.csv rows"
         )
+    if kind == InputKind.COLUMN and name in RENAMED_COLUMNS:
+        return f"{name.rpartition('.')[2]} is now {RENAMED_COLUMNS[name]}"
     introduced = INTRODUCED[kind].get(name)
     requirement = f" requires etl-craft {introduced};" if introduced else ";"
     return (
@@ -38,6 +40,28 @@ def input_refusal(kind: InputKind, name: str) -> str:
         "upgrade the component to a release that supports this input"
     )
 
+
+RENAMED_COLUMNS = {
+    "business_rules.csv.BUSINESS_RULE_KEY_COLUMN": "RULE_KEY_COLUMN; rename the column",
+    "business_rules.csv.BUSINESS_RULE_LEVEL": "RULE_LEVEL; rename the column",
+    "business_rules.csv.BUSINESS_RULE_NAME": "RULE_NAME; rename the column",
+    "business_rules.csv.BUSINESS_RULE_SQL": "RULE_SQL; rename the column",
+    "business_rules.csv.BUSINESS_RULE_TYPE": "RULE_TYPE; rename the column",
+    "business_rules.csv.CATALOG_NAME": "TARGET_CATALOG_NAME; rename the column",
+    "business_rules.csv.SCHEMA_NAME": "TARGET_SCHEMA_NAME; rename the column",
+    "business_rules.csv.SEQUENCE_NUMBER": "WAVE_NUMBER; rename the column",
+    "business_rules.csv.TABLE_NAME": "TARGET_TABLE_NAME; rename the column",
+    "columns.csv.IS_NULLABLE": "NULLABLE_FLAG; rename the column",
+    "pipelines.csv.BLOCK_ON_REPARSE_ERROR": "BLOCK_ON_REPARSE_ERROR_FLAG; rename the column",
+    "pipelines.csv.CATCHUP": "CATCHUP_FLAG; rename the column",
+    "pipelines.csv.CONSUME_REPAIRS": "CONSUME_REPAIRS_FLAG; rename the column",
+    "pipelines.csv.NON_BUSINESS_DAY": "NON_BUSINESS_DAY_POLICY; rename the column",
+    "pipelines.csv.SLA_IN_HOURS": "SLA_HOURS; rename the column",
+    "tables.csv.OBJECT_KIND": "OBJECT_TYPE; rename the column",
+    "tasks.csv.HANDLER": "TASK_TYPE; delete the old TASK_TYPE column (INGESTION or ETL), then "
+    "rename HANDLER to TASK_TYPE",
+}
+"""Each config file column with an earlier name, and what to do about it."""
 
 INTRODUCED: dict[InputKind, dict[str, str]] = {
     InputKind.SETTING: dict.fromkeys(
@@ -202,16 +226,16 @@ INTRODUCED: dict[InputKind, dict[str, str]] = {
         **dict.fromkeys(
             [
                 "business_rules.csv.ACTIVE_FLAG",
-                "business_rules.csv.BUSINESS_RULE_KEY_COLUMN",
-                "business_rules.csv.BUSINESS_RULE_LEVEL",
-                "business_rules.csv.BUSINESS_RULE_NAME",
-                "business_rules.csv.BUSINESS_RULE_SQL",
-                "business_rules.csv.BUSINESS_RULE_TYPE",
-                "business_rules.csv.CATALOG_NAME",
+                "business_rules.csv.RULE_KEY_COLUMN",
+                "business_rules.csv.RULE_LEVEL",
+                "business_rules.csv.RULE_NAME",
+                "business_rules.csv.RULE_SQL",
+                "business_rules.csv.RULE_TYPE",
+                "business_rules.csv.TARGET_CATALOG_NAME",
                 "business_rules.csv.PIPELINE_CODE",
-                "business_rules.csv.SCHEMA_NAME",
-                "business_rules.csv.SEQUENCE_NUMBER",
-                "business_rules.csv.TABLE_NAME",
+                "business_rules.csv.TARGET_SCHEMA_NAME",
+                "business_rules.csv.WAVE_NUMBER",
+                "business_rules.csv.TARGET_TABLE_NAME",
                 "business_rules.csv.TASK_CODE",
                 "calendar_holidays.csv.ACTIVE_FLAG",
                 "calendar_holidays.csv.CALENDAR_CODE",
@@ -227,7 +251,7 @@ INTRODUCED: dict[InputKind, dict[str, str]] = {
                 "columns.csv.COLUMN_POSITION",
                 "columns.csv.DATA_TYPE",
                 "columns.csv.DOCUMENTATION",
-                "columns.csv.IS_NULLABLE",
+                "columns.csv.NULLABLE_FLAG",
                 "columns.csv.SCHEMA_NAME",
                 "columns.csv.TABLE_NAME",
                 "load_rules.csv.ACTION",
@@ -238,18 +262,18 @@ INTRODUCED: dict[InputKind, dict[str, str]] = {
                 "load_rules.csv.PROBLEM",
                 "load_rules.csv.ROW_LIMIT",
                 "load_rules.csv.TASK_CODE",
-                "load_rules.csv.TIME_ZONE",
+                "load_rules.csv.TIMEZONE",
                 "pipelines.csv.ACTIVE_FLAG",
                 "pipelines.csv.AUTO_RESTART_CONDITION",
-                "pipelines.csv.BLOCK_ON_REPARSE_ERROR",
+                "pipelines.csv.BLOCK_ON_REPARSE_ERROR_FLAG",
                 "pipelines.csv.CALENDAR_CODE",
-                "pipelines.csv.CATCHUP",
-                "pipelines.csv.CONSUME_REPAIRS",
+                "pipelines.csv.CATCHUP_FLAG",
+                "pipelines.csv.CONSUME_REPAIRS_FLAG",
                 "pipelines.csv.START_CONDITION",
                 "pipelines.csv.DESCRIPTION",
                 "pipelines.csv.MAX_CATCHUP_RUNS",
                 "pipelines.csv.MAX_PARALLEL_TASKS",
-                "pipelines.csv.NON_BUSINESS_DAY",
+                "pipelines.csv.NON_BUSINESS_DAY_POLICY",
                 "pipelines.csv.OVERLAP_POLICY",
                 "pipelines.csv.PIPELINE_CODE",
                 "pipelines.csv.PIPELINE_NAME",
@@ -259,12 +283,12 @@ INTRODUCED: dict[InputKind, dict[str, str]] = {
                 "pipelines.csv.RUN_SCHEDULE",
                 "pipelines.csv.SCHEDULE_START_DATE",
                 "pipelines.csv.SCHEDULE_TIMEZONE",
-                "pipelines.csv.SLA_IN_HOURS",
+                "pipelines.csv.SLA_HOURS",
                 "pipelines.csv.STEWARDABLE_FLAG",
                 "tables.csv.ACTIVE_FLAG",
                 "tables.csv.CATALOG_NAME",
                 "tables.csv.DOCUMENTATION",
-                "tables.csv.OBJECT_KIND",
+                "tables.csv.OBJECT_TYPE",
                 "tables.csv.ORPHAN_RETENTION_DAYS",
                 "tables.csv.REJECT_RETENTION_DAYS",
                 "tables.csv.SCHEMA_NAME",
@@ -276,7 +300,6 @@ INTRODUCED: dict[InputKind, dict[str, str]] = {
                 "task_parameters.csv.PIPELINE_CODE",
                 "task_parameters.csv.TASK_CODE",
                 "tasks.csv.ACTIVE_FLAG",
-                "tasks.csv.HANDLER",
                 "tasks.csv.PIPELINE_CODE",
                 "tasks.csv.RUN_CONDITION",
                 "tasks.csv.TARGET_ACTIVE_FLAG",

@@ -74,7 +74,7 @@ def test_finding_6_scheduled_resume_uses_typed_error_and_fields(tmp_path, monkey
             conn.execute(
                 text(
                     "UPDATE CFG_PIPELINES SET RUN_SCHEDULE = '0 * * * *', "
-                    "SCHEDULE_TIMEZONE = 'UTC', CATCHUP = 'Y', MAX_CATCHUP_RUNS = 3 "
+                    "SCHEDULE_TIMEZONE = 'UTC', CATCHUP_FLAG = 'Y', MAX_CATCHUP_RUNS = 3 "
                     "WHERE PIPELINE_ID = :pid"
                 ),
                 {"pid": pipeline},

@@ -86,7 +86,7 @@ def test_deployment_availability_without_an_active_project(engine_db, role):
         add = next(a for a in response.json()["actions"] if a["action"] == ActionName.PROJECT_ADD)
         assert add["available"] is (role == ApiRole.ADMIN)
         if role == ApiRole.VIEWER:
-            assert "admin role is required" in add["reason"]
+            assert "ADMIN role is required" in add["reason"]
 
 
 def test_cli_refuses_strict_refresh_and_deploy_still_refreshes(cli_project):
@@ -195,7 +195,7 @@ def test_account_disable_and_its_availability_share_self_protection(engine_db):
 def test_cli_cannot_disable_the_signed_in_account(cli_project):
     p = cli_project
     code, output = p.run(
-        "account", "add", "--name", "other-admin", "--kind", "SERVICE", "--role", "admin"
+        "account", "add", "--name", "other-admin", "--kind", "SERVICE", "--role", "ADMIN"
     )
     assert code == 0, output
 
@@ -288,7 +288,7 @@ def test_platform_availability_tracks_token_and_announcement_state(engine_db):
             assert read(admin)["available"]
             viewer_refusal = read(viewer)
             assert not viewer_refusal["available"]
-            assert "admin role is required" in viewer_refusal["reason"]
+            assert "ADMIN role is required" in viewer_refusal["reason"]
             applied = client.post(f"/api/v1{endpoint}", headers=admin, json=body)
             assert applied.status_code == 200, applied.text
             unavailable = read(admin)

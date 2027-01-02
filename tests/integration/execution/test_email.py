@@ -71,14 +71,14 @@ def failed(engine_db, monkeypatch):
         ids["alert"] = add_task(conn, ids["P"], "alert", "ALERT", ALERT_CHANNEL="mail")
         conn.execute(
             text(
-                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,RECIPIENTS,"
+                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,CHANNEL_TYPE,RECIPIENTS,"
                 "DEFAULT_ALERT_ON) VALUES(1,'mail','EMAIL','ops@example.com|lead@example.com',"
                 "'FAILURE|SUCCESS|COMPLETED_WITH_ERRORS')"
             )
         )
         ids["run"] = start_run(conn, ids["P"])
         task_run(conn, load, ids["run"], "SUCCESS")
-        broken = task_run(conn, check, ids["run"], "IN-PROGRESS")
+        broken = task_run(conn, check, ids["run"], "IN_PROGRESS")
         transitions.finish_task_run(
             conn, broken, status="FAILED", error_message="3 rows had no key"
         )
@@ -89,8 +89,7 @@ def failed(engine_db, monkeypatch):
     with engine.connect() as conn:
         ids["task_run"] = conn.execute(
             text(
-                "SELECT TASK_RUN_ID FROM AUD_TASK_RUN_LOG "
-                "WHERE TASK_ID=:task AND PIPELINE_RUN_ID=:run"
+                "SELECT TASK_RUN_ID FROM AUD_TASK_RUNS WHERE TASK_ID=:task AND PIPELINE_RUN_ID=:run"
             ),
             {"task": ids["alert"], "run": ids["run"]},
         ).scalar_one()
@@ -110,7 +109,7 @@ def recorded(ctx):
         return [
             row.status
             for row in conn.execute(
-                text("SELECT STATUS AS status FROM AUD_ALERT_EVENT_DELIVERIES ORDER BY DELIVERY_ID")
+                text("SELECT STATUS AS status FROM AUD_ALERT_DELIVERIES ORDER BY DELIVERY_ID")
             )
         ]
 
@@ -189,7 +188,7 @@ def test_a_killed_email_send_reuses_its_message_id_and_records_uncertainty(
     with ctx.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT STATUS AS status, ERROR_CLASS AS error FROM AUD_ALERT_EVENT_DELIVERIES "
+                "SELECT STATUS AS status, ERROR_CLASS AS error FROM AUD_ALERT_DELIVERIES "
                 "ORDER BY DELIVERY_ID"
             )
         ).all()
@@ -254,11 +253,11 @@ def test_final_email_uses_each_committed_ending_even_if_the_run_has_already_reco
         rows = conn.execute(
             text(
                 "SELECT PIPELINE_RUN_ID AS run, SOURCE_RUN_ID AS source "
-                "FROM AUD_ALERT_EVENT_DELIVERIES WHERE STATUS='SENT'"
+                "FROM AUD_ALERT_DELIVERIES WHERE STATUS='SENT'"
             )
         ).all()
         assert {(row.run, row.source) for row in rows} == {(run, run)}
-        assert conn.execute(text("SELECT count(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
+        assert conn.execute(text("SELECT count(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 1
 
 
 @pytest.mark.parametrize(

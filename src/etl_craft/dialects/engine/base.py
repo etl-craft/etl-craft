@@ -336,7 +336,7 @@ class EngineDialect(ABC):
         conn.execute(
             text(
                 f"INSERT INTO AUD_{table}_HISTORY (CHANGE_ID,VALID_FROM,VALID_TO,"
-                "CURRENT_FLAG,OPERATION,ACTOR,ACTOR_KIND,MIGRATION,"
+                "CURRENT_FLAG,OPERATION,CHANGED_BY,CHANGED_BY_TYPE,MIGRATION,"
                 f"{listed}) SELECT {self._last_change_id(conn)}+ROW_NUMBER() OVER "
                 f"(ORDER BY {order_by}),:now,:end,'Y',:operation,:actor,:kind,:migration,"
                 f"{listed} FROM {table}"

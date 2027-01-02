@@ -31,8 +31,8 @@ CHANGE_COLUMNS = (
     "valid_to",
     "current_flag",
     "operation",
-    "actor",
-    "actor_kind",
+    "changed_by",
+    "changed_by_type",
     "migration",
 )
 
@@ -62,7 +62,8 @@ def refresh_metadata_triggers(conn: Connection) -> None:
             "SELECT c.relname AS name, c.oid AS id FROM pg_class c "
             "JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() "
             "AND c.relkind='r' AND (upper(c.relname) LIKE 'CFG\\_%' ESCAPE '\\' "
-            "OR upper(c.relname) LIKE 'AUD\\_%' ESCAPE '\\')"
+            "OR upper(c.relname) LIKE 'AUD\\_%' ESCAPE '\\' "
+            "OR upper(c.relname) LIKE 'SYS\\_%' ESCAPE '\\')"
         )
     ).all()
     for row in rows:
@@ -102,9 +103,9 @@ def _ensure_history(conn: Connection, table: str) -> None:
         listed = ", ".join(f"{quote(name)} {kind}" for name, kind in columns)
         conn.exec_driver_sql(
             f"CREATE TABLE {quote(history)} (CHANGE_ID BIGINT PRIMARY KEY, VALID_FROM "
-            "TIMESTAMPTZ NOT NULL, VALID_TO TIMESTAMPTZ NOT NULL, CURRENT_FLAG VARCHAR(1) "
-            "NOT NULL, OPERATION VARCHAR NOT NULL, ACTOR VARCHAR NOT NULL, ACTOR_KIND VARCHAR "
-            f"NOT NULL, MIGRATION VARCHAR, {listed})"
+            "TIMESTAMPTZ NOT NULL, VALID_TO TIMESTAMPTZ NOT NULL, CURRENT_FLAG VARCHAR "
+            "NOT NULL, OPERATION VARCHAR NOT NULL, CHANGED_BY VARCHAR NOT NULL, CHANGED_BY_TYPE "
+            f"VARCHAR NOT NULL, MIGRATION VARCHAR, {listed})"
         )
         for prefix, event, level in (
             ("trg_actor_guard_", "INSERT OR UPDATE OR DELETE", "ROW"),
@@ -125,12 +126,12 @@ def _change_view(conn: Connection, configs: list[str]) -> None:
     """Make ``AUD_METADATA_CHANGES`` the changes of every history table, as JSON."""
     quote = conn.dialect.identifier_preparer.quote
     conn.exec_driver_sql("DROP VIEW IF EXISTS aud_metadata_changes")
-    dropped = ", ".join(f"'{name}'" for name in (*CHANGE_COLUMNS, "updated_at"))
+    dropped = ", ".join(f"'{name}'" for name in (*CHANGE_COLUMNS, "row_changed_at"))
     parts = []
     for table in configs:
         key = quote(_primary(conn, table) or _columns(conn, table)[0][0])
         parts.append(
-            "SELECT change_id, valid_from AS changed_at, actor, actor_kind, "
+            "SELECT change_id, valid_from AS changed_at, changed_by, changed_by_type, "
             f"CAST('{table.upper()}' AS VARCHAR) AS table_name, "
             f"CAST(to_json({key}) AS VARCHAR) AS row_key, "
             "operation, CASE operation WHEN 'INSERT' THEN NULL WHEN 'DELETE' THEN v "
@@ -185,13 +186,13 @@ def _freeze_history(conn: Connection, table: str) -> None:
 # Append-only tables: trigger prefix, guard function and, when the function is created here, its
 # refusal. The alert delivery function is part of schema.sql.
 _APPEND_ONLY = {
-    "AUD_ALERT_EVENT_DELIVERIES": ("trg_zz_alert_event_delivery", "alert_deliveries", None),
-    "AUD_AGENT_REQUEST_RECEIPTS": (
+    "AUD_ALERT_DELIVERIES": ("trg_zz_alert_event_delivery", "alert_deliveries", None),
+    "SYS_AGENT_REQUEST_RECEIPTS": (
         "trg_zz_agent_request_receipt",
         "agent_request_receipts",
         "agent request receipts are append-only; inspect the committed request",
     ),
-    "AUD_HELD_POSITIONS": (
+    "SYS_HELD_POSITIONS": (
         "trg_zz_held_position",
         "held_positions",
         "held positions are append-only; recover the run that holds them",
@@ -295,9 +296,9 @@ def _configure_table(conn: Connection, table: str, table_id: int) -> bool:
     trigger = "trg_audit_" + table.lower()
     if trigger not in triggers and {
         "created_by",
-        "create_date",
+        "created_at",
         "updated_by",
-        "updated_date",
+        "updated_at",
     } <= {column.name.lower() for column in columns}:
         conn.exec_driver_sql(
             f"CREATE TRIGGER {quote(trigger)} BEFORE INSERT OR UPDATE ON {quote(table)} "

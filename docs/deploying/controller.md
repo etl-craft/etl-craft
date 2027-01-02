@@ -33,7 +33,7 @@ etl-craft --config /srv/etl-craft/craft-connector.yml history \
 ```
 
 Initialization performs the usual admission checks. The controller picks up an unowned
-`IN-PROGRESS` run by its exact `pipeline_run_id`; it never chooses an ended run by recency.
+`IN_PROGRESS` run by its exact `pipeline_run_id`; it never chooses an ended run by recency.
 Scheduled runs begin `QUEUED`. The oldest queued run of each pipeline is admitted through
 the pipeline gates when there is no active sibling. Gate checks never sleep or enter the task
 agent pool. Ready tasks are dispatched after each completion.
@@ -58,7 +58,7 @@ UPDATE CFG_PIPELINES
 SET RUN_SCHEDULE = '0 2 * * *',
     SCHEDULE_TIMEZONE = 'America/New_York',
     SCHEDULE_START_DATE = '2026-10-01',
-    CATCHUP = 'Y', MAX_CATCHUP_RUNS = 2, OVERLAP_POLICY = 'QUEUE'
+    CATCHUP_FLAG = 'Y', MAX_CATCHUP_RUNS = 2, OVERLAP_POLICY = 'QUEUE'
 WHERE PIPELINE_CODE = 'SALES';
 ```
 
@@ -75,7 +75,7 @@ for all three) for restarts, joined with `|`. The default allows everything. `NO
 dev and test, turns every automatic start off for that environment only: its controller creates no
 scheduled runs, while manual runs, `--init-only` runs and catalog builds continue. The same metadata
 keeps its schedules and restart conditions, and still validates, in other environments. When
-automatic starts are turned on again, each pipeline's `CATCHUP` and `MAX_CATCHUP_RUNS` decide
+automatic starts are turned on again, each pipeline's `CATCHUP_FLAG` and `MAX_CATCHUP_RUNS` decide
 which ticks from the off period run, as after a controller outage.
 
 `SCHEDULE_TIMEZONE` is an IANA name. NULL uses `Orchestration.Timezone`, which defaults to
@@ -84,19 +84,19 @@ minute fires once, at its first occurrence. Audit timestamps remain UTC. A sched
 `RUN_DATE` is the tick's date in its schedule timezone; manual runs and stand-ins without an
 explicit date use the project timezone.
 
-Each tick gets `RUN_KEY = schedule:<UTC ISO instant>` and `TRIGGER_KIND = SCHEDULE`. The key
+Each tick gets `RUN_KEY = schedule:<UTC ISO instant>` and `TRIGGER_TYPE = SCHEDULE`. The key
 prevents duplicate ticks after restart. `SCHEDULE_START_DATE` includes that local calendar date;
 when absent, scheduling begins after the pipeline's creation timestamp.
 
-With `CATCHUP = 'N'` (default), only the latest due tick is queued. With `CATCHUP = 'Y'`, up to
+With `CATCHUP_FLAG = 'N'` (default), only the latest due tick is queued. With `CATCHUP_FLAG = 'Y'`, up to
 `MAX_CATCHUP_RUNS` latest ticks are queued, oldest first. Older missed ticks are recorded
 `SKIPPED`, with reason `missed while no controller was running`. Each tick commits separately,
 so long catch-up histories release the database writer lock between records.
 
 `OVERLAP_POLICY = 'SKIP'` (default) starts nothing for a due tick while the pipeline already
 has queued or active work: no run is recorded, and the controller remembers the tick in
-`AUD_SCHEDULE_CURSORS` so the schedule moves past it (its log says the tick was skipped). `QUEUE`
-preserves the tick for later admission. Only one run per pipeline can be `IN-PROGRESS`.
+`SYS_SCHEDULE_CURSORS` so the schedule moves past it (its log says the tick was skipped). `QUEUE`
+preserves the tick for later admission. Only one run per pipeline can be `IN_PROGRESS`.
 You can inspect or cancel a queued run by its exact `--run-id` or `--run-key`.
 These columns govern the controller's catch-up.
 
@@ -107,7 +107,7 @@ calendar closes its `WEEKEND_DAYS`, such as `SAT|SUN`, and its listed holidays
 ([`calendars.csv` and `calendar_holidays.csv`](../guides/configuration-files.md#the-files)).
 Without a calendar, schedules behave as described above.
 
-The pipeline's `NON_BUSINESS_DAY` decides what happens to a tick on a closed day:
+The pipeline's `NON_BUSINESS_DAY_POLICY` decides what happens to a tick on a closed day:
 
 - `SKIP` (default) records the tick `SKIPPED`, with a reason naming the calendar and the date,
   such as `calendar UK: 2026-12-25 is a holiday (Christmas Day)`.
@@ -132,8 +132,8 @@ the calendar's current rows.
 
 ## Gate waits and dispatch
 
-`AUD_GATE_WAITS` records gate waits. Each run and task has at most one current
-wait; NULL `TASK_ID` identifies pipeline admission. `FIRST_CHECK_AT`, `WAIT_UNTIL`, `LOOKS` and
+`SYS_GATE_WAITS` records gate waits. Each run and task has at most one current
+wait; NULL `TASK_ID` identifies pipeline admission. `FIRST_CHECKED_AT`, `WAIT_UNTIL`, `CHECK_COUNT` and
 `NEXT_CHECK_AT` preserve the budget across restarts. Completed checks clear `NEXT_CHECK_AT`,
 retaining the last budget for inspection. Gate timings remain 70%, 80%, and subsequent fractions
 of the upstream's average real run length, at least one second apart, limited by
@@ -152,10 +152,10 @@ controllers must reach the same file. A second controller exits with the current
 Leadership lasts until local agents have stopped and the lock is released.
 
 A project's `ALLOWED_AUTO_RESTARTS` that excludes `SCHEDULE` stops its ticks without moving their
-cursor, so allowing schedules again replays the ticks missed meanwhile as `CATCHUP` says (one run, or up to
+cursor, so allowing schedules again replays the ticks missed meanwhile as `CATCHUP_FLAG` says (one run, or up to
 `MAX_CATCHUP_RUNS`), as after a controller outage; pause the pipeline instead when no replay is wanted.
 
-`AUD_CONTROLLERS` records the process id, host, version, start, heartbeat and clean stop times, and the
+`SYS_CONTROLLERS` records the process id, host, version, start, heartbeat and clean stop times, and the
 `Orchestration.Allowed_auto_restarts` the controller runs with (shown by `about` and in the web interface).
 The starting caller is recorded; background supervision and automatic shutdown use the system
 actor. Heartbeats are refreshed every 15 seconds. An unclosed history row after a crash does
@@ -231,7 +231,7 @@ schedules, alerts and the heartbeat.
 
 The log says why each run waits, for example `SALES: warehouse profile 'PROD' (host 10.0.0.5) has
 not answered the connection test for 30 s; the run's tasks start once it does`, and repeats it every
-few minutes while the warehouse stays silent. Until then the run stays `QUEUED`, or `IN-PROGRESS`
+few minutes while the warehouse stays silent. Until then the run stays `QUEUED`, or `IN_PROGRESS`
 with no task running. See
 [The warehouse was away](troubleshooting.md#the-warehouse-was-away) for tasks that were running.
 
@@ -252,7 +252,7 @@ within `Orchestration.Shutdown_grace_seconds`, which defaults to 60; zero stops 
 the grace period ends, remaining task processes are stopped using the existing supervisor's process
 guards and kill grace. With `CONTROLLER_AGENTS` there is no wait: agents keep running their tasks,
 and the next controller takes the runs over. A task waiting on a cross-pipeline gate is interrupted
-without starting it. The controller leaves unfinished runs `IN-PROGRESS` with their exact identities
+without starting it. The controller leaves unfinished runs `IN_PROGRESS` with their exact identities
 for resumption; it does not mark a partial run successful or create a replacement run.
 
 For example:
@@ -269,7 +269,7 @@ grace plus 15 seconds, because a task process that ignores SIGTERM is killed 10 
 ## Updating an existing deployment
 
 Stop the old scheduling process before upgrading. Run `etl-craft migrate` to preserve its
-process history under `AUD_CONTROLLERS`, keyed by `CONTROLLER_ID`. Update process-manager
+process history under `SYS_CONTROLLERS`, keyed by `CONTROLLER_ID`. Update process-manager
 commands to `etl-craft controller`; there is no alias for the previous command. Choose
 `laptop`, `controller` or `controller-agents` in `Deployment.Topology` and update any older
 profile values. Agents execute tasks; the controller schedules and supervises them. Cluster

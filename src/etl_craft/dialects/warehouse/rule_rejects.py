@@ -8,16 +8,27 @@ from sqlglot import exp
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.load_rules import ColumnKind, classify_type
 from etl_craft.dialects.business_rules import quote_output_key
-from etl_craft.dialects.warehouse.base import REJECT_COLUMNS, WarehouseDialect
+from etl_craft.dialects.warehouse.base import WarehouseDialect
 from etl_craft.dialects.warehouse.rule_flags import key_set
+
+REJECT_AUDIT = (
+    "EC_PIPELINE_RUN_ID",
+    "EC_PIPELINE_ID",
+    "EC_TASK_RUN_ID",
+    "EC_CREATED_AT",
+    "EC_CREATED_BY",
+)
+"""Actor and run stamps on the engine's reject ledgers."""
+REJECT_COLUMNS = (*REJECT_AUDIT, "EC_REJECT_REASON", "EC_REJECT_COLUMN")
+"""Required private columns that distinguish a reject ledger from a business table."""
 
 ENGINE_COLUMNS = frozenset(
     {
         *(name.lower() for name in REJECT_COLUMNS),
-        "hash_key",
-        "etl_protection",
-        "etl_row_fingerprint",
-        "etl_protection_request_id",
+        "ec_row_hash",
+        "ec_protection",
+        "ec_row_fingerprint",
+        "ec_protection_request_id",
     }
 )
 """Columns a copy leaves out: the reject table's own, and the engine's private ones."""
@@ -95,6 +106,6 @@ def rejected_binds(dialect: WarehouseDialect, reason: str, keys: Sequence[str]) 
 def count_rejects(rejects: str) -> str:
     """Count one rule's rows of one task run."""
     return (
-        f"SELECT COUNT(*) FROM {rejects} WHERE TASK_RUN_ID = :task_run_id "
-        "AND REJECT_REASON = :reject_reason"
+        f"SELECT COUNT(*) FROM {rejects} WHERE EC_TASK_RUN_ID = :task_run_id "
+        "AND EC_REJECT_REASON = :reject_reason"
     )

@@ -77,7 +77,7 @@ etl-craft = { workspace = true }
 dev = [
     "httpx2==2.18.4",
     "etl-craft[aws,databricks,duckdb,ui,snowflake,trino]",
-    "import-linter>=2.1",
+    "import-linter>=2.18",
     "mypy>=1.11",
     "pre-commit>=4",
     "psycopg[binary]>=3.2",
@@ -226,7 +226,7 @@ type = "forbidden"
 source_modules = ["etl_craft.cli", "etl_craft.api"]
 forbidden_modules = ["etl_craft.services.*"]
 allow_indirect_imports = true
-ignore_imports = [
+ignored_imports = [
     "etl_craft.cli.** -> etl_craft.services.operations",
     "etl_craft.cli.** -> etl_craft.services.operations.**",
     "etl_craft.api.** -> etl_craft.services.operations",
@@ -266,7 +266,7 @@ name = "The aws extra (boto3) is imported only by dialects.credentials and confi
 type = "forbidden"
 source_modules = ["etl_craft"]
 forbidden_modules = ["boto3", "botocore"]
-ignore_imports = [
+ignored_imports = [
     "etl_craft.dialects.credentials -> boto3",
     "etl_craft.config.secret_managers -> boto3",
     "etl_craft.config.secret_managers -> botocore",

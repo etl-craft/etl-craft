@@ -66,7 +66,7 @@ class ArchiveSession:
                 "AUD_TASK_ATTEMPTS", "retention_logs", now - timedelta(days=days), ArchiveStep.LOGS
             ):
                 pass
-        while self.batch("AUD_ATTEMPT_LOG_CHUNKS", "retention_expired_chunks", None):
+        while self.batch("SYS_ATTEMPT_LOG_CHUNKS", "retention_expired_chunks", None):
             pass
         self.counts["files"] = cleanup_files(self.engine, self.config)
         while True:
@@ -109,7 +109,7 @@ class ArchiveSession:
             version = conn.execute(statement(conn, "archive_version")).scalar_one()
             if version is None:
                 raise ArchiveError(
-                    "SCHEMA_MIGRATIONS has no Engine version; expected an applied "
+                    "AUD_MIGRATIONS has no Engine version; expected an applied "
                     "schema ledger; run etl-craft migrate before archive"
                 )
             batch = ArchiveBatch(

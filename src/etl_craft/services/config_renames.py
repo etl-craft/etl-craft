@@ -21,7 +21,7 @@ from etl_craft.services.doctor import Status
 from etl_craft.services.validate import Finding
 
 RENAMES_FILE = "renames.csv"
-RENAME_COLUMNS = ("OBJECT_KIND", "PIPELINE_CODE", "OLD_CODE", "NEW_CODE", "REASON")
+RENAME_COLUMNS = ("OBJECT_TYPE", "PIPELINE_CODE", "OLD_CODE", "NEW_CODE", "REASON")
 # Free text may mention an old code; only code-bearing columns must move to the new one.
 _PROSE = frozenset(
     {"DESCRIPTION", "REASON", "PIPELINE_NAME", "TASK_NAME", "ALERT_SUBJECT", "ALERT_BODY"}
@@ -65,7 +65,7 @@ def _rename_row(path: Path, line: int, cells: list[str], problems: list[str]) ->
     kind, pipeline, old, new, reason = cells
     where = f"{path} line {line}"
     if kind not in RenameKind.__members__:
-        problems.append(f"{where}, column OBJECT_KIND: {kind!r}; expected PIPELINE or TASK")
+        problems.append(f"{where}, column OBJECT_TYPE: {kind!r}; expected PIPELINE or TASK")
         return None
     for column, value in (("PIPELINE_CODE", pipeline), ("OLD_CODE", old), ("NEW_CODE", new)):
         if not is_metadata_code(value):

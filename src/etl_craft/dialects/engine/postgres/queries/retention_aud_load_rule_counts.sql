@@ -7,11 +7,11 @@ WHERE
   t.PROJECT_ID = :project_id
   AND EXISTS (
     SELECT 1
-    FROM AUD_PIPELINES_RUN_LOG AS r
+    FROM AUD_PIPELINE_RUNS AS r
     WHERE
       r.PIPELINE_RUN_ID = t.PIPELINE_RUN_ID
       AND r.STATUS IN ('SUCCESS', 'FAILED', 'SKIPPED', 'CANCELLED')
-      AND r.END_DATE < :cutoff
+      AND r.ENDED_AT < :cutoff
     LIMIT 1
     OFFSET 0
   )

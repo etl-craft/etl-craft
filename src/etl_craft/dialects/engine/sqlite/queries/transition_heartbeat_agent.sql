@@ -1,4 +1,4 @@
-UPDATE AUD_AGENTS
+UPDATE SYS_AGENTS
 SET HEARTBEAT_AT=(strftime('%Y-%m-%d %H:%M:%f', 'now') || '000+00:00'), STATUS=:status,
 CPU_CAPACITY=:cpu_capacity,
     MEMORY_CAPACITY_MB=:memory_capacity_mb,

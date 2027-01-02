@@ -26,17 +26,15 @@ def test_purge_process_loss_resumes_committed_work(cli_project, point):
             text(
                 "SELECT a.ATTEMPT_ID AS attempt_id,a.TASK_RUN_ID AS task_run_id,"
                 "r.PIPELINE_RUN_ID AS run_id FROM AUD_TASK_ATTEMPTS a "
-                "JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=a.TASK_RUN_ID "
-                "JOIN AUD_PIPELINES_RUN_LOG r ON r.PIPELINE_RUN_ID=t.PIPELINE_RUN_ID"
+                "JOIN AUD_TASK_RUNS t ON t.TASK_RUN_ID=a.TASK_RUN_ID "
+                "JOIN AUD_PIPELINE_RUNS r ON r.PIPELINE_RUN_ID=t.PIPELINE_RUN_ID"
             )
         ).one()
     path = attempt_log_path(p.config, "P", row.run_id, "load", 1, project_id=1)
     assert path.is_file()
     with retaining(), p.engine.begin() as conn:
         conn.execute(
-            text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET END_DATE='2000-01-01' WHERE PIPELINE_RUN_ID=:id"
-            ),
+            text("UPDATE AUD_PIPELINE_RUNS SET ENDED_AT='2000-01-01' WHERE PIPELINE_RUN_ID=:id"),
             {"id": row.run_id},
         )
         conn.execute(
@@ -50,7 +48,9 @@ def test_purge_process_loss_resumes_committed_work(cli_project, point):
     assert not path.exists()
     with p.engine.connect() as conn:
         assert (
-            conn.execute(text("SELECT COUNT(*) AS count FROM AUD_RETENTION_FILES")).scalar_one()
+            conn.execute(
+                text("SELECT COUNT(*) AS count FROM SYS_PENDING_LOG_DELETIONS")
+            ).scalar_one()
             == 0
         )
         assert (

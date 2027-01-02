@@ -38,7 +38,7 @@ def pipeline_id(engine):
 
 def run_count(engine):
     with engine.connect() as conn:
-        return conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
+        return conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one()
 
 
 class BoomError(Exception):
@@ -51,8 +51,7 @@ def test_a_savepoint_that_is_the_first_write_rolls_back_with_its_transaction(eng
         with conn.begin_nested():
             conn.execute(
                 text(
-                    "INSERT INTO AUD_PIPELINES_RUN_LOG (PIPELINE_ID, STATUS) "
-                    "VALUES (:p, 'IN-PROGRESS')"
+                    "INSERT INTO AUD_PIPELINE_RUNS (PIPELINE_ID, STATUS) VALUES (:p, 'IN_PROGRESS')"
                 ),
                 {"p": pid},
             )
@@ -90,9 +89,9 @@ def test_transactions_that_read_then_write_wait_for_each_other(engine):
         try:
             barrier.wait(timeout=10)
             with engine.begin() as conn:
-                seen = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
+                seen = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one()
                 conn.execute(
-                    text("INSERT INTO AUD_PIPELINES_RUN_LOG (PIPELINE_ID, STATUS) VALUES (:p, :s)"),
+                    text("INSERT INTO AUD_PIPELINE_RUNS (PIPELINE_ID, STATUS) VALUES (:p, :s)"),
                     {"p": pid, "s": "SUCCESS" if seen >= 0 else "FAILED"},
                 )
         except Exception as error:

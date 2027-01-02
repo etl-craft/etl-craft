@@ -11,14 +11,12 @@ from etl_craft.dialects.engine.tables import AUDIT_TABLES
 if TYPE_CHECKING:
     from etl_craft.dialects.engine.base import EngineDialect
 
-INTERNAL = frozenset({"AUD_CLONE_STATE", "AUD_CLONE_CHANGES"})
+INTERNAL = frozenset({"SYS_CLONE_TABLES", "SYS_CLONE_CHANGES"})
 
 
 def source_keys(conn: Connection, table: str) -> list[str]:
     """Use the declared primary key or the gate wait's existing unique identity."""
     keys = list(inspect(conn).get_pk_constraint(table)["constrained_columns"])
-    if not keys and table.upper() == "AUD_GATE_WAITS":
-        return ["pipeline_run_id", "task_id", "wait_kind"]
     return keys
 
 
@@ -49,9 +47,9 @@ def refresh_postgres(conn: Connection) -> None:
             f"CREATE OR REPLACE FUNCTION {function}() RETURNS trigger AS $$ "
             "DECLARE r RECORD; BEGIN "
             "IF TG_OP='DELETE' THEN r:=OLD; ELSE r:=NEW; END IF; "
-            "INSERT INTO AUD_CLONE_CHANGES (MIRROR_ID,TABLE_NAME,ROW_KEY,VERSION) "
+            "INSERT INTO SYS_CLONE_CHANGES (MIRROR_ID,TABLE_NAME,ROW_KEY,VERSION) "
             f"SELECT MIRROR_ID,TABLE_NAME,json_build_array({key})::text, "
-            f"gen_random_uuid()::text FROM AUD_CLONE_STATE WHERE TABLE_NAME='{table.upper()}' "
+            f"gen_random_uuid()::text FROM SYS_CLONE_TABLES WHERE TABLE_NAME='{table.upper()}' "
             "ORDER BY MIRROR_ID ON CONFLICT (MIRROR_ID,TABLE_NAME,ROW_KEY) DO UPDATE "
             "SET VERSION=excluded.VERSION; RETURN r; END; $$ LANGUAGE plpgsql"
         )
@@ -60,10 +58,10 @@ def refresh_postgres(conn: Connection) -> None:
             f"CREATE TRIGGER trg_clone AFTER INSERT OR UPDATE OR DELETE ON {name} "
             f"FOR EACH ROW EXECUTE FUNCTION {function}()"
         )
-        if "updated_at" in columns:
+        if "row_changed_at" in columns:
             conn.exec_driver_sql(
                 "CREATE OR REPLACE FUNCTION etl_clone_stamp() RETURNS trigger AS $$ "
-                "BEGIN NEW.UPDATED_AT:=clock_timestamp(); RETURN NEW; END; $$ LANGUAGE plpgsql"
+                "BEGIN NEW.ROW_CHANGED_AT:=clock_timestamp(); RETURN NEW; END; $$ LANGUAGE plpgsql"
             )
             conn.exec_driver_sql(f"DROP TRIGGER IF EXISTS zzz_clone_stamp ON {name}")
             conn.exec_driver_sql(
@@ -74,9 +72,11 @@ def refresh_postgres(conn: Connection) -> None:
 
 def _sqlite_stamp(conn: Connection, table: str, keys: list[str], columns: list[str]) -> None:
     quote = conn.dialect.identifier_preparer.quote
-    regular = [c for c in columns if c.upper() != "UPDATED_AT"]
+    regular = [c for c in columns if c.upper() != "ROW_CHANGED_AT"]
     same = " AND ".join(f"NEW.{quote(c)} IS OLD.{quote(c)}" for c in regular)
-    stamp = f"etl_craft_actor() IS NOT NULL AND NEW.UPDATED_AT IS NOT OLD.UPDATED_AT AND {same}"
+    stamp = (
+        f"etl_craft_actor() IS NOT NULL AND NEW.ROW_CHANGED_AT IS NOT OLD.ROW_CHANGED_AT AND {same}"
+    )
     guards = conn.execute(
         text(
             "SELECT name AS name,sql AS sql FROM sqlite_schema WHERE type='trigger' "
@@ -88,7 +88,7 @@ def _sqlite_stamp(conn: Connection, table: str, keys: list[str], columns: list[s
         header, separator, body = guard.sql.partition("BEGIN")
         if "BEFORE UPDATE" not in header.upper():
             continue
-        stamp_start = header.find("NOT (etl_craft_actor() IS NOT NULL AND NEW.UPDATED_AT")
+        stamp_start = header.find("NOT (etl_craft_actor() IS NOT NULL AND NEW.ROW_CHANGED_AT")
         if stamp_start >= 0:
             header = header[:stamp_start] + f"NOT ({stamp}) "
         else:
@@ -105,9 +105,9 @@ def _sqlite_stamp(conn: Connection, table: str, keys: list[str], columns: list[s
         conn.exec_driver_sql(f"DROP TRIGGER IF EXISTS {trigger}")
         conn.exec_driver_sql(
             f"CREATE TRIGGER {trigger} AFTER {operation} ON {quote(table)} BEGIN "
-            f"UPDATE {quote(table)} SET UPDATED_AT="
+            f"UPDATE {quote(table)} SET ROW_CHANGED_AT="
             "(strftime('%Y-%m-%d %H:%M:%f','now') || '000+00:00') "
-            f"WHERE {where} AND UPDATED_AT IS NOT "
+            f"WHERE {where} AND ROW_CHANGED_AT IS NOT "
             "(strftime('%Y-%m-%d %H:%M:%f','now') || '000+00:00'); END"
         )
 
@@ -118,7 +118,7 @@ def refresh_sqlite(conn: Connection) -> None:
     for table, keys, columns in sources(conn):
         if not keys:
             continue
-        if any(c.upper() == "UPDATED_AT" for c in columns):
+        if any(c.upper() == "ROW_CHANGED_AT" for c in columns):
             _sqlite_stamp(conn, table, keys, columns)
         for operation in ("INSERT", "UPDATE", "DELETE"):
             source = "OLD" if operation == "DELETE" else "NEW"
@@ -127,9 +127,9 @@ def refresh_sqlite(conn: Connection) -> None:
             conn.exec_driver_sql(f"DROP TRIGGER IF EXISTS {trigger}")
             conn.exec_driver_sql(
                 f"CREATE TRIGGER {trigger} AFTER {operation} ON {quote(table)} BEGIN "
-                "INSERT INTO AUD_CLONE_CHANGES (MIRROR_ID,TABLE_NAME,ROW_KEY,VERSION) "
+                "INSERT INTO SYS_CLONE_CHANGES (MIRROR_ID,TABLE_NAME,ROW_KEY,VERSION) "
                 f"SELECT MIRROR_ID,TABLE_NAME,json_array({key}),lower(hex(randomblob(16))) "
-                f"FROM AUD_CLONE_STATE WHERE TABLE_NAME='{table.upper()}' "
+                f"FROM SYS_CLONE_TABLES WHERE TABLE_NAME='{table.upper()}' "
                 "ON CONFLICT (MIRROR_ID,TABLE_NAME,ROW_KEY) DO UPDATE "
                 "SET VERSION=excluded.VERSION; END"
             )

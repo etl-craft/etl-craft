@@ -68,11 +68,11 @@ def recover(session: Session, store: TaskStore) -> tuple[ProtectionRecord, ...]:
 
 
 def _stamped(session: Session, request_id: str) -> bool:
-    if "etl_protection_request_id" not in {c.lower() for c, _ in session.target_columns()}:
+    if "ec_protection_request_id" not in {c.lower() for c, _ in session.target_columns()}:
         return False
     return bool(
         session.run(
-            f"SELECT COUNT(*) FROM {session.relation} WHERE ETL_PROTECTION_REQUEST_ID=:request",
+            f"SELECT COUNT(*) FROM {session.relation} WHERE EC_PROTECTION_REQUEST_ID=:request",
             {"request": request_id},
             step="recover protection request stamp",
         ).scalar_one()
@@ -149,7 +149,7 @@ def key_hashes(
     if session.dialect.standard_sql:
         sql = (
             f"SELECT DISTINCT {', '.join(names)} FROM {session.relation} t "
-            f"WHERE t.ETL_PROTECTION IS NOT NULL{where}"
+            f"WHERE t.EC_PROTECTION IS NOT NULL{where}"
         )
         with session.run(sql, params, step=step) as rows:
             yield ([value_hash(r) for r in p] for p in rows.partitions(MAX_PROTECTION_EVENTS))

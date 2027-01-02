@@ -10,7 +10,7 @@ SET PROJECT_NAME=COALESCE(:name, PROJECT_NAME),
     WHEN CAST(:schema_check_schedule AS varchar) IS NULL THEN SCHEMA_CHECK_SCHEDULE
     WHEN CAST(:schema_check_schedule AS varchar)='none' THEN NULL
     ELSE CAST(:schema_check_schedule AS varchar) END,
-    SCHEMA_CHECK_ON_DEMAND=COALESCE(CAST(:schema_check_on_demand AS varchar),
-        SCHEMA_CHECK_ON_DEMAND) ,
+    SCHEMA_CHECK_ON_DEMAND_FLAG=COALESCE(CAST(:schema_check_on_demand AS varchar),
+        SCHEMA_CHECK_ON_DEMAND_FLAG) ,
     ALLOWED_AUTO_RESTARTS=COALESCE(CAST(:allowed_auto_restarts AS varchar), ALLOWED_AUTO_RESTARTS)
 WHERE PROJECT_CODE=:code

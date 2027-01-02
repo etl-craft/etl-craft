@@ -45,7 +45,8 @@ def seed_attempt(conn, task, status, *, expired=False):
     return int(
         conn.execute(
             text(
-                "INSERT INTO AUD_TASK_ATTEMPTS (TASK_RUN_ID, ATTEMPT_NUMBER, STATUS, OWNER_ID, "
+                "INSERT INTO AUD_TASK_ATTEMPTS (TASK_RUN_ID, ATTEMPT_NUMBER, STATUS, "
+                "LEASE_OWNER_ID, "
                 "LEASE_EXPIRES_AT, QUEUED_AT) VALUES (:task, 1, :status, :owner, :lease, :now) "
                 "RETURNING ATTEMPT_ID AS attempt_id"
             ),
@@ -131,8 +132,8 @@ def test_attempt_state_matrix(engine_db, operation, status):
             if operation != "renew_lease":
                 summary = runlog.fetch_task_run_result(conn, task)
                 compatible = {
-                    "CLAIMED": "IN-PROGRESS",
-                    "RUNNING": "IN-PROGRESS",
+                    "CLAIMED": "IN_PROGRESS",
+                    "RUNNING": "IN_PROGRESS",
                     "TIMED_OUT": "FAILED",
                     "LOST": "FAILED",
                 }.get(expected, expected)
@@ -168,8 +169,8 @@ def test_queue_retries_keep_immutable_outcomes_and_all_counts(engine_db):
         summary = conn.execute(
             text(
                 "SELECT SOURCE_COUNT, INSERT_COUNT, UPDATE_COUNT, "
-                "DELETE_COUNT, ROWS_WRITTEN, REJECT_COUNT, DUPLICATE_COUNT, TASK_LOG "
-                "FROM AUD_TASK_RUN_LOG"
+                "DELETE_COUNT, ROWS_WRITTEN, REJECT_COUNT, DUPLICATE_COUNT, LOG_SUMMARY "
+                "FROM AUD_TASK_RUNS"
             )
         ).one()
         assert tuple(summary) == (10, 7, 2, 1, 9, 3, 2, "values")
@@ -180,16 +181,14 @@ def test_queue_retries_keep_immutable_outcomes_and_all_counts(engine_db):
         assert runlog.fetch_task_run_result(conn, task).attempt_count == 2
         with pytest.raises(StaleTransitionError):
             apply(conn, "finish_attempt", first)
-        assert runlog.fetch_task_run_result(conn, task).status == "IN-PROGRESS"
+        assert runlog.fetch_task_run_result(conn, task).status == "IN_PROGRESS"
         assert conn.execute(
             text(
-                "SELECT REQUESTED_BY, REQUESTED_BY_KIND FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:id"
+                "SELECT REQUESTED_BY, REQUESTED_BY_TYPE FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:id"
             ),
             {"id": second},
         ).one() == (ACTOR.name, "SERVICE")
-        assert (
-            conn.execute(text("SELECT duplicate_count FROM AUD_TASK_RUN_LOG")).scalar_one() is None
-        )
+        assert conn.execute(text("SELECT duplicate_count FROM AUD_TASK_RUNS")).scalar_one() is None
         assert conn.execute(
             text("SELECT duplicate_count FROM AUD_TASK_ATTEMPTS ORDER BY attempt_number")
         ).scalars().all() == [2, None]
@@ -212,16 +211,16 @@ def test_live_lease_cannot_be_lost_and_expired_lease_cannot_be_renewed(engine_db
             apply(conn, "renew_lease", attempt)
 
 
-@pytest.mark.parametrize("status", ["IN-PROGRESS", "SUCCESS", "FAILED", "SKIPPED", "CANCELLED"])
+@pytest.mark.parametrize("status", ["IN_PROGRESS", "SUCCESS", "FAILED", "SKIPPED", "CANCELLED"])
 @pytest.mark.parametrize("operation", ["finish", "reopen", "mark", "start"])
 def test_run_state_matrix(engine_db, status, operation):
     with engine_db.engine.begin() as conn:
         pipeline, _, run, _ = scene(conn)
-        conn.execute(text("UPDATE AUD_PIPELINES_RUN_LOG SET STATUS=:status"), {"status": status})
+        conn.execute(text("UPDATE AUD_PIPELINE_RUNS SET STATUS=:status"), {"status": status})
         allowed = (
             operation == "mark"
-            or (operation == "reopen" and status != "IN-PROGRESS")
-            or (operation in {"finish", "start"} and status == "IN-PROGRESS")
+            or (operation == "reopen" and status != "IN_PROGRESS")
+            or (operation in {"finish", "start"} and status == "IN_PROGRESS")
         )
 
         def change():
@@ -280,7 +279,7 @@ def test_run_owner_live_attempt_and_other_run_guards(engine_db):
             tr.create_run(conn, pipeline, ACTOR)
         with pytest.raises(StaleTransitionError):
             tr.queue_attempt(conn, task, ACTOR)
-        assert runlog.fetch_pipeline_run_status(conn, other) == "IN-PROGRESS"
+        assert runlog.fetch_pipeline_run_status(conn, other) == "IN_PROGRESS"
 
 
 def test_attempt_and_summary_failure_roll_back_together(engine_db):
@@ -289,7 +288,7 @@ def test_attempt_and_summary_failure_roll_back_together(engine_db):
         attempt = seed_attempt(conn, task, "RUNNING")
         if engine_db.dialect.name == "sqlite":
             conn.exec_driver_sql(
-                "CREATE TRIGGER reject_summary BEFORE UPDATE ON AUD_TASK_RUN_LOG "
+                "CREATE TRIGGER reject_summary BEFORE UPDATE ON AUD_TASK_RUNS "
                 "BEGIN SELECT RAISE(ABORT, 'summary rejected'); END"
             )
         else:
@@ -298,13 +297,13 @@ def test_attempt_and_summary_failure_roll_back_together(engine_db):
                 "AS $$ BEGIN RAISE EXCEPTION 'summary rejected'; END $$"
             )
             conn.exec_driver_sql(
-                "CREATE TRIGGER reject_summary BEFORE UPDATE ON AUD_TASK_RUN_LOG "
+                "CREATE TRIGGER reject_summary BEFORE UPDATE ON AUD_TASK_RUNS "
                 "FOR EACH ROW EXECUTE FUNCTION reject_summary()"
             )
         with pytest.raises(DBAPIError, match="summary rejected"):
             apply(conn, "finish_attempt", attempt)
         assert conn.execute(text("SELECT STATUS FROM AUD_TASK_ATTEMPTS")).scalar_one() == "RUNNING"
-        assert runlog.fetch_task_run_result(conn, task).status == "IN-PROGRESS"
+        assert runlog.fetch_task_run_result(conn, task).status == "IN_PROGRESS"
 
 
 def test_concurrent_queue_has_one_winner(engine_db):
@@ -332,10 +331,10 @@ def test_historical_requesters_stay_unknown_after_completion(engine_db):
     with engine_db.engine.begin() as conn:
         _, _, _, task = scene(conn)
         attempt = seed_attempt(conn, task, "RUNNING")
-        conn.execute(text("UPDATE AUD_TASK_ATTEMPTS SET REQUESTED_BY=NULL, REQUESTED_BY_KIND=NULL"))
+        conn.execute(text("UPDATE AUD_TASK_ATTEMPTS SET REQUESTED_BY=NULL, REQUESTED_BY_TYPE=NULL"))
         apply(conn, "finish_attempt", attempt)
         assert conn.execute(
-            text("SELECT REQUESTED_BY, REQUESTED_BY_KIND FROM AUD_TASK_ATTEMPTS")
+            text("SELECT REQUESTED_BY, REQUESTED_BY_TYPE FROM AUD_TASK_ATTEMPTS")
         ).one() == (None, None)
 
 
@@ -388,7 +387,7 @@ def test_old_parent_cannot_append_logs_to_a_new_attempt(engine_db):
         with pytest.raises(StaleTransitionError):
             tr.assert_attempt(conn, first, task, OWNER)
         assert second > first
-        assert conn.execute(text("SELECT TASK_LOG FROM AUD_TASK_RUN_LOG")).scalar_one() is None
+        assert conn.execute(text("SELECT LOG_SUMMARY FROM AUD_TASK_RUNS")).scalar_one() is None
 
 
 def test_run_reopen_and_history_are_atomic(engine_db):
@@ -399,13 +398,13 @@ def test_run_reopen_and_history_are_atomic(engine_db):
         row = conn.execute(
             text(
                 "SELECT ACTION, FROM_STATUS, TO_STATUS, REASON, REQUESTED_BY, "
-                "REQUESTED_BY_KIND FROM AUD_RUN_INTERVENTIONS"
+                "REQUESTED_BY_TYPE FROM AUD_RUN_INTERVENTIONS"
             )
         ).one()
         assert tuple(row) == (
             "REOPEN",
             "FAILED",
-            "IN-PROGRESS",
+            "IN_PROGRESS",
             "fixed source",
             ACTOR.name,
             "SERVICE",
@@ -427,7 +426,7 @@ def test_cancelled_attempt_cannot_overwrite_an_operator_mark(engine_db):
         with pytest.raises(StaleTransitionError):
             tr.set_task_log(conn, task, attempt, OWNER, "old process output")
         assert conn.execute(
-            text("SELECT STATUS, ROWS_WRITTEN, ERROR_MESSAGE FROM AUD_TASK_RUN_LOG")
+            text("SELECT STATUS, ROWS_WRITTEN, ERROR_MESSAGE FROM AUD_TASK_RUNS")
         ).one() == ("SUCCESS", 12, "loaded by hand")
 
 
@@ -445,7 +444,7 @@ def test_missing_rows_and_invalid_outcomes_are_stale(engine_db):
         for action in [
             lambda: tr.start_run(conn, 999, ACTOR, owner=OWNER, lease_expires_at=datetime.now(UTC)),
             lambda: tr.reopen_run(conn, 999, ACTOR),
-            lambda: tr.finish_run(conn, 999, "IN-PROGRESS", ACTOR),
+            lambda: tr.finish_run(conn, 999, "IN_PROGRESS", ACTOR),
             lambda: tr.mark_run(conn, 999, "CANCELLED", ACTOR),
             lambda: tr.finish_attempt(conn, 999, "SKIPPED", ACTOR, owner=OWNER),
             lambda: tr.queue_attempt(conn, 999, ACTOR),
@@ -456,13 +455,13 @@ def test_missing_rows_and_invalid_outcomes_are_stale(engine_db):
 
 @pytest.mark.parametrize(
     "status,count,expected",
-    [("SUCCESS", 4, 5), ("FAILED", 2, 3), ("SKIPPED", 1, 1), ("IN-PROGRESS", 0, 1)],
+    [("SUCCESS", 4, 5), ("FAILED", 2, 3), ("SKIPPED", 1, 1), ("IN_PROGRESS", 0, 1)],
 )
 def test_attempt_number_preserves_legacy_summary_history(engine_db, status, count, expected):
     with engine_db.engine.begin() as conn:
         _, _, _, task = scene(conn)
         conn.execute(
-            text("UPDATE AUD_TASK_RUN_LOG SET STATUS=:status, ATTEMPT_COUNT=:count"),
+            text("UPDATE AUD_TASK_RUNS SET STATUS=:status, ATTEMPT_COUNT=:count"),
             {"status": status, "count": count},
         )
         attempt = tr.queue_attempt(conn, task, ACTOR, again=True)
@@ -480,7 +479,7 @@ def test_operator_mark_refuses_an_attempt_admitted_after_its_read(engine_db, mon
         monkeypatch.setattr(tr, "active_attempt", lambda *_: None)
         with pytest.raises(StaleTransitionError, match=r"no active attempt.*active attempt"):
             tr.mark_task_run(conn, task, status="SUCCESS", error_message="manual", rows_written=99)
-        assert runlog.fetch_task_run_result(conn, task).status == "IN-PROGRESS"
+        assert runlog.fetch_task_run_result(conn, task).status == "IN_PROGRESS"
         assert conn.execute(text("SELECT STATUS FROM AUD_TASK_ATTEMPTS")).scalar_one() == "CLAIMED"
 
 
@@ -489,7 +488,7 @@ def test_operator_cancel_refuses_a_run_that_finished_after_its_read(engine_db):
     with engine_db.engine.begin() as conn:
         _, _, run, _ = scene(conn)
         tr.finish_run(conn, run, "SUCCESS", ACTOR)
-        with pytest.raises(StaleTransitionError, match=r"expected status IN-PROGRESS.*SUCCESS"):
+        with pytest.raises(StaleTransitionError, match=r"expected status IN_PROGRESS.*SUCCESS"):
             tr.cancel_pipeline_run(conn, run)
         assert runlog.fetch_pipeline_run_status(conn, run) == "SUCCESS"
 

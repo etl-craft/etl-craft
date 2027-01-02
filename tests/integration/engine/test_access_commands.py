@@ -57,7 +57,7 @@ def change(ctx, **values):
 def test_principals_levels_and_securables(access_scene, principal, permission, target):
     ctx, alice = access_scene
     identity = {
-        principal: {"account": "alice", "group": "team", "audience": "viewer"}[principal],
+        principal: {"account": "alice", "group": "team", "audience": "VIEWER"}[principal],
         target: "P" if target == "pipeline" else "team",
     }
     result = change(ctx, **identity, role=permission)
@@ -70,8 +70,8 @@ def test_principals_levels_and_securables(access_scene, principal, permission, t
     with ctx.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT ACTOR AS actor,ROLE_NAME AS permission FROM "
-                "AUD_CFG_ACCESS_BINDINGS_HISTORY "
+                "SELECT CHANGED_BY AS actor,ROLE_NAME AS permission FROM "
+                "AUD_CFG_ACCESS_GRANTS_HISTORY "
                 "WHERE PIPELINE_CODE IS NOT NULL OR TAG IS NOT NULL"
             )
         ).one()
@@ -84,13 +84,13 @@ def test_delegation_never_escapes_managed_securable(access_scene):
     change(alice, group="team", pipeline="P", role=Permission.CAN_RUN)
     for target in ({"pipeline": "OTHER"}, {"tag": "team"}, {"tag": "other"}):
         with pytest.raises(PermissionDeniedError) as caught:
-            change(alice, audience="viewer", role=Permission.CAN_MANAGE, **target)
+            change(alice, audience="VIEWER", role=Permission.CAN_MANAGE, **target)
         for part in ("alice", "effective level", "CAN_MANAGE", "administrator"):
             assert part in str(caught.value)
     with pytest.raises(PermissionDeniedError):
         act(alice, ActionName.PROJECT_ADD, project="escape", reason="test")
     change(ctx, account="alice", tag="team", role=Permission.CAN_MANAGE)
-    change(alice, audience="viewer", tag="team", role=Permission.CAN_VIEW)
+    change(alice, audience="VIEWER", tag="team", role=Permission.CAN_VIEW)
     act(
         alice,
         ActionName.ACCESS_REVOKE,
@@ -116,13 +116,13 @@ def test_highest_level_and_immediate_revocation(access_scene):
         reason="test",
     )
     with pytest.raises(PermissionDeniedError):
-        change(alice, audience="viewer", pipeline="P", role=Permission.CAN_RUN)
+        change(alice, audience="VIEWER", pipeline="P", role=Permission.CAN_RUN)
     with ctx.engine.connect() as conn:
         assert access(conn, alice).levels["P"] == Permission.CAN_VIEW
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) FROM CFG_ACCESS_BINDINGS WHERE (PIPELINE_CODE IS NOT "
+                    "SELECT COUNT(*) FROM CFG_ACCESS_GRANTS WHERE (PIPELINE_CODE IS NOT "
                     "NULL OR TAG IS NOT NULL) AND ACTIVE_FLAG='N'"
                 )
             ).scalar_one()
@@ -155,7 +155,7 @@ def test_competing_granters_publish_one_identity(access_scene, revoking):
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) FROM CFG_ACCESS_BINDINGS WHERE PIPELINE_CODE IS NOT NULL "
+                    "SELECT COUNT(*) FROM CFG_ACCESS_GRANTS WHERE PIPELINE_CODE IS NOT NULL "
                     "OR TAG IS NOT NULL"
                 )
             ).scalar_one()
@@ -164,7 +164,7 @@ def test_competing_granters_publish_one_identity(access_scene, revoking):
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) FROM AUD_CFG_ACCESS_BINDINGS_HISTORY WHERE PIPELINE_CODE "
+                    "SELECT COUNT(*) FROM AUD_CFG_ACCESS_GRANTS_HISTORY WHERE PIPELINE_CODE "
                     "IS NOT NULL OR TAG IS NOT NULL"
                 )
             ).scalar_one()
@@ -231,7 +231,7 @@ def test_a_project_names_what_may_start_its_runs_by_itself(access_scene):
 def test_granters_need_manage_on_the_target(access_scene, principal, level, target):
     ctx, alice = access_scene
     identity = {
-        principal: {"account": "alice", "group": "team", "audience": "viewer"}[principal],
+        principal: {"account": "alice", "group": "team", "audience": "VIEWER"}[principal],
         target: "P" if target == "pipeline" else "team",
     }
     change(ctx, **identity, role=level)
@@ -346,7 +346,7 @@ def test_admitted_children_recheck_account_and_role_grants(access_scene, princip
     with ctx.engine.connect() as conn:
         refusal = check_child_start(ctx.engine, ctx.config, conn, run)
         assert refusal is not None
-        for part in ("alice", "P", "operator", "permission"):
+        for part in ("alice", "P", "OPERATOR", "permission"):
             assert part in refusal
 
 
@@ -357,7 +357,7 @@ def test_delegation_refusals_are_attributed_and_audited(access_scene):
     with ctx.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT ACTOR AS actor,OUTCOME AS outcome,EXIT_CODE AS exit_code "
+                "SELECT REQUESTED_BY AS actor,OUTCOME AS outcome,EXIT_CODE AS exit_code "
                 "FROM AUD_ACTIONS WHERE COMMAND='access grant'"
             )
         ).all()
@@ -395,7 +395,7 @@ def test_permission_delegation_does_not_cross_projects(access_scene):
     "values,found",
     [
         ({"group": "missing", "pipeline": "P", "role": "CAN_RUN"}, "missing"),
-        ({"audience": "invalid", "pipeline": "P", "role": "CAN_RUN"}, "invalid"),
+        ({"audience": "INVALID", "pipeline": "P", "role": "CAN_RUN"}, "INVALID"),
         ({"group": "team", "pipeline": "unknown", "role": "CAN_RUN"}, "unknown"),
         ({"group": "team", "tag": "absent", "role": "CAN_RUN"}, "absent"),
         ({"group": "team", "pipeline": "P", "role": "bad"}, "bad"),

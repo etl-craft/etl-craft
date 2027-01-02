@@ -19,7 +19,8 @@ def _configure(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--select",
         help="SELECT over the existing table returning its business columns and, optionally, "
-        "CREATE_DATE, CREATED_BY, UPDATE_DATE, UPDATED_BY, ACTIVE_FLAG and DELETE_FLAG to keep "
+        "EC_CREATED_AT, EC_CREATED_BY, EC_UPDATED_AT, EC_UPDATED_BY, EC_ACTIVE_FLAG and "
+        "EC_DELETE_FLAG to keep "
         "(default: SELECT * FROM the target).",
     )
     parser.add_argument(

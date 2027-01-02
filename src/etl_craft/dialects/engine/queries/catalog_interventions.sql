@@ -3,7 +3,7 @@ WITH shown AS (
     SELECT pipeline_run_id FROM (
         SELECT r.PIPELINE_RUN_ID AS pipeline_run_id,
                ROW_NUMBER() OVER (PARTITION BY r.PIPELINE_ID ORDER BY r.PIPELINE_RUN_ID DESC) AS rn
-        FROM AUD_PIPELINES_RUN_LOG r
+        FROM AUD_PIPELINE_RUNS r
         JOIN CFG_PIPELINES p ON p.PIPELINE_ID = r.PIPELINE_ID
         WHERE p.ACTIVE_FLAG = 'Y' AND p.PROJECT_ID=:project_id
     ) ranked WHERE rn <= :limit

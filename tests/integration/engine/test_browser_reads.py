@@ -65,7 +65,7 @@ def test_project_health_matches_independent_audit_counts_and_window_edges(reads,
                 run = start_run(conn, pipeline)
                 conn.execute(
                     text(
-                        "UPDATE AUD_PIPELINES_RUN_LOG SET STATUS='FAILED', END_DATE=:end, "
+                        "UPDATE AUD_PIPELINE_RUNS SET STATUS='FAILED', ENDED_AT=:end, "
                         "SLA_STATUS='BREACHED' WHERE PIPELINE_RUN_ID=:run"
                     ),
                     {"end": now - delta, "run": run},
@@ -88,19 +88,19 @@ def test_project_health_matches_independent_audit_counts_and_window_edges(reads,
     with owner.engine.connect() as conn:
         expected = conn.execute(
             text(
-                "SELECT SUM(CASE WHEN STATUS='IN-PROGRESS' THEN 1 ELSE 0 END) AS running, "
-                "SUM(CASE WHEN STATUS='FAILED' AND END_DATE>=:start AND END_DATE<:end THEN "
+                "SELECT SUM(CASE WHEN STATUS='IN_PROGRESS' THEN 1 ELSE 0 END) AS running, "
+                "SUM(CASE WHEN STATUS='FAILED' AND ENDED_AT>=:start AND ENDED_AT<:end THEN "
                 "1 ELSE 0 END) AS failed, SUM(CASE WHEN SLA_STATUS='BREACHED' AND "
-                "END_DATE>=:start AND END_DATE<:end THEN 1 ELSE 0 END) AS sla FROM "
-                "AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:visible"
+                "ENDED_AT>=:start AND ENDED_AT<:end THEN 1 ELSE 0 END) AS sla FROM "
+                "AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:visible"
             ),
             {"start": result.window_start, "end": result.window_end, "visible": ids[0]},
         ).one()
         queued = conn.execute(
             text(
                 "SELECT COUNT(DISTINCT a.TASK_RUN_ID) AS count FROM AUD_TASK_ATTEMPTS a "
-                "JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=a.TASK_RUN_ID JOIN "
-                "AUD_PIPELINES_RUN_LOG r ON r.PIPELINE_RUN_ID=t.PIPELINE_RUN_ID WHERE "
+                "JOIN AUD_TASK_RUNS t ON t.TASK_RUN_ID=a.TASK_RUN_ID JOIN "
+                "AUD_PIPELINE_RUNS r ON r.PIPELINE_RUN_ID=t.PIPELINE_RUN_ID WHERE "
                 "a.STATUS='QUEUED' AND r.PIPELINE_ID=:visible"
             ),
             {"visible": ids[0]},
@@ -233,7 +233,7 @@ def test_cli_health_about_and_catalog_share_streamed_api_bytes(
     banner = capsys.readouterr().out
     assert banner.startswith("etl-craft\n") and "\033" not in banner
     assert about["package_version"] in banner
-    assert "reader (viewer)" in banner and "none live" in banner
+    assert "reader (VIEWER)" in banner and "none live" in banner
     assert main(["--project", "default", "about"]) == 0
     selected = capsys.readouterr().out
     assert "Project" in selected and "default" in selected and "Environment" in selected

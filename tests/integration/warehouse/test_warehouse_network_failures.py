@@ -109,7 +109,7 @@ def _run_one_sql(
             row = conn.execute(
                 text(
                     "SELECT STATUS AS status, FAILURE_CLASS AS failure_class, "
-                    "RETRYABLE AS retryable, ERROR_MESSAGE AS error_message "
+                    "(RETRYABLE_FLAG='Y') AS retryable, ERROR_MESSAGE AS error_message "
                     "FROM AUD_TASK_ATTEMPTS ORDER BY ATTEMPT_ID DESC LIMIT 1"
                 )
             ).one()

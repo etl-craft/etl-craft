@@ -61,8 +61,8 @@ class ActionContext:
 
         label = f"{self.context.pipeline_code}.{self.context.task_code}: {session.target}"
         target_columns = {name.lower() for name, _ in session.target_columns()}
-        if "etl_protection" in target_columns and (
-            missing := {"created_by", "updated_by"} - target_columns
+        if "ec_protection" in target_columns and (
+            missing := {"ec_created_by", "ec_updated_by"} - target_columns
         ):
             raise SqlGuardError(
                 f"{label}: protected target lacks {sorted(missing)}; "

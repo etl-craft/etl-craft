@@ -44,15 +44,15 @@ def exists(session: Session) -> bool:
     """Detect activated in-row protection without interpreting business values."""
     if session.protection_active is False:
         return False
-    if "etl_protection" not in {c.lower() for c, _ in session.target_columns()}:
+    if "ec_protection" not in {c.lower() for c, _ in session.target_columns()}:
         return False
     if session.dialect.standard_sql:
         # Only rows that were ever protected have a state there.
-        held = f"SELECT COUNT(*) FROM {session.relation} WHERE ETL_PROTECTION IS NOT NULL"
+        held = f"SELECT COUNT(*) FROM {session.relation} WHERE EC_PROTECTION IS NOT NULL"
         return bool(session.count(held, step="protected rows"))
     row = session.run(
-        f"SELECT ETL_PROTECTION AS protection FROM {session.target} "
-        "WHERE ETL_PROTECTION IS NOT NULL AND ETL_PROTECTION "
+        f"SELECT EC_PROTECTION AS protection FROM {session.target} "
+        "WHERE EC_PROTECTION IS NOT NULL AND EC_PROTECTION "
         "NOT LIKE :baseline LIMIT 1",
         {"baseline": '%"revision":0}'},
         step="read in-row protection state",
@@ -63,7 +63,7 @@ def exists(session: Session) -> bool:
         state = json.loads(row.protection)
     except (ValueError, TypeError) as error:
         raise SqlGuardError(
-            f"{session.target}: malformed ETL_PROTECTION; expected "
+            f"{session.target}: malformed EC_PROTECTION; expected "
             "format 1; restore a consistent backup"
         ) from error
     if not isinstance(state, dict) or state.get("format") != 1:
@@ -108,7 +108,7 @@ class Protection(ProtectionGuard):
             self.state_table,
             hashed(task.merge_key),
             {c: hashed((c,)) for c in self.business},
-            fingerprint(session, self.business, "t", "t.ETL_PROTECTION"),
+            fingerprint(session, self.business, "t", "t.EC_PROTECTION"),
         )
         self.enabled = False
         self.loaded = False
@@ -153,8 +153,8 @@ class Protection(ProtectionGuard):
             predicate = f"{self.sql.key_hash}=:selected_key"
             params["selected_key"] = key
         rows = s.run(
-            f"SELECT {self.sql.key_hash} AS key_hash,t.ETL_PROTECTION "
-            f"AS protection,t.ETL_PROTECTION_REQUEST_ID AS request_id{cells} "
+            f"SELECT {self.sql.key_hash} AS key_hash,t.EC_PROTECTION "
+            f"AS protection,t.EC_PROTECTION_REQUEST_ID AS request_id{cells} "
             f"FROM ({self.sql.current(predicate)}) t",
             params,
             step="read current locks and writers",
@@ -276,7 +276,7 @@ class Protection(ProtectionGuard):
         from etl_craft.handlers.sql.rejects import save
 
         s = self.session
-        names = [name for name in columns if name.lower() != "hash_key"]
+        names = [name for name in columns if name.lower() != "ec_row_hash"]
         if not any(state.cells.get("*", {}).get("locked") for state in self.states.values()):
             save(s, stage, names, 0, stamp)
             return 0
@@ -294,7 +294,7 @@ class Protection(ProtectionGuard):
         """Read hashes only from the already-protected effective stage."""
         s = self.session
         key = " AND ".join(f"p.{c}=t.{c}" for c in self.task.merge_key)
-        active = " AND p.ACTIVE_FLAG='Y'" if self.task.action == SqlAction.SCD2_MERGE else ""
+        active = " AND p.EC_ACTIVE_FLAG='Y'" if self.task.action == SqlAction.SCD2_MERGE else ""
         changed = condition.replace("t.", "p.").replace("s.", "t.")
         include_unchanged = bool(
             self.row_lock
@@ -347,8 +347,8 @@ class Protection(ProtectionGuard):
         fp = fingerprint(s, self.business, "v", "m.protection")
         result = s.create_scratch(
             result,
-            f"SELECT v.*,m.protection AS ETL_PROTECTION,{fp} "
-            "AS ETL_ROW_FINGERPRINT,m.request_id AS ETL_PROTECTION_REQUEST_ID "
+            f"SELECT v.*,m.protection AS EC_PROTECTION,{fp} "
+            "AS EC_ROW_FINGERPRINT,m.request_id AS EC_PROTECTION_REQUEST_ID "
             f"FROM {stage} v JOIN {table} m ON m.key_hash={hashed}",
             step="stage atomic business and protection values",
         )
@@ -370,19 +370,18 @@ class Protection(ProtectionGuard):
         s = self.session
         key = self.sql.key_hash.replace("t.", "v.")
         source = (
-            f"(SELECT t.ROW_ID AS ROW_ID,v.ETL_PROTECTION,v.ETL_ROW_FINGERPRINT,"
-            f"v.ETL_PROTECTION_REQUEST_ID FROM {stage} v "
+            f"(SELECT t.EC_ROW_ID AS EC_ROW_ID,v.EC_PROTECTION,v.EC_ROW_FINGERPRINT,"
+            f"v.EC_PROTECTION_REQUEST_ID FROM {stage} v "
             f"JOIN ({self.sql.current(self.sql.keys_in(stage, 'v'))}) t "
             f"ON {self.sql.key_hash}={key})"
         )
         assignments = {
-            c: f"s.{c}"
-            for c in ("ETL_PROTECTION", "ETL_ROW_FINGERPRINT", "ETL_PROTECTION_REQUEST_ID")
+            c: f"s.{c}" for c in ("EC_PROTECTION", "EC_ROW_FINGERPRINT", "EC_PROTECTION_REQUEST_ID")
         }
         s.run(
             matched_merge(s.target, source, assignments)
             if s.dialect.supports_insert_merge(s.conn)
-            else s.dialect.update_from_stage(s.target, source, ("ROW_ID",), assignments, "TRUE"),
+            else s.dialect.update_from_stage(s.target, source, ("EC_ROW_ID",), assignments, "TRUE"),
             step="merge lock state and fingerprint",
         )
 
@@ -435,16 +434,16 @@ class Protection(ProtectionGuard):
             f"{self.sql.key_hash}=m.key_hash",
             step="stage unlocked state",
         )
-        source = f"(SELECT ROW_ID,new_protection,new_fingerprint,new_request_id FROM {stage})"
+        source = f"(SELECT EC_ROW_ID,new_protection,new_fingerprint,new_request_id FROM {stage})"
         assignments = {
-            "ETL_PROTECTION": "s.new_protection",
-            "ETL_ROW_FINGERPRINT": "s.new_fingerprint",
-            "ETL_PROTECTION_REQUEST_ID": "s.new_request_id",
+            "EC_PROTECTION": "s.new_protection",
+            "EC_ROW_FINGERPRINT": "s.new_fingerprint",
+            "EC_PROTECTION_REQUEST_ID": "s.new_request_id",
         }
         s.run(
             matched_merge(s.target, source, assignments)
             if s.dialect.supports_insert_merge(s.conn)
-            else s.dialect.update_from_stage(s.target, source, ("ROW_ID",), assignments, "TRUE"),
+            else s.dialect.update_from_stage(s.target, source, ("EC_ROW_ID",), assignments, "TRUE"),
             step="merge unlocked state",
         )
 
@@ -456,8 +455,8 @@ def for_task(session: Session, task: SqlTask) -> Protection | None:
     if task.action not in MERGES | {SqlAction.DELETE_ROWS, SqlAction.SETUP_TABLE}:
         refuse_replacement(session)
     sample = session.run(
-        f"SELECT ETL_PROTECTION AS protection FROM {session.target} "
-        "WHERE ETL_PROTECTION IS NOT NULL AND ETL_PROTECTION NOT LIKE :baseline LIMIT 1",
+        f"SELECT EC_PROTECTION AS protection FROM {session.target} "
+        "WHERE EC_PROTECTION IS NOT NULL AND EC_PROTECTION NOT LIKE :baseline LIMIT 1",
         {"baseline": '%"revision":0}'},
         step="read protected writer contract",
     ).scalar_one()

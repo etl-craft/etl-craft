@@ -22,13 +22,13 @@ AGENT = {
     "free_cpu": 2.5,
     "free_memory_mb": 1024,
     "pending_commands": [{"command": "DRAIN"}],
-    "used": {"python": 0, "warehouse": 2},
-    "free": {"python": 2, "warehouse": 0},
+    "used": {"PYTHON": 0, "WAREHOUSE": 2},
+    "free": {"PYTHON": 2, "WAREHOUSE": 0},
     "running": [
         {
             "attempt_id": 41,
             "status": "RUNNING",
-            "slot_kind": "warehouse",
+            "slot_kind": "WAREHOUSE",
             "started_at": "2026-11-29T00:00:00Z",
             "pid": 4242,
             "project_code": "default",
@@ -43,7 +43,7 @@ AGENT = {
         {
             "attempt_id": 42,
             "status": "CLAIMED",
-            "slot_kind": "warehouse",
+            "slot_kind": "WAREHOUSE",
             "started_at": None,
             "pid": None,
             "project_code": None,

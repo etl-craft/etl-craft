@@ -38,7 +38,7 @@ def actor_parts(
     if not uploads:
         return "", ""
     names = {name.lower() for name in declared}
-    actors = [name for name in ("CREATED_BY", "UPDATED_BY") if name.lower() in names]
+    actors = [name for name in ("EC_CREATED_BY", "EC_UPDATED_BY") if name.lower() in names]
     writer = writer_expression(uploads, column)
     return "".join(", " + name for name in actors), "".join(", " + writer for _ in actors)
 

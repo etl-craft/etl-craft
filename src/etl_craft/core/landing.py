@@ -18,7 +18,7 @@ class LandingContract:
 
 
 DeclaredColumn = tuple[str, str, str | None]
-"""A contract column: its name, declared type and ``IS_NULLABLE`` (None when undeclared)."""
+"""A contract column: its name, declared type and ``NULLABLE_FLAG`` (None when undeclared)."""
 
 current_item: ContextVar[tuple[int, str] | None] = ContextVar("landing_item", default=None)
 
@@ -88,15 +88,15 @@ class LandingStats:
 
 GENERATED_COLUMNS = frozenset(
     {
-        "pipeline_id",
-        "pipeline_run_id",
-        "task_run_id",
-        "row_id",
-        "create_date",
-        "update_date",
-        "landing_task_id",
-        "item_key",
-        "created_by",
-        "updated_by",
+        "ec_pipeline_id",
+        "ec_pipeline_run_id",
+        "ec_task_run_id",
+        "ec_row_id",
+        "ec_created_at",
+        "ec_updated_at",
+        "ec_landing_task_id",
+        "ec_item_key",
+        "ec_created_by",
+        "ec_updated_by",
     }
 )

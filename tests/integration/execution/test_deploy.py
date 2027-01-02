@@ -25,8 +25,8 @@ from fixtures.cancellation import wait_for
 
 def python_task(folder: Path, code: str) -> None:
     add_row(
-        folder, "tasks.csv", PIPELINE_CODE="P", TASK_CODE=code, TASK_TYPE="ETL",
-        HANDLER="PYTHON", ACTIVE_FLAG="Y",
+        folder, "tasks.csv", PIPELINE_CODE="P", TASK_CODE=code,
+        TASK_TYPE="PYTHON", ACTIVE_FLAG="Y",
     )  # fmt: skip
     for name, value in (("SCRIPT_FILE", "python_scripts/load.py"), ("SCRIPT_KIND", "INGESTION")):
         add_row(
@@ -91,8 +91,8 @@ def test_deploy_applies_and_pins_what_it_publishes_and_a_plan_writes_nothing(sce
 def test_a_failed_config_step_stops_seeds_and_refresh(scene):
     p, folder = scene
     add_row(
-        folder, "tasks.csv", PIPELINE_CODE="P", TASK_CODE="broken", TASK_TYPE="ETL",
-        HANDLER="PYTHON", ACTIVE_FLAG="Y",
+        folder, "tasks.csv", PIPELINE_CODE="P", TASK_CODE="broken",
+        TASK_TYPE="PYTHON", ACTIVE_FLAG="Y",
     )  # fmt: skip
     code, done = deployed(p)
     assert code == 1 and done["config"]["failed"], done
@@ -187,11 +187,11 @@ def drifted_source(p, folder: Path) -> None:
         conn.execute("CREATE TABLE main.feed (a INTEGER)")
     add_row(
         folder, "tables.csv", CATALOG_NAME="warehouse", SCHEMA_NAME="main", TABLE_NAME="feed",
-        OBJECT_KIND="TABLE", ACTIVE_FLAG="Y",
+        OBJECT_TYPE="TABLE", ACTIVE_FLAG="Y",
     )  # fmt: skip
     add_row(
         folder, "columns.csv", CATALOG_NAME="warehouse", SCHEMA_NAME="main", TABLE_NAME="feed",
-        COLUMN_NAME="b", DATA_TYPE="INTEGER", COLUMN_POSITION="1", IS_NULLABLE="Y",
+        COLUMN_NAME="b", DATA_TYPE="INTEGER", COLUMN_POSITION="1", NULLABLE_FLAG="Y",
         ACTIVE_FLAG="Y",
     )  # fmt: skip
 

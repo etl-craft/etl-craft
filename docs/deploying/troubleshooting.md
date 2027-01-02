@@ -167,10 +167,10 @@ Up to 0.9.0a15, an agent waited 5 seconds for the API to start a task and then s
 
 ```text
 error: agent 5: token pool='warehouse', requested pool='default'; expected its bound pool; use
-a token created with --role agent --pool default
+a token created with --role AGENT --pool default
 ```
 
-An agent token is created for one pool (`etl-craft token create --role agent --pool
+An agent token is created for one pool (`etl-craft token create --role AGENT --pool
 warehouse`), and the agent must ask for that pool: `etl-craft agent --pool warehouse`. Without
 `--pool` an agent asks for `default`. See [Agents and the queue](agents.md).
 
@@ -224,7 +224,7 @@ finds what earlier runs rejected over months. To get past the limit:
 ## A business rule cannot write its reject table
 
 ```text
-1 of 1 business rule(s) failed in wave SEQUENCE_NUMBER=1: negative_amount on
+1 of 1 business rule(s) failed in wave WAVE_NUMBER=1: negative_amount on
 analytics.sales.orders: copy the rejected rows to analytics.sales.orders__rejects failed:
 InsufficientPrivilege: permission denied for schema sales
 ```
@@ -251,7 +251,7 @@ leaves out `SCHEDULE`, so no schedule starts a run, while manual runs still work
 When the profile reads the setting from a variable, check the value the controller received, not
 the one in your file. Docker Compose takes a variable exported in the shell before the same
 variable in `--env-file` or `.env`; `docker compose config --environment` prints the values it
-uses. When automatic starts are allowed again, each pipeline's `CATCHUP` decides which missed
+uses. When automatic starts are allowed again, each pipeline's `CATCHUP_FLAG` decides which missed
 ticks run (see [Running the controller](controller.md)).
 
 ## A pipeline does not start by itself, or sends no alerts
@@ -268,7 +268,7 @@ shows the message as a refused `run`. The controller records it once, and again 
 after a correction or the controller restarts.
 
 Correct the setting. The controller reads it again within seconds and runs the ticks it missed as
-the pipeline's `CATCHUP` says. It sends no alerts for events from before the correction.
+the pipeline's `CATCHUP_FLAG` says. It sends no alerts for events from before the correction.
 
 ## A SQL script writes a managed table
 
@@ -504,22 +504,11 @@ their lock in a transaction that waited while they worked, so a long one failed 
 upgrade. Its work was already saved: after an `init-db` that failed this way, continue with
 `etl-craft migrate`.
 
-## A mirrored Engine DB refuses updates
-
-```text
-cannot update table "aud_gate_waits" because it does not have a replica identity and publishes updates
-```
-
-Snowflake's data mirroring, or another change-data-capture tool, tracks the whole Engine DB schema.
-PostgreSQL then refuses updates on a table without a primary key, and pipelines that wait update this
-one. Take `AUD_GATE_WAITS` out of the mirror, and mirror only the tables your reports read: see
-[Snowflake Postgres](cloning.md#snowflake-postgres).
-
 ## The Engine DB was created by an alpha
 
 ```text
-error: this Engine DB was created by etl-craft 0.9.0a13 or a later alpha (...); Engine DBs from
-0.9.0 alphas are not supported: ... Nothing was changed. Create a new, empty Engine DB with
+error: this Engine DB was created by an etl-craft 0.9.0 alpha (its migrations table is
+SCHEMA_MIGRATIONS); Engine DBs from 0.9.0 alphas are not supported: ... Nothing was changed. Create a new, empty Engine DB with
 `etl-craft init-db` (or `setup`) and deploy the project to it again; ...
 ```
 
@@ -580,6 +569,27 @@ SALES.load_orders: REJECT_LIMIT='50%' in task_parameters.csv was replaced by con
 `task_parameters.csv`, paste the `load_rules.csv` rows printed by the error into
 `config/load_rules.csv`, and deploy. For one-run overrides, pass `--param TASK.ROW_LIMIT=50%`.
 
+## A config file column has an earlier name
+
+```text
+IS_NULLABLE is now NULLABLE_FLAG; rename the column
+```
+
+The names changed in the last alphas before 0.9.0. Rename the column in the file's first line, as
+the message says, and deploy again. In `tasks.csv`, delete the old `TASK_TYPE` column (`INGESTION`
+or `ETL`) before you rename `HANDLER` to `TASK_TYPE`. The changelog lists every old and new name,
+also those of the Engine DB and of the columns etl-craft adds to warehouse tables, for your own SQL.
+
+## A warehouse table is listed twice
+
+```text
+CFG_TABLES lists the same warehouse table more than once: analytics.sales.orders (TABLE_ID 3, 9); ...
+```
+
+Two rows name one table, usually once with its catalog and once without. In config files, the
+message names the two lines of `tables.csv`: keep one. When direct SQL added the second row, point
+the tasks, rules and columns that use it at the first row, and delete it.
+
 ## A SQL task fails on a date, long text, or exponent that used to load
 
 With no `config/load_rules.csv` rows, every warehouse enforces the same defaults:
@@ -595,7 +605,7 @@ With no `config/load_rules.csv` rows, every warehouse enforces the same defaults
   columns refuse scientific notation (such as `1e5`), `NaN`/`Infinity` (from text or `FLOAT`),
   and values outside `BIGINT` range. Cast or format in the source SELECT, or add a `BAD_NUMBER`
   rule (`REJECT` or `SET_NULL`) with `ROW_LIMIT`.
-- **Python task `load_rules.csv` refusals:** `load_rules.csv` on `HANDLER=PYTHON` requires a
+- **Python task `load_rules.csv` refusals:** `load_rules.csv` on `TASK_TYPE=PYTHON` requires a
   declared landing target (`TARGET_SCHEMA_NAME`/`TARGET_TABLE_NAME` in `tasks.csv`) and active
   columns in `columns.csv`, and refuses `NULL_KEY`/`DUPLICATE_KEY` (landings have no merge key).
   Declare the landing target and columns, or remove the unsupported rule.

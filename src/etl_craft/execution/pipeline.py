@@ -9,7 +9,7 @@ are logged and recorded on their own tasks. A pipeline containing only alerts us
 tasks' outcomes.
 
 A new run starts only when the pipeline's dependencies on other pipelines are satisfied (see
-``gates``); otherwise the run is recorded ``SKIPPED``. An ``IN-PROGRESS`` run is resumed instead,
+``gates``); otherwise the run is recorded ``SKIPPED``. An ``IN_PROGRESS`` run is resumed instead,
 without that check, and its finished tasks are not run again. Before either, the connections the
 run uses are tested (see ``connections``).
 
@@ -17,7 +17,7 @@ An operator may abort a local run (``etl-craft abort``): its running tasks are s
 other task starts, and the run ends ``CANCELLED``. ``etl-craft stop`` also waits for confirmed
 process and query endings.
 
-Every run of a pipeline with ``SLA_IN_HOURS`` is marked ``MET`` or ``BREACHED``. While a local run
+Every run of a pipeline with ``SLA_HOURS`` is marked ``MET`` or ``BREACHED``. While a local run
 is going, a watcher marks it ``BREACHED`` as soon as the SLA passes; otherwise the finalize step
 does. ``RunHooks.on_sla_lapse`` is called once per run, the first time the breach is seen.
 """
@@ -134,7 +134,7 @@ def pipeline_steps(
     status or dependencies. ``run_date`` is the date a new run runs as of (today unless given),
     and ``backfill``, the reason for one, makes it a backfill run (see ``backfill``). When
     interrupted, the running task processes are stopped and recorded ``FAILED``, and the run
-    stays ``IN-PROGRESS`` so the next run resumes it.
+    stays ``IN_PROGRESS`` so the next run resumes it.
     """
     paused = open_pause(engine, pipeline_code, selector=selector)
     if paused is not None:
@@ -309,7 +309,7 @@ def _stopped_run(
     )
     if paused is not None:
         message = (
-            f"{run.pipeline_code}: pipeline_run_id={run.pipeline_run_id} stays IN-PROGRESS, "
+            f"{run.pipeline_code}: pipeline_run_id={run.pipeline_run_id} stays IN_PROGRESS, "
             f"{paused.describe()}; the tasks that were running finished, and "
             "`etl-craft run` goes on with the rest once it is resumed"
         )
@@ -387,7 +387,7 @@ def _backfill_done(
         f"{pipeline_code}: backfill of {len(plan)} date(s) from {first.isoformat()} to "
         f"{last.isoformat()} done: " + ", ".join(f"{o.pipeline_run_id} {o.status}" for o in runs)
     ) + (
-        f"; {', '.join(moved)} after the range ran for dates NON_BUSINESS_DAY moved there"
+        f"; {', '.join(moved)} after the range ran for dates NON_BUSINESS_DAY_POLICY moved there"
         if moved
         else ""
     )

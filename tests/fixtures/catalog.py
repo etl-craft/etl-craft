@@ -15,6 +15,31 @@ def sql_tokens(sql):
     )
 
 
+def _sqlite_definition(conn, table):
+    return conn.execute(
+        text("SELECT sql AS sql FROM sqlite_schema WHERE type='table' AND name=:table"),
+        {"table": table},
+    ).scalar_one()
+
+
+def _sqlite_unique(conn, table):
+    """Read UNIQUE constraints from SQLite itself: SQLAlchemy warns on every expression index."""
+    found = conn.execute(
+        text(
+            "SELECT l.name AS name, i.name AS column_name FROM pragma_index_list(:table) l "
+            "JOIN pragma_index_info(l.name) i WHERE l.origin='u' ORDER BY l.name, i.seqno"
+        ),
+        {"table": table},
+    ).all()
+    groups = {}
+    for row in found:
+        groups.setdefault(row.name, []).append(row.column_name)
+    names = re.findall(
+        r"CONSTRAINT\s+(\w+)\s+UNIQUE", _sqlite_definition(conn, table), re.IGNORECASE
+    )
+    return {"columns": sorted(groups.values()), "names": sorted(names)}
+
+
 def snapshot(engine):
     with engine.connect() as conn:
         if engine.dialect.name == "postgresql":
@@ -108,14 +133,8 @@ def snapshot(engine):
                     ],
                     key=lambda x: json.dumps(x, sort_keys=True),
                 ),
-                "unique": inspector.get_unique_constraints(table),
-                "autoincrement": "AUTOINCREMENT"
-                in conn.execute(
-                    text("SELECT sql FROM sqlite_schema WHERE type='table' AND name=:table"),
-                    {"table": table},
-                )
-                .scalar_one()
-                .upper(),
+                "unique": _sqlite_unique(conn, table),
+                "autoincrement": "AUTOINCREMENT" in _sqlite_definition(conn, table).upper(),
             }
         objects = [
             tuple(sql_tokens(value) if i == 3 else value for i, value in enumerate(row))

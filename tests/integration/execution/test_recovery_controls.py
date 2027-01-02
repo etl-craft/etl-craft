@@ -80,7 +80,7 @@ def test_recovery_resumes_same_run_and_keeps_success_checkpoint_and_repair_revis
         assert (
             conn.execute(
                 text(
-                    "SELECT OUTPUT_REVISION AS revision FROM AUD_PIPELINES_RUN_LOG "
+                    "SELECT OUTPUT_REVISION AS revision FROM AUD_PIPELINE_RUNS "
                     "WHERE PIPELINE_RUN_ID=:r"
                 ),
                 {"r": run},
@@ -90,7 +90,7 @@ def test_recovery_resumes_same_run_and_keeps_success_checkpoint_and_repair_revis
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) AS n FROM AUD_TASK_ATTEMPTS t JOIN AUD_TASK_RUN_LOG s "
+                    "SELECT COUNT(*) AS n FROM AUD_TASK_ATTEMPTS t JOIN AUD_TASK_RUNS s "
                     "ON s.TASK_RUN_ID=t.TASK_RUN_ID WHERE s.TASK_ID=:a"
                 ),
                 {"a": a},
@@ -136,7 +136,7 @@ def test_recovery_runs_a_failed_task_again_whatever_its_retry_budget_said(ctx, t
     with ctx.engine.connect() as conn:
         attempts = conn.execute(
             text(
-                "SELECT a.STATUS AS status FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG r "
+                "SELECT a.STATUS AS status FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS r "
                 "ON r.TASK_RUN_ID=a.TASK_RUN_ID WHERE r.TASK_ID=:t ORDER BY a.ATTEMPT_NUMBER"
             ),
             {"t": load},
@@ -168,7 +168,7 @@ def test_a_recovered_task_gets_its_automatic_retries_again(ctx, tmp_path):
     with ctx.engine.connect() as conn:
         attempts = conn.execute(
             text(
-                "SELECT COUNT(*) AS n FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG r "
+                "SELECT COUNT(*) AS n FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS r "
                 "ON r.TASK_RUN_ID=a.TASK_RUN_ID WHERE r.TASK_ID=:t AND a.STATUS='FAILED'"
             ),
             {"t": load},
@@ -468,7 +468,9 @@ def audit_counts(ctx):
 
     with ctx.engine.connect() as conn:
         names = (
-            name for name in inspect(conn).get_table_names() if name.upper().startswith("AUD_")
+            name
+            for name in inspect(conn).get_table_names()
+            if name.upper().startswith(("AUD_", "SYS_"))
         )
         metadata = MetaData()
         return {
@@ -549,7 +551,7 @@ def test_preview_predicts_recovery_admissions_without_writing(ctx, choice, upstr
                 text("""
             SELECT t.TASK_CODE AS task_code
             FROM AUD_TASK_ATTEMPTS a
-            JOIN AUD_TASK_RUN_LOG r ON r.TASK_RUN_ID=a.TASK_RUN_ID
+            JOIN AUD_TASK_RUNS r ON r.TASK_RUN_ID=a.TASK_RUN_ID
             JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID
             WHERE r.PIPELINE_RUN_ID=:run_id
         """),

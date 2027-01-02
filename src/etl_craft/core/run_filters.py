@@ -24,10 +24,10 @@ def rows_of(
     ``since_run_id`` is the last complete run before ``run_id``; only the wider choice reads it.
     """
     if chosen == RunFilter.THIS_RUN:
-        return f"{alias}pipeline_run_id = {int(run_id)}"
+        return f"{alias}ec_pipeline_run_id = {int(run_id)}"
     return (
-        f"({alias}pipeline_id = {int(pipeline_id)} AND "
-        f"{alias}pipeline_run_id BETWEEN {int(since_run_id) + 1} AND {int(run_id)})"
+        f"({alias}ec_pipeline_id = {int(pipeline_id)} AND "
+        f"{alias}ec_pipeline_run_id BETWEEN {int(since_run_id) + 1} AND {int(run_id)})"
     )
 
 

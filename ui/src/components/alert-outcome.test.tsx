@@ -7,7 +7,7 @@ import type { AlertState, Explanation } from "@/lib/types";
 
 function shown(alert: AlertState) {
   const client = new QueryClient();
-  client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { timezone: "UTC", time_display: "UTC" } });
+  client.setQueryData(["whoami", null], { name: "owner", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC" } });
   const explanation = { data: { alert }, isSuccess: true, isPending: false, isError: false } as unknown as UseQueryResult<Explanation>;
   return render(<QueryClientProvider client={client}><MemoryRouter>
     <AlertOutcome code="demo" pipeline="P" task="notify" explanation={explanation} />

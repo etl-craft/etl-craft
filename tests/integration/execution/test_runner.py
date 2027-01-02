@@ -86,8 +86,8 @@ def project(engine_db, tmp_path, request):
         ):
             ids[code] = conn.execute(
                 text(
-                    "INSERT INTO CFG_TASKS (TASK_CODE, TASK_TYPE, PIPELINE_ID, HANDLER) "
-                    "VALUES (:code, 'ETL', :p, 'SQL') RETURNING TASK_ID"
+                    "INSERT INTO CFG_TASKS (TASK_CODE, PIPELINE_ID, TASK_TYPE) "
+                    "VALUES (:code, :p, 'SQL') RETURNING TASK_ID"
                 ),
                 {"code": code, "p": ids["pipeline"]},
             ).scalar_one()
@@ -118,10 +118,10 @@ def row(engine, task_run_id):
     with engine.connect() as conn:
         return conn.execute(
             text(
-                "SELECT STATUS AS status, ERROR_MESSAGE AS error_message, TASK_LOG AS task_log, "
+                "SELECT STATUS AS status, ERROR_MESSAGE AS error_message, LOG_SUMMARY AS task_log, "
                 "SOURCE_COUNT AS source_count, "
                 "INSERT_COUNT AS insert_count, ATTEMPT_COUNT AS attempt_count "
-                "FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID = :id"
+                "FROM AUD_TASK_RUNS WHERE TASK_RUN_ID = :id"
             ),
             {"id": task_run_id},
         ).one()
@@ -153,7 +153,7 @@ def test_a_task_succeeds_and_records_its_counts_and_output(project):
         10,
         7,
     )
-    # TASK_LOG holds the reported counts, then the tail of everything the process wrote.
+    # LOG_SUMMARY holds the reported counts, then the tail of everything the process wrote.
     assert recorded.task_log.startswith("SOURCE_COUNT = 10\nINSERT_COUNT = 7\n\n")
     assert "stdout from ok" in recorded.task_log
     assert "stderr from ok" in recorded.task_log
@@ -287,7 +287,7 @@ def test_a_task_in_progress_is_not_started_twice(project):
         transitions.find_or_create_task_run(conn, ids["ok"], ids["run"])
     outcome = run(project, "ok")
     assert outcome.status == RunStatus.IN_PROGRESS
-    assert "already IN-PROGRESS" in outcome.message
+    assert "already IN_PROGRESS" in outcome.message
 
 
 def test_errors_before_running(project):
@@ -312,8 +312,8 @@ def test_the_cross_pipeline_gate_decides_a_task_with_dependencies_elsewhere(proj
         ).scalar_one()
         upstream = conn.execute(
             text(
-                "INSERT INTO CFG_TASKS (TASK_CODE, TASK_TYPE, PIPELINE_ID, HANDLER) "
-                "VALUES ('publish', 'ETL', :q, 'SQL') RETURNING TASK_ID"
+                "INSERT INTO CFG_TASKS (TASK_CODE, PIPELINE_ID, TASK_TYPE) "
+                "VALUES ('publish', :q, 'SQL') RETURNING TASK_ID"
             ),
             {"q": other},
         ).scalar_one()
@@ -340,7 +340,7 @@ def test_the_cross_pipeline_gate_decides_a_task_with_dependencies_elsewhere(proj
         "condition [Q.publish.SUCCESS] is not met" in row(engine, refused.task_run_id).error_message
     )
     with engine.begin() as conn:
-        conn.execute(text("DELETE FROM AUD_TASK_RUN_LOG WHERE TASK_ID = :t"), {"t": ids["values"]})
+        conn.execute(text("DELETE FROM AUD_TASK_RUNS WHERE TASK_ID = :t"), {"t": ids["values"]})
     assert (
         run(
             project, "values", admission=CrossPipelineCheck({edge: Facts(RunStatus.SUCCESS)})
@@ -433,8 +433,7 @@ def row_id(engine, task_id, run_id):
     with engine.connect() as conn:
         return conn.execute(
             text(
-                "SELECT TASK_RUN_ID FROM AUD_TASK_RUN_LOG "
-                "WHERE TASK_ID = :t AND PIPELINE_RUN_ID = :r"
+                "SELECT TASK_RUN_ID FROM AUD_TASK_RUNS WHERE TASK_ID = :t AND PIPELINE_RUN_ID = :r"
             ),
             {"t": task_id, "r": run_id},
         ).scalar_one()

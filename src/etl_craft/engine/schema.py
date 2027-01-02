@@ -15,7 +15,7 @@ from etl_craft.engine.queries import run_script
 
 logger = logging.getLogger(__name__)
 
-SENTINEL_TABLES = ("cfg_pipelines", "aud_pipelines_run_log")
+SENTINEL_TABLES = ("cfg_pipelines", "aud_pipeline_runs")
 """Tables whose presence means the database already holds an Engine DB."""
 
 

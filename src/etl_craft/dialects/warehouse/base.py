@@ -35,25 +35,19 @@ if TYPE_CHECKING:
     from etl_craft.config import CloningConfig, ConnectionProfile
     from etl_craft.config.targets import WarehouseUrl
 
-REJECT_AUDIT = ("PIPELINE_RUN_ID", "PIPELINE_ID", "TASK_RUN_ID", "CREATE_DATE", "CREATED_BY")
-"""Actor and run stamps on the engine's reject ledgers."""
-REJECT_COLUMNS = (*REJECT_AUDIT, "REJECT_REASON", "REJECT_COLUMN")
-"""Required private columns that distinguish a reject ledger from a business table."""
-
-
 AUDIT_COLUMN_TYPES: dict[str, str] = {
-    "TASK_RUN_ID": "BIGINT",
-    "PIPELINE_ID": "BIGINT",
-    "HASH_KEY": "VARCHAR(32)",
-    "ETL_PROTECTION": "VARCHAR",
-    "ETL_ROW_FINGERPRINT": "VARCHAR(32)",
-    "ETL_PROTECTION_REQUEST_ID": "VARCHAR(36)",
-    "CREATE_DATE": "TIMESTAMP WITH TIME ZONE",
-    "UPDATE_DATE": "TIMESTAMP WITH TIME ZONE",
-    "CREATED_BY": "VARCHAR(255)",
-    "UPDATED_BY": "VARCHAR(255)",
-    "DELETE_FLAG": "VARCHAR(1)",
-    "ACTIVE_FLAG": "VARCHAR(1)",
+    "EC_TASK_RUN_ID": "BIGINT",
+    "EC_PIPELINE_ID": "BIGINT",
+    "EC_ROW_HASH": "VARCHAR(32)",
+    "EC_PROTECTION": "VARCHAR",
+    "EC_ROW_FINGERPRINT": "VARCHAR(32)",
+    "EC_PROTECTION_REQUEST_ID": "VARCHAR(36)",
+    "EC_CREATED_AT": "TIMESTAMP WITH TIME ZONE",
+    "EC_UPDATED_AT": "TIMESTAMP WITH TIME ZONE",
+    "EC_CREATED_BY": "VARCHAR(255)",
+    "EC_UPDATED_BY": "VARCHAR(255)",
+    "EC_DELETE_FLAG": "VARCHAR(1)",
+    "EC_ACTIVE_FLAG": "VARCHAR(1)",
 }
 """Audit column names mapped to DDL type strings; reading raises no core.errors exception."""
 
@@ -160,7 +154,7 @@ class WarehouseDialect(Relations, LiveReads):
         return None
 
     def declared_table_ddl(self, target: str, columns: str, params: Mapping[str, str]) -> str:
-        """Create an empty table from declared ``columns``, ROW_ID among them."""
+        """Create an empty table from declared ``columns``, EC_ROW_ID among them."""
         return f"CREATE TABLE {target} ({columns})"
 
     def describe_select(self, conn: Connection, sql: str) -> list[tuple[str, str]] | None:
@@ -537,13 +531,13 @@ class WarehouseDialect(Relations, LiveReads):
 
     def hashed_stage(self, select_sql: str, hashed: str) -> str:
         """Materialize the source and its hash in the same CTAS."""
-        return f"SELECT etl_src.*, {hashed} AS HASH_KEY FROM {as_subquery(select_sql)} etl_src"
+        return f"SELECT etl_src.*, {hashed} AS EC_ROW_HASH FROM {as_subquery(select_sql)} etl_src"
 
     def new_table_insert(self, target: str, columns: list[str], select_sql: str) -> str:
         """Populate an explicitly declared table with the source and admitted audit ids."""
         return (
             f"INSERT INTO {target} ({', '.join(columns)}, "
-            "PIPELINE_RUN_ID, PIPELINE_ID, TASK_RUN_ID) "
+            "EC_PIPELINE_RUN_ID, EC_PIPELINE_ID, EC_TASK_RUN_ID) "
             "SELECT etl_src.*, :pipeline_run_id, :pipeline_id, :task_run_id "
             f"FROM {as_subquery(select_sql)} etl_src"
         )
@@ -651,7 +645,7 @@ class WarehouseDialect(Relations, LiveReads):
 
     def audit_column_type(self, column: str) -> str:
         """Return the DDL type of an engine-managed audit column."""
-        return self.string_type if column == "ETL_PROTECTION" else AUDIT_COLUMN_TYPES[column]
+        return self.string_type if column == "EC_PROTECTION" else AUDIT_COLUMN_TYPES[column]
 
     def audit_column_contract(self, column: str) -> str:
         """Return an engine column's type as its storage format reports it."""

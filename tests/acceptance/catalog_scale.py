@@ -53,14 +53,14 @@ def _trigger_children(conn, prefix):
     """Give every pipeline a child run started by its own first task's latest run."""
     conn.execute(
         text(
-            """INSERT INTO AUD_PIPELINES_RUN_LOG
-                (PIPELINE_ID, STATUS, START_DATE, END_DATE, RUN_KEY, TRIGGER_KIND,
+            """INSERT INTO AUD_PIPELINE_RUNS
+                (PIPELINE_ID, STATUS, STARTED_AT, ENDED_AT, RUN_KEY, TRIGGER_TYPE,
                  TRIGGERED_BY_TASK_RUN_ID)
             SELECT p.PIPELINE_ID, 'SUCCESS', '2026-10-02 00:00:00.000000+00:00',
                    '2026-10-02 00:00:01.000000+00:00',
                    'trigger:' || CAST(MAX(t.TASK_RUN_ID) AS VARCHAR), 'PIPELINE_TASK',
                    MAX(t.TASK_RUN_ID)
-            FROM AUD_TASK_RUN_LOG t JOIN CFG_TASKS k ON k.TASK_ID = t.TASK_ID
+            FROM AUD_TASK_RUNS t JOIN CFG_TASKS k ON k.TASK_ID = t.TASK_ID
             JOIN CFG_PIPELINES p ON p.PIPELINE_ID = k.PIPELINE_ID
             WHERE k.TASK_CODE = 'task_0' AND """
             + IN_PREFIX

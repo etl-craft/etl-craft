@@ -129,7 +129,7 @@ def reconcile(
             transitions.finish_rule_run(conn, rule_run_id, RunStatus.FAILED, now)
             report.rule_runs.append(rule_run_id)
             logger.warning(
-                "business_rule_run_id=%s (task_run_id=%s): ended orphaned IN-PROGRESS rule run as "
+                "business_rule_run_id=%s (task_run_id=%s): ended orphaned IN_PROGRESS rule run as "
                 "FAILED after its attempt ended",
                 rule_run_id,
                 row.task_run_id,

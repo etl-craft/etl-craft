@@ -35,8 +35,8 @@ def check_composite_merge(w, target, kind):
         ]
     else:
         assert w.rows(
-            f"SELECT region, name, city, active_flag FROM {w.name(target)} "
-            "ORDER BY region, active_flag"
+            f"SELECT region, name, city, ec_active_flag FROM {w.name(target)} "
+            "ORDER BY region, ec_active_flag"
         ) == [("eu", "old", "Rome", "N"), ("eu", "old", "Paris", "Y"), ("us", "old", "Rome", "Y")]
     again = w.run(target, SELECT_QUERY=changed_source, **params)
     assert (again.update_count, again.insert_count) == (0, 0)
@@ -99,7 +99,7 @@ def merge_rows(world, target):
         return [
             {key.lower(): value for key, value in row.items()}
             for row in conn.execute(
-                text(f"SELECT * FROM {world.name(target)} ORDER BY ROW_ID")
+                text(f"SELECT * FROM {world.name(target)} ORDER BY EC_ROW_ID")
             ).mappings()
         ]
 
@@ -145,11 +145,11 @@ def check_killed_merge(world, kind, point):
             process.join(5)
     expire_leases(w.engine_db)
     interrupted = merge_rows(w, target)
-    old_shape = sorted((r["id"], r["name"], r["active_flag"]) for r in before)
+    old_shape = sorted((r["id"], r["name"], r["ec_active_flag"]) for r in before)
     complete_shape = [(1, "new", "Y"), (2, "same", "Y"), (3, "add", "Y")]
     if kind == "SCD2_MERGE":
         complete_shape.append((1, "old", "N"))
-    assert sorted((r["id"], r["name"], r["active_flag"]) for r in interrupted) in (
+    assert sorted((r["id"], r["name"], r["ec_active_flag"]) for r in interrupted) in (
         old_shape,
         sorted(complete_shape),
     )
@@ -158,20 +158,20 @@ def check_killed_merge(world, kind, point):
     expected = [(1, "new", "Y"), (2, "same", "Y"), (3, "add", "Y")]
     if kind == "SCD2_MERGE":
         expected.append((1, "old", "N"))
-    assert sorted((r["id"], r["name"], r["active_flag"]) for r in rows) == sorted(expected)
-    assert len({r["row_id"] for r in rows}) == len(expected)
+    assert sorted((r["id"], r["name"], r["ec_active_flag"]) for r in rows) == sorted(expected)
+    assert len({r["ec_row_id"] for r in rows}) == len(expected)
     assert next(r for r in rows if r["id"] == 2) == next(r for r in before if r["id"] == 2)
     for row in rows:
         assert (
-            row["hash_key"]
+            row["ec_row_hash"]
             == hashlib.md5(f"V{len(row['name'])}:{row['name']}".encode()).hexdigest()
         )
-        assert row["delete_flag"] == "N"
-        assert row["create_date"] <= row["update_date"]
+        assert row["ec_delete_flag"] == "N"
+        assert row["ec_created_at"] <= row["ec_updated_at"]
         if row["id"] != 2:
-            assert row["pipeline_id"] == w.pipeline_id
-            assert row["pipeline_run_id"] == w.pipeline_run_id
-            assert row["task_run_id"] == context.task_run_id
+            assert row["ec_pipeline_id"] == w.pipeline_id
+            assert row["ec_pipeline_run_id"] == w.pipeline_run_id
+            assert row["ec_task_run_id"] == context.task_run_id
     again = w.run("merge", **params)
     assert again.insert_count == again.update_count == 0
     assert again.duplicate_count == 1

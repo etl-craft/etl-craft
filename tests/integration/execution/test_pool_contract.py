@@ -152,13 +152,13 @@ def test_controller_restart_preserves_the_run_and_does_not_duplicate_live_work(p
             ).scalar_one()
         spec = provider.row(attempt_id)
     provider.project.wait_for(
-        "SELECT COUNT(*) AS leased FROM AUD_PIPELINES_RUN_LOG WHERE OWNER_ID IS NOT NULL",
+        "SELECT COUNT(*) AS leased FROM AUD_PIPELINE_RUNS WHERE LEASE_OWNER_ID IS NOT NULL",
         expected=1,
     )
     old = provider.row(spec.attempt_id)
     with provider.project.engine.connect() as conn:
         dead = conn.execute(
-            text("SELECT OWNER_ID AS owner_id FROM AUD_PIPELINES_RUN_LOG")
+            text("SELECT LEASE_OWNER_ID AS owner_id FROM AUD_PIPELINE_RUNS")
         ).scalar_one()
     controller.descendants()
     controller.signal(signal.SIGKILL)
@@ -170,8 +170,7 @@ def test_controller_restart_preserves_the_run_and_does_not_duplicate_live_work(p
         with provider.project.engine.begin() as conn:
             conn.execute(
                 text(
-                    "UPDATE AUD_PIPELINES_RUN_LOG SET LEASE_EXPIRES_AT=:past "
-                    "WHERE PIPELINE_RUN_ID=:id"
+                    "UPDATE AUD_PIPELINE_RUNS SET LEASE_EXPIRES_AT=:past WHERE PIPELINE_RUN_ID=:id"
                 ),
                 {"past": datetime.now(UTC) - timedelta(seconds=1), "id": spec.pipeline_run_id},
             )
@@ -180,15 +179,15 @@ def test_controller_restart_preserves_the_run_and_does_not_duplicate_live_work(p
     replacement = provider.project.start("controller", "--no-ui")
     if provider.queued:  # It supervises the run again while the agent's task still runs.
         provider.project.wait_for(
-            "SELECT COUNT(*) AS taken FROM AUD_PIPELINES_RUN_LOG "
-            f"WHERE OWNER_ID IS NOT NULL AND OWNER_ID<>'{dead}'",
+            "SELECT COUNT(*) AS taken FROM AUD_PIPELINE_RUNS "
+            f"WHERE LEASE_OWNER_ID IS NOT NULL AND LEASE_OWNER_ID<>'{dead}'",
             expected=1,
         )
     else:
         until(lambda: len(provider.evidence) == 2)
     provider.release()
     provider.project.wait_for(
-        "SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG",
+        "SELECT STATUS AS status FROM AUD_PIPELINE_RUNS",
         expected=RunStatus.SUCCESS,
     )
     replacement.signal(signal.SIGTERM)
@@ -222,7 +221,7 @@ def test_claim_acknowledgement_loss_is_reconciled_before_retry(provider):
             httpx.post(
                 url + "/api/v1/agent/claim",
                 headers=headers,
-                json={"version": __version__, "free_kinds": ["python"]},
+                json={"version": __version__, "free_kinds": ["PYTHON"]},
                 timeout=5,
             )
         assert broken.wait() == 137, broken.output
@@ -259,7 +258,7 @@ def test_an_incompatible_agent_version_cannot_register(queue_provider):
     assert "wrong-version" in response.text
     assert __version__ in response.text
     with queue_provider.project.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) AS agents FROM AUD_AGENTS")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) AS agents FROM SYS_AGENTS")).scalar_one() == 0
     assert queue_provider.evidence == []
 
 
@@ -309,7 +308,7 @@ def test_capacity_keeps_excess_work_queued(provider):
         until(lambda: bool(provider.row(second.attempt_id).reason))
     queued = provider.row(second.attempt_id)
     assert queued.status == AttemptStatus.QUEUED
-    assert "MAX_PARALLEL_TASKS=1" in queued.reason or "free python slot" in queued.reason
+    assert "MAX_PARALLEL_TASKS=1" in queued.reason or "free PYTHON slot" in queued.reason
     assert len(provider.evidence) == 1
     provider.release()
     assert until(lambda: ended(provider, first_handle)).outcome.status == RunStatus.SUCCESS
@@ -346,7 +345,7 @@ def test_agent_drain_finishes_owned_work_and_takes_no_new_attempt(queue_provider
         admin, ActionName.AGENT_CONTROL, AgentControl(agent_id=owner, command=AgentCommand.DRAIN)
     )
     provider.project.wait_for(
-        "SELECT STATUS AS status FROM AUD_AGENTS WHERE AGENT_ID=" + str(owner),
+        "SELECT STATUS AS status FROM SYS_AGENTS WHERE AGENT_ID=" + str(owner),
         expected=AgentStatus.DRAINING,
     )
     second = admit_attempt(

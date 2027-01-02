@@ -67,7 +67,7 @@ def test_killed_seed_reapply_keeps_exact_rows_and_one_completed_outcome(
     assert done.returncode == 137, done.stdout + done.stderr
     with acting_as(ctx.actor), ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
+            text("UPDATE SYS_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
             {"past": datetime(2000, 1, 1, tzinfo=UTC)},
         )
     with ctx.engine.connect() as conn:
@@ -86,6 +86,6 @@ def test_killed_seed_reapply_keeps_exact_rows_and_one_completed_outcome(
             conn.execute(text("SELECT COUNT(*) FROM AUD_SEED_LOADS")).scalar_one()
             == int(existing) + 1
         )
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 0
         with selected_project(1):
             assert fetch_hash_version(conn, "warehouse.ds.agents") == 2

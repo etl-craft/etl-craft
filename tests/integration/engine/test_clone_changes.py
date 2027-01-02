@@ -30,7 +30,7 @@ def state(engine_db):
     engine = engine_db.engine
     with engine.begin() as conn:
         run = add_pipeline(conn, "P")
-    change = CloneState("test-mirror", "AUD_PIPELINE_PAUSES")
+    change = CloneState("test-mirror", "AUD_PAUSES")
     change.register(engine)
     return change, run
 
@@ -38,8 +38,8 @@ def state(engine_db):
 def add_pause(conn, pipeline, reason):
     return conn.execute(
         text(
-            "INSERT INTO AUD_PIPELINE_PAUSES "
-            "(PIPELINE_ID, REASON, PAUSED_BY, PAUSED_BY_KIND, PAUSED_AT, ACTIVE_RUNS) "
+            "INSERT INTO AUD_PAUSES "
+            "(PIPELINE_ID, REASON, PAUSED_BY, PAUSED_BY_TYPE, PAUSED_AT, ACTIVE_RUNS) "
             "VALUES (:p,:r,'tester','SYSTEM',:now,'FINISH') RETURNING PIPELINE_PAUSE_ID AS pause_id"
         ),
         {"p": pipeline, "r": reason, "now": datetime.now(UTC)},
@@ -55,14 +55,14 @@ def test_exact_acknowledgement_preserves_a_newer_update_and_a_purge(engine_db):
     assert json.loads(first[0][0]) == [pause]
     with engine.begin() as conn:
         before = conn.execute(
-            text("SELECT UPDATED_AT AS updated_at FROM AUD_PIPELINE_PAUSES")
+            text("SELECT ROW_CHANGED_AT AS updated_at FROM AUD_PAUSES")
         ).scalar_one()
         conn.execute(
-            text("UPDATE AUD_PIPELINE_PAUSES SET REASON='corrected' WHERE PIPELINE_PAUSE_ID=:p"),
+            text("UPDATE AUD_PAUSES SET REASON='corrected' WHERE PIPELINE_PAUSE_ID=:p"),
             {"p": pause},
         )
         after = conn.execute(
-            text("SELECT UPDATED_AT AS updated_at FROM AUD_PIPELINE_PAUSES")
+            text("SELECT ROW_CHANGED_AT AS updated_at FROM AUD_PAUSES")
         ).scalar_one()
     assert after >= before
     change.acknowledge(engine, first)
@@ -71,9 +71,7 @@ def test_exact_acknowledgement_preserves_a_newer_update_and_a_purge(engine_db):
     token = purpose.set("retention")
     try:
         with engine.begin() as conn:
-            conn.execute(
-                text("DELETE FROM AUD_PIPELINE_PAUSES WHERE PIPELINE_PAUSE_ID=:p"), {"p": pause}
-            )
+            conn.execute(text("DELETE FROM AUD_PAUSES WHERE PIPELINE_PAUSE_ID=:p"), {"p": pause})
     finally:
         purpose.reset(token)
     change.acknowledge(engine, second)
@@ -106,7 +104,7 @@ def test_old_key_committed_after_a_checkpoint_remains_pending(engine_db):
         owner=Connection,
         name="execute",
         when=lambda conn, query, *args, **kwargs: (
-            "INSERT INTO AUD_PIPELINE_PAUSES" in str(query) and args[0].get("r") == "late commit"
+            "INSERT INTO AUD_PAUSES" in str(query) and args[0].get("r") == "late commit"
         ),
     ):
         assert change.pending(engine, "", 10) == []

@@ -82,8 +82,7 @@ def run_demo(config: Path) -> tuple[str, ...]:
                     {
                         "PIPELINE_CODE": "POOL_DEMO",
                         "TASK_CODE": "load",
-                        "TASK_TYPE": "ETL",
-                        "HANDLER": "PYTHON",
+                        "TASK_TYPE": "PYTHON",
                         "ACTIVE_FLAG": "Y",
                     }
                 ],

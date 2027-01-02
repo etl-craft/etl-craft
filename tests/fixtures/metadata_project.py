@@ -81,7 +81,8 @@ def metadata_project(empty_engine_db, tmp_path, monkeypatch) -> MetadataProject:
         for name, recipients in EXAMPLE_CHANNELS:
             conn.execute(
                 text(
-                    "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,RECIPIENTS) "
+                    "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,CHANNEL_TYPE,"
+                    "RECIPIENTS) "
                     "VALUES(1,:name,'EMAIL',:recipients)"
                 ),
                 {"name": name, "recipients": recipients},

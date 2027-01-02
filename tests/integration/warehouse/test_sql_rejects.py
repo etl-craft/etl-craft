@@ -185,6 +185,6 @@ def test_postgresql_sets_aside_text_longer_than_the_declared_length(sql_world):
     )
     assert result.reject_count == 1
     assert w.rows(f"SELECT id, city FROM {w.name('orders')}") == [(1, "Pune")]
-    assert w.rows(f"SELECT id, city, REJECT_REASON FROM {w.name('orders__rejects')}") == [
+    assert w.rows(f"SELECT id, city, EC_REJECT_REASON FROM {w.name('orders__rejects')}") == [
         ("2", "Bengaluru", "TEXT_TOO_LONG: longer than 5 characters")
     ]

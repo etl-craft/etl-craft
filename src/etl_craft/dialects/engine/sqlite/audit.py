@@ -19,6 +19,7 @@ from collections.abc import Callable
 
 from sqlalchemy.engine import Connection
 
+from etl_craft.core.text import ENGINE_PREFIXES
 from etl_craft.core.text import quote_identifier as quote
 from etl_craft.dialects.engine.metadata import (
     CREDENTIAL_COLUMNS,
@@ -33,15 +34,15 @@ from etl_craft.dialects.engine.tables import (
 )
 
 NOW = "(strftime('%Y-%m-%d %H:%M:%f', 'now') || '000+00:00')"
-STAMPS = {"CREATED_BY", "CREATE_DATE", "UPDATED_BY", "UPDATED_DATE"}
+STAMPS = {"CREATED_BY", "CREATED_AT", "UPDATED_BY", "UPDATED_AT"}
 CHANGE_COLUMNS = (
     "CHANGE_ID",
     "VALID_FROM",
     "VALID_TO",
     "CURRENT_FLAG",
     "OPERATION",
-    "ACTOR",
-    "ACTOR_KIND",
+    "CHANGED_BY",
+    "CHANGED_BY_TYPE",
     "MIGRATION",
 )
 OPEN = "'9999-12-31 23:59:59.000000+00:00'"
@@ -86,14 +87,15 @@ def refresh_metadata_triggers(conn: Connection) -> None:
         for row in conn.exec_driver_sql(
             "SELECT name AS name FROM sqlite_schema WHERE type='table' "
             "AND (upper(name) LIKE 'CFG\\_%' ESCAPE '\\' "
-            "OR upper(name) LIKE 'AUD\\_%' ESCAPE '\\')"
+            "OR upper(name) LIKE 'AUD\\_%' ESCAPE '\\' "
+            "OR upper(name) LIKE 'SYS\\_%' ESCAPE '\\')"
         )
     ]
     archived = _release_team_tables(conn, tables)
     for table in tables:
         name = table.upper()
         history_of_config = name.startswith("AUD_CFG_") and name.endswith("_HISTORY")
-        if (name.startswith("AUD_") and not history_of_config) or name == "CFG_API_TOKENS":
+        if (name.startswith(ENGINE_PREFIXES) and not history_of_config) or name == "CFG_API_TOKENS":
             _guard_writes(conn, table)
         if name in _APPEND_ONLY:
             _guard_append_only(conn, table)
@@ -142,15 +144,15 @@ def _guard_writes(conn: Connection, table: str) -> None:
 
 # Append-only tables: trigger prefix and refusal.
 _APPEND_ONLY = {
-    "AUD_ALERT_EVENT_DELIVERIES": (
+    "AUD_ALERT_DELIVERIES": (
         "trg_alert_event_delivery",
         "alert deliveries are append-only; inspect the alert task",
     ),
-    "AUD_AGENT_REQUEST_RECEIPTS": (
+    "SYS_AGENT_REQUEST_RECEIPTS": (
         "trg_agent_request_receipt",
         "agent request receipts are append-only; inspect the committed request",
     ),
-    "AUD_HELD_POSITIONS": (
+    "SYS_HELD_POSITIONS": (
         "trg_held_position",
         "held positions are append-only; recover the run that holds them",
     ),
@@ -188,9 +190,9 @@ def _ensure_history(conn: Connection, table: str) -> None:
         listed = ", ".join(f"{quote(name)} {kind}" for name, kind in columns)
         conn.exec_driver_sql(
             f"CREATE TABLE {quote(history)} (CHANGE_ID BIGINT PRIMARY KEY, VALID_FROM TIMESTAMP "
-            "NOT NULL, VALID_TO TIMESTAMP NOT NULL, CURRENT_FLAG VARCHAR(1) NOT NULL, OPERATION "
-            "VARCHAR NOT NULL, ACTOR VARCHAR NOT NULL, ACTOR_KIND VARCHAR NOT NULL, MIGRATION "
-            f"VARCHAR, {listed})"
+            "NOT NULL, VALID_TO TIMESTAMP NOT NULL, CURRENT_FLAG VARCHAR NOT NULL, OPERATION "
+            "VARCHAR NOT NULL, CHANGED_BY VARCHAR NOT NULL, CHANGED_BY_TYPE VARCHAR NOT NULL, "
+            f"MIGRATION VARCHAR, {listed})"
         )
         return
     for name, kind in columns:
@@ -281,12 +283,12 @@ def _change_triggers(conn: Connection, table: str, capture: Capture) -> None:
         body = ""
         if operation != "DELETE" and {name.upper() for name in names} >= STAMPS:
             created = "etl_craft_actor()" if operation == "INSERT" else "OLD.CREATED_BY"
-            create_date = NOW if operation == "INSERT" else "OLD.CREATE_DATE"
+            created_at = NOW if operation == "INSERT" else "OLD.CREATED_AT"
             guard = f" AND {not_inserting}" if operation == "UPDATE" else ""
             body += (
                 f"UPDATE {quote(table)} SET CREATED_BY={created}, "
-                f"CREATE_DATE={create_date}, "
-                f"UPDATED_BY=etl_craft_actor(), UPDATED_DATE={NOW} "
+                f"CREATED_AT={created_at}, "
+                f"UPDATED_BY=etl_craft_actor(), UPDATED_AT={NOW} "
                 f"WHERE {quote(primary)}=NEW.{quote(primary)}{guard};"
             )
         body += capture(operation, names, primary, changed)
@@ -324,7 +326,7 @@ def _change_view(conn: Connection, configs: list[str]) -> None:
             columns = [
                 (name, kind, pk)
                 for name, kind, pk in _columns(conn, history)
-                if name.upper() not in (*CHANGE_COLUMNS, "UPDATED_AT")
+                if name.upper() not in (*CHANGE_COLUMNS, "ROW_CHANGED_AT")
             ]
         values = (
             "json_object("
@@ -333,7 +335,7 @@ def _change_view(conn: Connection, configs: list[str]) -> None:
         )
         key = quote(primary)
         parts.append(
-            "SELECT CHANGE_ID, VALID_FROM AS CHANGED_AT, ACTOR, ACTOR_KIND, "
+            "SELECT CHANGE_ID, VALID_FROM AS CHANGED_AT, CHANGED_BY, CHANGED_BY_TYPE, "
             f"'{table.upper()}' AS TABLE_NAME, json_quote({key}) AS ROW_KEY, OPERATION, "
             f"CASE OPERATION WHEN 'INSERT' THEN NULL WHEN 'DELETE' THEN {values} "
             f"ELSE LAG({values}) OVER (PARTITION BY {key} ORDER BY CHANGE_ID) END AS BEFORE_JSON, "

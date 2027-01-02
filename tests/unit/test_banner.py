@@ -27,7 +27,7 @@ FACTS = Facts(
     version="1.2.3",
     schema="0085_ending_evidence.sql",
     account="owner",
-    role="admin",
+    role="ADMIN",
     project="orders",
     environment="PRODUCTION",
     production=True,
@@ -49,7 +49,7 @@ def test_a_terminal_banner_draws_the_mark_beside_aligned_rows():
     lines = render(FACTS, art=True, colour=False).splitlines()
     assert lines[0].startswith(MARK[0].rstrip())
     assert lines[WORDMARK_ROW].endswith(WORDMARK[0])  # the name in block letters beside the mark
-    assert any(line.rstrip().endswith("owner (admin)") for line in lines)
+    assert any(line.rstrip().endswith("owner (ADMIN)") for line in lines)
     assert any("none live" in line for line in lines)
     assert any("Server" in line and "1.2.4" in line for line in lines)
     assert len({line.index("1.2.3") for line in lines if "1.2.3" in line}) == 1

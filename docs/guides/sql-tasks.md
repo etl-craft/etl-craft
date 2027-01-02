@@ -4,7 +4,7 @@ For procedures, grants and maintenance, use an ordinary [SQL_SCRIPT task](sql-sc
 The managed actions below keep their read-only SELECT contract.
 
 
-A task with `HANDLER = 'SQL'` supplies a read-only SELECT and names what to do with its rows. The
+A task with `TASK_TYPE = 'SQL'` supplies a read-only SELECT and names what to do with its rows. The
 engine wraps the SELECT in one of nine actions and performs every write itself. The task's
 settings are rows in `CFG_TASK_PARAMETERS`.
 
@@ -39,7 +39,7 @@ pinned run is unchanged.
 The columns the SELECT returns are checked before the target is touched, and the task fails,
 naming them, when:
 
-- it returns a column the engine writes itself: `PIPELINE_RUN_ID`, `ROW_ID` or one of the audit
+- it returns a column the engine writes itself: `EC_PIPELINE_RUN_ID`, `EC_ROW_ID` or one of the audit
   columns below. A `SELECT *` over a table the engine wrote returns them all; list the columns
   you need instead. `validate` reports this too, when the SELECT lists its columns;
 - a column's name would need quoting: anything but letters, digits and `_`, or, on a warehouse
@@ -87,8 +87,8 @@ literal bodies from adjacent bare substitution tokens.
 
 | Value | `$$pipeline_run_id_filter` becomes | The task reads |
 |---|---|---|
-| `true` | `pipeline_run_id = 97` | the rows this run wrote. A failed run's rows wait until you recover that run |
-| `SINCE_LAST_SUCCESS` | `(pipeline_id = 4 AND pipeline_run_id BETWEEN 91 AND 97)` | the rows this run wrote, and those of every run of the pipeline since the last successful one, here run 90. The next run reads what a failed run left |
+| `true` | `ec_pipeline_run_id = 97` | the rows this run wrote. A failed run's rows wait until you recover that run |
+| `SINCE_LAST_SUCCESS` | `(ec_pipeline_id = 4 AND ec_pipeline_run_id BETWEEN 91 AND 97)` | the rows this run wrote, and those of every run of the pipeline since the last successful one, here run 90. The next run reads what a failed run left |
 
 Both work with either way to [commit positions](pipelines-and-tasks.md#commit-positions), which
 lists what each combination does after a failure. With `SINCE_LAST_SUCCESS`:
@@ -102,8 +102,8 @@ lists what each combination does after a failure. With `SINCE_LAST_SUCCESS`:
 - A task that an operator [marks](run-control.md#mark-a-task) `SUCCESS` counts as
   succeeded. One that a [task pause](run-control.md#standing-task-pauses) gave its `SUCCESS` does
   not, because it never ran: it reads the rows of those runs after the pause.
-- Rows that another pipeline wrote to the same table are not read. The table needs a `pipeline_id`
-  column as well as `pipeline_run_id`; every table that etl-craft writes has both.
+- Rows that another pipeline wrote to the same table are not read. The table needs an
+  `ec_pipeline_id` column as well as `ec_pipeline_run_id`; every table that etl-craft writes has both.
 - A row can be read twice. A merge leaves a row it already has unchanged. An `APPEND_TABLE` writes
   it again unless a `DELETE_ROWS` task clears the target first, and `validate` warns about that.
 - When the table that a merge reads keeps the rows of several runs, one key can come from more than
@@ -125,7 +125,7 @@ In a managed SELECT, use `$$rule_flags(rules_task, REJECT)` as a text-key subque
 ```sql
 SELECT source_system_identifier, customer_id
 FROM pre_ods.customer_support_stage
-WHERE CAST(ROW_ID AS VARCHAR(40)) NOT IN ($$rule_flags(check_rows, REJECT))
+WHERE CAST(EC_ROW_ID AS VARCHAR(40)) NOT IN ($$rule_flags(check_rows, REJECT))
 ```
 
 Name explicit unique row-rule types: `REJECT`, `INCOMPLETE`, `REPORT`. There is no default.
@@ -134,7 +134,7 @@ The selected ROW rules must share one active target table/key column. Validation
 refuse missing/incorrect edges and ambiguous contracts; execution also verifies the upstream
 is SUCCESS in this exact run. `ANY` does not bypass that requirement.
 
-Only the `AUD_BUSINESS_RULES_RESULTS` flags that the task recorded in the current pipeline run,
+Only the `AUD_BUSINESS_RULE_FLAGS` flags that the task recorded in the current pipeline run,
 when it last checked the rows, are included, and only for the admitted target. Another run's flags
 are never used, and what another run finds later does not change them. So read only rows that the
 rules check in the same run: through `$$pipeline_run_id_filter`, or from a table that each run fills
@@ -177,7 +177,7 @@ WHERE changed_at > $$watermark
 
 With `WATERMARK_COLUMN=changed_at`, `WATERMARK_TYPE=TIMESTAMP` and
 `WATERMARK_START=2026-01-01T00:00:00`, the token becomes a timestamp literal. After a
-successful load, it becomes the last committed position from `AUD_TASK_OFFSET_TRACKER`.
+successful load, it becomes the last committed position from `SYS_TASK_OFFSETS`.
 The SELECT must contain the token outside strings and comments. Its column must be non-NULL,
 and timestamp values should use the source column's timezone. The warehouse compares and
 orders values using its own timestamp and collation rules. Numbers must be exact
@@ -211,14 +211,14 @@ successful task runs. See [the parameter and SQL example](../examples/sql-waterm
 Use `WATERMARK_TYPE=TIMESTAMP` and both tokens to freeze a half-open window before SQL:
 
 ```sql
-SELECT customer_id, status, UPDATE_DATE AS ods_changed_at
+SELECT customer_id, status, EC_UPDATED_AT AS ods_changed_at
 FROM ods.customers
-WHERE UPDATE_DATE >= $$watermark AND UPDATE_DATE < $$watermark_max
+WHERE EC_UPDATED_AT >= $$watermark AND EC_UPDATED_AT < $$watermark_max
 ```
 
 Set `WATERMARK_COLUMN=ods_changed_at`, a UTC `WATERMARK_START`, and, for example,
 `WATERMARK_SOURCE_PIPELINES=["CLIENT_ALPHA","CLIENT_BETA","STEWARD_BUSINESS"]`.
-Alias the source `UPDATE_DATE`: the target's `UPDATE_DATE` is reserved for the engine.
+Alias the source `EC_UPDATED_AT`: the target's `EC_UPDATED_AT` is reserved for the engine.
 Leave the projected watermark out of `MERGE_COMPARE_COLUMNS`; it is a source position,
 not a business change. Configuration apply, validate and re-parse report malformed JSON,
 duplicate or unknown codes and incomplete bounded definitions as findings.
@@ -238,15 +238,15 @@ no tagged query remains. An agent whose claim was fenced reports its process exi
 attempt is reconciled. While an ended attempt still holds the bound, the reader's task log
 warns with that attempt's ID.
 
-Admission records both bounds in `AUD_TASK_RUN_LOG` before executing SQL. Every attempt of
+Admission records both bounds in `AUD_TASK_RUNS` before executing SQL. Every attempt of
 that task run reuses them, including an explicit rerun. Success advances to the admitted
 upper bound even when zero rows were read. Failure preserves the committed low and pending
-owner/high in `AUD_TASK_OFFSET_TRACKER`; a lost lease cannot release the window. Another
+owner/high in `SYS_TASK_OFFSETS`; a lost lease cannot release the window. Another
 task run cannot take that cursor. A row stamped exactly at the boundary belongs to the next
 window. Repairs of an older source run get a new attempt stamp and enter a later window;
 run IDs remain provenance. Backfills keep their frozen ranges without advancing the live cursor.
 
-Managed task writes stamp `UPDATE_DATE` with their attempt's recorded Engine DB start:
+Managed task writes stamp `EC_UPDATED_AT` with their attempt's recorded Engine DB start:
 **written by the attempt that started at**, rather than the warehouse commit time. Every row
 one attempt writes shares that stamp. The agent START response supplies the same timestamp;
 agent and warehouse clocks do not choose it. Agents must run the controller's package version.
@@ -254,7 +254,7 @@ SQLite preserves all six fractional digits. Clock rollback behind a recorded off
 pending high is refused, naming the timestamps; restore the Engine DB clock before resuming.
 
 **Upgrade:** existing rows retain their stamps. New managed writes follow the recorded-start
-rule. Every existing managed `UPDATE_DATE` and bounded source watermark column must preserve
+rule. Every existing managed `EC_UPDATED_AT` and bounded source watermark column must preserve
 at least microseconds. A coarse column such as PostgreSQL `TIMESTAMPTZ(0)` now fails before
 writing; apply a project migration widening it to `TIMESTAMPTZ(6)` (or the warehouse's
 `TIMESTAMP(6)` equivalent). etl-craft never widens it automatically. Finer storage, such as
@@ -280,9 +280,9 @@ there is no catalog. A bare table name is refused. See [Configuration files](con
 | `OVERWRITE_TABLE` | replaces the target's rows from the SELECT | an existing target |
 | `APPEND_TABLE` | replaces this task run's previous batch, then inserts the SELECT's rows, without comparing the shapes | an existing target |
 | `SCD1_MERGE` | updates changed rows in place, by merge key, and inserts new keys | an existing target, `MERGE_KEY`, `MERGE_COMPARE_COLUMNS` |
-| `SCD2_MERGE` | closes the active version of each changed key (`ACTIVE_FLAG = 'N'`) and inserts a new active one | an existing target, `MERGE_KEY`, `MERGE_COMPARE_COLUMNS` |
+| `SCD2_MERGE` | closes the active version of each changed key (`EC_ACTIVE_FLAG = 'N'`) and inserts a new active one | an existing target, `MERGE_KEY`, `MERGE_COMPARE_COLUMNS` |
 | `DROP_TABLE` | drops the target if it exists, once this pipeline's `CREATE_TABLE` task for it has succeeded in the run; a target already gone is not an error | no SELECT |
-| `DELETE_ROWS` | flags the target rows whose `MERGE_KEY` the SELECT returns (`DELETE_FLAG = 'Y'`), or deletes them with `HARD_DELETE = true` | an existing target, `MERGE_KEY` |
+| `DELETE_ROWS` | flags the target rows whose `MERGE_KEY` the SELECT returns (`EC_DELETE_FLAG = 'Y'`), or deletes them with `HARD_DELETE = true` | an existing target, `MERGE_KEY` |
 | `CREATE_VIEW` | creates or replaces the target as a view over the SELECT; refuses when a table has that name | no table of that name |
 
 ### Views
@@ -291,7 +291,7 @@ there is no catalog. A bare table name is refused. See [Configuration files](con
 copied. A run creates the view, or replaces it when the statement it would run changed: the
 SELECT, from its file or inline with its tokens replaced, or `SECURE_VIEW`. Otherwise the view
 is left as it is, with its locks, grants and policies untouched; etl-craft records each view's
-statement in `AUD_TARGET_VIEW_STATEMENT`, and a view dropped by hand is created again. A view
+statement in `SYS_TARGETS`, and a view dropped by hand is created again. A view
 records no row counts. A view has no audit columns,
 no table format and no storage, so `TABLE_FORMAT` and the storage parameters fail the task.
 PostgreSQL replaces a view only when its existing columns keep their names, order and types
@@ -349,10 +349,10 @@ action.
 `SETUP_TABLE` builds the table only from its contract, the target's active rows in
 `columns.csv`: in `COLUMN_POSITION` order, each with its `DATA_TYPE`
 ([types that work on every warehouse](lineage.md#source-definitions-and-stars)), and `NOT NULL`
-where `IS_NULLABLE` is `N`. Then come `PIPELINE_RUN_ID`, the writing action's audit columns and
-`ROW_ID`, which etl-craft adds itself. It fails before any DDL, naming the target and the fix,
+where `NULLABLE_FLAG` is `N`. Then come `EC_PIPELINE_RUN_ID`, the writing action's audit columns and
+`EC_ROW_ID`, which etl-craft adds itself. It fails before any DDL, naming the target and the fix,
 when the target has no contract, or when the contract lists a column etl-craft adds (such as
-`PIPELINE_RUN_ID` or `CREATED_BY`); `etl-craft validate` reports both too. To adopt an existing
+`EC_PIPELINE_RUN_ID` or `EC_CREATED_BY`); `etl-craft validate` reports both too. To adopt an existing
 table, `etl-craft config export` writes the business columns of each `SETUP_TABLE` target that
 exists and has no contract yet.
 
@@ -363,12 +363,12 @@ parameter and repeated column; remove the repeated entry while keeping the inten
 These settings stay in `CFG_TASK_PARAMETERS` and `task_parameters.csv`. The reader preserves
 valid list order and spelling; it never silently deduplicates or sorts the list.
 
-A row counts as changed when the MD5 of its compare columns (`HASH_KEY`)
+A row counts as changed when the MD5 of its compare columns (`EC_ROW_HASH`)
 differs from the target's. Every merge key column must be set: a row with a NULL in one would
 match no target row, so the merges and `DELETE_ROWS` fail on it, with the count. A key that
 `DELETE_ROWS` flagged deleted comes back when a merge's SELECT returns it again: `SCD1_MERGE`
-updates it with `DELETE_FLAG = 'N'` and `ACTIVE_FLAG = 'Y'`; `SCD2_MERGE` inserts a new live
-version. A soft `DELETE_ROWS` sets `DELETE_FLAG = 'Y'` and `ACTIVE_FLAG = 'N'` on current live
+updates it with `EC_DELETE_FLAG = 'N'` and `EC_ACTIVE_FLAG = 'Y'`; `SCD2_MERGE` inserts a new live
+version. A soft `DELETE_ROWS` sets `EC_DELETE_FLAG = 'Y'` and `EC_ACTIVE_FLAG = 'N'` on current live
 rows only. It leaves already deleted rows and closed SCD2 history unchanged, including their
 audit stamps. Reviving an inactive deleted SCD2 key counts as one insert and no version closure.
 Both SCD actions preserve creation stamps and stamp updates; unchanged input writes nothing.
@@ -383,7 +383,7 @@ delete behavior and the atomicity/outside-writer contract. Ordinary non-SCD tabl
 
 ### Change hash version 2
 
-`HASH_KEY` remains a 32-character MD5 digest. Its input encodes each compare column as `N`
+`EC_ROW_HASH` remains a 32-character MD5 digest. Its input encodes each compare column as `N`
 for NULL, or `V<character-length>:<canonical-value>` for a non-NULL value, in the configured
 column order. NULL and empty text are distinct; embedded separators and Unicode text cannot
 shift column boundaries. Booleans use `true`/`false`, dates use `YYYY-MM-DD`, timestamps use UTC
@@ -407,10 +407,10 @@ The command reads the active merge tasks for that qualified target; they must de
 common ordered `MERGE_COMPARE_COLUMNS` list. Dry-run validates the types and prints the
 planned mutation and row count without changing hashes or their version. Rehash uses one
 target MERGE (a transactional UPDATE on PostgreSQL before 15), including inactive SCD2 history.
-It changes `HASH_KEY` and the engine-managed protection fingerprint/request stamp, preserving
+It changes `EC_ROW_HASH` and the engine-managed protection fingerprint/request stamp, preserving
 business values, ordinary audit columns and existing per-cell locks and writers. Hash-only
 PENDING intent precedes the warehouse commit; COMMITTED and version 2 in
-`AUD_TARGET_HASH_VERSION` are recorded together afterwards. If the process dies between
+`SYS_TARGETS` are recorded together afterwards. If the process dies between
 commits, recovery reads the request stamp and publishes the version before another mutation.
 Target locks coordinate SQL writes and rehashing. Dropping or replacing a target clears its
 recorded hash version.
@@ -418,7 +418,7 @@ recorded hash version.
 ### Correcting an existing repeated compare column
 
 Removing a repeated `MERGE_KEY` entry does not change the hash contract. Removing a repeated
-`MERGE_COMPARE_COLUMNS` entry does: old `HASH_KEY` values include that column more than once.
+`MERGE_COMPARE_COLUMNS` entry does: old `EC_ROW_HASH` values include that column more than once.
 Fixing the parameter alone would make unchanged rows look changed on the next merge.
 
 1. Pause every pipeline that writes the target and let its active writes finish. Coordinate
@@ -476,7 +476,7 @@ and `SCD2_MERGE`:
   exceeded rule, count, limit, and most common reasons; rejected rows are still set aside unless
   `SKIP_REJECTS_OVER_LIMIT = true`.
 - **Date formats:** set `DATE_FORMAT` (for example `DD/MM/YYYY`, `DD/MM/YYYY HH24:MI:SS`,
-  `EPOCH_SECONDS`, `EPOCH_MILLIS`) and optional IANA `TIME_ZONE` (for example `Asia/Kolkata`) on
+  `EPOCH_SECONDS`, `EPOCH_MILLIS`) and optional IANA `TIMEZONE` (for example `Asia/Kolkata`) on
   a `BAD_DATE` rule. Without `DATE_FORMAT`, text values for `DATE` and `TIMESTAMP` columns load
   only as ISO 8601 (`YYYY-MM-DD`).
 - **Strict defaults without rules:** even with no `load_rules.csv` rows, text longer than the
@@ -496,7 +496,7 @@ and `SCD2_MERGE`:
 Example `config/load_rules.csv` covering phone numbers, postcodes, and `DD/MM/YYYY` dates:
 
 ```csv
-PIPELINE_CODE,TASK_CODE,COLUMN_NAME,PROBLEM,ACTION,ROW_LIMIT,DATE_FORMAT,TIME_ZONE,ACTIVE_FLAG
+PIPELINE_CODE,TASK_CODE,COLUMN_NAME,PROBLEM,ACTION,ROW_LIMIT,DATE_FORMAT,TIMEZONE,ACTIVE_FLAG
 SALES,load_customers,phone,BAD_NUMBER,REJECT,1%,,,Y
 SALES,load_customers,postcode,TEXT_TOO_LONG,TRIM,100,,,Y
 SALES,load_customers,signup_date,BAD_DATE,REJECT,0.5%,DD/MM/YYYY,,Y
@@ -510,10 +510,10 @@ go to `<target>__rejects` in the target's schema, storing every column as text:
 | Column | Holds |
 |---|---|
 | the SELECT's columns | each value as text, as the SELECT returned it |
-| `PIPELINE_RUN_ID`, `PIPELINE_ID`, `TASK_RUN_ID` | the run and task run that set the row aside |
-| `CREATE_DATE`, `CREATED_BY` | when, and the warehouse user the task ran as |
-| `REJECT_REASON` | why, such as `BAD_DATE: expected ISO 8601 date (YYYY-MM-DD)` or `NULL_KEY: NULL in MERGE_KEY` |
-| `REJECT_COLUMN` | the column that failed; the key columns for a duplicate key |
+| `EC_PIPELINE_RUN_ID`, `EC_PIPELINE_ID`, `EC_TASK_RUN_ID` | the run and task run that set the row aside |
+| `EC_CREATED_AT`, `EC_CREATED_BY` | when, and the warehouse user the task ran as |
+| `EC_REJECT_REASON` | why, such as `BAD_DATE: expected ISO 8601 date (YYYY-MM-DD)` or `NULL_KEY: NULL in MERGE_KEY` |
+| `EC_REJECT_COLUMN` | the column that failed; the key columns for a duplicate key |
 
 The engine creates the rejects table the first time a row is set aside and adds a column when
 the SELECT returns a new one. An attempt replaces its task run's earlier rejects, so a retry
@@ -526,10 +526,10 @@ To relax limits for one run without editing `load_rules.csv`, pass `--param TASK
 
 ```sql
 -- Rows set aside by the latest run of a task
-SELECT REJECT_COLUMN, REJECT_REASON, COUNT(*) AS rows_set_aside
+SELECT EC_REJECT_COLUMN, EC_REJECT_REASON, COUNT(*) AS rows_set_aside
 FROM sales.orders__rejects
-WHERE TASK_RUN_ID = 412
-GROUP BY REJECT_COLUMN, REJECT_REASON;
+WHERE EC_TASK_RUN_ID = 412
+GROUP BY EC_REJECT_COLUMN, EC_REJECT_REASON;
 ```
 
 ### Optional parameters
@@ -581,21 +581,21 @@ After the SELECT's own columns, every table the engine creates has:
 
 | Column | Added by |
 |---|---|
-| `PIPELINE_ID`, `PIPELINE_RUN_ID`, `TASK_RUN_ID` | every action |
-| `UPDATE_DATE` | `OVERWRITE_TABLE` |
-| `CREATE_DATE` | `APPEND_TABLE` |
-| `HASH_KEY`, `CREATE_DATE`, `CREATED_BY`, `UPDATE_DATE`, `UPDATED_BY`, `DELETE_FLAG`, `ACTIVE_FLAG` | `SCD1_MERGE`, `SCD2_MERGE` |
-| `ROW_ID` | every action; a generated key that business rules refer to |
+| `EC_PIPELINE_ID`, `EC_PIPELINE_RUN_ID`, `EC_TASK_RUN_ID` | every action |
+| `EC_UPDATED_AT` | `OVERWRITE_TABLE` |
+| `EC_CREATED_AT` | `APPEND_TABLE` |
+| `EC_ROW_HASH`, `EC_CREATED_AT`, `EC_CREATED_BY`, `EC_UPDATED_AT`, `EC_UPDATED_BY`, `EC_DELETE_FLAG`, `EC_ACTIVE_FLAG` | `SCD1_MERGE`, `SCD2_MERGE` |
+| `EC_ROW_ID` | every action; a generated key that business rules refer to |
 
-`PIPELINE_ID` identifies the pipeline definition, `PIPELINE_RUN_ID` its execution, and
-`TASK_RUN_ID` the task execution that last inserted or changed the row. All three are BIGINT
+`EC_PIPELINE_ID` identifies the pipeline definition, `EC_PIPELINE_RUN_ID` its execution, and
+`EC_TASK_RUN_ID` the task execution that last inserted or changed the row. All three are BIGINT
 columns. Merge updates, closed SCD2 versions and soft deletes stamp the executing task's
-identities; unchanged rows retain their provenance. `CREATED_BY` and `UPDATED_BY` hold the
+identities; unchanged rows retain their provenance. `EC_CREATED_BY` and `EC_UPDATED_BY` hold the
 warehouse user the engine connects as.
 
-`ROW_ID` is an internal key, not a business key or a gap-free row counter. It is computed the
-same way on every warehouse: `ROW_ID = TASK_RUN_ID × 2^32 + n`, where `TASK_RUN_ID` is the task
-run that wrote the row and `n` numbers its rows. `ROW_ID / 2^32` therefore names the writing task
+`EC_ROW_ID` is an internal key, not a business key or a gap-free row counter. It is computed the
+same way on every warehouse: `EC_ROW_ID = EC_TASK_RUN_ID × 2^32 + n`, where `EC_TASK_RUN_ID` is the task
+run that wrote the row and `n` numbers its rows. `EC_ROW_ID / 2^32` therefore names the writing task
 run. Task run IDs are unique and only increase, so an ID is never reused: not after a replace, a
 drop and recreate, a hard delete or a warehouse restore, and nothing about it is stored in the
 Engine DB. A write continues after the largest ID its task run already holds in the target, so a
@@ -606,17 +606,17 @@ negated, so their IDs are negative and never meet a task run's.
 Limits: fewer than 2^32 rows per task run and target, and task run and request IDs below 2^31.
 A write past the first limit fails before it writes, naming the target and the count.
 
-Targets have a plain `BIGINT` `ROW_ID` column, a primary key where the warehouse enforces keys
+Targets have a plain `BIGINT` `EC_ROW_ID` column, a primary key where the warehouse enforces keys
 (PostgreSQL, native DuckDB). The target mutation lock coordinates writes with table replacement
 and hash upgrades. Targets created by earlier etl-craft builds with an identity or sequence
-`ROW_ID` cannot be replaced atomically on Databricks and Snowflake: recreate them.
+`EC_ROW_ID` cannot be replaced atomically on Databricks and Snowflake: recreate them.
 
 ## When the target and the SELECT disagree
 
 Before `OVERWRITE_TABLE` or a merge writes a row, the target is compared with the SELECT, and the
 task fails with the reason when:
 
-- the target lacks a column the action maintains, such as `HASH_KEY` for a merge: run a
+- the target lacks a column the action maintains, such as `EC_ROW_HASH` for a merge: run a
   `SETUP_TABLE` task for it, or add the column;
 - the target has a column the SELECT no longer returns: columns are never dropped, so return it,
   NULL if need be;
@@ -625,7 +625,7 @@ task fails with the reason when:
 With `SCHEMA_EVOLUTION = true`, new columns are appended with `ALTER TABLE ... ADD COLUMN`.
 They are nullable and NULL in existing rows. The engine reads complete types from the materialized
 stage, preserving precision, scale, declared lengths and nested types where the warehouse supports
-them. It keeps the existing table, rows, `ROW_ID` values, storage location, comments, grants,
+them. It keeps the existing table, rows, `EC_ROW_ID` values, storage location, comments, grants,
 partitioning and snapshot history. An overwrite still replaces rows using its publication strategy.
 Writes name their columns explicitly, so the SELECT's order need not match the table's order.
 
@@ -666,7 +666,7 @@ database's own message, and the failing SQL is written to the attempt's log:
 SCD1_MERGE analytics.sales.customers: stage the SELECT failed: UndefinedTable: relation "raw.custmers" does not exist
 ```
 
-`AUD_TASK_RUN_LOG` records the source, target, insert, update and delete counts, and
+`AUD_TASK_RUNS` records the source, target, insert, update and delete counts, and
 `ROWS_WRITTEN`, their sum of inserts, updates and deletes, which a `HAS_DATA` dependency reads.
 Each count comes from its own `COUNT(*)` query, not from the driver.
 
@@ -688,9 +688,9 @@ its later try reports only what it deleted itself. Give a task that must follow 
 
 ### Retrying an append
 
-Every new SQL target includes `TASK_RUN_ID BIGINT`. An append stamps each inserted row with its
-existing task-run identity, alongside `PIPELINE_ID` and `PIPELINE_RUN_ID`. Under the target
-mutation lock, an append first stages its SELECT, deletes rows with that task run's `TASK_RUN_ID`,
+Every new SQL target includes `EC_TASK_RUN_ID BIGINT`. An append stamps each inserted row with its
+existing task-run identity, alongside `EC_PIPELINE_ID` and `EC_PIPELINE_RUN_ID`. Under the target
+mutation lock, an append first stages its SELECT, deletes rows with that task run's `EC_TASK_RUN_ID`,
 then inserts the staged batch. Retrying the same task run replaces its earlier attempt's rows;
 other task runs and historical rows with NULL task-run identities remain untouched. A new pipeline
 run gets a new task-run identity and appends another batch. An empty retry removes its earlier
@@ -698,10 +698,10 @@ batch. `insert_count` and `ROWS_WRITTEN` describe the inserted batch, not the re
 
 PostgreSQL and native DuckDB commit the delete and insert together. On warehouses that commit
 each statement, a failure between them can leave the batch absent until its retry completes.
-`ROW_ID` values may change when a batch is replaced; they are internal keys, not stable source
+`EC_ROW_ID` values may change when a batch is replaced; they are internal keys, not stable source
 identities. Writers outside etl-craft do not participate in the target lock.
 
-An append refuses a target without `TASK_RUN_ID`, because a retry could duplicate rows, and every
+An append refuses a target without `EC_TASK_RUN_ID`, because a retry could duplicate rows, and every
 action refuses a target that lacks the columns it maintains. `SCHEMA_EVOLUTION` adds only the
 SELECT's own columns.
 
@@ -718,10 +718,10 @@ etl-craft adopt-target --target sales.customers
 # Keep the original table as sales.customers_pre_adopt:
 etl-craft adopt-target --target sales.customers --keep-original
 # Map existing columns to the managed ones:
-etl-craft adopt-target --target sales.customers --select "SELECT id, name, loaded_at AS CREATE_DATE, loaded_at AS UPDATE_DATE, CASE WHEN is_deleted THEN 'Y' ELSE 'N' END AS DELETE_FLAG, CASE WHEN is_deleted THEN 'N' ELSE 'Y' END AS ACTIVE_FLAG FROM sales.customers"
+etl-craft adopt-target --target sales.customers --select "SELECT id, name, loaded_at AS EC_CREATED_AT, loaded_at AS EC_UPDATED_AT, CASE WHEN is_deleted THEN 'Y' ELSE 'N' END AS EC_DELETE_FLAG, CASE WHEN is_deleted THEN 'N' ELSE 'Y' END AS EC_ACTIVE_FLAG FROM sales.customers"
 ```
 
-Adoption builds a new table with the writer's full managed shape and `ROW_ID`, fills it in one
+Adoption builds a new table with the writer's full managed shape and `EC_ROW_ID`, fills it in one
 `INSERT` from the SELECT (default `SELECT * FROM` the target), checks the managed values and then
 swaps it in under the target lock.
 
@@ -729,13 +729,13 @@ swaps it in under the target lock.
 `--keep-original` to keep it as `<target>_pre_adopt`; adoption refuses when that name is already
 taken. Either way, a failure before the swap leaves the original untouched.
 
-The SELECT returns the business columns and, optionally, `CREATE_DATE`, `CREATED_BY`,
-`UPDATE_DATE`, `UPDATED_BY`, `ACTIVE_FLAG` and `DELETE_FLAG`, which keep their values. Columns it
-does not return start as the adoption time, the writer `adopt-target`, `ACTIVE_FLAG = 'Y'` and
-`DELETE_FLAG = 'N'`. A NULL stamp or a flag other than `Y`/`N` refuses the adoption before the
-swap. A table's own audit columns map by alias (`inserted_at AS CREATE_DATE`); columns already
+The SELECT returns the business columns and, optionally, `EC_CREATED_AT`, `EC_CREATED_BY`,
+`EC_UPDATED_AT`, `EC_UPDATED_BY`, `EC_ACTIVE_FLAG` and `EC_DELETE_FLAG`, which keep their values. Columns it
+does not return start as the adoption time, the writer `adopt-target`, `EC_ACTIVE_FLAG = 'Y'` and
+`EC_DELETE_FLAG = 'N'`. A NULL stamp or a flag other than `Y`/`N` refuses the adoption before the
+swap. A table's own audit columns map by alias (`inserted_at AS EC_CREATED_AT`); columns already
 named like managed ones map without one. The result and the dry run list which managed columns
-come from the SELECT and which start with the defaults. The engine assigns `ROW_ID`, `HASH_KEY`,
+come from the SELECT and which start with the defaults. The engine assigns `EC_ROW_ID`, `EC_ROW_HASH`,
 the protection columns and the run identities,
 which stay NULL for adopted rows; a SELECT returning any of them is refused.
 

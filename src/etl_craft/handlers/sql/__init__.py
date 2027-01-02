@@ -1,4 +1,4 @@
-"""``HANDLER=SQL``: wrap the task's read-only SELECT in one of nine actions on the warehouse.
+"""``TASK_TYPE=SQL``: wrap the task's read-only SELECT in one of nine actions on the warehouse.
 
 The task supplies a SELECT, inline in ``SELECT_QUERY`` or as a file under the project's
 ``sql_scripts/`` in ``SCRIPT_FILE``, and names its ``SQL_ACTION`` and ``TARGET_OBJECT``; the
@@ -78,7 +78,7 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
         task.source,
         dialect.spec.display_name,
     )
-    # Keep computed ROW_ID allocation and every target write under the same lock.
+    # Keep computed EC_ROW_ID allocation and every target write under the same lock.
     lock = locks.target(task.target_object, catalog)
     with (
         store.hold(lock.key, lock.name, 30),

@@ -50,7 +50,7 @@ def test_streaming_batches_do_not_materialize_the_input():
 
 @pytest.mark.parametrize(
     "target,column",
-    [("safe.x; DROP TABLE victim", "id"), ("safe.x", "id; SELECT 1"), ("safe.x", "task_run_id")],
+    [("safe.x; DROP TABLE victim", "id"), ("safe.x", "id; SELECT 1"), ("safe.x", "ec_task_run_id")],
 )
 def test_landing_identifiers_are_refused(target, column):
     from etl_craft.core.landing import LandingContract, LandingWrite

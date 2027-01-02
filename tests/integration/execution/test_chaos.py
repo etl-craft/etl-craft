@@ -51,12 +51,11 @@ def assert_complete(project):
     with project.engine.connect() as conn:
         run = conn.execute(
             text(
-                "SELECT PIPELINE_RUN_ID AS pipeline_run_id, STATUS AS status "
-                "FROM AUD_PIPELINES_RUN_LOG"
+                "SELECT PIPELINE_RUN_ID AS pipeline_run_id, STATUS AS status FROM AUD_PIPELINE_RUNS"
             )
         ).one()
         task = conn.execute(
-            text("SELECT TASK_RUN_ID AS task_run_id, STATUS AS status FROM AUD_TASK_RUN_LOG")
+            text("SELECT TASK_RUN_ID AS task_run_id, STATUS AS status FROM AUD_TASK_RUNS")
         ).one()
         attempts = (
             conn.execute(text("SELECT STATUS FROM AUD_TASK_ATTEMPTS ORDER BY ATTEMPT_NUMBER"))
@@ -96,9 +95,7 @@ def test_parent_hard_exit_at_startup_reconciles_before_retry(cli_project, point)
     with project.engine.begin() as conn:
         past = datetime.now(UTC) - timedelta(seconds=1)
         conn.execute(text("UPDATE AUD_TASK_ATTEMPTS SET LEASE_EXPIRES_AT=:past"), {"past": past})
-        conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET LEASE_EXPIRES_AT=:past"), {"past": past}
-        )
+        conn.execute(text("UPDATE AUD_PIPELINE_RUNS SET LEASE_EXPIRES_AT=:past"), {"past": past})
     code, output = project.run("run", "--reason", "test requested run", "--pipeline-code", "P")
     assert code == 0, output
     assert_complete(project)
@@ -133,13 +130,11 @@ def test_a_supervisor_killed_while_a_task_waits_for_capacity_is_resumed(cli_proj
             text("UPDATE AUD_TASK_ATTEMPTS SET LEASE_EXPIRES_AT=:past WHERE STATUS='RUNNING'"),
             {"past": past},
         )
-        conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET LEASE_EXPIRES_AT=:past"), {"past": past}
-        )
+        conn.execute(text("UPDATE AUD_PIPELINE_RUNS SET LEASE_EXPIRES_AT=:past"), {"past": past})
     code, output = project.run(*run)
     assert code == 0, output
     with project.engine.connect() as conn:
-        assert conn.execute(text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG")).scalars().all() == [
+        assert conn.execute(text("SELECT STATUS FROM AUD_PIPELINE_RUNS")).scalars().all() == [
             "SUCCESS"
         ]
         tries = conn.execute(
@@ -277,7 +272,7 @@ def test_a_merge_lost_after_its_commit_still_hands_on_its_rows(cli_project, acti
     assert code != 0, output
     with project.engine.connect() as conn:
         run_id = conn.execute(
-            text("SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG")
+            text("SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINE_RUNS")
         ).scalar_one()
     for step in (["--recover"], []):
         code, output = project.run(*run, "--run-id", str(run_id), *step)
@@ -289,7 +284,7 @@ def test_a_merge_lost_after_its_commit_still_hands_on_its_rows(cli_project, acti
                 text(
                     "SELECT t.TASK_CODE AS code, l.STATUS AS status, l.INSERT_COUNT AS inserted, "
                     "l.ROWS_WRITTEN AS written, l.ATTEMPT_COUNT AS attempts "
-                    "FROM AUD_TASK_RUN_LOG l JOIN CFG_TASKS t ON t.TASK_ID=l.TASK_ID"
+                    "FROM AUD_TASK_RUNS l JOIN CFG_TASKS t ON t.TASK_ID=l.TASK_ID"
                 )
             )
         }
@@ -330,7 +325,7 @@ def test_duplicate_task_delivery_executes_one_attempt(cli_project):
         project.wait_for("SELECT STATUS FROM AUD_TASK_ATTEMPTS", expected="RUNNING", timeout=30)
         second = project.start(*arguments)
         assert second.wait() == ExitCode.INCOMPLETE, second.output
-        assert "already IN-PROGRESS" in second.output
+        assert "already IN_PROGRESS" in second.output
         with project.engine.connect() as conn:
             assert conn.execute(text("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS")).scalar_one() == 1
         (project.config.project_dir / "release").touch()
@@ -406,7 +401,7 @@ def test_three_pipeline_callers_waiting_on_a_repair_admit_one_supervisor(cli_pro
             with project.engine.connect() as conn:
                 assert (
                     conn.execute(
-                        text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:id"),
+                        text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:id"),
                         {"id": project.pipeline_id},
                     ).scalar_one()
                     == 1
@@ -420,10 +415,10 @@ def test_three_pipeline_callers_waiting_on_a_repair_admit_one_supervisor(cli_pro
             assert [r.status for r in outcomes if not isinstance(r, RunStateError)] == ["SUCCESS"]
             with project.engine.connect() as conn:
                 assert conn.execute(
-                    text("SELECT CONSUMED_REVISION FROM AUD_DEPENDENCY_CONSUMPTION")
+                    text("SELECT CONSUMED_REVISION FROM AUD_CONSUMED_RUNS")
                 ).scalars().all() == [2]
                 assert conn.execute(
-                    text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG ORDER BY PIPELINE_RUN_ID")
+                    text("SELECT STATUS FROM AUD_PIPELINE_RUNS ORDER BY PIPELINE_RUN_ID")
                 ).scalars().all() == ["SUCCESS", "SUCCESS"]
             with (
                 open_warehouse(
@@ -504,9 +499,7 @@ def test_postgres_outage_fences_the_supervisor_and_recovers(cli_project, monkeyp
     with project.engine.begin() as conn:
         past = datetime.now(UTC) - timedelta(seconds=1)
         conn.execute(text("UPDATE AUD_TASK_ATTEMPTS SET LEASE_EXPIRES_AT=:past"), {"past": past})
-        conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET LEASE_EXPIRES_AT=:past"), {"past": past}
-        )
+        conn.execute(text("UPDATE AUD_PIPELINE_RUNS SET LEASE_EXPIRES_AT=:past"), {"past": past})
     code, output = project.run("run", "--reason", "test requested run", "--pipeline-code", "P")
     assert code == 0, output
     assert_complete(project)

@@ -43,7 +43,7 @@ def steward(sql_world, request) -> Stewarded:
 
 def everything(s: Stewarded) -> list[tuple]:
     """Return every stored row, its audit columns included."""
-    return s.w.rows(f"SELECT * FROM {s.w.name('people')} ORDER BY ROW_ID")
+    return s.w.rows(f"SELECT * FROM {s.w.name('people')} ORDER BY EC_ROW_ID")
 
 
 @MERGES
@@ -102,7 +102,7 @@ def test_a_delete_leaves_locked_rows_and_records_the_others(steward, hard):
         HARD_DELETE=hard,
         SELECT_QUERY=" UNION ALL ".join(f"SELECT {key} AS id" for key in (1, 2, 3)),
     )
-    left = w.rows(f"SELECT id FROM {w.name('people')} WHERE ACTIVE_FLAG = 'Y' ORDER BY id")
+    left = w.rows(f"SELECT id FROM {w.name('people')} WHERE EC_ACTIVE_FLAG = 'Y' ORDER BY id")
     assert left == [(1,)]
     assert result.variables["PROTECTED_ROWS"] == 1
     assert result.delete_count == (2 if steward.kind == "SCD1_MERGE" or hard == "false" else 3)
@@ -111,8 +111,8 @@ def test_a_delete_leaves_locked_rows_and_records_the_others(steward, hard):
         statuses = conn.execute(
             text(
                 "SELECT STATUS AS status FROM AUD_PROTECTION_EVENTS WHERE REQUEST_ID = "
-                "(SELECT REQUEST_ID FROM AUD_PROTECTION_EVENTS WHERE KIND = :kind) "
-                "ORDER BY EVENT_ID"
+                "(SELECT REQUEST_ID FROM AUD_PROTECTION_EVENTS WHERE EVENT_TYPE = :kind) "
+                "ORDER BY PROTECTION_EVENT_ID"
             ),
             {"kind": "HARD_DELETE" if hard == "true" else "SOFT_DELETE"},
         ).scalars()

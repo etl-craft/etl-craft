@@ -704,12 +704,12 @@ def _engine_columns(catalog: Catalog, table: TableAsset, config: ConnectorConfig
             continue
         if action not in AUDIT_COLUMNS:
             continue
-        for name in ("PIPELINE_RUN_ID", "ROW_ID", *AUDIT_COLUMNS[action]):
+        for name in ("EC_PIPELINE_RUN_ID", "EC_ROW_ID", *AUDIT_COLUMNS[action]):
             column = table.columns.setdefault(name.lower(), Column(name.lower()))
             column.engine_managed = True
             column.declared_type = (
                 "BIGINT"
-                if name in ("ROW_ID", "PIPELINE_RUN_ID")
+                if name in ("EC_ROW_ID", "EC_PIPELINE_RUN_ID")
                 else dialect.audit_column_contract(name)
                 if dialect
                 else None

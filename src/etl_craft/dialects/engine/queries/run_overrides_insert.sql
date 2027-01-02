@@ -5,6 +5,6 @@ INSERT INTO AUD_RUN_PARAMETER_OVERRIDES
     REQUEST_DIGEST,
     OVERRIDES,
     CREATED_BY,
-    CREATED_BY_KIND,
+    CREATED_BY_TYPE,
     CREATED_AT)
 VALUES (:run_id,:project_id,:request_key,:request_digest,:overrides,:actor,:actor_kind,:now)

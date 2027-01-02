@@ -7,7 +7,7 @@ from etl_craft.core.archive import ArchiveColumn
 from etl_craft.core.enums import ArchiveKind
 from etl_craft.dialects.warehouse.base import WarehouseDialect
 
-META_COLUMNS = ("_ETL_ARCHIVE_ENGINE_ID", "_ETL_ARCHIVE_ROW_SHA256", "_ETL_ARCHIVE_SCHEMA_VERSION")
+META_COLUMNS = ("EC_ARCHIVE_ENGINE_ID", "EC_ARCHIVE_ROW_SHA256", "EC_ARCHIVE_SCHEMA_VERSION")
 
 
 def column_type(dialect: WarehouseDialect, column: ArchiveColumn) -> str:
@@ -16,7 +16,7 @@ def column_type(dialect: WarehouseDialect, column: ArchiveColumn) -> str:
         ArchiveKind.INTEGER: "BIGINT",
         ArchiveKind.BOOLEAN: "BOOLEAN",
         ArchiveKind.DATE: "DATE",
-        ArchiveKind.TIMESTAMP: dialect.audit_column_type("CREATE_DATE"),
+        ArchiveKind.TIMESTAMP: dialect.audit_column_type("EC_CREATED_AT"),
     }.get(column.kind, dialect.string_type)
 
 
@@ -47,6 +47,6 @@ def read_rows(table: str, names: list[str], hashes: list[str], origin: str) -> T
     parameters = {f"h{n}": value for n, value in enumerate(hashes)}
     marks = ", ".join(f":{name}" for name in parameters)
     return text(
-        f"SELECT {fields} FROM {table} WHERE _ETL_ARCHIVE_ENGINE_ID=:origin "
-        f"AND _ETL_ARCHIVE_ROW_SHA256 IN ({marks}) LIMIT {len(hashes) + 1}"
+        f"SELECT {fields} FROM {table} WHERE EC_ARCHIVE_ENGINE_ID=:origin "
+        f"AND EC_ARCHIVE_ROW_SHA256 IN ({marks}) LIMIT {len(hashes) + 1}"
     ).bindparams(origin=origin, **parameters)

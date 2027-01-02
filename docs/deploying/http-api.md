@@ -51,8 +51,8 @@ maximum byte count. Send a smaller body before retrying.
 Create the first admin credential locally:
 
 ```bash
-etl-craft token create --name owner --role admin --expires 90d
-etl-craft token create --name dashboard --role viewer --expires 30d
+etl-craft token create --name owner --role ADMIN --expires 90d
+etl-craft token create --name dashboard --role VIEWER --expires 30d
 etl-craft token list
 etl-craft token revoke --token-id 2
 ```
@@ -80,7 +80,7 @@ stored. To keep a token a secret store or a CI system already holds, register it
 of issuing a new one:
 
 ```sh
-etl-craft token create --name ci-deploy --role developer --token-stdin < deploy-token
+etl-craft token create --name ci-deploy --role DEVELOPER --token-stdin < deploy-token
 ```
 
 The value must be a token etl-craft issued (43 or more URL-safe characters); a chosen password
@@ -96,7 +96,7 @@ is excluded from metadata snapshots and warehouse cloning. A token keeps only it
 table `AUD_ACTIONS` records who created and revoked it. Account versions live in `AUD_CFG_ACCOUNTS_HISTORY`; password hashes never
 enter these histories, metadata exports or warehouse mirrors. Revocation sets `ACTIVE_FLAG='N'`;
 inactive credentials also fail authentication,
-even without a revocation timestamp. Storage uses the common `CREATE_DATE` and update fields;
+even without a revocation timestamp. Storage uses the common `CREATED_AT` and update fields;
 the public token document retains `created_at`. Run `etl-craft migrate` before using the new
 version against an existing Engine DB.
 
@@ -270,7 +270,7 @@ duplicates none. S3 reads use ranges, and downloads close their source when canc
 Retention returns `removed by retention on <timestamp>` even when physical cleanup is pending.
 An acknowledged file that cannot be opened reports its location, expected access and remedy;
 it never falls back to chunks or returns an empty log. Legacy terminal attempts without a
-file or chunks report that absence and direct the operator to preserved `TASK_LOG` text.
+file or chunks report that absence and direct the operator to preserved `LOG_SUMMARY` text.
 The existing attempt document supplies task, task-run, run, attempt, owner and exit identity.
 
 ## Browser UI reads and account changes

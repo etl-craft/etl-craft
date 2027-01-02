@@ -55,7 +55,7 @@ def test_landing_replaces_its_batch_and_casts_declared_columns(sql_world):
     )
     with w.engine_db.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='PYTHON' WHERE TASK_ID=:id"),
+            text("UPDATE CFG_TASKS SET TASK_TYPE='PYTHON' WHERE TASK_ID=:id"),
             {"id": w.tasks["loader"]},
         )
         add_source_column(conn, w.name("landing"), "id", "BIGINT", 1)
@@ -120,7 +120,7 @@ def test_a_failed_item_leaves_its_retry_and_the_next_item_a_live_connection(sql_
                 text(
                     "SELECT ITEM_KEY AS item_key, STATUS AS status, ERROR_MESSAGE AS error_message "
                     "FROM AUD_TASK_ITEMS WHERE STATUS IN ('SUCCESS','FAILED') "
-                    "AND ITEM_KEY IN ('refused','flaky','good') ORDER BY ITEM_RECORD_ID"
+                    "AND ITEM_KEY IN ('refused','flaky','good') ORDER BY TASK_ITEM_ID"
                 )
             ).all()
         assert [(row.item_key, row.status, row.error_message) for row in ended] == [
@@ -129,7 +129,7 @@ def test_a_failed_item_leaves_its_retry_and_the_next_item_a_live_connection(sql_
             ("flaky", "SUCCESS", None),
             ("good", "SUCCESS", None),
         ], output
-        landed = w.rows(f"SELECT item_key,name FROM {w.name('landing')} ORDER BY item_key")
+        landed = w.rows(f"SELECT ec_item_key,name FROM {w.name('landing')} ORDER BY ec_item_key")
         assert landed == [("flaky", "flaky"), ("good", "good")]
     finally:
         for command in reversed(project.processes):

@@ -37,7 +37,7 @@ def pinned(engine: Engine) -> tuple[Definition, dict[str, str | None]]:
             images.append((ref.pipeline_id, Definition.read(snapshot, bundle_id=bundle)))
     images.extend(selected.items())
     identities = {table.table: table.id_column.lower() for table in TABLES}
-    identities["CFG_TASK_DEPENDENCY"] = "task_dependency_id"
+    identities["CFG_TASK_DEPENDENCIES"] = "task_dependency_id"
     bundles: dict[str, str | None] = {}
     columns: dict[str, tuple[str, ...]] = {}
     rows: dict[str, dict[object, dict[str, object]]] = {}
@@ -57,7 +57,7 @@ def pinned(engine: Engine) -> tuple[Definition, dict[str, str | None]]:
             for row in records:
                 if (
                     "pipeline_id" in row
-                    and table in {"CFG_PIPELINES", "CFG_TASKS", "CFG_PIPELINE_DEPENDENCY"}
+                    and table in {"CFG_PIPELINES", "CFG_TASKS", "CFG_PIPELINE_DEPENDENCIES"}
                     and row["pipeline_id"] != pipeline
                 ):
                     continue
@@ -66,7 +66,7 @@ def pinned(engine: Engine) -> tuple[Definition, dict[str, str | None]]:
                 key = row[identities[table]]
                 previous = rows.setdefault(table, {}).get(key)
                 if previous is not None and table in {"CFG_TABLES", "CFG_COLUMNS"}:
-                    audit = {"created_by", "create_date", "updated_by", "updated_date"}
+                    audit = {"created_by", "created_at", "updated_by", "updated_at"}
                     if {k: v for k, v in previous.items() if k not in audit} != {
                         k: v for k, v in row.items() if k not in audit
                     }:

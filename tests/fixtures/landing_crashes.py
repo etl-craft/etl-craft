@@ -25,7 +25,9 @@ def check_landing_exit(w, monkeypatch, point):
             w, project, "run", "--reason", "test requested run", "--pipeline-code", "P", timeout=120
         )
         assert code == 0, output
-        before = w.rows(f"SELECT id,name,task_run_id FROM {w.name(target)} WHERE item_key='1'")
+        before = w.rows(
+            f"SELECT id,name,ec_task_run_id FROM {w.name(target)} WHERE ec_item_key='1'"
+        )
         assert len(before) == 1
         with w.engine_db.begin() as conn:
             conn.execute(
@@ -50,11 +52,11 @@ def check_landing_exit(w, monkeypatch, point):
         assert code != 0, output
         with w.engine_db.connect() as conn:
             run_id = conn.execute(
-                text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINES_RUN_LOG")
+                text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINE_RUNS")
             ).scalar_one()
             successes = conn.execute(
                 text(
-                    "SELECT COUNT(*) FROM AUD_TASK_ITEMS i JOIN AUD_TASK_RUN_LOG t "
+                    "SELECT COUNT(*) FROM AUD_TASK_ITEMS i JOIN AUD_TASK_RUNS t "
                     "ON t.TASK_RUN_ID=i.TASK_RUN_ID WHERE t.PIPELINE_RUN_ID=:run "
                     "AND i.STATUS='SUCCESS'"
                 ),
@@ -78,9 +80,10 @@ def check_landing_exit(w, monkeypatch, point):
             timeout=120,
         )
         assert code == 0, output
-        assert w.rows(f"SELECT id,name FROM {w.name(target)} WHERE item_key='0'") == [(0, "new")]
+        assert w.rows(f"SELECT id,name FROM {w.name(target)} WHERE ec_item_key='0'") == [(0, "new")]
         assert (
-            w.rows(f"SELECT id,name,task_run_id FROM {w.name(target)} WHERE item_key='1'") == before
+            w.rows(f"SELECT id,name,ec_task_run_id FROM {w.name(target)} WHERE ec_item_key='1'")
+            == before
         )
         assert not any(name.startswith("etl_landing_") for name in w.tables())
     finally:
@@ -105,7 +108,9 @@ def check_landing_inflight(w, monkeypatch):
             w, project, "run", "--reason", "test requested run", "--pipeline-code", "P", timeout=120
         )
         assert code == 0, output
-        before = w.rows(f"SELECT id,name,task_run_id FROM {w.name(target)} WHERE item_key='1'")
+        before = w.rows(
+            f"SELECT id,name,ec_task_run_id FROM {w.name(target)} WHERE ec_item_key='1'"
+        )
         marker = install_inflight_barrier(w, project)
         with w.engine_db.begin() as conn:
             conn.execute(
@@ -125,7 +130,7 @@ def check_landing_inflight(w, monkeypatch):
         assert command.wait(timeout=120) != 0
         with w.engine_db.connect() as conn:
             run_id = conn.execute(
-                text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINES_RUN_LOG")
+                text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINE_RUNS")
             ).scalar_one()
         expire_leases(w.engine_db)
         code, output = run_writer(
@@ -144,9 +149,10 @@ def check_landing_inflight(w, monkeypatch):
             timeout=120,
         )
         assert code == 0, output
-        assert w.rows(f"SELECT id,name FROM {w.name(target)} WHERE item_key='0'") == [(0, "new")]
+        assert w.rows(f"SELECT id,name FROM {w.name(target)} WHERE ec_item_key='0'") == [(0, "new")]
         assert (
-            w.rows(f"SELECT id,name,task_run_id FROM {w.name(target)} WHERE item_key='1'") == before
+            w.rows(f"SELECT id,name,ec_task_run_id FROM {w.name(target)} WHERE ec_item_key='1'")
+            == before
         )
     finally:
         for command in reversed(project.processes):
@@ -215,10 +221,10 @@ def run(task):
         )
         assert code != 0, output
         # Target was NOT updated yet for item 0
-        assert w.rows(f"SELECT id,name FROM {w.name(target)} WHERE item_key='0'") == [(0, "old")]
+        assert w.rows(f"SELECT id,name FROM {w.name(target)} WHERE ec_item_key='0'") == [(0, "old")]
         with w.engine_db.connect() as conn:
             run_id = conn.execute(
-                text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINES_RUN_LOG")
+                text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINE_RUNS")
             ).scalar_one()
         expire_leases(w.engine_db)
         code, output = run_writer(
@@ -237,10 +243,12 @@ def run(task):
             timeout=120,
         )
         assert code == 0, output
-        assert w.rows(f"SELECT id,name FROM {w.name(target)} WHERE item_key='0'") == [(0, "new")]
+        assert w.rows(f"SELECT id,name FROM {w.name(target)} WHERE ec_item_key='0'") == [(0, "new")]
         # Rejects for item 0 were replaced cleanly (1 row for item 0, 1 row for item 1)
         rej = sorted(
-            w.rows(f"SELECT ITEM_KEY, COUNT(*) FROM {w.name(target)}__rejects GROUP BY ITEM_KEY")
+            w.rows(
+                f"SELECT EC_ITEM_KEY, COUNT(*) FROM {w.name(target)}__rejects GROUP BY EC_ITEM_KEY"
+            )
         )
         assert rej == [("0", 1), ("1", 1)]
     finally:

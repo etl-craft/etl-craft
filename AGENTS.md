@@ -18,8 +18,7 @@ The owner sets direction; you are responsible for:
   PowerCenter does, minus the visual designer, and pipelines stay code. Workflow logic (run
   conditions, events) and monitoring follow PowerCenter's behaviour; the roadmap names each
   piece. Python tasks may call external tools, but moving data is why a pipeline exists. Refuse
-  generic orchestrator features such as passing values between tasks (XCom) or arbitrary
-  operators, unless the S8 demo shows that data movement needs them.
+  generic orchestrator features, such as passing values between tasks or arbitrary operators, unless the S8 demo shows that data movement needs them.
 
 Judge every instruction, roadmap item and review comment against those. Following an instruction
 that damages the package is not helpful; saying so, with a better option, is.
@@ -89,11 +88,11 @@ that damages the package is not helpful; saying so, with a better option, is.
 
 - `etl-craft run` is the only execution verb. `--task-code` runs one task; without it the engine
   starts ready tasks after each completion, one child process per task. Gate waits use no agent
-  slots and retain their budget in `AUD_GATE_WAITS`.
+  slots and retain their budget in `SYS_GATE_WAITS`.
 - A task is given its run by whoever starts it; nothing resolves a run by recency. Commands
   select an explicit `--run-id` or `--run-key`, or the single non-terminal whole-pipeline run.
   Manual task selections require an explicit identity to resume and never bind implicitly.
-  A partial unique index keeps one IN-PROGRESS exclusive execution per pipeline; isolated
+  A partial unique index keeps one IN_PROGRESS exclusive execution per pipeline; isolated
   manual selections may overlap only where target, checkpoint and consumption isolation holds.
 - Whole-pipeline and task supervisors renew 60-second ownership leases every 15 seconds.
   Reconcile expired attempts as `LOST` before retrying; never adopt an expired lease directly,
@@ -101,12 +100,12 @@ that damages the package is not helpful; saying so, with a better option, is.
 - Retries resume: tasks already `SUCCESS` or `SKIPPED` under the run are not re-run.
 - Cross-pipeline consumption uses recorded admission decisions, never a new judgement at
   completion. A repaired run publishes one new output revision only when it ends SUCCESS; the
-  consuming pipeline's `CONSUME_REPAIRS` flag decides whether the same run's newer revision is fresh.
+  consuming pipeline's `CONSUME_REPAIRS_FLAG` flag decides whether the same run's newer revision is fresh.
 - Successful attempt endings commit the outcome, task summary, returned script offset and
   recorded task-dependency consumption together. Pipeline endings commit status, SLA and
   recorded pipeline-dependency consumption together; finalization hooks run after commit.
   `COMMIT_POSITIONS=RUN` holds positions until a successful run ending.
-- Order comes from `CFG_TASK_DEPENDENCY` and `CFG_PIPELINE_DEPENDENCY` rows, never from code.
+- Order comes from `CFG_TASK_DEPENDENCIES` and `CFG_PIPELINE_DEPENDENCIES` rows, not code.
 - Managed SQL tasks supply exactly one read-only SELECT; the engine wraps it in one of nine actions
   (`CREATE_TABLE`, `SETUP_TABLE`, `OVERWRITE_TABLE`, `APPEND_TABLE`, `SCD1_MERGE`, `SCD2_MERGE`,
   `DROP_TABLE`, `DELETE_ROWS`, `CREATE_VIEW`) and owns every write. Only `CREATE_TABLE` and
@@ -127,9 +126,9 @@ that damages the package is not helpful; saying so, with a better option, is.
   Engine DB refuses any other, except direct SQL changes to project config rows in a
   `RELAXED` PostgreSQL project, stamped `sql:<database user>` and recorded in typed history.
   SQLite direct SQL edits are unsupported; database-file access is its trust boundary.
-  Admin tables, audit/history rows and hard deletes retain their guards. Extra team-owned `CFG_` tables are outside this rule: teams
-  maintain them with their own scripts, without package guards, history or field requirements.
-  `AUD_` stays reserved for etl-craft. Metadata edits use the project's config files
+  Admin tables, audit/history rows and hard deletes retain their guards. Extra team-owned
+  `CFG_` tables are outside this rule: teams maintain them, without package guards, history
+  or field requirements. `AUD_` and `SYS_` names are reserved. Metadata edits use the project's config files
   (one CSV file per package-owned config table,
   merged by key with `etl-craft deploy`) or project migrations. Audit history is
   append-only and audit tables take no outside writes.
@@ -179,6 +178,11 @@ Each package imports only the packages below it; `lint-imports` enforces the ord
   (`scripts/schema_fixture.py`). From 0.9.0 on, every change is a migration from `0001` in both
   dialects' `migrations/` plus both `schema.sql`, and upgrades from every fixture in
   `tests/fixtures/schemas/`; never ask anyone to recreate a 0.9.0 or later Engine DB.
+- **Names:** `CFG_` is what people set, `AUD_` what happened, `SYS_` engine state; tables are
+  plural; `_AT` moments, `_DATE` days, `_FLAG` Y/N, `_TYPE` categories, `_BY` with `_BY_TYPE`;
+  values UPPER_CASE; `EC_` on every column etl-craft adds to warehouse tables. A misleading name
+  may change even after 0.9.0: migrate in place keeping all data, refuse the old name in files
+  (no aliases), list both in the changelog.
 - Released migration files are immutable: a file is released once a version tag (`v*`)
   contains it. The only migration marker is the SQL header `-- etl-craft: rebuild-metadata`.
 - A migration that needs a new marker, or a Python branch for one file, is a design change:
@@ -277,16 +281,13 @@ it. Never copy it, and never import another module's `_private` name.
 
 - Every agent waits for a long run (tests, races, demo, CI) with one call that returns
   when it ends:
-  - a background job the harness reports when it exits (a completion notice or trigger);
-  - or a single blocking command, for example a foreground run with a long timeout, or
-    `gh run watch <run-id> --exit-status`;
+  - a background job the harness reports when it exits;
+  - or a single blocking command, such as `gh run watch <run-id> --exit-status`;
   - or, for a condition no command reports, a bounded `timeout <s> sh -c 'until <check>; do
     sleep 30; done'` inside one call.
 - Never check a log, a process or a CI run every few minutes across separate tool calls:
   every check re-sends the whole session.
 - Write the output to a log and read it once, after the run ends.
-- After `gh pr merge --auto`, end the session; don't wait for CI at all.
-- If a required job fails, read its log once.
 
 
 Follow `.agents/skills/pre-pr-checks/SKILL.md`. In short:
@@ -305,7 +306,7 @@ make services-up          # local PostgreSQL, MinIO, Iceberg REST, Trino, Mailpi
   run in parallel (four service workers). For rc/final, `make release-gate` requires
   `cloud-databricks`, `cloud-snowflake` and the Support Insights manifest
   (`release/example.toml`, S8.G). Alphas need no evidence.
-- **Before a PR, run the touched suites** (owner, 2026-10-30): run `tests/unit` and touched
+- **Before a PR, run the touched suites:** `tests/unit` and touched
   modules. For API or template changes, run `tests/integration/api` and `tests/browser`.
   Run `test_query_plans.py` for Engine DB SQL, `test_upgrade.py` for migrations or schema
   changes, and `test_catalog.py` for catalog output changes. For a new guarded Engine DB
@@ -313,16 +314,16 @@ make services-up          # local PostgreSQL, MinIO, Iceberg REST, Trino, Mailpi
   `test_upgrade.py` and `test_query_plans.py` with valid CHECK seeds and query-plan seed rows
   with typed parameters. Use `make test-changed` only when its selection is small. A widely
   imported module can select nearly the whole suite.
-- **Concurrency:** a change to run creation, leases, locks, ROW_ID allocation or gates runs its
+- **Concurrency:** a change to run creation, leases, locks, EC_ROW_ID allocation or gates runs its
   tests 20 times locally, because CI runs each test once.
-- **CI time:** agents do not measure or report it; the ten-minute limit is the owner's.
+- **CI time:** the owner watches it.
 - **Cloud suites:** CI never runs the Databricks and Snowflake suites. A change to their dialects
   or to SQL every warehouse runs needs them (see the skill). Try each affected cloud once. Run Snowflake and Databricks at the same time, never one after the other. When
   it is unavailable (no credentials, compute will not start, the provider refuses before any SQL
   runs), record that in the pull request and the roadmap's "Acceptance availability" note and
   merge as usual. A cloud test that ran and failed is a failure: fix it. Release evidence still
   needs every cloud suite to pass.
-- **Workflows:** a change under `.github/workflows/` needs `uvx --from actionlint-py actionlint`.
+- **Workflows:** a changed workflow needs `uvx --from actionlint-py actionlint`.
 
 ### The quality baseline
 
@@ -371,7 +372,6 @@ unless you saw it pass.
 
 - Roadmap and handover notes: `docs/development/road-to-1.0.0.md`
 - Release evidence, gate, chaos and soak: `release/README.md`
-- Procedures (Agent Skills): `.agents/skills/roadmap-item/SKILL.md` (take an item from branch
-  to merge) and `.agents/skills/pre-pr-checks/SKILL.md` (validation)
-- Test skills, one per kind of defect: `.agents/skills/test-*/SKILL.md` (ETL correctness, run
-  state, chaos and recovery, security, upgrades, failure messages)
+- Procedures (Agent Skills): `.agents/skills/roadmap-item/SKILL.md` (branch to merge),
+  `.agents/skills/pre-pr-checks/SKILL.md` (validation)
+- Test skills, one per kind of defect: `.agents/skills/test-*/SKILL.md`

@@ -34,7 +34,7 @@ def test_process_reservations_are_counted_and_stop_cleanly(engine_db, monkeypatc
         assert reservations(conn, now).total == 12
         heartbeat(conn, identity, now + timedelta(seconds=15))
         conn.execute(
-            text("UPDATE AUD_CONNECTION_RESERVATIONS SET STOPPED_AT=:now WHERE RESERVATION_ID=:id"),
+            text("UPDATE SYS_CONNECTION_RESERVATIONS SET STOPPED_AT=:now WHERE RESERVATION_ID=:id"),
             {"now": now, "id": identity},
         )
         assert reservations(conn, now).total == 0
@@ -100,7 +100,7 @@ def test_a_stopped_reservation_never_counts_while_a_pooled_session_keeps_its_tag
         with engine.begin() as process:
             process.execute(
                 text(
-                    "UPDATE AUD_CONNECTION_RESERVATIONS SET STOPPED_AT=:now "
+                    "UPDATE SYS_CONNECTION_RESERVATIONS SET STOPPED_AT=:now "
                     "WHERE RESERVATION_ID=:id"
                 ),
                 {"now": now, "id": identity},
@@ -314,7 +314,7 @@ def test_a_dropped_reservation_session_is_replaced_without_stopping_work(
         with engine.begin() as observer:
             backend = observer.execute(
                 text(
-                    "SELECT BACKEND_PID AS backend_pid FROM AUD_CONNECTION_RESERVATIONS "
+                    "SELECT DATABASE_PROCESS_ID AS backend_pid FROM SYS_CONNECTION_RESERVATIONS "
                     "WHERE STOPPED_AT IS NULL"
                 )
             ).scalar_one()
@@ -324,7 +324,8 @@ def test_a_dropped_reservation_session_is_replaced_without_stopping_work(
             with engine.connect() as observer:
                 current = observer.execute(
                     text(
-                        "SELECT BACKEND_PID AS backend_pid FROM AUD_CONNECTION_RESERVATIONS "
+                        "SELECT DATABASE_PROCESS_ID AS backend_pid FROM "
+                        "SYS_CONNECTION_RESERVATIONS "
                         "WHERE STOPPED_AT IS NULL"
                     )
                 ).scalar_one()
@@ -363,7 +364,7 @@ def test_a_kill_after_reservation_keeps_history_and_does_not_prevent_replacement
         reservation = conn.execute(
             text(
                 "SELECT RESERVATION_ID AS identity,EXPIRES_AT AS expires "
-                "FROM AUD_CONNECTION_RESERVATIONS WHERE PID=:pid"
+                "FROM SYS_CONNECTION_RESERVATIONS WHERE PROCESS_ID=:pid"
             ),
             {"pid": killed.process.pid},
         ).one()
@@ -380,7 +381,7 @@ def test_a_kill_after_reservation_keeps_history_and_does_not_prevent_replacement
         assert monotonic() < deadline, "killed owner still has an Engine DB session"
         threading.Event().wait(0.01)
     replacement = p.start("controller", "--no-ui")
-    p.wait_for("SELECT COUNT(*) AS controllers FROM AUD_CONTROLLERS", expected=1)
+    p.wait_for("SELECT COUNT(*) AS controllers FROM SYS_CONTROLLERS", expected=1)
     import signal
 
     replacement.signal(signal.SIGTERM)
@@ -389,7 +390,7 @@ def test_a_kill_after_reservation_keeps_history_and_does_not_prevent_replacement
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) AS retained FROM AUD_CONNECTION_RESERVATIONS "
+                    "SELECT COUNT(*) AS retained FROM SYS_CONNECTION_RESERVATIONS "
                     "WHERE RESERVATION_ID=:id"
                 ),
                 {"id": reservation.identity},

@@ -73,7 +73,7 @@ def count_or_delete(
                     names = {c.lower(): c for c, _ in session.target_columns()}
                     keys = tuple(
                         dict.fromkeys(
-                            (*((names["row_id"],) if "row_id" in names else ()), *selected)
+                            (*((names["ec_row_id"],) if "ec_row_id" in names else ()), *selected)
                         )
                     )
                     _intent(engine, config, session, plan, keys, params)
@@ -158,7 +158,7 @@ def _intent(
 
     if session.protection_active is False:
         return
-    if "etl_protection" not in {c.lower() for c, _ in session.target_columns()}:
+    if "ec_protection" not in {c.lower() for c, _ in session.target_columns()}:
         return
     business = _contract_keys(engine, config, session)
 
@@ -178,7 +178,7 @@ def _intent(
             if whole
             else plan.hashes(hashed)
         )
-        sql += " AND t.ETL_PROTECTION IS NOT NULL"
+        sql += " AND t.EC_PROTECTION IS NOT NULL"
         for key in session.run(sql, params, step=step).scalars():
             yield ProtectionEvent(ProtectionKind.ERASURE, str(key), keys, (None,) * len(keys))
 

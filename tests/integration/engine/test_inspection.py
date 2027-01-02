@@ -231,7 +231,7 @@ def test_pending_cross_pipeline_gates_follow_runtime_policy(engine_db, policy):
     assert all(gate.met == (policy == "OFF") for gate in gates)
     assert done.state == ("not run" if policy == "OFF" else "waiting on a gate")
     if policy != "OFF":
-        assert all(gate.status == "IN-PROGRESS" for gate in gates)
+        assert all(gate.status == "IN_PROGRESS" for gate in gates)
         assert all(gate.selected_pipeline_run_id is None for gate in gates)
     with engine.begin() as conn:
         transitions.finish_attempt(conn, live_attempt, "FAILED", current_actor(), owner="agent")

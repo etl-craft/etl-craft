@@ -33,8 +33,8 @@ def seed_catalog(conn, *, prefix, pipelines, tasks, runs):
         text(
             SEQUENCE
             + """INSERT INTO CFG_TASKS
-            (PIPELINE_ID, TASK_CODE, TASK_TYPE, HANDLER, TARGET_TABLE_ID)
-        SELECT p.PIPELINE_ID, 'task_' || CAST(n % :tasks AS VARCHAR), 'ETL', 'SQL', o.TABLE_ID
+            (PIPELINE_ID, TASK_CODE, TASK_TYPE, TARGET_TABLE_ID)
+        SELECT p.PIPELINE_ID, 'task_' || CAST(n % :tasks AS VARCHAR), 'SQL', o.TABLE_ID
         FROM seq
         JOIN CFG_PIPELINES p ON p.PIPELINE_CODE = :prefix || '_' || CAST(n / :tasks AS VARCHAR)
         JOIN CFG_TABLES o ON o.SCHEMA_NAME = 'scale'
@@ -57,8 +57,8 @@ def seed_catalog(conn, *, prefix, pipelines, tasks, runs):
     conn.execute(
         text(
             SEQUENCE
-            + """INSERT INTO AUD_PIPELINES_RUN_LOG
-            (PIPELINE_ID, STATUS, START_DATE, END_DATE, RUN_KEY, TRIGGER_KIND)
+            + """INSERT INTO AUD_PIPELINE_RUNS
+            (PIPELINE_ID, STATUS, STARTED_AT, ENDED_AT, RUN_KEY, TRIGGER_TYPE)
         SELECT p.PIPELINE_ID, 'SUCCESS', '2026-10-01 00:00:00.000000+00:00',
                '2026-10-01 00:00:01.000000+00:00',
                'scale:' || p.PIPELINE_CODE || ':' || CAST(n AS VARCHAR), 'SCHEDULE'
@@ -69,13 +69,13 @@ def seed_catalog(conn, *, prefix, pipelines, tasks, runs):
     )
     conn.execute(
         text(
-            """INSERT INTO AUD_TASK_RUN_LOG
-            (TASK_ID, PIPELINE_RUN_ID, STATUS, START_DATE, END_DATE, ATTEMPT_COUNT,
+            """INSERT INTO AUD_TASK_RUNS
+            (TASK_ID, PIPELINE_RUN_ID, STATUS, STARTED_AT, ENDED_AT, ATTEMPT_COUNT,
              SOURCE_COUNT, ROWS_WRITTEN, INSERT_COUNT)
         SELECT t.TASK_ID, r.PIPELINE_RUN_ID, 'SUCCESS',
                '2026-10-01 00:00:00.000000+00:00', '2026-10-01 00:00:01.000000+00:00', 1, 1, 1, 1
         FROM CFG_TASKS t JOIN CFG_PIPELINES p ON p.PIPELINE_ID = t.PIPELINE_ID
-        JOIN AUD_PIPELINES_RUN_LOG r ON r.PIPELINE_ID = p.PIPELINE_ID
+        JOIN AUD_PIPELINE_RUNS r ON r.PIPELINE_ID = p.PIPELINE_ID
         WHERE """
             + IN_PREFIX
             + " ORDER BY r.PIPELINE_RUN_ID, t.TASK_ID"

@@ -31,15 +31,15 @@ def seed(conn, prefix, count):
     )
     conn.execute(
         text(
-            """INSERT INTO AUD_PIPELINES_RUN_LOG (PIPELINE_ID, STATUS)
-            SELECT PIPELINE_ID, 'IN-PROGRESS' FROM CFG_PIPELINES
+            """INSERT INTO AUD_PIPELINE_RUNS (PIPELINE_ID, STATUS)
+            SELECT PIPELINE_ID, 'IN_PROGRESS' FROM CFG_PIPELINES
             WHERE substr(PIPELINE_CODE, 1, length(:prefix) + 1) = :prefix || '_'"""
         ),
         {"prefix": prefix},
     )
     return as_utc(
         conn.execute(
-            text("SELECT MAX(UPDATED_DATE) AS at FROM CFG_PIPELINES WHERE PIPELINE_CODE LIKE :p"),
+            text("SELECT MAX(UPDATED_AT) AS at FROM CFG_PIPELINES WHERE PIPELINE_CODE LIKE :p"),
             {"p": prefix + "_%"},
         ).scalar_one()
     )

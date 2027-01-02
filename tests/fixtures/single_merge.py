@@ -60,18 +60,18 @@ def check_single_merge(world, kind, target="single_merge_people"):
     expected = [(1, "new", "Y"), (2, "same", "Y"), (3, "add", "Y")]
     if kind == "SCD2_MERGE":
         expected.append((1, "old", "N"))
-    assert sorted((r["id"], r["name"], r["active_flag"]) for r in rows) == sorted(expected)
-    assert len({r["row_id"] for r in rows}) == len(rows)
+    assert sorted((r["id"], r["name"], r["ec_active_flag"]) for r in rows) == sorted(expected)
+    assert len({r["ec_row_id"] for r in rows}) == len(rows)
     assert next(r for r in rows if r["id"] == 2) == next(r for r in before if r["id"] == 2)
     for row in rows:
         assert (
-            row["hash_key"]
+            row["ec_row_hash"]
             == hashlib.md5(f"V{len(row['name'])}:{row['name']}".encode()).hexdigest()
         )
-        assert row["delete_flag"] == "N"
+        assert row["ec_delete_flag"] == "N"
         if row["id"] != 2:
-            assert row["pipeline_run_id"] == w.pipeline_run_id
-            assert row["update_date"] >= row["create_date"]
+            assert row["ec_pipeline_run_id"] == w.pipeline_run_id
+            assert row["ec_updated_at"] >= row["ec_created_at"]
     with target_mutations(w, target) as statements:
         again = w.run("atomic", SELECT_QUERY=source, **params)
     assert len(statements) == 1

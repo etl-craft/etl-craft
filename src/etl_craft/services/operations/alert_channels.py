@@ -64,7 +64,7 @@ def require_admin(ctx: OperationContext, action: ActionName, request: ChannelIde
     """Keep direct Python calls under the same administrative boundary as HTTP and CLI."""
     if ctx.role != ApiRole.ADMIN and not allows(ctx, action, request):
         raise PermissionDeniedError(
-            f"alert channels: account {ctx.actor.name!r} role={ctx.role}; expected admin; "
+            f"alert channels: account {ctx.actor.name!r} role={ctx.role}; expected ADMIN; "
             "ask a deployment administrator to manage routing and secret references"
         )
 

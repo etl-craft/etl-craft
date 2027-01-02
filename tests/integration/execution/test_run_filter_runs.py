@@ -26,7 +26,9 @@ def test_the_next_run_publishes_what_a_failed_run_merged(cli_project):
         code, output = project.run(
             "run", "--pipeline-code", "SALES", "--reason", "read the next orders"
         )
-        landed = "SELECT id FROM main.landed WHERE pipeline_run_id = (SELECT max(pipeline_run_id) "
+        landed = (
+            "SELECT id FROM main.landed WHERE ec_pipeline_run_id = (SELECT max(ec_pipeline_run_id) "
+        )
         return (
             "SUCCESS" if code == 0 else output,
             sorted(row[0] for row in warehouse(f"{landed} FROM main.landed)")),

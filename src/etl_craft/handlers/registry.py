@@ -1,4 +1,4 @@
-"""What a task handler receives and returns, and which handler runs each ``HANDLER`` value.
+"""What a task handler receives and returns, and which handler runs each ``TASK_TYPE`` value.
 
 A handler is a function ``(context, engine_db) -> HandlerResult``. It runs inside the task's own
 process; a problem it can explain is a ``HandlerError``, which records the task ``FAILED`` with
@@ -88,10 +88,10 @@ def require_event_files_unchanged(context: TaskContext) -> None:
 
 @dataclass(frozen=True)
 class HandlerResult(Counts):
-    """The counts a handler reports for ``AUD_TASK_RUN_LOG``, and any named values.
+    """The counts a handler reports for ``AUD_TASK_RUNS``, and any named values.
 
     ``variables`` are the values a task reports by name (a Python script's declared return
-    values); they are listed in ``TASK_LOG`` as ``NAME = value`` lines. ``offset`` is stored
+    values); they are listed in ``LOG_SUMMARY`` as ``NAME = value`` lines. ``offset`` is stored
     together with the attempt's SUCCESS outcome, rather than by the handler.
     """
 
@@ -124,7 +124,7 @@ HANDLERS: dict[str, str] = {
     enums.Handler.FILE_VALIDATION: "etl_craft.handlers.file_validation:run",
     enums.Handler.PYTHON: "etl_craft.handlers.python_scripts:run",
 }
-"""Each ``HANDLER`` value and the ``module:function`` that runs it."""
+"""Each ``TASK_TYPE`` value and the ``module:function`` that runs it."""
 
 COMMON_PARAMETERS = COMMON_PARAMETER_NAMES
 """The task parameters every handler's tasks may set."""
@@ -134,7 +134,7 @@ def resolve_handler(name: str) -> Handler:
     """Import and return the handler for ``name``; ``HandlerError`` when none is installed."""
     target = HANDLERS.get(name)
     if target is None:
-        raise HandlerError(f"no handler is installed for HANDLER {name!r}")
+        raise HandlerError(f"no handler is installed for TASK_TYPE {name!r}")
     module_name, _, function_name = target.partition(":")
     handler: Handler = getattr(importlib.import_module(module_name), function_name)
     return handler

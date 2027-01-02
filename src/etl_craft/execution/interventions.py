@@ -12,8 +12,8 @@ etl-craft is the orchestrator, so it is where an operator steps in:
 - ``run --skip`` records a run ``SKIPPED`` on purpose, as ``mark --new-run`` does, so the
   pipelines that depend on it see a run that did nothing.
 - ``pause`` stops a pipeline from running until ``resume``: ``run`` starts nothing of it, and a
-  run in progress starts no more tasks and stays ``IN-PROGRESS``, to go on once resumed. Pauses
-  are recorded in ``AUD_PIPELINE_PAUSES``.
+  run in progress starts no more tasks and stays ``IN_PROGRESS``, to go on once resumed. Pauses
+  are recorded in ``AUD_PAUSES``.
 
 Every change is recorded in ``AUD_RUN_INTERVENTIONS`` with what the row held before, who asked
 and why, and no attempt, log or error is erased.
@@ -142,7 +142,7 @@ def mark_task(
         )
         if run_status in FINISHED_RUN_STATUSES:
             _reopen(conn, pipeline_id, pipeline_code, run_id, run_status, reason, who)
-            message += f"; the run was {run_status} and is IN-PROGRESS again"
+            message += f"; the run was {run_status} and is IN_PROGRESS again"
         reset, kept = reset_skipped(conn, pipeline_id, run_id, reason, who)
         if reset:
             message += f"; reset to run again: {', '.join(reset)}"
@@ -640,7 +640,7 @@ def _reset_definition(
     task = f"{change.pipeline_code}.{change.task_code}"
     if change.watermark:
         if detail.handler != Handler.SQL:
-            raise UsageError(f"{task} has HANDLER={detail.handler}; `watermark` needs a SQL task")
+            raise UsageError(f"{task} has TASK_TYPE={detail.handler}; `watermark` needs a SQL task")
         context = TaskContext(
             config,
             detail.pipeline_id,
@@ -662,7 +662,7 @@ def _reset_definition(
         return Offset(change.value, spec.watermark.start.datatype), spec.watermark.start.stored()
     if detail.handler != Handler.PYTHON:
         raise UsageError(
-            f"{task} has HANDLER={detail.handler}; `offset` needs a Python task; "
+            f"{task} has TASK_TYPE={detail.handler}; `offset` needs a Python task; "
             "a SQL task's position is reset with `watermark`"
         )
     if script_kind(params, task) == ScriptKind.UTILITY:

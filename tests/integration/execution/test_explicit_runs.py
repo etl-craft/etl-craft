@@ -24,8 +24,8 @@ def test_mark_refuses_ambiguous_runs_and_lists_their_identity(cli_project):
         candidates = runlog.run_candidates(conn, project.pipeline_id)
     assert [run.pipeline_run_id for run in candidates] == [second, first]
     for run in candidates:
-        assert f"{run.run_label}: IN-PROGRESS; select with --run-id {run.pipeline_run_id}" in output
-        assert run.status == "IN-PROGRESS"
+        assert f"{run.run_label}: IN_PROGRESS; select with --run-id {run.pipeline_run_id}" in output
+        assert run.status == "IN_PROGRESS"
     assert output.index(candidates[0].run_label) < output.index(candidates[1].run_label)
     assert "key=first" not in output and "key=second" not in output
 
@@ -50,7 +50,7 @@ def test_an_id_from_another_pipeline_is_refused(cli_project):
         assert "matched 0 runs" in output
     with project.engine.connect() as conn:
         assert runlog.run_candidates(conn, project.pipeline_id) == []
-        assert runlog.select_run(conn, other).status == "IN-PROGRESS"
+        assert runlog.select_run(conn, other).status == "IN_PROGRESS"
 
 
 def test_no_selector_never_reopens_an_ended_run(engine_db):
@@ -108,4 +108,4 @@ def test_a_mismatched_logical_date_refuses_before_reopening(cli_project):
     with project.engine.connect() as conn:
         selected = runlog.select_run(conn, project.pipeline_id, runlog.RunSelector(run_key="dated"))
         assert selected.status == "SUCCESS" and str(selected.run_date) == "2026-09-01"
-        assert conn.execute(text("SELECT ATTEMPT_COUNT FROM AUD_TASK_RUN_LOG")).scalar_one() == 1
+        assert conn.execute(text("SELECT ATTEMPT_COUNT FROM AUD_TASK_RUNS")).scalar_one() == 1

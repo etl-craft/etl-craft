@@ -75,7 +75,7 @@ def scene(engine_db, tmp_path, request):
         paths = [str(good.resolve()), str(bad.resolve())]
         evidence = {"files": [{"path": p, "size": 1, "mtime_ns": 1} for p in paths]}
         conn.execute(
-            text("INSERT INTO AUD_TASK_EVENTS (TASK_RUN_ID, EVIDENCE) VALUES (:r, :e)"),
+            text("INSERT INTO AUD_TASK_EVENTS (TASK_RUN_ID, EVENT_DETAILS) VALUES (:r, :e)"),
             {"r": wait_run, "e": json.dumps(evidence)},
         )
         for path in paths:
@@ -122,7 +122,7 @@ def decisions(scene):
         rows = conn.execute(
             text(
                 "SELECT FILE_PATH AS path, STATUS AS status, REASON AS reason, SHA256 AS sha256 "
-                "FROM AUD_EVENT_FILE_DECISIONS ORDER BY DECISION_ID"
+                "FROM AUD_EVENT_FILE_DECISIONS ORDER BY EVENT_FILE_DECISION_ID"
             )
         ).all()
     return [(r.path.rsplit("/", 1)[-1], r.status, r.reason, r.sha256) for r in rows]
@@ -194,7 +194,7 @@ def test_a_decision_is_refused_for_a_file_another_run_admitted(scene):
     with acting_as(TESTER), scene["engine"].begin() as conn:
         finish_run(conn, scene["run"], "SUCCESS")
         second = start_run(conn, scene["pipeline"])
-        validation = task_run(conn, scene["tasks"]["validate"], second, "IN-PROGRESS")
+        validation = task_run(conn, scene["tasks"]["validate"], second, "IN_PROGRESS")
         with pytest.raises(PermissionDeniedError) as refused:
             event_files.record(
                 conn,
@@ -215,7 +215,7 @@ def test_validate_requires_a_file_wait_the_validation_depends_on(scene):
     assert "an active EVENT_WAIT task" in problems(SOURCE_EVENT="missing")[0]
     with acting_as(TESTER), scene["engine"].begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASK_DEPENDENCY SET ACTIVE_FLAG='N' WHERE TASK_ID=:t"),
+            text("UPDATE CFG_TASK_DEPENDENCIES SET ACTIVE_FLAG='N' WHERE TASK_ID=:t"),
             {"t": scene["tasks"]["validate"]},
         )
     assert "without a SUCCESS dependency" in problems()[0]
@@ -266,7 +266,7 @@ def test_a_real_run_validates_event_files_and_loads_only_the_accepted_one(cli_pr
     assert code == 0, output
     with p.engine.connect() as conn:
         log = conn.execute(
-            text("SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG ORDER BY PIPELINE_RUN_ID DESC")
+            text("SELECT STATUS AS status FROM AUD_PIPELINE_RUNS ORDER BY PIPELINE_RUN_ID DESC")
         ).first()
         decided = {
             r.path.rsplit("/", 1)[-1]: r.status

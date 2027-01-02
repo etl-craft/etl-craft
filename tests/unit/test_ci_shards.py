@@ -346,6 +346,8 @@ def test_combined_real_partial_coverage_still_fails_the_ninety_percent_gate(tmp_
         config_file=False,
     )
     data.set_option("run:relative_files", True)
+    # The package is already imported here, which coverage would otherwise warn about.
+    data.set_option("run:disable_warnings", ["module-not-measured"])
     data.start()
     try:
         sha256_hex(b"a deliberately incomplete coverage run")

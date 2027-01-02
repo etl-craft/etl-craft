@@ -29,5 +29,5 @@ def test_scd1_updates_100000_changed_rows_in_under_30_seconds(sql_world):
     assert elapsed < 30, f"100,000-row SCD1 took {elapsed:.2f}s"
     assert updated.update_count == 100000 and updated.insert_count == 0
     assert w.rows(
-        f"SELECT COUNT(*) FROM {w.name('people')} WHERE name = 'new' AND delete_flag = 'N'"
+        f"SELECT COUNT(*) FROM {w.name('people')} WHERE name = 'new' AND ec_delete_flag = 'N'"
     ) == [(100000,)]

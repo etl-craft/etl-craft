@@ -61,7 +61,7 @@ A reference to another pipeline reads the latest finished output. The gate can
 wait up to `Orchestration.Gate_wait_minutes` for a fresh output and checks that
 the output was not already consumed. A successful task consumes the output
 recorded at admission. Backfill runs are not eligible upstream outputs.
-Set `CONSUME_REPAIRS=N` on the consuming pipeline to accept only a new run
+Set `CONSUME_REPAIRS_FLAG=N` on the consuming pipeline to accept only a new run
 identity for both task conditions and the start condition.
 
 Backfills assume cross-pipeline tasks delivered. They read `SUCCESS`, `FINISHED`
@@ -82,7 +82,7 @@ and a count with no reported values stays unknown. `HAS_DATA` reads whether
 a successful run wrote rows.
 
 Each name binds to the latest finished run outside backfills, provided its output
-is fresh for this consumer. The pipeline's `CONSUME_REPAIRS` defaults to `Y`,
+is fresh for this consumer. The pipeline's `CONSUME_REPAIRS_FLAG` defaults to `Y`,
 so a newer revision of an already consumed run is fresh. Set it to `N` to
 require a new run ID. A successful consumer records the bound outputs once.
 A successful upstream with tolerated task failures still publishes fresh output.

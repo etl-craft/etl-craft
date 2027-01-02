@@ -52,7 +52,7 @@ def scene(engine_db):
 
 def close_audiences(ctx):
     """Revoke the default project's audience grants, so only named grants open pipelines."""
-    for audience, role in (("viewer", "CAN_VIEW"), ("operator", "CAN_RUN")):
+    for audience, role in (("VIEWER", "CAN_VIEW"), ("OPERATOR", "CAN_RUN")):
         act(ctx, ActionName.ACCESS_REVOKE, project="default", audience=audience, role=role,
             reason="private project")  # fmt: skip
 
@@ -61,7 +61,7 @@ def grant(ctx, *, tag=False):
     with acting_as(OWNER), ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO CFG_ACCESS_BINDINGS "
+                "INSERT INTO CFG_ACCESS_GRANTS "
                 "(PROJECT_ID,GROUP_ID,PIPELINE_CODE,TAG,ROLE_NAME) "
                 "VALUES (1,(SELECT GROUP_ID FROM CFG_GROUPS WHERE GROUP_NAME='sales'), "
                 ":code, :tag, 'CAN_RUN')"
@@ -150,7 +150,7 @@ def test_direct_and_tag_grants_filter_lists_and_elevate_only_members(scene, tag)
     assert api.get(f"/api/v1/projects/default/runs/{run_id}", headers=headers).status_code == 200
     # A viewer can operate their own restricted pipeline, not deployment-wide controls.
     act(reader, ActionName.CONTROL, pipeline_code="PRIVATE", action="PAUSE", reason="test")
-    with pytest.raises(PermissionDeniedError, match="admin role is required"):
+    with pytest.raises(PermissionDeniedError, match="ADMIN role is required"):
         act(reader, ActionName.GROUP_DISABLE, name="sales")
     act(ctx, ActionName.GROUP_REMOVE_MEMBER, name="sales", account="reader")
     with pytest.raises(ResourceNotFoundError, match=r"PRIVATE.*missing or not permitted"):
@@ -166,13 +166,13 @@ def test_disabled_groups_keep_pipelines_restricted_and_changes_are_audited(scene
         act(reader, ActionName.PIPELINE, pipeline_code="PRIVATE")
     with ctx.engine.connect() as conn:
         changed = conn.execute(
-            text("SELECT ACTOR AS actor FROM AUD_CFG_GROUPS_HISTORY WHERE GROUP_NAME='sales'")
+            text("SELECT CHANGED_BY AS actor FROM AUD_CFG_GROUPS_HISTORY WHERE GROUP_NAME='sales'")
         ).all()
         assert len(changed) == 2 and all(row.actor == "owner" for row in changed)
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) AS n FROM AUD_CFG_ACCESS_BINDINGS_HISTORY "
+                    "SELECT COUNT(*) AS n FROM AUD_CFG_ACCESS_GRANTS_HISTORY "
                     "WHERE PIPELINE_CODE='PRIVATE' OR TAG IS NOT NULL"
                 )
             ).scalar_one()
@@ -204,7 +204,7 @@ def test_cli_uses_the_same_grant_and_admin_policy(metadata_project, monkeypatch,
     listed = json.loads(capsys.readouterr().out)["pipelines"]
     assert [p["pipeline_code"] for p in listed] == ["OPEN"]
     assert main(["group", "list"]) == ExitCode.PERMISSION_DENIED
-    assert "admin" in capsys.readouterr().err
+    assert "ADMIN" in capsys.readouterr().err
 
 
 def test_sso_ids_survive_rename_refresh_and_logout_but_current_restrictions_apply(scene):
@@ -222,7 +222,7 @@ def test_sso_ids_survive_rename_refresh_and_logout_but_current_restrictions_appl
     refresh_end = datetime.now(UTC) + timedelta(minutes=5)
     with acting_as(OWNER), ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_API_TOKENS SET EXPIRES_AT=:expires WHERE TOKEN_KIND='REFRESH'"),
+            text("UPDATE CFG_API_TOKENS SET EXPIRES_AT=:expires WHERE TOKEN_TYPE='REFRESH'"),
             {"expires": refresh_end},
         )
     replacement = next(
@@ -233,7 +233,7 @@ def test_sso_ids_survive_rename_refresh_and_logout_but_current_restrictions_appl
         add_pipeline(conn, "OTHER")
         conn.execute(
             text(
-                "INSERT INTO CFG_ACCESS_BINDINGS "
+                "INSERT INTO CFG_ACCESS_GRANTS "
                 "(PROJECT_ID,GROUP_ID,PIPELINE_CODE,ROLE_NAME) "
                 "VALUES (1,:id, 'OTHER', 'CAN_RUN')"
             ),
@@ -334,7 +334,7 @@ def test_run_admission_persists_sso_ids_after_session_revocation(metadata_projec
     with acting_as(OWNER), ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO CFG_ACCESS_BINDINGS "
+                "INSERT INTO CFG_ACCESS_GRANTS "
                 "(PROJECT_ID,GROUP_ID,PIPELINE_CODE,ROLE_NAME) "
                 "VALUES (1,:group, :code, 'CAN_RUN')"
             ),
@@ -348,9 +348,7 @@ def test_run_admission_persists_sso_ids_after_session_revocation(metadata_projec
     act(ctx, ActionName.LOGOUT, token=session.access_token)
     with ctx.engine.connect() as conn:
         ids = conn.execute(
-            text(
-                "SELECT SSO_GROUP_IDS AS ids FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
-            ),
+            text("SELECT SSO_GROUP_IDS AS ids FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
             {"id": result.run.pipeline_run_id},
         ).scalar_one()
         assert json.loads(ids) == [group.group_id]

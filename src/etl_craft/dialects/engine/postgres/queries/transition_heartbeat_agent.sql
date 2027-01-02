@@ -1,4 +1,4 @@
-UPDATE AUD_AGENTS SET HEARTBEAT_AT=clock_timestamp(), STATUS=:status,
+UPDATE SYS_AGENTS SET HEARTBEAT_AT=clock_timestamp(), STATUS=:status,
 CPU_CAPACITY=:cpu_capacity,
     MEMORY_CAPACITY_MB=:memory_capacity_mb,
     CAPACITY_SOURCE=:capacity_source,

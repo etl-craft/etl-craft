@@ -55,9 +55,9 @@ def test_reject_breakdown(engine_db, tmp_path, case):
             for rule_type in ("REJECT", "REPORT"):
                 insert(
                     conn,
-                    "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME,PIPELINE_ID,TASK_ID,"
-                    "BUSINESS_RULE_SQL,BUSINESS_RULE_TYPE,BUSINESS_RULE_KEY_COLUMN,"
-                    "TARGET_TABLE_ID,SEQUENCE_NUMBER) VALUES "
+                    "INSERT INTO CFG_BUSINESS_RULES (RULE_NAME,PIPELINE_ID,TASK_ID,"
+                    "RULE_SQL,RULE_TYPE,RULE_KEY_COLUMN,"
+                    "TARGET_TABLE_ID,WAVE_NUMBER) VALUES "
                     "(:type,:pipeline,:task,'SELECT id FROM $$rows_in_scope',:type,'id',:target,1)",
                     "BUSINESS_RULE_ID",
                     type=rule_type,
@@ -77,8 +77,8 @@ def test_reject_breakdown(engine_db, tmp_path, case):
     with open_warehouse(config) as warehouse, warehouse.begin() as conn:
         conn.execute(
             text(
-                f"CREATE TABLE {table} (PIPELINE_ID BIGINT, PIPELINE_RUN_ID BIGINT, "
-                "TASK_RUN_ID BIGINT, REJECT_REASON VARCHAR)"
+                f"CREATE TABLE {table} (EC_PIPELINE_ID BIGINT, EC_PIPELINE_RUN_ID BIGINT, "
+                "EC_TASK_RUN_ID BIGINT, EC_REJECT_REASON VARCHAR)"
             )
         )
         if case in {"present", "retried", "rules"}:

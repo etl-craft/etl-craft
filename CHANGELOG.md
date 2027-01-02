@@ -8,6 +8,9 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- The documentation's [Engine DB schema](https://docs.etl-craft.dev/reference/engine-db-schema/)
+  page says in one line what each table holds, draws the links between the tables of each area, and
+  offers the whole list as a CSV file for Excel. It is generated from the schema of the release.
 - `jdbc:generic:<SQLAlchemy name>://host:port/database` makes any database with standard SQL and a
   SQLAlchemy dialect the warehouse. All nine actions of managed SQL tasks run on it, with standard
   SQL only: every target is declared in `columns.csv`, loads are staged with the declared types, and
@@ -23,8 +26,8 @@ All notable changes are recorded here. The format follows
   (`FAIL`, `REJECT`, `TRIM`, `SET_NULL`, `LOAD`) for `TEXT_TOO_LONG`, `BAD_DATE`, `BAD_NUMBER`,
   `BAD_VALUE`, `EMPTY_TEXT`, `NULL_VALUE`, `NULL_KEY`, `DUPLICATE_KEY`, and `VALUE_CHANGES`, with
   per-rule `ROW_LIMIT`, custom `DATE_FORMAT` (`DD/MM/YYYY HH24:MI:SS`, `EPOCH_SECONDS`,
-  `EPOCH_MILLIS`) and IANA `TIME_ZONE` on every warehouse. Landing rejects go to
-  `<landing table>__rejects` scoped by `landing_task_id` (and `item_key` inside `fan_out`) so
+  `EPOCH_MILLIS`) and IANA `TIMEZONE` on every warehouse. Landing rejects go to
+  `<landing table>__rejects` scoped by `EC_LANDING_TASK_ID` (and `EC_ITEM_KEY` inside `fan_out`) so
   repeated files replace only their own rejects.
 - `AUD_LOAD_RULE_COUNTS` records per-attempt row counts by column, problem, and action atomically
   with the attempt's outcome (on both `SUCCESS` and `FAILED`, locally and via remote agents,
@@ -57,6 +60,126 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- **Breaking:** tables, columns and stored values have clearer names before 0.9.0 fixes them. `CFG_`
+  tables hold what people set, `AUD_` tables what happened and the new `SYS_` tables what the
+  engine needs to work; table names are plural; moments end in `_AT`, days in `_DATE`, Y/N columns
+  in `_FLAG`, categories in `_TYPE`, and who did something in `_BY` with `_BY_TYPE`. Create a new
+  Engine DB, as after every alpha. Deploy refuses an old column name in a config file and names the
+  new one. Change your own SQL, project migrations and dashboards with these lists:
+  - **Config files:** `tasks.csv` loses the old `TASK_TYPE` (`INGESTION` or `ETL`, which decided
+    nothing), and its `HANDLER` is now `TASK_TYPE`.
+    - `business_rules.csv`: `BUSINESS_RULE_KEY_COLUMN` → `RULE_KEY_COLUMN`, `BUSINESS_RULE_LEVEL`
+      → `RULE_LEVEL`, `BUSINESS_RULE_NAME` → `RULE_NAME`, `BUSINESS_RULE_SQL` → `RULE_SQL`,
+      `BUSINESS_RULE_TYPE` → `RULE_TYPE`, `CATALOG_NAME` → `TARGET_CATALOG_NAME`, `SCHEMA_NAME` →
+      `TARGET_SCHEMA_NAME`, `SEQUENCE_NUMBER` → `WAVE_NUMBER`, `TABLE_NAME` → `TARGET_TABLE_NAME`
+    - `columns.csv`: `IS_NULLABLE` → `NULLABLE_FLAG`
+    - `pipelines.csv`: `BLOCK_ON_REPARSE_ERROR` → `BLOCK_ON_REPARSE_ERROR_FLAG`, `CATCHUP` →
+      `CATCHUP_FLAG`, `CONSUME_REPAIRS` → `CONSUME_REPAIRS_FLAG`, `NON_BUSINESS_DAY` →
+      `NON_BUSINESS_DAY_POLICY`, `SLA_IN_HOURS` → `SLA_HOURS`
+    - `tables.csv`: `OBJECT_KIND` → `OBJECT_TYPE`
+  - **Columns etl-craft adds to warehouse tables** start with `EC_`, so they cannot clash with
+    yours. `$$` variables and `PIPELINE_RUN_ID_FILTER` keep their names. Recreate the tables of an
+    alpha, or rename their columns:
+    `ROW_ID` → `EC_ROW_ID`, `HASH_KEY` → `EC_ROW_HASH`, `CREATE_DATE` → `EC_CREATED_AT`,
+    `UPDATE_DATE` → `EC_UPDATED_AT`, `CREATED_BY` → `EC_CREATED_BY`, `UPDATED_BY` →
+    `EC_UPDATED_BY`, `ACTIVE_FLAG` → `EC_ACTIVE_FLAG`, `DELETE_FLAG` → `EC_DELETE_FLAG`,
+    `PIPELINE_ID` → `EC_PIPELINE_ID`, `PIPELINE_RUN_ID` → `EC_PIPELINE_RUN_ID`, `TASK_RUN_ID` →
+    `EC_TASK_RUN_ID`, `REJECT_REASON` → `EC_REJECT_REASON`, `REJECT_COLUMN` → `EC_REJECT_COLUMN`,
+    `ETL_PROTECTION` → `EC_PROTECTION`, `ETL_ROW_FINGERPRINT` → `EC_ROW_FINGERPRINT`,
+    `ETL_PROTECTION_REQUEST_ID` → `EC_PROTECTION_REQUEST_ID`; archive columns `_ETL_ARCHIVE_*` →
+    `EC_ARCHIVE_*`.
+  - **Engine DB tables** (each `AUD_CFG_*_HISTORY` table follows its `CFG_` table):
+    `AUD_PIPELINES_RUN_LOG` → `AUD_PIPELINE_RUNS`; `AUD_TASK_RUN_LOG` → `AUD_TASK_RUNS`;
+    `AUD_PIPELINE_PAUSES` → `AUD_PAUSES`; `AUD_BUSINESS_RULES_RUN_LOG` → `AUD_BUSINESS_RULE_RUNS`;
+    `AUD_BUSINESS_RULES_RESULTS` → `AUD_BUSINESS_RULE_FLAGS`; `AUD_DEPENDENCY_CONSUMPTION` →
+    `AUD_CONSUMED_RUNS`; `AUD_ATTEMPT_ACKNOWLEDGEMENTS` → `AUD_ATTEMPT_END_CHECKS`;
+    `AUD_DOCS_PUBLICATION` → `AUD_DOCS_PUBLICATIONS`; `AUD_TASK_DOCUMENTATION` →
+    `AUD_TASK_DOCUMENTATION_VERSIONS`; `AUD_ALERT_EVENT_DELIVERIES` → `AUD_ALERT_DELIVERIES`;
+    `SCHEMA_MIGRATIONS` → `AUD_MIGRATIONS`; `CFG_ACCESS_BINDINGS` → `CFG_ACCESS_GRANTS`;
+    `CFG_PIPELINE_DEPENDENCY` → `CFG_PIPELINE_DEPENDENCIES`; `CFG_TASK_DEPENDENCY` →
+    `CFG_TASK_DEPENDENCIES`; `AUD_TASK_OFFSET_TRACKER` → `SYS_TASK_OFFSETS`; `AUD_COLUMN_LINEAGE`
+    → `SYS_LINEAGE_CACHE`; `AUD_RETENTION_FILES` → `SYS_PENDING_LOG_DELETIONS`;
+    `AUD_RETENTION_TICKS` → `SYS_LAST_PURGES`; `AUD_RETENTION_ARCHIVES` → `SYS_PENDING_ARCHIVES`;
+    `AUD_CLONE_STATE` → `SYS_CLONE_TABLES`; `AUD_TARGET_HASH_VERSION` and
+    `AUD_TARGET_VIEW_STATEMENT` → one table, `SYS_TARGETS`; and, with `AUD_` → `SYS_` only,
+    `AGENTS`, `AGENT_REQUEST_RECEIPTS`, `ATTEMPT_LOG_CHUNKS`, `CLONE_CHANGES`,
+    `CONNECTION_RESERVATIONS`, `CONTROLLERS`, `ENGINE_IDENTITY`, `GATE_WAITS`, `HELD_POSITIONS`,
+    `RESOURCE_LOCKS`, `SCHEDULE_CURSORS`, `TEAM_TABLES`.
+  - **Engine DB columns, in every table that has them:** `CREATE_DATE` → `CREATED_AT`,
+    `UPDATED_DATE` → `UPDATED_AT`, `START_DATE` → `STARTED_AT`, `END_DATE` → `ENDED_AT`,
+    `*_BY_KIND` → `*_BY_TYPE`, and the engine's own change time `UPDATED_AT` → `ROW_CHANGED_AT`.
+  - **Engine DB columns, per table:**
+    - `AUD_ACTIONS`: `ACTOR` → `REQUESTED_BY`, `ACTOR_KIND` → `REQUESTED_BY_TYPE`
+    - `AUD_AGENT_COMMANDS`: `ACTOR` → `REQUESTED_BY`, `ACTOR_KIND` → `REQUESTED_BY_TYPE`
+    - `AUD_ALERT_DELIVERIES`: `EVENT_ID` → `ALERT_ID`, `STATUS_CODE` → `HTTP_STATUS`
+    - `AUD_ATTEMPT_END_CHECKS`: `ACTOR` → `CONFIRMED_BY`, `EVIDENCE_KIND` → `CONFIRMATION_TYPE`,
+      `KIND` → `CHECKED_PART`, `OBSERVED_AT` → `CONFIRMED_AT`
+    - `AUD_BUSINESS_RULE_FLAGS`: `BUSINESS_RULE_KEY` → `FLAGGED_KEY`, `BUSINESS_RULE_RESULT_ID` →
+      `BUSINESS_RULE_FLAG_ID`
+    - `AUD_BUSINESS_RULE_RUNS`: `PASSED` → `PASSED_FLAG`
+    - `AUD_CONSUMED_RUNS`: `CONSUMPTION_ID` → `CONSUMED_RUN_ID`
+    - `AUD_DOCS_PUBLICATIONS`: `FIRST_PUBLISHED` → `FIRST_PUBLISHED_AT`, `LAST_PUBLISHED` →
+      `LAST_PUBLISHED_AT`
+    - `AUD_ERASURE_SUBJECTS`: `KEY_CHECK` → `PRIVACY_KEY_CHECK`, `WRITE_ACTION` → `ERASURE_ACTION`
+    - `AUD_EVENT_FILE_DECISIONS`: `DECISION_ID` → `EVENT_FILE_DECISION_ID`
+    - `AUD_GATE_DECISIONS`: `DECISION_ID` → `GATE_DECISION_ID`
+    - `AUD_PIPELINE_REPARSES`: `ACTOR` → `REPARSED_BY`, `ACTOR_KIND` → `REPARSED_BY_TYPE`
+    - `AUD_PIPELINE_RUNS`: `BACKFILL` → `BACKFILL_FLAG`, `EXCLUSIVE_RUN` → `EXCLUSIVE_FLAG`,
+      `FULL_REFRESH` → `FULL_REFRESH_FLAG`, `OWNER_ID` → `LEASE_OWNER_ID`, `REPAIR_PENDING` →
+      `REPAIR_PENDING_FLAG`, `TRIGGER_KIND` → `TRIGGER_TYPE`
+    - `AUD_PROTECTION_EVENTS`: `EVENT_ID` → `PROTECTION_EVENT_ID`, `KEY_CHECK` →
+      `PRIVACY_KEY_CHECK`, `KIND` → `EVENT_TYPE`, `RECOVERY_ACTOR` → `RECOVERED_BY`, `TARGET_ID` →
+      `TARGET_NAME`
+    - `AUD_SCRATCH_LEFTOVERS`: `EVENT_ID` → `SCRATCH_LEFTOVER_ID`, `EVENT_KIND` → `EVENT_TYPE`,
+      `TARGET_ID` → `TARGET_NAME`
+    - `AUD_TASK_ATTEMPTS`: `FIRST_ERROR_ERROR_CLASS` → `FIRST_ERROR_CLASS`,
+      `LAST_ERROR_ERROR_CLASS` → `LAST_ERROR_CLASS`, `NOT_BEFORE` → `RETRY_NOT_BEFORE`, `OWNER_ID` →
+      `LEASE_OWNER_ID`, `PEAK_RSS_BYTES` → `PEAK_MEMORY_BYTES`, `PID` → `PROCESS_ID`,
+      `PROCESS_START` → `PROCESS_BIRTH`, `RETRYABLE` → `RETRYABLE_FLAG`, `SLOT_KIND` → `SLOT_TYPE`,
+      `TASK_LOG` → `LOG_SUMMARY`
+    - `AUD_TASK_DOCUMENTATION_VERSIONS`: `VERSION` → `VERSION_NUMBER`
+    - `AUD_TASK_EVENTS`: `EVIDENCE` → `EVENT_DETAILS`
+    - `AUD_TASK_ITEMS`: `ITEM_RECORD_ID` → `TASK_ITEM_ID`
+    - `AUD_TASK_RUNS`: `TASK_LOG` → `LOG_SUMMARY`
+    - `AUD_UPLOADS`: `ACCOUNT` → `UPLOADED_BY`
+    - `CFG_ACCESS_GRANTS`: `BINDING_ID` → `ACCESS_GRANT_ID`, `GRANTEE_ROLE` → `ACCOUNT_ROLE`
+    - `CFG_ACCOUNTS`: `ACCOUNT_KIND` → `ACCOUNT_TYPE`, `LOCKED_DATE` → `LOCKED_AT`,
+      `MUST_CHANGE_PASSWORD` → `MUST_CHANGE_PASSWORD_FLAG`, `ROLE` → `ACCOUNT_ROLE`
+    - `CFG_ALERT_CHANNELS`: `KIND` → `CHANNEL_TYPE`
+    - `CFG_API_TOKENS`: `NAME` → `TOKEN_NAME`, `TOKEN_KIND` → `TOKEN_TYPE`
+    - `CFG_BUSINESS_RULES`: `BUSINESS_RULE_KEY_COLUMN` → `RULE_KEY_COLUMN`, `BUSINESS_RULE_LEVEL`
+      → `RULE_LEVEL`, `BUSINESS_RULE_NAME` → `RULE_NAME`, `BUSINESS_RULE_SQL` → `RULE_SQL`,
+      `BUSINESS_RULE_TYPE` → `RULE_TYPE`, `SEQUENCE_NUMBER` → `WAVE_NUMBER`
+    - `CFG_COLUMNS`: `IS_NULLABLE` → `NULLABLE_FLAG`
+    - `CFG_PIPELINES`: `BLOCK_ON_REPARSE_ERROR` → `BLOCK_ON_REPARSE_ERROR_FLAG`, `CATCHUP` →
+      `CATCHUP_FLAG`, `CONSUME_REPAIRS` → `CONSUME_REPAIRS_FLAG`, `NON_BUSINESS_DAY` →
+      `NON_BUSINESS_DAY_POLICY`, `SLA_IN_HOURS` → `SLA_HOURS`
+    - `CFG_PROJECTS`: `SCHEMA_CHECK_ON_DEMAND` → `SCHEMA_CHECK_ON_DEMAND_FLAG`
+    - `CFG_TABLES`: `OBJECT_KIND` → `OBJECT_TYPE`
+    - `SYS_AGENT_REQUEST_RECEIPTS`: `COMPLETED` → `COMPLETED_FLAG`
+    - `SYS_CLONE_TABLES`: `INITIALIZED` → `INITIALIZED_FLAG`
+    - `SYS_CONNECTION_RESERVATIONS`: `ACTOR` → `STARTED_BY`, `ACTOR_KIND` → `STARTED_BY_TYPE`,
+      `BACKEND_PID` → `DATABASE_PROCESS_ID`, `BIRTH_TIME` → `PROCESS_BIRTH`, `PID` → `PROCESS_ID`,
+      `ROLE` → `PROCESS_TYPE`
+    - `SYS_CONTROLLERS`: `PID` → `PROCESS_ID`
+    - `SYS_GATE_WAITS`: `EVENT_OBSERVATIONS` → `SEEN_EVENTS`, `FIRST_CHECK_AT` →
+      `FIRST_CHECKED_AT`, `LOOKS` → `CHECK_COUNT`, `WAIT_KIND` → `WAIT_TYPE`
+    - `SYS_HELD_POSITIONS`: `HELD_ID` → `HELD_POSITION_ID`, `KIND` → `POSITION_TYPE`, `VALUE` →
+      `POSITION_VALUE`
+    - `SYS_LAST_PURGES`: `PURGED_ON` → `PURGE_DATE`
+    - `SYS_RESOURCE_LOCKS`: `ACTOR` → `ACQUIRED_BY`, `ACTOR_KIND` → `ACQUIRED_BY_TYPE`, `OWNER_ID`
+      → `LEASE_OWNER_ID`
+    - `SYS_TASK_OFFSETS`: `LAST_UPDATED_TIMESTAMP` → `OFFSET_SAVED_AT`
+  - **Stored values:** the status `IN-PROGRESS` → `IN_PROGRESS`, also in JSON and the API; roles
+    are upper case (`VIEWER`, `OPERATOR`, `DEVELOPER`, `ADMIN`, `AGENT`) and may still be typed in
+    any case; slot types `python` and `warehouse` → `PYTHON` and `WAREHOUSE`. `RETRYABLE_FLAG`,
+    `INITIALIZED_FLAG` and `COMPLETED_FLAG` hold `Y` or `N` instead of true or false.
+  - **Gone:** `AUD_PIPELINE_RUNS` no longer has `CONFIG_SHA256` and `WRITER`, which nothing read,
+    and the JSON of `steps` no longer has `task_type`.
+- Engine DB columns have one text type, without a length, on SQLite and PostgreSQL; etl-craft checks
+  lengths itself, as SQLite never did. The same column has the same type in every table.
+- `validate` and re-parses refuse a warehouse table that direct SQL listed twice in `CFG_TABLES`,
+  with and without its catalog; deploy and `migrate` already did.
 - **Breaking:** the upload control `LOCKED` (true/false) is replaced by `LOCK_LEVEL`: use `COLUMN`
   for true and `NONE` for false, in a text landing column. A new uploaded row is no longer always
   row-locked; it follows its `LOCK_LEVEL`. `UploadReader.rows()` no longer takes `schema`.
@@ -82,6 +205,8 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- Connections to Snowflake no longer print the driver's `FutureWarning` about
+  `enable_server_session_keep_alive_auto_detection`.
 - The action `pipelines re-parse` granted on one pipeline or tag now allows re-parsing those pipelines.
   Before, only a grant on the whole project did, and the refusal asked for `CAN_MANAGE`; it now names
   the action to grant. `CAN_MANAGE` on one pipeline includes re-parsing it. Re-parsing every pipeline

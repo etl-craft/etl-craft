@@ -117,7 +117,7 @@ def test_authorization_parameters_verified_session_actor_and_single_use(browser_
             conn.execute(
                 text(
                     "SELECT COUNT(*) AS count FROM AUD_ACTIONS "
-                    "WHERE COMMAND='login' AND ACTOR='alice' AND OUTCOME='SUCCESS'"
+                    "WHERE COMMAND='login' AND REQUESTED_BY='alice' AND OUTCOME='SUCCESS'"
                 )
             ).scalar_one()
             > 0

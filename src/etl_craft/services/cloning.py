@@ -24,7 +24,7 @@ from etl_craft.core.enums import ActionName, ActionOutcome, CloningScope
 from etl_craft.core.errors import CloningError, ConfigurationError, LockTimeoutError
 from etl_craft.core.faults import fault_point
 from etl_craft.core.redaction import public_parameters
-from etl_craft.core.text import parse_jdbc_url, qualify, sha256_hex, suggest
+from etl_craft.core.text import ENGINE_PREFIXES, parse_jdbc_url, qualify, sha256_hex, suggest
 from etl_craft.core.time import as_utc
 from etl_craft.dialects.engine import for_engine
 from etl_craft.dialects.engine.cloning import INTERNAL, changed_statement, source_keys
@@ -49,8 +49,8 @@ BATCH_ROWS = 1_000
 
 PREFIXES: Mapping[CloningScope, tuple[str, ...]] = {
     CloningScope.CFG: ("CFG_",),
-    CloningScope.AUD: ("AUD_",),
-    CloningScope.ALL: ("CFG_", "AUD_"),
+    CloningScope.AUD: ENGINE_PREFIXES,
+    CloningScope.ALL: ("CFG_", *ENGINE_PREFIXES),
     CloningScope.NONE: (),
 }
 """The table-name prefixes each scope copies."""
@@ -225,8 +225,6 @@ def mirror_type(column_type: TypeEngine[Any], dialect: WarehouseDialect) -> str:
         python_type: type | None = column_type.python_type
     except NotImplementedError:
         python_type = None
-    if python_type is bool:
-        return "BOOLEAN"
     if python_type is int:
         return "BIGINT"
     if python_type in (float, Decimal):
@@ -256,10 +254,10 @@ def _clone_table(
         resource_locks.current_holder("clone"),
         sha256_hex(str([(name, str(kind)) for name, kind in columns]).encode()),
     )
-    initialized = state.register(engine) if table.startswith("AUD_") else False
+    initialized = state.register(engine) if table.startswith(ENGINE_PREFIXES) else False
     with engine.connect() as conn:
         keys = [str(k).upper() for k in source_keys(conn, for_engine(conn).stored_name(table))]
-    if table.startswith("AUD_") and not keys:
+    if table.startswith(ENGINE_PREFIXES) and not keys:
         raise CloningError(
             f"cloning {table} cannot track incremental changes: found no primary key; expected "
             "a package audit-table primary key; add it through an Engine DB migration and retry"
@@ -290,7 +288,7 @@ def _clone_table(
                 (mirror, columns, keys, dialect.bound_values),
                 config.sensitive_patterns,
             )
-        if table.startswith("AUD_"):
+        if table.startswith(ENGINE_PREFIXES):
             state.complete(engine, full_copy=full_copy)
     except SQLAlchemyError as error:
         raise CloningError(
@@ -315,7 +313,7 @@ def _prepare_mirror(
     types = {name: mirror_type(kind, dialect) for name, kind in columns}
     with warehouse.begin() as conn:
         existing = {name.upper() for name, _ in _mirror_columns(conn, dialect, mirror)}
-        if "_ETL_ARCHIVE_ENGINE_ID" in existing:
+        if "EC_ARCHIVE_ENGINE_ID" in existing:
             raise CloningError(
                 f"{mirror}: immutable archive table; expected a replaceable mirror; "
                 "choose another cloning schema"
@@ -407,7 +405,7 @@ def _value(value: object) -> object:
 
 
 PARAMETER_TABLES = frozenset({"CFG_TASK_PARAMETERS", "AUD_CFG_TASK_PARAMETERS_HISTORY"})
-SNAPSHOT_TABLES = frozenset({"AUD_PIPELINES_RUN_LOG", "AUD_PIPELINE_REPARSES"})
+SNAPSHOT_TABLES = frozenset({"AUD_PIPELINE_RUNS", "AUD_PIPELINE_REPARSES"})
 
 
 def _public(

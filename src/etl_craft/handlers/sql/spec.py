@@ -16,7 +16,7 @@ remedy, so no action ever starts on a half-valid definition.
   ``DATE 'YYYY-MM-DD'``: the day it started, or the date of a backfill run.
 - ``MERGE_KEY`` (``SCD1_MERGE``, ``SCD2_MERGE``, ``DELETE_ROWS``): ``|``-separated key columns.
 - ``MERGE_COMPARE_COLUMNS`` (the merges): ordered ``|``-separated scalar columns hashed into
-  version-2 ``HASH_KEY``; floating point is refused, and decimals require a declared scale.
+  version-2 ``EC_ROW_HASH``; floating point is refused, and decimals require a declared scale.
 - ``MERGE_DEDUPE_ORDER`` (the merges): ``ORDER BY`` terms choosing the row kept per key.
 - ``ALLOW_EMPTY`` (``CREATE_TABLE``, ``OVERWRITE_TABLE``): ``false`` fails the task when the
   SELECT returns no rows, before the target changes; absent or ``true`` replaces it with none.
@@ -24,7 +24,7 @@ remedy, so no action ever starts on a half-valid definition.
   to the target.
 - ``PRESERVE_TARGET`` (``SCD1_MERGE``): ``true`` keeps a target value where the source is NULL.
 - ``HARD_DELETE`` (``DELETE_ROWS``): ``true`` deletes rows; otherwise they get
-  ``DELETE_FLAG='Y'`` and ``ACTIVE_FLAG='N'``; closed versions stay unchanged.
+  ``EC_DELETE_FLAG='Y'`` and ``EC_ACTIVE_FLAG='N'``; closed versions stay unchanged.
 - ``SETUP_FOR`` (``SETUP_TABLE``): the action that writes the table, whose audit columns it
   gets; needed when no other task in the pipeline writes it.
 - ``SECURE_VIEW`` (``CREATE_VIEW``): ``true`` creates a secure view where the warehouse has

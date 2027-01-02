@@ -4,7 +4,8 @@ from types import SimpleNamespace
 import pytest
 
 from etl_craft.cli.output import Output
-from etl_craft.core.enums_agents import AgentStatus, SlotKind
+from etl_craft.core.enums import SlotKind
+from etl_craft.core.enums_agents import AgentStatus
 from etl_craft.services.operations.agents import AgentsView, PoolCapacity
 
 pytestmark = pytest.mark.unit
@@ -112,8 +113,8 @@ def test_the_agents_table_shows_slots_and_rounded_cpus_under_their_headers():
     Output(stdout=stdout).agents(AgentsView((agent,), (pool,)))
     header, row, pools, total = stdout.getvalue().splitlines()
     for name, value in {
-        "USED_SLOTS": "python=1 warehouse=0  ",
-        "FREE_SLOTS": "python=0 warehouse=2  ",
+        "USED_SLOTS": "PYTHON=1 WAREHOUSE=0  ",
+        "FREE_SLOTS": "PYTHON=0 WAREHOUSE=2  ",
         "CPU_FREE": "10.55  ",
         "HEARTBEAT": "2026-12-26 06:51:13+00:00",
     }.items():

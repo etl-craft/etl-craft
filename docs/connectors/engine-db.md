@@ -1,6 +1,7 @@
 # Engine DB
 
-The Engine DB holds what to run (the `CFG_` tables) and what happened (the `AUD_` tables). It is
+The Engine DB holds what to run (the `CFG_` tables) and what happened (the `AUD_` tables)
+and the engine's working state (the `SYS_` tables). It is
 separate from the warehouse the tasks write to. Choose it in the `Engine` section of
 `craft-connector.yml`, by its `Jdbc_url`.
 
@@ -59,7 +60,7 @@ Engine:
 ## The tables
 
 Each Engine DB ships its own `schema.sql` with the same tables and columns, and the same rules:
-one active row per code, one `IN-PROGRESS` run per pipeline, one task-run row per task per run,
+one active row per code, one `IN_PROGRESS` run per pipeline, one task-run row per task per run,
 and the value lists every `CHECK` constraint enforces. See
 [Run conditions](../guides/dependencies.md) for how the engine derives dependencies from pipeline
 and task definitions.
@@ -69,5 +70,5 @@ and task definitions.
 The package owns the config names listed in `dialects/engine/tables.py`. Extra `CFG_` tables
 belong to your team and accept writes from its scripts without etl-craft actors or base fields.
 They are omitted from package config files, history capture, catalog documentation and warehouse
-cloning. Package-owned tables retain their guards. `AUD_` remains reserved, and existing team
+cloning. Package-owned tables retain their guards. `AUD_` and `SYS_` remain reserved, and existing team
 history is retained read-only on upgrade. See [Project configuration tables](../guides/configuration-migrations.md#project-configuration-tables).

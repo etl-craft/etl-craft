@@ -19,20 +19,37 @@ minor releases add compatible features. Every later 0.x and 1.x release must con
 Engine DBs, `craft-connector.yml`, configuration CSVs, CLI invocations, JSON documents and the
 version-one HTTP API from 0.9.0 on. **Removal waits until 2.0.0**, after at least one complete
 minor release with a warning. Moving from 0.x to 1.0 is not permission to break this contract.
+Names in the Engine DB and in config files have one exception, [below](#names-that-mislead).
 
 | Surface | Breaking changes that cannot ship in a compatible release | Compatible evolution and existing evidence |
 | --- | --- | --- |
 | CLI | Removing/renaming flags or commands, changing accepted values or established meanings/defaults, reassigning exit codes, or changing machine-readable output contracts | Add optional features without changing old invocations. Human-readable text may gain explanation, but promised columns/streams and JSON remain contracts. The parser lives in [`cli/__init__.py`](https://github.com/etl-craft/etl-craft/blob/main/src/etl_craft/cli/__init__.py) and command modules; [`test_core_errors.py`](https://github.com/etl-craft/etl-craft/blob/main/tests/unit/test_core_errors.py) checks released exit-code numbers and distinct codes per error. |
 | HTTP | Removing/changing version-one routes, methods, authorization requirements, request/response fields, types or meanings; adding a required input to an existing request | Keep `/api/v1/` contracts additive; a new major API path does not remove v1 before the package's removal boundary. [`actions.py`](https://github.com/etl-craft/etl-craft/blob/main/src/etl_craft/services/operations/actions.py) and [`api/routes.py`](https://github.com/etl-craft/etl-craft/blob/main/src/etl_craft/api/routes.py) supply the registered action/route contract; [`test_action_routes.py`](https://github.com/etl-craft/etl-craft/blob/main/tests/unit/test_action_routes.py) checks their agreement. |
 | JSON documents | Removing/renaming fields, changing types or meanings, making optional fields required, or silently changing a document's incompatible shape | Documents identify their contract as `"schema": "etl-craft/<kind>/<n>"`. Add optional response fields; readers tolerate unknown additive output fields. An incompatible document needs a new schema number and retained old readers/contracts until removal is permitted. [`serialization.py`](https://github.com/etl-craft/etl-craft/blob/main/src/etl_craft/services/operations/serialization.py) emits schema identifiers, rejects mismatches and checks required fields; it is not a complete cross-release test. |
-| YAML and configuration CSVs | Removing/renaming keys or columns, changing accepted types/units/default meanings, adding required input without an old-input path, or silently ignoring unsupported input | Old files continue to work. New-only keys, columns and task parameters must be refused, never silently ignored. Name the required release only when the installed registry knows it; otherwise name the binary version, input and upgrade remedy. Current unknown-key checks are in [`loader_helpers.py`](https://github.com/etl-craft/etl-craft/blob/main/src/etl_craft/config/loader_helpers.py); config-file contracts live in [`services/config_files`](https://github.com/etl-craft/etl-craft/blob/main/src/etl_craft/services/config_files.py). Installed registry refusals are unit-tested; actual released mixed-version acceptance waits for 0.9.0. |
-| Engine DB | Dropping/renaming tables or columns, narrowing types, making an existing column required, or changing meaning so supported older binaries cannot run | Post-0.9 migrations add tables, nullable columns or indexes only. Both dialect schemas/migrations must agree. Existing checks in [`engine/migrations.py`](https://github.com/etl-craft/etl-craft/blob/main/src/etl_craft/engine/migrations.py) protect the migration ledger and checksums; they do not by themselves prove old binaries run on a new DB. |
+| YAML and configuration CSVs | Removing/renaming keys or columns, changing accepted types/units/default meanings, adding required input without an old-input path, or silently ignoring unsupported input | Old files continue to work, except for a [renamed column](#names-that-mislead). New-only keys, columns and task parameters must be refused, never silently ignored. Name the required release only when the installed registry knows it; otherwise name the binary version, input and upgrade remedy. Current unknown-key checks are in [`loader_helpers.py`](https://github.com/etl-craft/etl-craft/blob/main/src/etl_craft/config/loader_helpers.py); config-file contracts live in [`services/config_files`](https://github.com/etl-craft/etl-craft/blob/main/src/etl_craft/services/config_files.py). Installed registry refusals are unit-tested; actual released mixed-version acceptance waits for 0.9.0. |
+| Engine DB | Dropping/renaming tables or columns, narrowing types, making an existing column required, or changing meaning so supported older binaries cannot run | Post-0.9 migrations add tables, nullable columns or indexes only, except for a [rename](#names-that-mislead). Both dialect schemas/migrations must agree. Existing checks in [`engine/migrations.py`](https://github.com/etl-craft/etl-craft/blob/main/src/etl_craft/engine/migrations.py) protect the migration ledger and checksums; they do not by themselves prove old binaries run on a new DB. |
 | Documented Python contracts | Removing public scripting/configuration/operation names or changing their established signature or behavior | Keep the documented entry points and explicitly exported names; private implementation details are not new promises merely because their source can be browsed. See the [Python API](../api/etl_craft/index.md) and [service-operation guide](../guides/service-operations.md). |
 
 Bug fixes can correct behavior that contradicts a documented contract; their user-visible
 impact still belongs in the changelog. Security fixes do not authorize silently reinterpreting
 inputs. If a safe fix cannot preserve a promised contract, the maintainer must record the
 conflict and obtain an explicit release decision.
+
+## Names that mislead
+
+A minor release may rename an Engine DB table, an Engine DB column or value, a config-file column
+or a column etl-craft adds to warehouse tables when the old name misleads people. Names may
+change; data is never lost:
+
+- `etl-craft migrate` renames in place in the Engine DB and keeps every row.
+- A config file with the old name is refused, and the message names the new one. There are no
+  aliases: two names for one thing would stay forever.
+- The changelog marks the release **Breaking** and lists every old and new name.
+- Stop every etl-craft process, upgrade them together and run `migrate`. Such a release does not
+  support a rolling upgrade, and an older version does not run on the upgraded Engine DB: restore
+  the backup you took before the upgrade to go back.
+
+CLI flags, the HTTP API, JSON fields and `craft-connector.yml` are not part of this exception.
 
 ## Supported Python surface
 
@@ -52,7 +69,7 @@ earlier supported released baseline, including every earlier 1.x release once su
 exist. There is no promise about nonexistent past 1.x releases and no down-migration path.
 
 Every Engine DB starts from the 0.9.0 baseline, which `init-db` records in
-`SCHEMA_MIGRATIONS` with the SHA-256 of the `schema.sql` it applied; every later change is a
+`AUD_MIGRATIONS` with the SHA-256 of the `schema.sql` it applied; every later change is a
 packaged migration numbered from `0001`. The alpha migrations are folded into that baseline:
 an Engine DB whose ledger an alpha wrote is refused unchanged, naming the alpha, and is
 recreated with `init-db`. The upgrade tests start from each
@@ -68,7 +85,8 @@ must document its compatible ranges and exercise old/new role combinations and t
 suite on the upgraded database in the **release gate**, not by repeating suites on every PR.
 No untested version range is implied by the Python package's installation metadata.
 
-Post-0.9 migrations must leave supported older binaries usable against the upgraded database.
+Except in a release that [renames](#names-that-mislead), post-0.9 migrations must leave supported
+older binaries usable against the upgraded database.
 Rollback is reinstalling a compatible previous binary, **not** reversing the migration.
 This additive rule concerns package Engine DB migrations; it does not permit destructive
 team metadata edits or warehouse writes without their own controls. New features may need
@@ -137,7 +155,7 @@ notes and the reference page carry the same information.
 | JSON schema/field | The consuming CLI's standard-error warning or the HTTP response header/server log, according to transport; Python consumers use `DeprecationWarning` at the documented entry point. |
 | YAML key, CSV column or task parameter | The shared loading/validation operation logs WARNING when it encounters the deprecated input: CLI standard error or server logs, plus the configuration reference. |
 | Documented Python helper | `DeprecationWarning` at the caller-visible entry point with the replacement named. |
-| Engine DB contract | Migration/startup operation logging and release/upgrade notes; retain additive compatibility. A warning is not permission to remove a DB object before 2.0.0. |
+| Engine DB contract | Migration/startup operation logging and release/upgrade notes; retain additive compatibility. A warning is not permission to remove a DB object before 2.0.0; a [rename](#names-that-mislead) needs none. |
 
 This table specifies how future deprecations must be delivered; it does not claim these
 channels are already installed on every surface. No new deprecation or warning is introduced

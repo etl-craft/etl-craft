@@ -3,7 +3,7 @@
 -- visible project holds at least CAN_VIEW and only a project-wide grant raises it further.
 WITH eligible AS ({{permission_eligible}}), project_levels AS (
  SELECT p.PROJECT_ID AS project_id,p.PROJECT_CODE AS project_code,
- CASE WHEN :role='admin' THEN 4 ELSE COALESCE(MAX(CASE
+ CASE WHEN :role='ADMIN' THEN 4 ELSE COALESCE(MAX(CASE
   WHEN e.grant_id IS NULL THEN 0
   WHEN e.pipeline_code IS NOT NULL OR e.tag IS NOT NULL OR e.custom=1 THEN 1
   ELSE CASE e.permission WHEN 'CAN_MANAGE' THEN 4 WHEN 'CAN_RUN' THEN 3 WHEN 'CAN_UPLOAD' THEN 2

@@ -350,7 +350,7 @@ def mappings(site):
         run = start_run(conn, pipeline)
         conn.execute(
             text(
-                "INSERT INTO AUD_TASK_RUN_LOG(PIPELINE_RUN_ID,TASK_ID,STATUS,START_DATE,END_DATE) "
+                "INSERT INTO AUD_TASK_RUNS(PIPELINE_RUN_ID,TASK_ID,STATUS,STARTED_AT,ENDED_AT) "
                 "VALUES(:run,:task,'SUCCESS',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"
             ),
             {"run": run, "task": load},
@@ -940,9 +940,9 @@ def join_flow(site):
         check = add_task(conn, pipeline, "check", "BUSINESS_RULES")
         insert(
             conn,
-            "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME, PIPELINE_ID, TASK_ID, "
-            "BUSINESS_RULE_SQL, BUSINESS_RULE_TYPE, BUSINESS_RULE_KEY_COLUMN, TARGET_TABLE_ID, "
-            "SEQUENCE_NUMBER, BUSINESS_RULE_LEVEL) VALUES "
+            "INSERT INTO CFG_BUSINESS_RULES (RULE_NAME, PIPELINE_ID, TASK_ID, "
+            "RULE_SQL, RULE_TYPE, RULE_KEY_COLUMN, TARGET_TABLE_ID, "
+            "WAVE_NUMBER, RULE_LEVEL) VALUES "
             "(:name, :p, :t, :rule_sql, 'REJECT', 'id', :target, 1, 'ROW')",
             "BUSINESS_RULE_ID",
             name="area_named",

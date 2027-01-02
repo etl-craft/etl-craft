@@ -27,17 +27,19 @@ def test_create_table_stamps_the_run_and_numbers_the_rows(sql_world):
     assert w.columns("orders") == [
         "id",
         "name",
-        "pipeline_run_id",
-        "pipeline_id",
-        "task_run_id",
-        "row_id",
+        "ec_pipeline_run_id",
+        "ec_pipeline_id",
+        "ec_task_run_id",
+        "ec_row_id",
     ]
-    assert sorted_rows(w, f"SELECT id, name, pipeline_run_id FROM {w.name('orders')}") == [
+    assert sorted_rows(w, f"SELECT id, name, ec_pipeline_run_id FROM {w.name('orders')}") == [
         (1, "a", w.pipeline_run_id),
         (2, "b", w.pipeline_run_id),
     ]
-    # ROW_ID is the writing task run's ID times 2^32 plus the row's number.
-    assert sorted_rows(w, f"SELECT row_id - task_run_id * 4294967296 FROM {w.name('orders')}") == [
+    # EC_ROW_ID is the writing task run's ID times 2^32 plus the row's number.
+    assert sorted_rows(
+        w, f"SELECT ec_row_id - ec_task_run_id * 4294967296 FROM {w.name('orders')}"
+    ) == [
         (1,),
         (2,),
     ]
@@ -53,18 +55,18 @@ def test_overwrite_table_needs_its_target_then_replaces_the_rows(sql_world):
     w.setup("daily", "SELECT 1 AS id", "OVERWRITE_TABLE")
     assert w.columns("daily") == [
         "id",
-        "pipeline_run_id",
-        "pipeline_id",
-        "task_run_id",
-        "update_date",
-        "row_id",
+        "ec_pipeline_run_id",
+        "ec_pipeline_id",
+        "ec_task_run_id",
+        "ec_updated_at",
+        "ec_row_id",
     ]
     first = w.run("overwrite", SELECT_QUERY="SELECT 1 AS id UNION ALL SELECT 2", **params)
     assert first.insert_count == 2
     second = w.run("overwrite", SELECT_QUERY="SELECT 3 AS id", **params)
     assert second.source_count == 1
     assert w.rows(f"SELECT id FROM {w.name('daily')}") == [(3,)]
-    row_ids = w.rows(f"SELECT row_id, update_date FROM {w.name('daily')}")
+    row_ids = w.rows(f"SELECT ec_row_id, ec_updated_at FROM {w.name('daily')}")
     assert row_ids[0][0] is not None and row_ids[0][1] is not None
 
 
@@ -76,23 +78,24 @@ def test_append_table_adds_rows_on_every_run(sql_world):
     w.setup("events", "SELECT 1 AS id", "APPEND_TABLE")
     assert w.columns("events") == [
         "id",
-        "pipeline_run_id",
-        "pipeline_id",
-        "task_run_id",
-        "create_date",
-        "row_id",
+        "ec_pipeline_run_id",
+        "ec_pipeline_id",
+        "ec_task_run_id",
+        "ec_created_at",
+        "ec_row_id",
     ]
     first = w.run("append", SELECT_QUERY="SELECT 1 AS id UNION ALL SELECT 2", **params)
     w.new_run()
     second = w.run("append", SELECT_QUERY="SELECT 3 AS id", **params)
     assert (first.insert_count, second.insert_count) == (2, 1)
-    rows = sorted_rows(w, f"SELECT id, pipeline_run_id FROM {w.name('events')}")
+    rows = sorted_rows(w, f"SELECT id, ec_pipeline_run_id FROM {w.name('events')}")
     assert rows == [(1, w.pipeline_run_id - 1), (2, w.pipeline_run_id - 1), (3, w.pipeline_run_id)]
     # Each run numbers its own rows from 1, in its own task run's range; which row gets which
     # number within a run is not ordered.
     assert sorted_rows(
         w,
-        f"SELECT pipeline_run_id, row_id - task_run_id * 4294967296 FROM {w.name('events')}",
+        f"SELECT ec_pipeline_run_id, ec_row_id - ec_task_run_id * 4294967296 FROM "
+        f"{w.name('events')}",
     ) == [
         (w.pipeline_run_id - 1, 1),
         (w.pipeline_run_id - 1, 2),
@@ -139,7 +142,7 @@ def test_scd1_merge_inserts_updates_and_leaves_unchanged_rows(customers):
     )
     assert (second.source_count, second.insert_count, second.update_count) == (3, 1, 1)
     rows = sorted_rows(
-        w, f"SELECT id, city, pipeline_run_id, delete_flag FROM {w.name('customers')}"
+        w, f"SELECT id, city, ec_pipeline_run_id, ec_delete_flag FROM {w.name('customers')}"
     )
     run1, run2 = w.pipeline_run_id - 1, w.pipeline_run_id
     assert rows == [(1, "Oslo", run1, "N"), (2, "Lima", run2, "N"), (3, None, run2, "N")]
@@ -188,13 +191,13 @@ def test_scd2_merge_keeps_history(customers):
     # written counts the new key, the changed key's new version and its closed one.
     assert (changed.source_count, changed.update_count, changed.insert_count) == (2, 1, 1)
     assert changed.rows_written == 3
-    assert sorted_rows(w, f"SELECT id, city, active_flag FROM {w.name('customers')}") == [
+    assert sorted_rows(w, f"SELECT id, city, ec_active_flag FROM {w.name('customers')}") == [
         (1, "Oslo", "N"),
         (1, "Rome", "Y"),
         (2, "Lima", "Y"),
     ]
     # A key left with no active version, as an interrupted run would leave it, gets one again.
-    w.execute(f"UPDATE {w.name('customers')} SET active_flag = 'N' WHERE id = 2")
+    w.execute(f"UPDATE {w.name('customers')} SET ec_active_flag = 'N' WHERE id = 2")
     healed = w.run(
         "scd2",
         SELECT_QUERY=(
@@ -204,7 +207,7 @@ def test_scd2_merge_keeps_history(customers):
     )
     assert (healed.update_count, healed.insert_count) == (0, 1)
     assert w.rows(
-        f"SELECT COUNT(*) FROM {w.name('customers')} WHERE id = 2 AND active_flag = 'Y'"
+        f"SELECT COUNT(*) FROM {w.name('customers')} WHERE id = 2 AND ec_active_flag = 'Y'"
     ) == [(1,)]
 
 
@@ -239,11 +242,11 @@ def test_schema_checks_and_evolution(sql_world):
     assert w.columns("wide") == [
         "id",
         "name",
-        "pipeline_run_id",
-        "pipeline_id",
-        "task_run_id",
-        "update_date",
-        "row_id",
+        "ec_pipeline_run_id",
+        "ec_pipeline_id",
+        "ec_task_run_id",
+        "ec_updated_at",
+        "ec_row_id",
         "score",
     ]
     assert w.rows(f"SELECT id, score, name FROM {w.name('wide')}") == [(2, 7, "b")]
@@ -253,7 +256,9 @@ def test_a_target_missing_audit_columns_is_refused(sql_world):
     w = sql_world
     w.execute(f"CREATE TABLE {w.name('bare')} AS SELECT 1 AS id, 'a' AS name, 'b' AS city")
     with pytest.raises(
-        HandlerError, match="lacks PIPELINE_RUN_ID, PIPELINE_ID, TASK_RUN_ID, HASH_KEY, CREATE_DATE"
+        HandlerError,
+        match="lacks EC_PIPELINE_RUN_ID, EC_PIPELINE_ID, EC_TASK_RUN_ID, "
+        "EC_ROW_HASH, EC_CREATED_AT",
     ):
         w.run(
             "bare",
@@ -282,7 +287,7 @@ def test_delete_rows_soft_and_hard(customers):
         SELECT_QUERY="SELECT 1 AS id",
     )
     assert (soft.source_count, soft.delete_count) == (1, 1)
-    assert sorted_rows(w, f"SELECT id, delete_flag FROM {w.name('customers')}") == [
+    assert sorted_rows(w, f"SELECT id, ec_delete_flag FROM {w.name('customers')}") == [
         (1, "Y"),
         (2, "N"),
         (3, "N"),
@@ -306,7 +311,7 @@ def test_drop_table_needs_this_pipelines_create_table_to_have_run(sql_world):
     w.task(
         "make", SQL_ACTION="CREATE_TABLE", TARGET_OBJECT="scratch", SELECT_QUERY="SELECT 1 AS id"
     )
-    with pytest.raises(HandlerError, match=r"is IN-PROGRESS under pipeline_run_id=.*not SUCCESS"):
+    with pytest.raises(HandlerError, match=r"is IN_PROGRESS under pipeline_run_id=.*not SUCCESS"):
         w.run("drop", SQL_ACTION="DROP_TABLE", TARGET_OBJECT="scratch")
     w.run("make", SQL_ACTION="CREATE_TABLE", TARGET_OBJECT="scratch", SELECT_QUERY="SELECT 1 AS id")
     w.finish("make")
@@ -331,20 +336,20 @@ def test_setup_table_takes_the_audit_columns_of_the_real_writer(sql_world):
         "id",
         "name",
         "city",
-        "pipeline_run_id",
-        "pipeline_id",
-        "task_run_id",
-        "hash_key",
-        "create_date",
-        "created_by",
-        "update_date",
-        "updated_by",
-        "delete_flag",
-        "active_flag",
-        "etl_protection",
-        "etl_row_fingerprint",
-        "etl_protection_request_id",
-        "row_id",
+        "ec_pipeline_run_id",
+        "ec_pipeline_id",
+        "ec_task_run_id",
+        "ec_row_hash",
+        "ec_created_at",
+        "ec_created_by",
+        "ec_updated_at",
+        "ec_updated_by",
+        "ec_delete_flag",
+        "ec_active_flag",
+        "ec_protection",
+        "ec_row_fingerprint",
+        "ec_protection_request_id",
+        "ec_row_id",
     ]
     # An existing table is left as it is, rows and all.
     w.run("writer", SQL_ACTION="SCD2_MERGE", SELECT_QUERY=select, **SCD)
@@ -371,7 +376,7 @@ def test_a_sql_script_with_pipeline_run_id_filter_reads_this_runs_rows(sql_world
     other_run = w.pipeline_run_id
     w.new_run()
     w.execute(
-        f"INSERT INTO {w.name('events')} (id, pipeline_run_id, row_id) "
+        f"INSERT INTO {w.name('events')} (id, ec_pipeline_run_id, ec_row_id) "
         f"VALUES (2, {w.pipeline_run_id}, 2)"
     )
     sql_script = w.project / "sql_scripts" / "loads" / "events.sql"
@@ -541,7 +546,7 @@ def test_a_null_merge_key_is_refused_before_the_target_changes(customers, action
     ) as failure:
         w.run("null_key", SQL_ACTION=action, SELECT_QUERY=source, **params)
     assert not failure.value.retryable
-    assert sorted_rows(w, f"SELECT id, city, delete_flag FROM {w.name('customers')}") == [
+    assert sorted_rows(w, f"SELECT id, city, ec_delete_flag FROM {w.name('customers')}") == [
         (1, "Oslo", "N")
     ]
 
@@ -572,7 +577,8 @@ def test_a_select_returning_engine_columns_is_refused(sql_world, action):
     }[action]
     with pytest.raises(
         HandlerError,
-        match=r"(?i)returns pipeline_run_id, pipeline_id, task_run_id, row_id, which etl-craft",
+        match=r"(?i)returns ec_pipeline_run_id, ec_pipeline_id, ec_task_run_id, ec_row_id, "
+        r"which etl-craft",
     ):
         w.run(
             "star",
@@ -650,10 +656,10 @@ def test_a_soft_delete_leaves_rows_already_deleted_alone(customers):
     )
     params = {"SQL_ACTION": "DELETE_ROWS", "TARGET_OBJECT": "customers", "MERGE_KEY": "id"}
     assert w.run("soft", SELECT_QUERY="SELECT 1 AS id", **params).delete_count == 1
-    first = w.rows(f"SELECT update_date FROM {w.name('customers')}")
+    first = w.rows(f"SELECT ec_updated_at FROM {w.name('customers')}")
     again = w.run("soft", SELECT_QUERY="SELECT 1 AS id", **params)
     assert (again.delete_count, again.rows_written) == (0, 0)
-    assert w.rows(f"SELECT update_date FROM {w.name('customers')}") == first
+    assert w.rows(f"SELECT ec_updated_at FROM {w.name('customers')}") == first
 
 
 def test_a_soft_deleted_key_comes_back_when_the_select_returns_it(customers):
@@ -669,7 +675,7 @@ def test_a_soft_deleted_key_comes_back_when_the_select_returns_it(customers):
     )
     back = w.run("load", SQL_ACTION="SCD1_MERGE", SELECT_QUERY=row, **SCD)
     assert (back.update_count, back.insert_count) == (1, 0)
-    assert w.rows(f"SELECT name, delete_flag, active_flag FROM {w.name('customers')}") == [
+    assert w.rows(f"SELECT name, ec_delete_flag, ec_active_flag FROM {w.name('customers')}") == [
         ("a", "N", "Y")
     ]
 
@@ -688,7 +694,7 @@ def test_a_soft_deleted_scd2_key_gets_a_live_version(customers):
     )
     back = w.run("load", SELECT_QUERY=row, **params)
     assert (back.update_count, back.insert_count) == (0, 1)
-    assert sorted_rows(w, f"SELECT active_flag, delete_flag FROM {w.name('customers')}") == [
+    assert sorted_rows(w, f"SELECT ec_active_flag, ec_delete_flag FROM {w.name('customers')}") == [
         ("N", "Y"),
         ("Y", "N"),
     ]
@@ -748,11 +754,11 @@ def test_scratch_tables_are_found_in_the_targets_schema_only(sql_world, monkeypa
         w.run("over", SELECT_QUERY="SELECT 5 AS id", SCHEMA_EVOLUTION="true", **params)
         assert w.columns("shape") == [
             "id",
-            "pipeline_run_id",
-            "pipeline_id",
-            "task_run_id",
-            "update_date",
-            "row_id",
+            "ec_pipeline_run_id",
+            "ec_pipeline_id",
+            "ec_task_run_id",
+            "ec_updated_at",
+            "ec_row_id",
         ]
         assert w.rows(f"SELECT id FROM {w.name('shape')}") == [(5,)]
     finally:
@@ -830,7 +836,7 @@ def test_etl_merge_stamps_engine_writer_instead_of_warehouse_login(customers, ac
     with w.warehouse.connect() as conn:
         rows = conn.execute(
             text(
-                f"SELECT CREATED_BY AS created_by, UPDATED_BY AS updated_by "
+                f"SELECT EC_CREATED_BY AS created_by, EC_UPDATED_BY AS updated_by "
                 f"FROM {w.name('customers')}"
             )
         ).all()
@@ -866,18 +872,20 @@ def test_setup_table_builds_the_contract_and_refuses_what_cannot_build_it(sql_wo
     with pytest.raises(HandlerError, match=r"takes no SELECT, but SELECT_QUERY is set"):
         w.run("setup", SELECT_QUERY="SELECT 1 AS id", **setup)
     with w.engine_db.begin() as conn:
-        add_source_column(conn, f"{w.schema}.built", "created_by", "VARCHAR(64)", 3)
-    with pytest.raises(HandlerError, match=r"declares created_by .* adds itself"):
+        add_source_column(conn, f"{w.schema}.built", "ec_created_by", "VARCHAR(64)", 3)
+    with pytest.raises(HandlerError, match=r"declares ec_created_by .* adds itself"):
         w.run("setup", **setup)
     with w.engine_db.begin() as conn:
-        conn.execute(text("UPDATE CFG_COLUMNS SET ACTIVE_FLAG='N' WHERE COLUMN_NAME='created_by'"))
+        conn.execute(
+            text("UPDATE CFG_COLUMNS SET ACTIVE_FLAG='N' WHERE COLUMN_NAME='ec_created_by'")
+        )
         add_source_column(conn, f"{w.schema}.built", "amount", "DECIMAL(12,2)", 2)
         add_source_column(conn, f"{w.schema}.built", "order_id", "BIGINT", 1)
-        conn.execute(text("UPDATE CFG_COLUMNS SET IS_NULLABLE='N' WHERE COLUMN_NAME='order_id'"))
+        conn.execute(text("UPDATE CFG_COLUMNS SET NULLABLE_FLAG='N' WHERE COLUMN_NAME='order_id'"))
     assert "built" not in w.tables()
     w.run("setup", **setup)
     # Contract order and types first, then the engine's columns.
-    assert w.columns("built")[:3] == ["order_id", "amount", "pipeline_run_id"]
+    assert w.columns("built")[:3] == ["order_id", "amount", "ec_pipeline_run_id"]
     with pytest.raises(Exception, match=r"(?i)null"):
         w.execute(f"INSERT INTO {w.name('built')} (order_id, amount) VALUES (NULL, 1.5)")
 

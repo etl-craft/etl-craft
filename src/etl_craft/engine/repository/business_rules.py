@@ -57,7 +57,7 @@ def begin_rule_run(
 ) -> RuleRunBinding:
     """Bind ``business_rule_id`` to ``task_run_id``: its existing row, or a new one.
 
-    An existing row that did not succeed starts another attempt, ``IN-PROGRESS`` again.
+    An existing row that did not succeed starts another attempt, ``IN_PROGRESS`` again.
     """
     params = {"business_rule_id": business_rule_id, "task_run_id": task_run_id}
     row = conn.execute(statement(conn, "business_rule_run"), params).one_or_none()

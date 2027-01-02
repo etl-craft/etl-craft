@@ -46,12 +46,12 @@ def test_verified_archive_preserves_complete_rows_before_purge(archived):
     result = invoke(ctx, ActionName.PURGE, PurgeInput(archive_to="history"))
     assert result.counts["AUD_TASK_ATTEMPTS"] == 1
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 0
-    assert count(ctx, "AUD_RETENTION_ARCHIVES") == 0
+    assert count(ctx, "SYS_PENDING_ARCHIVES") == 0
     with warehouse.connect() as conn:
         row = conn.execute(
             text(
                 "SELECT ATTEMPT_ID AS attempt_id,STATUS AS status,"
-                "_ETL_ARCHIVE_SCHEMA_VERSION AS version "
+                "EC_ARCHIVE_SCHEMA_VERSION AS version "
                 "FROM history.AUD_TASK_ATTEMPTS"
             )
         ).one()
@@ -66,7 +66,7 @@ def test_an_archive_leaves_the_run_that_a_task_reads_on_from(archived):
     invoke(ctx, ActionName.PURGE, PurgeInput(archive_to="history"))
     assert reads_on_from(ctx, pipeline, task) == complete
     with warehouse.connect() as conn:
-        moved = conn.execute(text("SELECT PIPELINE_RUN_ID AS id FROM history.AUD_TASK_RUN_LOG"))
+        moved = conn.execute(text("SELECT PIPELINE_RUN_ID AS id FROM history.AUD_TASK_RUNS"))
         assert complete not in moved.scalars().all()
 
 
@@ -103,13 +103,13 @@ def test_acknowledgement_loss_reuses_the_prepared_snapshot(archived, monkeypatch
     with pytest.raises(InjectedFaultError):
         invoke(ctx, ActionName.PURGE, PurgeInput(archive_to="history"))
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 1
-    assert count(ctx, "AUD_RETENTION_ARCHIVES") == 1
+    assert count(ctx, "SYS_PENDING_ARCHIVES") == 1
     with pytest.raises(ArchiveError, match="pending archive"):
         invoke(ctx, ActionName.PURGE, PurgeInput())
     monkeypatch.delenv("ETL_CRAFT_FAULT")
     invoke(ctx, ActionName.PURGE, PurgeInput(archive_to="history"))
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 0
-    assert count(ctx, "AUD_RETENTION_ARCHIVES") == 0
+    assert count(ctx, "SYS_PENDING_ARCHIVES") == 0
     with warehouse.connect() as conn:
         assert (
             conn.execute(
@@ -129,7 +129,7 @@ def test_a_changed_source_is_retained_after_archive_verification(archived, monke
         invoke(ctx, ActionName.PURGE, PurgeInput(archive_to="history"))
     with retaining(), ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_TASK_ATTEMPTS SET TASK_LOG='newer' WHERE ATTEMPT_ID=:id"),
+            text("UPDATE AUD_TASK_ATTEMPTS SET LOG_SUMMARY='newer' WHERE ATTEMPT_ID=:id"),
             {"id": ids[-1]},
         )
     monkeypatch.delenv("ETL_CRAFT_FAULT")
@@ -138,7 +138,9 @@ def test_a_changed_source_is_retained_after_archive_verification(archived, monke
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 1
     with warehouse.connect() as conn:
         assert (
-            conn.execute(text("SELECT TASK_LOG AS log FROM history.AUD_TASK_ATTEMPTS")).scalar_one()
+            conn.execute(
+                text("SELECT LOG_SUMMARY AS log FROM history.AUD_TASK_ATTEMPTS")
+            ).scalar_one()
             is None
         )
 
@@ -156,7 +158,7 @@ def test_changed_archive_values_refuse_source_deletion(archived, monkeypatch):
     with pytest.raises(ArchiveError, match="changed archive row"):
         invoke(ctx, ActionName.PURGE, PurgeInput(archive_to="history"))
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 1
-    assert count(ctx, "AUD_RETENTION_ARCHIVES") == 1
+    assert count(ctx, "SYS_PENDING_ARCHIVES") == 1
 
 
 def test_archive_duplicate_identity_refuses_source_deletion(archived, monkeypatch):
@@ -191,18 +193,19 @@ def test_failed_archive_keeps_file_and_log_content(archived, monkeypatch):
     with retaining(), ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE AUD_TASK_ATTEMPTS SET TASK_LOG='tail',LOG_PATH=:path WHERE ATTEMPT_ID=:id"
+                "UPDATE AUD_TASK_ATTEMPTS SET LOG_SUMMARY='tail',LOG_PATH=:path WHERE "
+                "ATTEMPT_ID=:id"
             ),
             {"path": str(path), "id": ids[-1]},
         )
         conn.execute(
-            text("UPDATE AUD_TASK_RUN_LOG SET TASK_LOG='tail' WHERE TASK_RUN_ID=:id"),
+            text("UPDATE AUD_TASK_RUNS SET LOG_SUMMARY='tail' WHERE TASK_RUN_ID=:id"),
             {"id": ids[-2]},
         )
     with ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO AUD_ATTEMPT_LOG_CHUNKS "
+                "INSERT INTO SYS_ATTEMPT_LOG_CHUNKS "
                 "(ATTEMPT_ID,SEQUENCE_NUMBER,CONTENT_SHA256,CONTENT,BYTE_OFFSET,"
                 "BYTE_LENGTH,CREATED_AT) VALUES (:id,0,:hash,'shared log',0,10,:old)"
             ),
@@ -215,19 +218,19 @@ def test_failed_archive_keeps_file_and_log_content(archived, monkeypatch):
     monkeypatch.delenv("ETL_CRAFT_FAULT")
     invoke(ctx, ActionName.PURGE, PurgeInput(archive_to="history"))
     assert not path.exists()
-    assert count(ctx, "AUD_ATTEMPT_LOG_CHUNKS") == 0
+    assert count(ctx, "SYS_ATTEMPT_LOG_CHUNKS") == 0
     with warehouse.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT CONTENT AS content FROM history.AUD_ATTEMPT_LOG_CHUNKS")
+                text("SELECT CONTENT AS content FROM history.SYS_ATTEMPT_LOG_CHUNKS")
             ).scalar_one()
             == "shared log"
         )
         assert (
             conn.execute(
                 text(
-                    "SELECT TASK_LOG AS log FROM history.AUD_TASK_ATTEMPTS "
-                    "WHERE TASK_LOG IS NOT NULL"
+                    "SELECT LOG_SUMMARY AS log FROM history.AUD_TASK_ATTEMPTS "
+                    "WHERE LOG_SUMMARY IS NOT NULL"
                 )
             ).scalar_one()
             == "tail"
@@ -267,7 +270,7 @@ def test_pending_archive_refuses_changed_catalog_storage(archived, monkeypatch):
     with pytest.raises(ArchiveError, match="destination differs"):
         invoke(ctx, ActionName.PURGE, PurgeInput(archive_to="history"))
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 1
-    assert count(ctx, "AUD_RETENTION_ARCHIVES") == 1
+    assert count(ctx, "SYS_PENDING_ARCHIVES") == 1
 
 
 def test_narrowed_archive_column_refuses_source_deletion(archived):
@@ -276,14 +279,14 @@ def test_narrowed_archive_column_refuses_source_deletion(archived):
         conn.execute(
             text(
                 "CREATE TABLE history.AUD_TASK_ATTEMPTS (ATTEMPT_ID SMALLINT,"
-                "_ETL_ARCHIVE_ENGINE_ID VARCHAR,_ETL_ARCHIVE_ROW_SHA256 VARCHAR,"
-                "_ETL_ARCHIVE_SCHEMA_VERSION VARCHAR)"
+                "EC_ARCHIVE_ENGINE_ID VARCHAR,EC_ARCHIVE_ROW_SHA256 VARCHAR,"
+                "EC_ARCHIVE_SCHEMA_VERSION VARCHAR)"
             )
         )
     with pytest.raises(ArchiveError, match=r"AUD_TASK_ATTEMPTS.ATTEMPT_ID: type=.*expected"):
         invoke(ctx, ActionName.PURGE, PurgeInput(archive_to="history"))
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 1
-    assert count(ctx, "AUD_RETENTION_ARCHIVES") == 1
+    assert count(ctx, "SYS_PENDING_ARCHIVES") == 1
 
 
 def test_archives_and_auxiliary_cleanup_share_the_warehouse_reservation(archived):
@@ -293,7 +296,7 @@ def test_archives_and_auxiliary_cleanup_share_the_warehouse_reservation(archived
     with ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO CFG_TABLES (SCHEMA_NAME,TABLE_NAME,OBJECT_KIND,REJECT_RETENTION_DAYS) "
+                "INSERT INTO CFG_TABLES (SCHEMA_NAME,TABLE_NAME,OBJECT_TYPE,REJECT_RETENTION_DAYS) "
                 "VALUES ('main','owned_aux','TABLE',1)"
             )
         )
@@ -302,9 +305,9 @@ def test_archives_and_auxiliary_cleanup_share_the_warehouse_reservation(archived
         conn.execute(text("INSERT INTO owned_aux VALUES (42)"))
         conn.execute(
             text(
-                "CREATE TABLE owned_aux__rejects (id BIGINT,PIPELINE_ID BIGINT,"
-                "PIPELINE_RUN_ID BIGINT,TASK_RUN_ID BIGINT,CREATE_DATE TIMESTAMPTZ,"
-                "CREATED_BY VARCHAR,REJECT_REASON VARCHAR,REJECT_COLUMN VARCHAR)"
+                "CREATE TABLE owned_aux__rejects (id BIGINT,EC_PIPELINE_ID BIGINT,"
+                "EC_PIPELINE_RUN_ID BIGINT,EC_TASK_RUN_ID BIGINT,EC_CREATED_AT TIMESTAMPTZ,"
+                "EC_CREATED_BY VARCHAR,EC_REJECT_REASON VARCHAR,EC_REJECT_COLUMN VARCHAR)"
             )
         )
         conn.execute(

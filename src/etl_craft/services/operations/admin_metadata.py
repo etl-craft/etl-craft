@@ -148,7 +148,7 @@ def code(flag: str, value: str | None) -> None:
 
 
 def pool_name(value: str | None) -> None:
-    """Keep existing pool names valid under their VARCHAR(128) identity column."""
+    """Accept any nonblank pool name of at most 128 characters."""
     if value is None or not value.strip() or len(value) > 128:
         raise UsageError(
             f"--name={value!r}: expected a nonblank pool name of at most 128 characters; "

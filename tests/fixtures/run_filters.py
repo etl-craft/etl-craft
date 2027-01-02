@@ -21,7 +21,7 @@ def check_rows_since_last_success(w):
         w.task(code)
     with w.engine_db.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='BUSINESS_RULES' WHERE TASK_ID=:id"),
+            text("UPDATE CFG_TASKS SET TASK_TYPE='BUSINESS_RULES' WHERE TASK_ID=:id"),
             {"id": w.tasks["rules"]},
         )
         add_dependency(conn, w.pipeline_id, w.tasks["rules"], w.tasks["history"])
@@ -67,7 +67,9 @@ def check_rows_since_last_success(w):
     merge((1, 5), (2, -3), (4, -9), (5, 9))
     w.new_run("FAILED")
     # Since then another pipeline wrote 4 and 5, and the merge finds 1 and 2 unchanged.
-    w.execute(f"UPDATE {w.name(people)} SET pipeline_id = pipeline_id + 1000 WHERE person_id > 3")
+    w.execute(
+        f"UPDATE {w.name(people)} SET ec_pipeline_id = ec_pipeline_id + 1000 WHERE person_id > 3"
+    )
     merge((1, 5), (2, -3), (3, 7))
     assert publish() == ([1, 3], 1)
     w.new_run()

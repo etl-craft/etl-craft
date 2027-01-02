@@ -33,7 +33,7 @@ def test_multipart_upload_and_history_share_the_receipt(upload_api):
     assert eligible.status_code == 200 and "P" in eligible.text
     with ctx.engine.connect() as conn:
         row = conn.execute(
-            text("SELECT ACCOUNT AS account,SIZE_BYTES AS size FROM AUD_UPLOADS")
+            text("SELECT UPLOADED_BY AS account,SIZE_BYTES AS size FROM AUD_UPLOADS")
         ).one()
     assert row.account == "writer" and row.size == len(b"id|name\n1|one\n")
 
@@ -49,9 +49,7 @@ def test_hostile_upload_filename_is_refused_and_audited(upload_api, filename):
     assert response.status_code == 400, response.text
     with ctx.engine.connect() as conn:
         row = conn.execute(text("SELECT STATUS AS status,REASON AS reason FROM AUD_UPLOADS")).one()
-        count = conn.execute(
-            text("SELECT COUNT(*) AS count FROM AUD_PIPELINES_RUN_LOG")
-        ).scalar_one()
+        count = conn.execute(text("SELECT COUNT(*) AS count FROM AUD_PIPELINE_RUNS")).scalar_one()
     assert row.status == "REFUSED" and "expected" in row.reason and "corrected file" in row.reason
     assert count == 0
 
@@ -146,9 +144,7 @@ def test_concurrent_uploads_and_restarted_admission_bind_each_file_once(upload_a
             .mappings()
             .all()
         )
-        runs = conn.execute(
-            text("SELECT COUNT(*) AS count FROM AUD_PIPELINES_RUN_LOG")
-        ).scalar_one()
+        runs = conn.execute(text("SELECT COUNT(*) AS count FROM AUD_PIPELINE_RUNS")).scalar_one()
     assert runs == 2
     assert len(rows) == 3 and len({row["id"] for row in rows}) == 3
     assert rows[1]["run_id"] == rows[2]["run_id"] != rows[0]["run_id"]
@@ -260,7 +256,7 @@ def test_single_action_upload_bindings_accept_files_with_only_their_implied_view
 
     ctx, client, _, viewer = upload_api
     act(
-        ctx, ActionName.ACCESS_REVOKE, audience="viewer", project="default", reason="isolate access"
+        ctx, ActionName.ACCESS_REVOKE, audience="VIEWER", project="default", reason="isolate access"
     )
     scope = {"deployment": True} if deployment else {"project": "default", "pipeline": "P"}
     act(

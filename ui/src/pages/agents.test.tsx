@@ -15,7 +15,7 @@ beforeAll(() => {
 const withClient = (node: React.ReactNode) => <QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>;
 
 const attempt = (more: Partial<AgentAttempt>): AgentAttempt => ({
-  attempt_id: 41, status: "RUNNING", slot_kind: "warehouse", started_at: "2026-11-29T00:00:00Z", pid: 123,
+  attempt_id: 41, status: "RUNNING", slot_kind: "WAREHOUSE", started_at: "2026-11-29T00:00:00Z", pid: 123,
   project_code: "sales", pipeline_code: "ORDERS", pipeline_run_id: 42, task_code: "LOAD", attempt_number: 2,
   sampled: true, rss_bytes: 220 * 1_048_576, cpu_cores: 0.5, ...more,
 });

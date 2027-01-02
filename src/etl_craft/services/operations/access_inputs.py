@@ -132,7 +132,7 @@ def principal_problems(
         return [f"account {request.account!r}: expected an active account; use account list"]
     if request.audience and request.audience not in AUDIENCES:
         return [
-            f"audience {request.audience!r}: expected viewer, operator or developer; "
+            f"audience {request.audience!r}: expected VIEWER, OPERATOR or DEVELOPER; "
             "choose a supported audience"
         ]
     return []

@@ -17,24 +17,24 @@ from fixtures.metadata import add_table
 
 TABLES = (
     "cfg_pipelines",
-    "cfg_pipeline_dependency",
+    "cfg_pipeline_dependencies",
     "cfg_tasks",
-    "cfg_task_dependency",
+    "cfg_task_dependencies",
     "cfg_task_parameters",
     "cfg_business_rules",
-    "aud_pipelines_run_log",
-    "aud_task_run_log",
+    "aud_pipeline_runs",
+    "aud_task_runs",
     "aud_run_interventions",
-    "aud_pipeline_pauses",
-    "aud_business_rules_run_log",
-    "aud_business_rules_results",
-    "aud_task_offset_tracker",
-    "aud_column_lineage",
-    "aud_docs_publication",
-    "aud_task_documentation",
-    "aud_dependency_consumption",
-    "schema_migrations",
-    "aud_controllers",
+    "aud_pauses",
+    "aud_business_rule_runs",
+    "aud_business_rule_flags",
+    "sys_task_offsets",
+    "sys_lineage_cache",
+    "aud_docs_publications",
+    "aud_task_documentation_versions",
+    "aud_consumed_runs",
+    "aud_migrations",
+    "sys_controllers",
 )
 
 
@@ -76,16 +76,15 @@ def seeded(engine_db):
             "PIPELINE_ID",
         ),
     }
-    for code, task_type, handler in (("extract", "INGESTION", "PYTHON"), ("load", "ETL", "SQL")):
+    for code, task_type in (("extract", "PYTHON"), ("load", "SQL")):
         ids[code] = insert_id(
             db,
-            "INSERT INTO CFG_TASKS (TASK_CODE, TASK_TYPE, PIPELINE_ID, HANDLER) "
-            "VALUES (:code, :task_type, :pipeline, :handler)",
+            "INSERT INTO CFG_TASKS (TASK_CODE, PIPELINE_ID, TASK_TYPE) "
+            "VALUES (:code, :pipeline, :task_type)",
             "TASK_ID",
             code=code,
             task_type=task_type,
             pipeline=ids["a"],
-            handler=handler,
         )
     return db, ids
 
@@ -115,14 +114,13 @@ def test_the_schema_is_all_or_nothing(empty_engine_db):
 
 @pytest.mark.parametrize(
     ("column", "value"),
-    [("HANDLER", "BOGUS"), ("TASK_TYPE", "LOAD"), ("ACTIVE_FLAG", "X")],
+    [("TASK_TYPE", "BOGUS"), ("TASK_TYPE", "ETL"), ("ACTIVE_FLAG", "X")],
 )
 def test_task_values_outside_their_lists_are_refused(seeded, column, value):
     db, ids = seeded
     row = {
         "TASK_CODE": "bad",
-        "TASK_TYPE": "ETL",
-        "HANDLER": "SQL",
+        "TASK_TYPE": "SQL",
         "ACTIVE_FLAG": "Y",
         column: value,
     }
@@ -141,8 +139,8 @@ def test_every_handler_is_accepted(seeded):
     for handler in ("PYTHON", "SQL", "BUSINESS_RULES", "ALERT"):
         run(
             db,
-            "INSERT INTO CFG_TASKS (TASK_CODE, TASK_TYPE, PIPELINE_ID, HANDLER) "
-            "VALUES (:code, 'ETL', :p, :handler)",
+            "INSERT INTO CFG_TASKS (TASK_CODE, PIPELINE_ID, TASK_TYPE) "
+            "VALUES (:code, :p, :handler)",
             code=f"t_{handler.lower()}",
             p=ids["a"],
             handler=handler,
@@ -154,8 +152,8 @@ def test_schema_stores_task_condition_text(seeded, condition):
     db, ids = seeded
     task_id = insert_id(
         db,
-        "INSERT INTO CFG_TASKS (TASK_CODE,TASK_TYPE,PIPELINE_ID,HANDLER,RUN_CONDITION) "
-        "VALUES ('rc','ETL',:p,'SQL',:condition)",
+        "INSERT INTO CFG_TASKS (TASK_CODE,PIPELINE_ID,TASK_TYPE,RUN_CONDITION) "
+        "VALUES ('rc',:p,'SQL',:condition)",
         "TASK_ID",
         p=ids["a"],
         condition=condition,
@@ -168,8 +166,7 @@ def test_schema_stores_task_condition_text(seeded, condition):
 def test_a_retired_identity_is_reactivated_in_place(seeded):
     db, ids = seeded
     insert = (
-        "INSERT INTO CFG_TASKS (TASK_CODE, TASK_TYPE, PIPELINE_ID, HANDLER) "
-        "VALUES ('reuse_me', 'ETL', :p, 'SQL')"
+        "INSERT INTO CFG_TASKS (TASK_CODE, PIPELINE_ID, TASK_TYPE) VALUES ('reuse_me', :p, 'SQL')"
     )
     run(db, insert, p=ids["a"])
     run(db, "UPDATE CFG_TASKS SET ACTIVE_FLAG = 'N' WHERE TASK_CODE = 'reuse_me'")
@@ -189,7 +186,7 @@ def test_a_same_pipeline_dependency_fills_in_its_pipeline(seeded):
     db, ids = seeded
     dependency = insert_id(
         db,
-        "INSERT INTO CFG_TASK_DEPENDENCY (PIPELINE_ID, TASK_ID, DEPENDS_ON_TASK_ID) "
+        "INSERT INTO CFG_TASK_DEPENDENCIES (PIPELINE_ID, TASK_ID, DEPENDS_ON_TASK_ID) "
         "VALUES (:p, :load, :extract)",
         "TASK_DEPENDENCY_ID",
         p=ids["a"],
@@ -199,7 +196,7 @@ def test_a_same_pipeline_dependency_fills_in_its_pipeline(seeded):
     assert (
         scalar(
             db,
-            "SELECT DEPENDS_ON_PIPELINE_ID AS depends_on FROM CFG_TASK_DEPENDENCY "
+            "SELECT DEPENDS_ON_PIPELINE_ID AS depends_on FROM CFG_TASK_DEPENDENCIES "
             "WHERE TASK_DEPENDENCY_ID = :d",
             d=dependency,
         )
@@ -211,25 +208,28 @@ def test_self_dependencies_are_refused(seeded):
     db, ids = seeded
     refused(
         db,
-        "INSERT INTO CFG_TASK_DEPENDENCY (PIPELINE_ID, TASK_ID, DEPENDS_ON_TASK_ID) "
+        "INSERT INTO CFG_TASK_DEPENDENCIES (PIPELINE_ID, TASK_ID, DEPENDS_ON_TASK_ID) "
         "VALUES (:p, :t, :t)",
         p=ids["a"],
         t=ids["extract"],
     )
     refused(
         db,
-        "INSERT INTO CFG_PIPELINE_DEPENDENCY (PIPELINE_ID, DEPENDS_ON_PIPELINE_ID) VALUES (:p, :p)",
+        "INSERT INTO CFG_PIPELINE_DEPENDENCIES (PIPELINE_ID, DEPENDS_ON_PIPELINE_ID) "
+        "VALUES (:p, :p)",
         p=ids["a"],
     )
     run(
         db,
-        "INSERT INTO CFG_PIPELINE_DEPENDENCY (PIPELINE_ID, DEPENDS_ON_PIPELINE_ID) VALUES (:a, :b)",
+        "INSERT INTO CFG_PIPELINE_DEPENDENCIES (PIPELINE_ID, DEPENDS_ON_PIPELINE_ID) "
+        "VALUES (:a, :b)",
         a=ids["a"],
         b=ids["b"],
     )
     refused(
         db,
-        "INSERT INTO CFG_PIPELINE_DEPENDENCY (PIPELINE_ID, DEPENDS_ON_PIPELINE_ID) VALUES (:a, :b)",
+        "INSERT INTO CFG_PIPELINE_DEPENDENCIES (PIPELINE_ID, DEPENDS_ON_PIPELINE_ID) "
+        "VALUES (:a, :b)",
         a=ids["a"],
         b=ids["b"],
     )
@@ -239,8 +239,8 @@ def test_foreign_keys_are_enforced(seeded):
     db, _ = seeded
     refused(
         db,
-        "INSERT INTO CFG_TASKS (TASK_CODE, TASK_TYPE, PIPELINE_ID, HANDLER) "
-        "VALUES ('orphan', 'ETL', 999999, 'SQL')",
+        "INSERT INTO CFG_TASKS (TASK_CODE, PIPELINE_ID, TASK_TYPE) "
+        "VALUES ('orphan', 999999, 'SQL')",
     )
 
 
@@ -252,9 +252,9 @@ def test_refresh_type_and_business_rule_type_lists(seeded):
         "VALUES ('PL_X', 'x', 'WEEKLY')",
     )
     rule = (
-        "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME, PIPELINE_ID, TASK_ID, "
-        "BUSINESS_RULE_SQL, BUSINESS_RULE_TYPE, BUSINESS_RULE_KEY_COLUMN, TARGET_TABLE_ID, "
-        "SEQUENCE_NUMBER) VALUES (:name, :p, :t, 'SELECT 1', :type, 'id', :target, 1)"
+        "INSERT INTO CFG_BUSINESS_RULES (RULE_NAME, PIPELINE_ID, TASK_ID, "
+        "RULE_SQL, RULE_TYPE, RULE_KEY_COLUMN, TARGET_TABLE_ID, "
+        "WAVE_NUMBER) VALUES (:name, :p, :t, 'SELECT 1', :type, 'id', :target, 1)"
     )
     with db.engine.begin() as conn:
         target = add_table(conn, "public.t")
@@ -292,8 +292,8 @@ def test_pipeline_parameters_hold_json(seeded):
 def test_audit_columns_are_stamped_and_creation_never_changes(seeded):
     db, ids = seeded
     select = (
-        "SELECT CREATED_BY AS created_by, CREATE_DATE AS create_date, "
-        "UPDATED_DATE AS updated_date FROM CFG_PIPELINES WHERE PIPELINE_ID = :p"
+        "SELECT CREATED_BY AS created_by, CREATED_AT AS create_date, "
+        "UPDATED_AT AS updated_date FROM CFG_PIPELINES WHERE PIPELINE_ID = :p"
     )
     with db.engine.connect() as conn:
         before = conn.execute(text(select), {"p": ids["a"]}).one()
@@ -318,11 +318,11 @@ def test_audit_columns_are_stamped_and_creation_never_changes(seeded):
 
 def test_one_in_progress_run_per_pipeline(seeded):
     db, ids = seeded
-    insert = "INSERT INTO AUD_PIPELINES_RUN_LOG (PIPELINE_ID, STATUS) VALUES (:p, :status)"
-    run(db, insert, p=ids["a"], status="IN-PROGRESS")
-    refused(db, insert, p=ids["a"], status="IN-PROGRESS")
+    insert = "INSERT INTO AUD_PIPELINE_RUNS (PIPELINE_ID, STATUS) VALUES (:p, :status)"
+    run(db, insert, p=ids["a"], status="IN_PROGRESS")
+    refused(db, insert, p=ids["a"], status="IN_PROGRESS")
     # Another pipeline, and finished runs of the same one, are unaffected.
-    run(db, insert, p=ids["b"], status="IN-PROGRESS")
+    run(db, insert, p=ids["b"], status="IN_PROGRESS")
     run(db, insert, p=ids["a"], status="SUCCESS")
     run(db, insert, p=ids["a"], status="FAILED")
     refused(db, insert, p=ids["a"], status="RUNNING")
@@ -332,19 +332,17 @@ def test_one_task_run_row_per_task_per_pipeline_run(seeded):
     db, ids = seeded
     run_id = insert_id(
         db,
-        "INSERT INTO AUD_PIPELINES_RUN_LOG (PIPELINE_ID, STATUS) VALUES (:p, 'IN-PROGRESS')",
+        "INSERT INTO AUD_PIPELINE_RUNS (PIPELINE_ID, STATUS) VALUES (:p, 'IN_PROGRESS')",
         "PIPELINE_RUN_ID",
         p=ids["a"],
     )
-    insert = (
-        "INSERT INTO AUD_TASK_RUN_LOG (TASK_ID, PIPELINE_RUN_ID, STATUS) VALUES (:t, :r, :status)"
-    )
+    insert = "INSERT INTO AUD_TASK_RUNS (TASK_ID, PIPELINE_RUN_ID, STATUS) VALUES (:t, :r, :status)"
     run(db, insert, t=ids["extract"], r=run_id, status="FAILED")
     # A retry updates the row in place; a second row is refused.
-    refused(db, insert, t=ids["extract"], r=run_id, status="IN-PROGRESS")
+    refused(db, insert, t=ids["extract"], r=run_id, status="IN_PROGRESS")
     run(
         db,
-        "UPDATE AUD_TASK_RUN_LOG SET STATUS = 'SUCCESS', ATTEMPT_COUNT = ATTEMPT_COUNT + 1 "
+        "UPDATE AUD_TASK_RUNS SET STATUS = 'SUCCESS', ATTEMPT_COUNT = ATTEMPT_COUNT + 1 "
         "WHERE TASK_ID = :t AND PIPELINE_RUN_ID = :r",
         t=ids["extract"],
         r=run_id,
@@ -352,7 +350,7 @@ def test_one_task_run_row_per_task_per_pipeline_run(seeded):
     assert (
         scalar(
             db,
-            "SELECT ATTEMPT_COUNT AS attempts FROM AUD_TASK_RUN_LOG WHERE TASK_ID = :t",
+            "SELECT ATTEMPT_COUNT AS attempts FROM AUD_TASK_RUNS WHERE TASK_ID = :t",
             t=ids["extract"],
         )
         == 2
@@ -363,30 +361,31 @@ def test_sla_status_is_met_or_breached(seeded):
     db, ids = seeded
     run(
         db,
-        "INSERT INTO AUD_PIPELINES_RUN_LOG (PIPELINE_ID, STATUS, SLA_STATUS) "
+        "INSERT INTO AUD_PIPELINE_RUNS (PIPELINE_ID, STATUS, SLA_STATUS) "
         "VALUES (:p, 'SUCCESS', 'BREACHED')",
         p=ids["a"],
     )
-    refused(db, "UPDATE AUD_PIPELINES_RUN_LOG SET SLA_STATUS = 'LATE'")
+    refused(db, "UPDATE AUD_PIPELINE_RUNS SET SLA_STATUS = 'LATE'")
 
 
 def test_the_consumption_log_holds_one_kind_of_dependency_per_row(seeded):
     db, ids = seeded
     dependency = insert_id(
         db,
-        "INSERT INTO CFG_PIPELINE_DEPENDENCY (PIPELINE_ID, DEPENDS_ON_PIPELINE_ID) VALUES (:a, :b)",
+        "INSERT INTO CFG_PIPELINE_DEPENDENCIES (PIPELINE_ID, DEPENDS_ON_PIPELINE_ID) "
+        "VALUES (:a, :b)",
         "PIPELINE_DEPENDENCY_ID",
         a=ids["a"],
         b=ids["b"],
     )
     upstream_run = insert_id(
         db,
-        "INSERT INTO AUD_PIPELINES_RUN_LOG (PIPELINE_ID, STATUS) VALUES (:b, 'SUCCESS')",
+        "INSERT INTO AUD_PIPELINE_RUNS (PIPELINE_ID, STATUS) VALUES (:b, 'SUCCESS')",
         "PIPELINE_RUN_ID",
         b=ids["b"],
     )
     insert = (
-        "INSERT INTO AUD_DEPENDENCY_CONSUMPTION (PIPELINE_DEPENDENCY_ID, TASK_DEPENDENCY_ID, "
+        "INSERT INTO AUD_CONSUMED_RUNS (PIPELINE_DEPENDENCY_ID, TASK_DEPENDENCY_ID, "
         "PIPELINE_ID, DEPENDS_ON_PIPELINE_ID, CONSUMED_PIPELINE_RUN_ID) "
         "VALUES (:d, :t, :a, :b, :r)"
     )
@@ -401,8 +400,7 @@ def test_the_consumption_log_holds_one_kind_of_dependency_per_row(seeded):
 def test_the_offset_type_list(seeded):
     db, ids = seeded
     insert = (
-        "INSERT INTO AUD_TASK_OFFSET_TRACKER (TASK_ID, OFFSET_TYPE, OFFSET_VALUE) "
-        "VALUES (:t, :type, '42')"
+        "INSERT INTO SYS_TASK_OFFSETS (TASK_ID, OFFSET_TYPE, OFFSET_VALUE) VALUES (:t, :type, '42')"
     )
     refused(db, insert, t=ids["extract"], type="DATE")
     run(db, insert, t=ids["extract"], type="NUMBER")
@@ -421,7 +419,7 @@ def test_the_offset_type_list(seeded):
 )
 def test_the_migration_ledger(engine_db, source, checksum, accepted):
     statement = (
-        "INSERT INTO SCHEMA_MIGRATIONS (SOURCE, VERSION, CHECKSUM) "
+        "INSERT INTO AUD_MIGRATIONS (SOURCE, VERSION, CHECKSUM) "
         "VALUES (:source, '0001_x.sql', :checksum)"
     )
     params = {"source": source, "checksum": checksum}
@@ -431,7 +429,7 @@ def test_the_migration_ledger(engine_db, source, checksum, accepted):
             row = conn.execute(
                 text(
                     "SELECT SOURCE AS source, VERSION AS version, CHECKSUM AS checksum, "
-                    "APPLIED_AT AS applied_at FROM SCHEMA_MIGRATIONS WHERE VERSION='0001_x.sql'"
+                    "APPLIED_AT AS applied_at FROM AUD_MIGRATIONS WHERE VERSION='0001_x.sql'"
                 )
             ).one()
         assert (row.source, row.version, row.checksum) == (source, "0001_x.sql", checksum)
@@ -444,7 +442,7 @@ def test_duration_seconds(seeded):
     db, ids = seeded
     run(
         db,
-        "INSERT INTO AUD_PIPELINES_RUN_LOG (PIPELINE_ID, STATUS, START_DATE, END_DATE) "
+        "INSERT INTO AUD_PIPELINE_RUNS (PIPELINE_ID, STATUS, STARTED_AT, ENDED_AT) "
         "VALUES (:p, 'SUCCESS', :start, :end)",
         p=ids["a"],
         start=datetime(2026, 1, 1, 10, 0, 0).astimezone(),

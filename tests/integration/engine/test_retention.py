@@ -28,8 +28,8 @@ def test_purge_is_opt_in_and_dry_run_is_read_only(scene):
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 1
     done = invoke(ctx, ActionName.PURGE, PurgeInput())
     assert done.counts["AUD_TASK_ATTEMPTS"] == 1
-    assert done.counts["AUD_TASK_RUN_LOG"] == 1
-    assert done.counts["AUD_PIPELINES_RUN_LOG"] == 1
+    assert done.counts["AUD_TASK_RUNS"] == 1
+    assert done.counts["AUD_PIPELINE_RUNS"] == 1
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 0
 
 
@@ -51,7 +51,7 @@ def test_live_and_recent_runs_keep_their_attempts(scene):
     ctx, _, _, run, _, _ = scene
     with retaining(), ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET END_DATE=:new WHERE PIPELINE_RUN_ID=:run"),
+            text("UPDATE AUD_PIPELINE_RUNS SET ENDED_AT=:new WHERE PIPELINE_RUN_ID=:run"),
             {"new": FUTURE, "run": run},
         )
     invoke(ctx, ActionName.PURGE, PurgeInput())
@@ -59,7 +59,7 @@ def test_live_and_recent_runs_keep_their_attempts(scene):
     with retaining(), ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET END_DATE=:old,STATUS='IN-PROGRESS' "
+                "UPDATE AUD_PIPELINE_RUNS SET ENDED_AT=:old,STATUS='IN_PROGRESS' "
                 "WHERE PIPELINE_RUN_ID=:run"
             ),
             {"old": OLD, "run": run},
@@ -75,7 +75,7 @@ def test_retention_bounds_engine_db_by_pruning_expired_and_keeping_recent_rows(s
         recent_run, _ = upstream_run(conn, pipeline, {})
         recent_task_run = insert(
             conn,
-            "INSERT INTO AUD_TASK_RUN_LOG (TASK_ID, PIPELINE_RUN_ID, STATUS, START_DATE, END_DATE) "
+            "INSERT INTO AUD_TASK_RUNS (TASK_ID, PIPELINE_RUN_ID, STATUS, STARTED_AT, ENDED_AT) "
             "VALUES (:t, :r, 'SUCCESS', :d, :d)",
             "TASK_RUN_ID",
             t=task,
@@ -93,23 +93,23 @@ def test_retention_bounds_engine_db_by_pruning_expired_and_keeping_recent_rows(s
         )
     with retaining(), ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET END_DATE=:new WHERE PIPELINE_RUN_ID=:run"),
+            text("UPDATE AUD_PIPELINE_RUNS SET ENDED_AT=:new WHERE PIPELINE_RUN_ID=:run"),
             {"new": FUTURE, "run": recent_run},
         )
     result = invoke(ctx, ActionName.PURGE, PurgeInput())
-    assert result.counts["AUD_PIPELINES_RUN_LOG"] == 1
-    assert result.counts["AUD_TASK_RUN_LOG"] == 1
+    assert result.counts["AUD_PIPELINE_RUNS"] == 1
+    assert result.counts["AUD_TASK_RUNS"] == 1
     assert result.counts["AUD_TASK_ATTEMPTS"] == 1
     with ctx.engine.connect() as conn:
         remaining_runs = [
             row.pipeline_run_id
             for row in conn.execute(
-                text("SELECT PIPELINE_RUN_ID AS pipeline_run_id FROM AUD_PIPELINES_RUN_LOG")
+                text("SELECT PIPELINE_RUN_ID AS pipeline_run_id FROM AUD_PIPELINE_RUNS")
             )
         ]
         remaining_tasks = [
             row.task_run_id
-            for row in conn.execute(text("SELECT TASK_RUN_ID AS task_run_id FROM AUD_TASK_RUN_LOG"))
+            for row in conn.execute(text("SELECT TASK_RUN_ID AS task_run_id FROM AUD_TASK_RUNS"))
         ]
         remaining_attempts = [
             row.attempt_id
@@ -126,9 +126,9 @@ def test_a_purge_keeps_the_run_that_a_task_reads_on_from(scene):
     task, complete = old_runs_of_a_reader(ctx, pipeline)
     assert reads_on_from(ctx, pipeline, task) == complete
     preview = invoke(ctx, ActionName.PURGE, PurgeInput(dry_run=True))
-    assert preview.counts["AUD_TASK_RUN_LOG"] == 2
+    assert preview.counts["AUD_TASK_RUNS"] == 2
     invoke(ctx, ActionName.PURGE, PurgeInput())
-    assert count(ctx, "AUD_TASK_RUN_LOG") == 1
+    assert count(ctx, "AUD_TASK_RUNS") == 1
     assert reads_on_from(ctx, pipeline, task) == complete
 
 
@@ -153,7 +153,7 @@ def test_retained_gate_decision_pins_selected_run_and_task(scene):
         other = add_task(conn, pipeline, "downstream", handler="PYTHON")
         dependency = insert(
             conn,
-            "INSERT INTO CFG_TASK_DEPENDENCY "
+            "INSERT INTO CFG_TASK_DEPENDENCIES "
             "(PIPELINE_ID,TASK_ID,DEPENDS_ON_PIPELINE_ID,DEPENDS_ON_TASK_ID) "
             "VALUES (:p,:other,:p,:t)",
             "TASK_DEPENDENCY_ID",
@@ -172,8 +172,8 @@ def test_retained_gate_decision_pins_selected_run_and_task(scene):
         )
     invoke(ctx, ActionName.PURGE, PurgeInput())
     assert count(ctx, "AUD_GATE_DECISIONS") == 1
-    assert count(ctx, "AUD_TASK_RUN_LOG") == 1
-    assert count(ctx, "AUD_PIPELINES_RUN_LOG") == 2
+    assert count(ctx, "AUD_TASK_RUNS") == 1
+    assert count(ctx, "AUD_PIPELINE_RUNS") == 2
 
 
 def test_log_expiry_keeps_removal_evidence_and_deletes_only_canonical_files(scene):
@@ -184,7 +184,8 @@ def test_log_expiry_keeps_removal_evidence_and_deletes_only_canonical_files(scen
     with retaining(), ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE AUD_TASK_ATTEMPTS SET LOG_PATH=:path,TASK_LOG='tail' WHERE ATTEMPT_ID=:id"
+                "UPDATE AUD_TASK_ATTEMPTS SET LOG_PATH=:path,LOG_SUMMARY='tail' WHERE "
+                "ATTEMPT_ID=:id"
             ),
             {"path": str(path), "id": attempt},
         )
@@ -198,7 +199,7 @@ def test_log_expiry_keeps_removal_evidence_and_deletes_only_canonical_files(scen
 
     message = b"".join(invoke(ctx, ActionName.LOGS, LogInput(attempt_id=attempt)))
     assert b"removed by retention on" in message
-    assert count(ctx, "AUD_RETENTION_FILES") == 0
+    assert count(ctx, "SYS_PENDING_LOG_DELETIONS") == 0
 
 
 def test_noncanonical_log_path_fails_before_any_log_is_retired(scene, tmp_path):
@@ -243,14 +244,12 @@ def test_project_purge_cannot_delete_another_projects_history(scene):
         run, _ = upstream_run(conn, other, {})
     with retaining(), ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET END_DATE=:old WHERE PIPELINE_RUN_ID=:id"),
+            text("UPDATE AUD_PIPELINE_RUNS SET ENDED_AT=:old WHERE PIPELINE_RUN_ID=:id"),
             {"old": OLD, "id": run},
         )
     invoke(ctx, ActionName.PURGE, PurgeInput())
     with ctx.engine.connect() as conn:
-        rows = conn.execute(
-            text("SELECT PIPELINE_ID AS pipeline_id FROM AUD_PIPELINES_RUN_LOG")
-        ).all()
+        rows = conn.execute(text("SELECT PIPELINE_ID AS pipeline_id FROM AUD_PIPELINE_RUNS")).all()
     assert [row.pipeline_id for row in rows] == [other]
     assert other != pipeline
 
@@ -263,7 +262,7 @@ def test_recorded_consumption_keeps_its_upstream_until_downstream_expires(scene)
         down, _ = upstream_run(conn, other, {})
         conn.execute(
             text(
-                "INSERT INTO AUD_DEPENDENCY_CONSUMPTION "
+                "INSERT INTO AUD_CONSUMED_RUNS "
                 "(PIPELINE_DEPENDENCY_ID,PIPELINE_ID,PIPELINE_RUN_ID,DEPENDS_ON_PIPELINE_ID,"
                 "CONSUMED_PIPELINE_RUN_ID,CONSUMED_TASK_RUN_ID,CONSUMED_AT) "
                 "VALUES (:dep,:other,:down,:p,:run,:task,:old)"
@@ -283,17 +282,17 @@ def test_recorded_consumption_keeps_its_upstream_until_downstream_expires(scene)
         config=replace(ctx.config, retention=Retention(run_history_days=90, consumption_days=90)),
     )
     invoke(ctx, ActionName.PURGE, PurgeInput())
-    assert count(ctx, "AUD_DEPENDENCY_CONSUMPTION") == 1
-    assert count(ctx, "AUD_TASK_RUN_LOG") == 1
+    assert count(ctx, "AUD_CONSUMED_RUNS") == 1
+    assert count(ctx, "AUD_TASK_RUNS") == 1
     with retaining(), ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET END_DATE=:old WHERE PIPELINE_RUN_ID=:id"),
+            text("UPDATE AUD_PIPELINE_RUNS SET ENDED_AT=:old WHERE PIPELINE_RUN_ID=:id"),
             {"old": OLD, "id": down},
         )
     invoke(ctx, ActionName.PURGE, PurgeInput())
-    assert count(ctx, "AUD_DEPENDENCY_CONSUMPTION") == 0
-    assert count(ctx, "AUD_TASK_RUN_LOG") == 0
-    assert count(ctx, "AUD_PIPELINES_RUN_LOG") == 0
+    assert count(ctx, "AUD_CONSUMED_RUNS") == 0
+    assert count(ctx, "AUD_TASK_RUNS") == 0
+    assert count(ctx, "AUD_PIPELINE_RUNS") == 0
 
 
 def test_purge_preserves_current_config_and_recovery_state(scene):
@@ -332,7 +331,7 @@ def test_two_purges_serialize_without_double_deleting(scene):
         at=(EngineLock, "hold"),
     )
     assert sorted(result.counts["AUD_TASK_ATTEMPTS"] for result in results) == [0, 1]
-    assert count(ctx, "AUD_PIPELINES_RUN_LOG") == 0
+    assert count(ctx, "AUD_PIPELINE_RUNS") == 0
 
 
 def test_daily_purge_uses_project_time_and_a_durable_completion_cursor(scene):
@@ -368,7 +367,7 @@ def test_log_symlink_is_refused_without_removing_the_external_file(scene, tmp_pa
     with pytest.raises(ConfigurationError, match="symlink"):
         invoke(ctx, ActionName.PURGE, PurgeInput())
     assert outside.read_text() == "keep"
-    assert count(ctx, "AUD_RETENTION_FILES") == 0
+    assert count(ctx, "SYS_PENDING_LOG_DELETIONS") == 0
 
 
 def test_daily_purge_runs_once_on_a_repeated_local_time(scene, monkeypatch):
@@ -417,7 +416,7 @@ def test_shared_log_chunks_expire_with_the_same_removal_evidence(scene):
     with ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO AUD_ATTEMPT_LOG_CHUNKS "
+                "INSERT INTO SYS_ATTEMPT_LOG_CHUNKS "
                 "(ATTEMPT_ID,SEQUENCE_NUMBER,CONTENT_SHA256,CONTENT,BYTE_OFFSET,"
                 "BYTE_LENGTH,CREATED_AT) VALUES (:id,0,:hash,'old log',0,7,:old)"
             ),
@@ -426,10 +425,10 @@ def test_shared_log_chunks_expire_with_the_same_removal_evidence(scene):
     ctx = replace(ctx, config=replace(ctx.config, retention=Retention(attempt_log_days=30)))
     snapshot = invoke(ctx, ActionName.PURGE, PurgeInput(dry_run=True))
     assert snapshot.counts["attempt_logs"] == 1
-    assert count(ctx, "AUD_ATTEMPT_LOG_CHUNKS") == 1
+    assert count(ctx, "SYS_ATTEMPT_LOG_CHUNKS") == 1
     result = invoke(ctx, ActionName.PURGE, PurgeInput())
-    assert result.counts["AUD_ATTEMPT_LOG_CHUNKS"] == 1
-    assert count(ctx, "AUD_ATTEMPT_LOG_CHUNKS") == 0
+    assert result.counts["SYS_ATTEMPT_LOG_CHUNKS"] == 1
+    assert count(ctx, "SYS_ATTEMPT_LOG_CHUNKS") == 0
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 1
     with ctx.engine.connect() as conn:
         assert (
@@ -448,13 +447,13 @@ def test_latest_scheduled_run_keeps_the_controller_restart_cursor(scene):
     with ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET TRIGGER_KIND='SCHEDULE',"
+                "UPDATE AUD_PIPELINE_RUNS SET TRIGGER_TYPE='SCHEDULE',"
                 "RUN_KEY='schedule:2000-01-01T00:00:00Z' WHERE PIPELINE_RUN_ID=:id"
             ),
             {"id": run},
         )
     invoke(ctx, ActionName.PURGE, PurgeInput())
-    assert count(ctx, "AUD_PIPELINES_RUN_LOG") == 1
+    assert count(ctx, "AUD_PIPELINE_RUNS") == 1
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 0
 
 
@@ -462,11 +461,11 @@ def test_empty_attempt_does_not_pin_an_expired_summary_tail(scene):
     ctx, _, _, _, task_run, attempt = scene
     with retaining(), ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_TASK_ATTEMPTS SET TASK_LOG='expired' WHERE ATTEMPT_ID=:id"),
+            text("UPDATE AUD_TASK_ATTEMPTS SET LOG_SUMMARY='expired' WHERE ATTEMPT_ID=:id"),
             {"id": attempt},
         )
         conn.execute(
-            text("UPDATE AUD_TASK_RUN_LOG SET TASK_LOG='expired' WHERE TASK_RUN_ID=:id"),
+            text("UPDATE AUD_TASK_RUNS SET LOG_SUMMARY='expired' WHERE TASK_RUN_ID=:id"),
             {"id": task_run},
         )
         insert(
@@ -482,7 +481,7 @@ def test_empty_attempt_does_not_pin_an_expired_summary_tail(scene):
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT TASK_LOG AS log FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
+                text("SELECT LOG_SUMMARY AS log FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"),
                 {"id": task_run},
             ).scalar_one()
             is None
@@ -498,8 +497,8 @@ def test_gate_wait_batch_counts_distinct_wait_kinds(scene, engine_db, monkeypatc
     with ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO AUD_GATE_WAITS "
-                "(PIPELINE_RUN_ID,TASK_ID,FIRST_CHECK_AT,LOOKS,WAIT_UNTIL,WAIT_KIND) "
+                "INSERT INTO SYS_GATE_WAITS "
+                "(PIPELINE_RUN_ID,TASK_ID,FIRST_CHECKED_AT,CHECK_COUNT,WAIT_UNTIL,WAIT_TYPE) "
                 "VALUES (:run,:task,:old,1,:old,:kind)"
             ),
             [
@@ -511,13 +510,13 @@ def test_gate_wait_batch_counts_distinct_wait_kinds(scene, engine_db, monkeypatc
 
     def one_row(dialect, name):
         sql = original(dialect, name)
-        return sql.replace("LIMIT 10000", "LIMIT 1") if name == "retention_aud_gate_waits" else sql
+        return sql.replace("LIMIT 10000", "LIMIT 1") if name == "retention_sys_gate_waits" else sql
 
     monkeypatch.setattr(type(engine_db.dialect), "query", one_row)
     batches = []
 
     def observed(conn, cursor, sql, parameters, context, executemany):
-        if sql.startswith("DELETE FROM AUD_GATE_WAITS"):
+        if sql.startswith("DELETE FROM SYS_GATE_WAITS"):
             batches.append(cursor.rowcount)
 
     event.listen(ctx.engine, "after_cursor_execute", observed)
@@ -527,7 +526,7 @@ def test_gate_wait_batch_counts_distinct_wait_kinds(scene, engine_db, monkeypatc
         event.remove(ctx.engine, "after_cursor_execute", observed)
     assert max(batches) == 1
     assert sum(batches) == 2
-    assert count(ctx, "AUD_GATE_WAITS") == 0
+    assert count(ctx, "SYS_GATE_WAITS") == 0
 
 
 def test_a_pending_timestamp_window_protects_its_run_range_and_attempt(scene):
@@ -535,7 +534,7 @@ def test_a_pending_timestamp_window_protects_its_run_range_and_attempt(scene):
     with ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO AUD_TASK_OFFSET_TRACKER "
+                "INSERT INTO SYS_TASK_OFFSETS "
                 "(TASK_ID,OFFSET_TYPE,OFFSET_VALUE,PENDING_TASK_RUN_ID,PENDING_UPPER_BOUND) "
                 "VALUES (:task,'TIMESTAMP','1999-01-01T00:00:00+00:00',:summary,:high)"
             ),
@@ -543,7 +542,8 @@ def test_a_pending_timestamp_window_protects_its_run_range_and_attempt(scene):
         )
         action = conn.execute(
             text(
-                "INSERT INTO AUD_ACTIONS (STARTED_AT,ENDED_AT,ACTOR,ACTOR_KIND,HOST,COMMAND,"
+                "INSERT INTO AUD_ACTIONS (STARTED_AT,ENDED_AT,REQUESTED_BY,REQUESTED_BY_TYPE,"
+                "HOST,COMMAND,"
                 "ARGUMENTS,PROJECT_ID,PIPELINE_ID,PIPELINE_RUN_ID,TASK_ID,OUTCOME) "
                 "VALUES (:old,:old,'test','SYSTEM','host','run','{}',1,"
                 ":pipeline,:run,:task,'SUCCESS') "
@@ -553,9 +553,9 @@ def test_a_pending_timestamp_window_protects_its_run_range_and_attempt(scene):
         ).scalar_one()
     result = invoke(ctx, ActionName.PURGE, PurgeInput())
     assert result.counts["AUD_TASK_ATTEMPTS"] == 0
-    assert result.counts["AUD_TASK_RUN_LOG"] == 0
+    assert result.counts["AUD_TASK_RUNS"] == 0
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 1
-    assert count(ctx, "AUD_TASK_RUN_LOG") == 1
+    assert count(ctx, "AUD_TASK_RUNS") == 1
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
@@ -566,7 +566,7 @@ def test_a_pending_timestamp_window_protects_its_run_range_and_attempt(scene):
     with ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE AUD_TASK_OFFSET_TRACKER SET PENDING_TASK_RUN_ID=NULL, "
+                "UPDATE SYS_TASK_OFFSETS SET PENDING_TASK_RUN_ID=NULL, "
                 "PENDING_UPPER_BOUND=NULL "
                 "WHERE TASK_ID=:task"
             ),
@@ -574,7 +574,7 @@ def test_a_pending_timestamp_window_protects_its_run_range_and_attempt(scene):
         )
     result = invoke(ctx, ActionName.PURGE, PurgeInput())
     assert result.counts["AUD_TASK_ATTEMPTS"] == 1
-    assert result.counts["AUD_TASK_RUN_LOG"] == 1
+    assert result.counts["AUD_TASK_RUNS"] == 1
 
 
 def test_archived_upload_keeps_receipt_run_and_validation_evidence(scene, tmp_path):
@@ -600,7 +600,8 @@ def test_archived_upload_keeps_receipt_run_and_validation_evidence(scene, tmp_pa
     with ctx.engine.begin() as conn:
         upload_id = insert(
             conn,
-            "INSERT INTO AUD_ACTIONS (STARTED_AT,ENDED_AT,ACTOR,ACTOR_KIND,HOST,COMMAND,"
+            "INSERT INTO AUD_ACTIONS (STARTED_AT,ENDED_AT,REQUESTED_BY,REQUESTED_BY_TYPE,HOST,"
+            "COMMAND,"
             "ARGUMENTS,PIPELINE_ID,OUTCOME) VALUES (:old,:old,'system','SYSTEM','test','upload',"
             ":arguments,:pipeline,'SUCCESS')",
             "ACTION_ID",
@@ -612,7 +613,7 @@ def test_archived_upload_keeps_receipt_run_and_validation_evidence(scene, tmp_pa
         conn.execute(
             text(
                 "INSERT INTO AUD_UPLOADS "
-                "(UPLOAD_ID,PIPELINE_ID,ACCOUNT,FILE_NAME,STORED_NAME,SHA256,"
+                "(UPLOAD_ID,PIPELINE_ID,UPLOADED_BY,FILE_NAME,STORED_NAME,SHA256,"
                 "SIZE_BYTES,PIPELINE_RUN_ID,STATUS,UPLOADED_AT,TAKEN_AT,ENDED_AT) "
                 "VALUES (:id,:pipeline,'steward','old.csv',:name,:sha,:size,:run,"
                 "'LOADED',:old,:old,:old)"
@@ -637,8 +638,8 @@ def test_archived_upload_keeps_receipt_run_and_validation_evidence(scene, tmp_pa
     assert done.counts["upload_files"] == 1
     assert not processed.exists() and not cached.exists()
     assert count(ctx, "AUD_UPLOADS") == 1
-    assert count(ctx, "AUD_PIPELINES_RUN_LOG") == 1
-    assert count(ctx, "AUD_TASK_RUN_LOG") == 1
+    assert count(ctx, "AUD_PIPELINE_RUNS") == 1
+    assert count(ctx, "AUD_TASK_RUNS") == 1
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 1
     with ctx.engine.connect() as conn:
         assert (
@@ -701,7 +702,7 @@ def test_pending_protection_pins_creator_until_recovery_then_retains_only_event_
             conn.execute(
                 text(
                     "SELECT ATTEMPT_ID AS attempt_id,REQUEST_ID AS request_id,STATUS AS status "
-                    "FROM AUD_PROTECTION_EVENTS ORDER BY EVENT_ID"
+                    "FROM AUD_PROTECTION_EVENTS ORDER BY PROTECTION_EVENT_ID"
                 )
             )
             .mappings()
@@ -737,7 +738,7 @@ def test_load_rule_counts_over_one_batch_block_attempt_and_run_deletes_until_dra
             text(
                 "INSERT INTO AUD_LOAD_RULE_COUNTS "
                 "(PROJECT_ID, PIPELINE_RUN_ID, TASK_RUN_ID, ATTEMPT_ID, COLUMN_NAME, PROBLEM, "
-                "ACTION, ROW_COUNT, CREATED_BY, CREATED_BY_KIND, CREATED_AT) "
+                "ACTION, ROW_COUNT, CREATED_BY, CREATED_BY_TYPE, CREATED_AT) "
                 "VALUES (:p, :pr, :tr, :a, :col, 'BAD_NUMBER', 'REJECT', :n, :by, :kind, :at)"
             ),
             payload,
@@ -746,13 +747,13 @@ def test_load_rule_counts_over_one_batch_block_attempt_and_run_deletes_until_dra
     purged = invoke(ctx, ActionName.PURGE, PurgeInput())
     assert preview.counts["AUD_LOAD_RULE_COUNTS"] == 10_005
     assert preview.counts["AUD_TASK_ATTEMPTS"] == 0
-    assert preview.counts["AUD_TASK_RUN_LOG"] == 0
-    assert preview.counts["AUD_PIPELINES_RUN_LOG"] == 0
+    assert preview.counts["AUD_TASK_RUNS"] == 0
+    assert preview.counts["AUD_PIPELINE_RUNS"] == 0
     assert purged.counts["AUD_LOAD_RULE_COUNTS"] == 10_005
     assert purged.counts["AUD_TASK_ATTEMPTS"] == 1
-    assert purged.counts["AUD_TASK_RUN_LOG"] == 1
-    assert purged.counts["AUD_PIPELINES_RUN_LOG"] == 1
+    assert purged.counts["AUD_TASK_RUNS"] == 1
+    assert purged.counts["AUD_PIPELINE_RUNS"] == 1
     assert count(ctx, "AUD_LOAD_RULE_COUNTS") == 0
     assert count(ctx, "AUD_TASK_ATTEMPTS") == 0
-    assert count(ctx, "AUD_TASK_RUN_LOG") == 0
-    assert count(ctx, "AUD_PIPELINES_RUN_LOG") == 0
+    assert count(ctx, "AUD_TASK_RUNS") == 0
+    assert count(ctx, "AUD_PIPELINE_RUNS") == 0

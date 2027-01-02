@@ -57,7 +57,7 @@ def test_active_seconds_with_overlap_and_idle_gap_across_all_endpoints(engine_db
         transitions.finalize_pipeline_run(conn, run_id, RunStatus.SUCCESS, sla_in_hours=None)
         conn.execute(
             text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE = :s, END_DATE = :e "
+                "UPDATE AUD_PIPELINE_RUNS SET STARTED_AT = :s, ENDED_AT = :e "
                 "WHERE PIPELINE_RUN_ID = :rid"
             ),
             {"s": t0, "e": wall_end, "rid": run_id},

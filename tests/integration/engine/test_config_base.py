@@ -26,9 +26,9 @@ def test_all_config_tables_have_mandatory_base_fields_and_one_key(engine_db):
             if not table.upper().startswith("CFG_"):
                 continue
             columns = {column["name"].upper(): column for column in inspector.get_columns(table)}
-            for name in ("CREATED_BY", "CREATE_DATE", "UPDATED_BY", "UPDATED_DATE", "ACTIVE_FLAG"):
+            for name in ("CREATED_BY", "CREATED_AT", "UPDATED_BY", "UPDATED_AT", "ACTIVE_FLAG"):
                 assert not columns[name]["nullable"], (table, name)
-                if name.endswith("DATE"):
+                if name.endswith("_AT"):
                     assert isinstance(columns[name]["type"], DateTime)
                     if conn.dialect.name == "postgresql":
                         assert columns[name]["type"].timezone
@@ -42,8 +42,8 @@ def test_team_config_tables_do_not_need_the_package_base_contract(engine_db, tmp
     date = "TIMESTAMPTZ" if engine_db.engine.dialect.name == "postgresql" else "TIMESTAMP"
     columns = (
         "ID BIGINT PRIMARY KEY NOT NULL, CREATED_BY VARCHAR NOT NULL, "
-        f"CREATE_DATE {date} NOT NULL, UPDATED_BY VARCHAR NOT NULL, "
-        f"UPDATED_DATE {date} NOT NULL, ACTIVE_FLAG VARCHAR NOT NULL"
+        f"CREATED_AT {date} NOT NULL, UPDATED_BY VARCHAR NOT NULL, "
+        f"UPDATED_AT {date} NOT NULL, ACTIVE_FLAG VARCHAR NOT NULL"
     )
     if problem == "missing":
         columns = "ID BIGINT PRIMARY KEY"
@@ -51,8 +51,8 @@ def test_team_config_tables_do_not_need_the_package_base_contract(engine_db, tmp
         columns = columns.replace("CREATED_BY VARCHAR NOT NULL", "CREATED_BY VARCHAR")
     elif problem == "date_type":
         columns = columns.replace(
-            f"CREATE_DATE {date}",
-            "CREATE_DATE TIMESTAMP" if date == "TIMESTAMPTZ" else "CREATE_DATE VARCHAR",
+            f"CREATED_AT {date}",
+            "CREATED_AT TIMESTAMP" if date == "TIMESTAMPTZ" else "CREATED_AT VARCHAR",
         )
     elif problem == "no_key":
         columns = columns.replace(" PRIMARY KEY", "")
@@ -91,7 +91,7 @@ def test_token_lifecycle_is_attributed_without_credentials(engine_db, monkeypatc
     assert tokens._USAGE_SLOT.acquire(timeout=30)
     tokens._USAGE_SLOT.release()
     ctx = OperationContext(engine_db.engine, engine_db.config, ALICE, role=ApiRole.ADMIN)
-    created = act(ctx, ActionName.TOKEN_CREATE, name="dashboard", role="viewer")
+    created = act(ctx, ActionName.TOKEN_CREATE, name="dashboard", role="VIEWER")
     assert tokens.authenticate(ctx, created.token)
     assert used.wait(5)
     with acting_as(BOB), engine_db.engine.begin() as conn:
@@ -112,7 +112,7 @@ def test_token_lifecycle_is_attributed_without_credentials(engine_db, monkeypatc
     assert tokens.authenticate(ctx, created.token) is None
     with engine_db.engine.connect() as conn:
         row = conn.execute(
-            text("SELECT CREATED_BY, CREATE_DATE, UPDATED_BY, ACTIVE_FLAG FROM CFG_API_TOKENS")
+            text("SELECT CREATED_BY, CREATED_AT, UPDATED_BY, ACTIVE_FLAG FROM CFG_API_TOKENS")
         ).one()
         assert (row[0], row[2], row[3]) == ("alice", "bob", "N")
         assert as_utc(row[1]) == created.metadata.created_at

@@ -79,7 +79,7 @@ def test_a_failed_run_commits_nothing_and_the_next_run_reads_its_range_again(sce
         finish_run(conn, failed, ending)
         assert committed(conn, source, wait, "k1") == (None, set(), set())
         held = conn.execute(
-            text("SELECT KIND AS kind FROM AUD_HELD_POSITIONS WHERE PIPELINE_RUN_ID=:run"),
+            text("SELECT POSITION_TYPE AS kind FROM SYS_HELD_POSITIONS WHERE PIPELINE_RUN_ID=:run"),
             {"run": failed},
         ).scalars()
         assert sorted(held) == ["EVENT_FILE", "EVENT_KEY", "OFFSET"]
@@ -142,7 +142,7 @@ def test_an_ending_that_dies_after_committing_positions_keeps_them_held(scene, m
     with engine_db.engine.connect() as conn:
         assert committed(conn, source, wait, "k1") == (None, set(), set())
         status = conn.execute(
-            text("SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:r"),
+            text("SELECT STATUS AS status FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:r"),
             {"r": run},
         ).scalar_one()
         assert status == RunStatus.IN_PROGRESS
@@ -162,7 +162,7 @@ def test_held_positions_refuse_updates(scene):
         acting_as(SYSTEM_ACTOR),
         engine_db.engine.begin() as conn,
     ):
-        conn.execute(text("UPDATE AUD_HELD_POSITIONS SET VALUE='99'"))
+        conn.execute(text("UPDATE SYS_HELD_POSITIONS SET POSITION_VALUE='99'"))
 
 
 def test_validate_warns_about_an_append_in_a_run_pipeline(scene):

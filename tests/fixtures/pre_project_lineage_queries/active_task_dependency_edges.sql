@@ -4,10 +4,10 @@
 SELECT p.PIPELINE_CODE AS pipeline_code, t.TASK_CODE AS task_code,
        d.DEPENDS_ON_PIPELINE_ID AS written_pipeline_id,
        u.TASK_ID AS depends_on_task_id, u.TASK_CODE AS depends_on_task_code,
-       u.HANDLER AS depends_on_handler, (u.ACTIVE_FLAG = 'Y') AS depends_on_task_active,
+       u.TASK_TYPE AS depends_on_handler, (u.ACTIVE_FLAG = 'Y') AS depends_on_task_active,
        u.PIPELINE_ID AS depends_on_pipeline_id, up.PIPELINE_CODE AS depends_on_pipeline_code,
        (up.ACTIVE_FLAG = 'Y') AS depends_on_pipeline_active
-FROM CFG_TASK_DEPENDENCY d
+FROM CFG_TASK_DEPENDENCIES d
 JOIN CFG_TASKS t ON t.TASK_ID = d.TASK_ID
 JOIN CFG_PIPELINES p ON p.PIPELINE_ID = t.PIPELINE_ID
 JOIN CFG_TASKS u ON u.TASK_ID = d.DEPENDS_ON_TASK_ID

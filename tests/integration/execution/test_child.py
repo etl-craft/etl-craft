@@ -58,8 +58,8 @@ def bound(engine_db, tmp_path, request):
         ).scalar_one()
         task = conn.execute(
             text(
-                "INSERT INTO CFG_TASKS (TASK_CODE, TASK_TYPE, PIPELINE_ID, HANDLER) "
-                "VALUES ('T', 'ETL', :p, :handler) RETURNING TASK_ID"
+                "INSERT INTO CFG_TASKS (TASK_CODE, PIPELINE_ID, TASK_TYPE) "
+                "VALUES ('T', :p, :handler) RETURNING TASK_ID"
             ),
             {"p": pipeline, "handler": getattr(request, "param", "SQL")},
         ).scalar_one()

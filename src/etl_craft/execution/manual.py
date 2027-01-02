@@ -95,7 +95,7 @@ def run_manual(
                 other = runlog.fetch_exclusive_run_id(conn, pipeline_id)
                 raise RunStateError(
                     f"{pipeline_code}: selected tasks need exclusive admission but "
-                    f"pipeline_run_id={other} is IN-PROGRESS. "
+                    f"pipeline_run_id={other} is IN_PROGRESS. "
                     "Finish or cancel that exact run first; "
                     "email-only manual selections can overlap pipeline execution."
                 ) from error

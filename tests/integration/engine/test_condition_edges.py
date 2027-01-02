@@ -58,7 +58,7 @@ def test_reinstated_condition_keeps_its_edge_identity(engine_db):
         write_condition(conn, load, "extract.SUCCESS")
         assert derive_edges(conn, 1) == 1
         query = text(
-            "SELECT TASK_DEPENDENCY_ID AS edge, ACTIVE_FLAG AS active FROM CFG_TASK_DEPENDENCY"
+            "SELECT TASK_DEPENDENCY_ID AS edge, ACTIVE_FLAG AS active FROM CFG_TASK_DEPENDENCIES"
         )
         original = conn.execute(query).one()
         write_condition(conn, load, None)
@@ -75,8 +75,8 @@ def test_layered_conditions_accept_two_thousand_tasks(engine_db):
         pipeline = add_pipeline(conn, "LAYERED")
         conn.execute(
             text(
-                "INSERT INTO CFG_TASKS (PIPELINE_ID, TASK_CODE, TASK_TYPE, HANDLER, RUN_CONDITION) "
-                "VALUES (:pipeline,:task,'ETL','SQL',:rule)"
+                "INSERT INTO CFG_TASKS (PIPELINE_ID, TASK_CODE, TASK_TYPE, RUN_CONDITION) "
+                "VALUES (:pipeline,:task,'SQL',:rule)"
             ),
             [
                 {
@@ -98,9 +98,7 @@ def test_validate_names_the_config_file_line_for_a_bad_condition(engine_db, tmp_
     folder = config.project_dir / "config"
     folder.mkdir()
     path = folder / "tasks.csv"
-    path.write_text(
-        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER,RUN_CONDITION\nPIPE,build,ETL,SQL,load.SUCESS\n"
-    )
+    path.write_text("PIPELINE_CODE,TASK_CODE,TASK_TYPE,RUN_CONDITION\nPIPE,build,SQL,load.SUCESS\n")
     with engine_db.engine.begin() as conn:
         pipeline = add_pipeline(conn, "PIPE")
         add_task(conn, pipeline, "load")

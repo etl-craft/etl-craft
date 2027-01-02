@@ -61,9 +61,8 @@ def test_the_baseline_has_no_alpha_only_table_or_column(engine_db):
         def columns(table):
             return {c["name"].upper(): c for c in catalog.get_columns(tables[table])}
 
-        clone_state, attempts = columns("AUD_CLONE_STATE"), columns("AUD_TASK_ATTEMPTS")
-    assert "AUD_ALERT_DELIVERIES" not in tables
-    assert "AUD_ALERT_EVENT_DELIVERIES" in tables
+        clone_state, attempts = columns("SYS_CLONE_TABLES"), columns("AUD_TASK_ATTEMPTS")
+    assert "AUD_ALERT_DELIVERIES" in tables
     assert "BASELINE_VERSION" not in clone_state
     assert attempts["FAILURE_CLASS"]["nullable"]
     assert attempts["FAILURE_CLASS"]["default"] is None

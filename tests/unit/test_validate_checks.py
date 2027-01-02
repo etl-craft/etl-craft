@@ -103,12 +103,12 @@ def test_pipeline_parameters_are_typed():
         [],
         ["EMAIL_RECIPIENTS"],
     )
-    assert pipeline_parameter_problems({"TAGS": "a", "CATCHUP": False}) == (
+    assert pipeline_parameter_problems({"TAGS": "a", "CATCHUP_FLAG": False}) == (
         [
             "TAGS='a'; expected a list of strings; write a JSON list of tags "
             "(1 to 64 lowercase ASCII letters, digits, '-', '_' or ':')"
         ],
-        ["CATCHUP"],
+        ["CATCHUP_FLAG"],
     )
     assert pipeline_parameter_problems("[1]")[0] == [
         "PIPELINE_PARAMETERS must be a JSON object; it is [1]"

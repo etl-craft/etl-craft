@@ -8,7 +8,7 @@ export const LegendViewer = React.createContext("local");
 
 const STATUS_MEANING:Record<string,string>={
   SUCCESS:"Finished without an error",FAILED:"Ended with an error",TIMED_OUT:"Ran past its time limit",
-  "IN-PROGRESS":"Running now",RUNNING:"Running now",CLAIMED:"Claimed by an agent, about to start",
+  "IN_PROGRESS":"Running now",RUNNING:"Running now",CLAIMED:"Claimed by an agent, about to start",
   QUEUED:"Waiting for a free slot",NOT_STARTED:"Has not started yet",SKIPPED:"Skipped on purpose",
   CANCELLED:"Stopped by a person",LOST:"The worker stopped reporting; the engine reconciles it",
   STOPPED:"Stopped before it finished",ABORTED:"Ended early by the engine",

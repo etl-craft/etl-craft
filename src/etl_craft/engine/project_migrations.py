@@ -4,7 +4,7 @@ Before each statement runs, its tables are read with sqlglot: it may write the p
 tables, whose rows the Engine DB's guards confine to the migrating project, and it may write and
 change temporary tables and the team tables its project owns: every table that is not
 etl-craft's. The first project migration that changes an unowned team table claims it for its
-project in ``AUD_TEAM_TABLES``.
+project in ``SYS_TEAM_TABLES``.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from sqlalchemy.exc import DBAPIError
 
 from etl_craft.core.actor import current_actor, migration_project
 from etl_craft.core.errors import MigrationError
+from etl_craft.core.text import ENGINE_PREFIXES
 from etl_craft.dialects.engine import for_engine
 from etl_craft.dialects.engine.guards import PACKAGE_TABLES
 from etl_craft.dialects.engine.project_scope import (
@@ -69,8 +70,8 @@ class ProjectScope:
             return f"index {touch.table} was not found; drop only indexes that exist"
         if touch.temporary or table in self.temporary or project_rows(touch):
             return None
-        if table.startswith("AUD_") and table not in PACKAGE_TABLES:
-            return f"{table} is reserved for etl-craft (AUD_ names); rename this project's table"
+        if table.startswith(ENGINE_PREFIXES) and table not in PACKAGE_TABLES:
+            return f"{table}: AUD_ and SYS_ names are etl-craft's; rename this project's table"
         if package_table(table):
             return (
                 f"{table} is etl-craft's; a project migration writes only its own project's rows "

@@ -158,7 +158,7 @@ class SqlWorld:
             pipeline_run_id = run_id or self.pipeline_run_id
             binding = transitions.find_or_create_task_run(conn, self.tasks[code], pipeline_run_id)
             started_at = conn.execute(
-                text("SELECT START_DATE AS started_at FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
+                text("SELECT STARTED_AT AS started_at FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"),
                 {"id": binding.task_run_id},
             ).scalar_one()
             conn.execute(
@@ -170,7 +170,7 @@ class SqlWorld:
                     text(
                         "INSERT INTO CFG_LOAD_RULES "
                         "(PIPELINE_ID, TASK_ID, COLUMN_NAME, PROBLEM, ACTION, ROW_LIMIT, "
-                        "DATE_FORMAT, TIME_ZONE, ACTIVE_FLAG) "
+                        "DATE_FORMAT, TIMEZONE, ACTIVE_FLAG) "
                         "VALUES (:p, :t, :col, :prob, :act, :lim, :fmt, :tz, 'Y')"
                     ),
                     {

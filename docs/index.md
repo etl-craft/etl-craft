@@ -60,7 +60,7 @@ flowchart LR
     aud --> resolve
 ```
 
-Each finished task records its outcome in `AUD_TASK_RUN_LOG`; the next wave is resolved from
+Each finished task records its outcome in `AUD_TASK_RUNS`; the next wave is resolved from
 those outcomes and the dependency graph derived from conditions.
 
 ## How the code is organised

@@ -7,7 +7,7 @@ For SQLite without an explicit `Artifacts.Store`, include
 last-good re-parse bundles; backing up only the SQLite file is insufficient.
 
 
-The **Engine DB** holds your pipelines (the `CFG_` tables) and their history (the `AUD_` tables):
+The **Engine DB** holds your pipelines (the `CFG_` tables) and their history (the `AUD_` tables; `SYS_` tables hold the engine's own working state):
 back it up like any database that matters.
 
 - SQLite: copy the file while nothing runs, or use `sqlite3 engine.db ".backup engine-backup.db"`,
@@ -110,7 +110,7 @@ Local attempts keep complete files under
 `<Log_dir>/project-<id>/<PIPELINE>/run-<id>/<TASK>.attempt-<n>.log`. Existing recorded
 legacy paths remain readable through `logs`; paths are not inferred from the current project.
 A task refused before dispatch has no process log file: its cancellation reason is preserved
-in the attempt summary and `TASK_LOG`, and `logs` names that state explicitly. Agent logs are published by the API to
+in the attempt summary and `LOG_SUMMARY`, and `logs` names that state explicitly. Agent logs are published by the API to
 `Logs.Store`, defaulting to `file://<Log_dir>/agents`; S3 locations require an explicit
 `Logs.Object_store` naming an `Object_stores` profile. Configure the same host-owned store and
 credentials on every API and controller copy. The same connector file can also be loaded by
@@ -124,7 +124,7 @@ logs or pending retention cleanup remain; a changed prefix fails rather than gue
 location. For S3, configure the bucket's lifecycle to abort incomplete multipart uploads left
 by an abruptly terminated API process.
 
-`AUD_TASK_RUN_LOG.TASK_LOG` holds reported values plus at most `Logs.Tail_bytes` captured output
+`AUD_TASK_RUNS.LOG_SUMMARY` holds reported values plus at most `Logs.Tail_bytes` captured output
 bytes (8192 by default). Upgrades preserve old, larger values in their original rows. Full
 files, these summaries and uploaded chunk rows follow `Retention.Attempt_log_days`; an omitted
 period keeps them forever. `etl-craft purge --dry-run` previews cleanup. The committed removal

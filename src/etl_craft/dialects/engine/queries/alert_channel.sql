@@ -1,6 +1,6 @@
 SELECT CHANNEL_ID AS channel_id,
     CHANNEL_NAME AS channel_name,
-    KIND AS kind,
+    CHANNEL_TYPE AS kind,
     URL_SECRET AS url_secret,
     SIGNING_SECRET AS signing_secret,
     RECIPIENTS AS recipients,

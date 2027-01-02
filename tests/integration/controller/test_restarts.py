@@ -33,7 +33,7 @@ def ended(db, condition, status, code="WATCH"):
         run = start_run(conn, pipeline)
         finish_run(conn, run, status)
         end = conn.execute(
-            text("SELECT END_DATE AS ended FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:r"),
+            text("SELECT ENDED_AT AS ended FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:r"),
             {"r": run},
         ).scalar_one()
     return pipeline, run, as_utc(end)
@@ -43,8 +43,8 @@ def runs(db, pipeline):
     with db.engine.connect() as conn:
         return conn.execute(
             text(
-                "SELECT PIPELINE_RUN_ID AS id, STATUS AS status, TRIGGER_KIND AS kind, "
-                "RUN_KEY AS key FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:p ORDER BY 1"
+                "SELECT PIPELINE_RUN_ID AS id, STATUS AS status, TRIGGER_TYPE AS kind, "
+                "RUN_KEY AS key FROM AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:p ORDER BY 1"
             ),
             {"p": pipeline},
         ).all()
@@ -70,7 +70,7 @@ def test_a_failure_not_listed_stops_the_chain_and_a_later_success_continues_it(e
         finish_run(conn, again, "SUCCESS")
         later = as_utc(
             conn.execute(
-                text("SELECT END_DATE FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:r"),
+                text("SELECT ENDED_AT FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:r"),
                 {"r": again},
             ).scalar_one()
         )
@@ -106,7 +106,7 @@ def test_a_paused_pipeline_does_not_restart_until_resumed(engine_db):
     with engine_db.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO AUD_PIPELINE_PAUSES (PIPELINE_ID, PAUSED_BY, REASON, ACTIVE_RUNS) "
+                "INSERT INTO AUD_PAUSES (PIPELINE_ID, PAUSED_BY, REASON, ACTIVE_RUNS) "
                 "VALUES (:p, 'owner', 'maintenance', 'DRAIN')"
             ),
             {"p": paused},

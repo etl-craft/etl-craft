@@ -262,7 +262,7 @@ def test_grid_and_selected_task_follow_the_engine_without_a_reload(site):
         pipeline = add_pipeline(conn, "LIVE_GRID")
         load = add_task(conn, pipeline, "load", SELECT_QUERY="SELECT 1")
         run = start_run(conn, pipeline)
-        task_run(conn, load, run, "IN-PROGRESS")
+        task_run(conn, load, run, "IN_PROGRESS")
     expect.set_options(timeout=40000)
     with sync_playwright() as pw:
         browser, page, problems = open_page(pw)

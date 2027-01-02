@@ -145,7 +145,7 @@ class Stewarded:
         with w.engine_db.connect() as conn:
             message = conn.execute(
                 text(
-                    "SELECT ERROR_MESSAGE AS message FROM AUD_TASK_RUN_LOG "
+                    "SELECT ERROR_MESSAGE AS message FROM AUD_TASK_RUNS "
                     "WHERE PIPELINE_RUN_ID=:run AND STATUS='FAILED'"
                 ),
                 {"run": run},
@@ -156,14 +156,15 @@ class Stewarded:
     def values(self, key):
         found = self.w.rows(
             f"SELECT name,amount,{self.w.typed('due', 'VARCHAR(10)')} FROM {self.w.name('people')} "
-            f"WHERE id={key} AND ACTIVE_FLAG='Y'"
+            f"WHERE id={key} AND EC_ACTIVE_FLAG='Y'"
         )
         assert len(found) == 1, found
         return tuple(found[0])
 
     def locked(self, key):
         raw = self.w.rows(
-            f"SELECT ETL_PROTECTION FROM {self.w.name('people')} WHERE id={key} AND ACTIVE_FLAG='Y'"
+            f"SELECT EC_PROTECTION FROM {self.w.name('people')} WHERE id={key} AND "
+            f"EC_ACTIVE_FLAG='Y'"
         )[0][0]
         return {c for c, cell in json.loads(raw)["cells"].items() if cell["locked"]}
 
@@ -171,7 +172,7 @@ class Stewarded:
         return [
             tuple(found)
             for found in self.w.rows(
-                "SELECT id,name,amount,due,REJECT_REASON "
+                "SELECT id,name,amount,due,EC_REJECT_REASON "
                 f"FROM {self.w.name('people')}__rejects ORDER BY id"
             )
         ]

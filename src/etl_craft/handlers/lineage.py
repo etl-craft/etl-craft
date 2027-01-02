@@ -3,7 +3,7 @@
 Each trace parses and qualifies its SELECT once. Column tracing and catalog mapping inspect
 that same tree. Direct copies use ``copy``; computed columns retain their expression, and constants
 or COUNT(*) have no source column. Table identities are lower case without the active catalog.
-AUD_COLUMN_LINEAGE caches edges by SELECT, target, dialect and source schemas. An untraceable
+SYS_LINEAGE_CACHE caches edges by SELECT, target, dialect and source schemas. An untraceable
 SELECT keeps its reason instead of publishing guessed edges.
 """
 

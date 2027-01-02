@@ -49,8 +49,8 @@ def waited(site):
             )
         conn.execute(
             text(
-                "INSERT INTO AUD_GATE_WAITS (PIPELINE_RUN_ID,TASK_ID,FIRST_CHECK_AT,LOOKS,"
-                "WAIT_UNTIL,WAIT_KIND) VALUES (:run,:task,:first,2,:until,'DEPENDENCY')"
+                "INSERT INTO SYS_GATE_WAITS (PIPELINE_RUN_ID,TASK_ID,FIRST_CHECKED_AT,CHECK_COUNT,"
+                "WAIT_UNTIL,WAIT_TYPE) VALUES (:run,:task,:first,2,:until,'DEPENDENCY')"
             ),
             {"run": run, "task": load, "first": at(1), "until": at(600)},
         )

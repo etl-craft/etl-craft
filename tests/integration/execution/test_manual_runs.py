@@ -161,7 +161,9 @@ def test_metadata_change_cannot_turn_overlapping_manual_run_into_a_writer(engine
         task = add_task(conn, pipeline, "T", "ALERT")
         transitions.create_run(conn, pipeline, current_actor())
         run_id = create(conn, pipeline, task, "manual")
-        conn.execute(text("UPDATE CFG_TASKS SET HANDLER='SQL' WHERE TASK_ID=:task"), {"task": task})
+        conn.execute(
+            text("UPDATE CFG_TASKS SET TASK_TYPE='SQL' WHERE TASK_ID=:task"), {"task": task}
+        )
         binding = transitions.find_or_create_task_run(conn, task, run_id)
     from etl_craft.execution.context import build_task_context
 
@@ -180,7 +182,7 @@ def test_child_context_keeps_admitted_handler_after_binding(engine_db):
         run_id = create(conn, pipeline, task, "manual")
         binding = transitions.find_or_create_task_run(conn, task, run_id)
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='PYTHON' WHERE TASK_ID=:task"), {"task": task}
+            text("UPDATE CFG_TASKS SET TASK_TYPE='PYTHON' WHERE TASK_ID=:task"), {"task": task}
         )
     context = build_task_context(db.engine, db.config, binding.task_run_id)
     assert context.handler == "ALERT"

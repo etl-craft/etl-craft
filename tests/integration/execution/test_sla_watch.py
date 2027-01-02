@@ -37,7 +37,7 @@ def test_a_refused_breach_write_is_retried_and_the_lapse_reported_once(engine_db
     assert len(calls) == 2
     with engine.connect() as conn:
         status = conn.execute(
-            text("SELECT SLA_STATUS AS sla FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"),
+            text("SELECT SLA_STATUS AS sla FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
             {"id": run},
         ).scalar_one()
     assert status == "BREACHED"

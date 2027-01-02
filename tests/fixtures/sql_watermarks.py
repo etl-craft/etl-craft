@@ -135,7 +135,7 @@ def check_timestamp_stamps(w, target):
     dialect = warehouse_dialect(w.config)
     with w.warehouse.connect() as conn:
         kinds = dialect.full_column_types(conn, w.name(target))
-        assert dialect.timestamp_precision(kinds["update_date"]) >= 6
+        assert dialect.timestamp_precision(kinds["ec_updated_at"]) >= 6
     context = w.task(
         "timestamp_write",
         SQL_ACTION="SCD1_MERGE",
@@ -148,7 +148,7 @@ def check_timestamp_stamps(w, target):
         from sqlalchemy import text
 
         expected = conn.execute(
-            text("SELECT START_DATE AS started_at FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
+            text("SELECT STARTED_AT AS started_at FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"),
             {"id": context.task_run_id},
         ).scalar_one()
     sql.run(context, w.engine_db)
@@ -156,11 +156,13 @@ def check_timestamp_stamps(w, target):
 
     with w.warehouse.connect() as conn:
         row = (
-            conn.execute(text(f"SELECT id AS id, UPDATE_DATE AS update_date FROM {w.name(target)}"))
+            conn.execute(
+                text(f"SELECT id AS id, EC_UPDATED_AT AS ec_updated_at FROM {w.name(target)}")
+            )
             .mappings()
             .one()
         )
-        assert row["id"] == 1 and as_utc(row["update_date"]) == expected
+        assert row["id"] == 1 and as_utc(row["ec_updated_at"]) == expected
 
 
 def check_bounded_race(w, db):
@@ -186,7 +188,7 @@ def check_bounded_race(w, db):
     for name in ("alpha", "beta"):
         w.setup(name, source, "SCD1_MERGE")
     combined = " UNION ALL ".join(
-        f"SELECT id, value, UPDATE_DATE AS changed_at FROM {w.name(name)}"
+        f"SELECT id, value, EC_UPDATED_AT AS changed_at FROM {w.name(name)}"
         for name in ("alpha", "beta")
     )
     w.setup("dm", combined, "SCD2_MERGE")
@@ -280,7 +282,7 @@ def check_bounded_race(w, db):
     with w.warehouse.connect() as conn:
         rows = (
             conn.execute(
-                text(f"SELECT id, value, ACTIVE_FLAG AS active FROM {w.name('dm')} ORDER BY id")
+                text(f"SELECT id, value, EC_ACTIVE_FLAG AS active FROM {w.name('dm')} ORDER BY id")
             )
             .mappings()
             .all()
@@ -301,7 +303,8 @@ def check_bounded_race(w, db):
         versions = (
             conn.execute(
                 text(
-                    f"SELECT id AS id, value AS value, ACTIVE_FLAG AS active FROM {w.name('dm')} "
+                    f"SELECT id AS id, value AS value, EC_ACTIVE_FLAG AS active FROM "
+                    f"{w.name('dm')} "
                     "WHERE id=1 ORDER BY value"
                 )
             )

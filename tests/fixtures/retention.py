@@ -38,7 +38,7 @@ def scene(engine_db, tmp_path):
         )
     with retaining(), db.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET END_DATE=:old WHERE PIPELINE_RUN_ID=:run"),
+            text("UPDATE AUD_PIPELINE_RUNS SET ENDED_AT=:old WHERE PIPELINE_RUN_ID=:run"),
             {"old": OLD, "run": run},
         )
     config = replace(db.config, retention=Retention(run_history_days=90), log_dir=tmp_path / "logs")
@@ -67,7 +67,7 @@ def old_runs_of_a_reader(ctx, pipeline):
         )
         upstream_run(conn, pipeline, {task: ("FAILED",)}, "FAILED")
     with retaining(), ctx.engine.begin() as conn:
-        conn.execute(text("UPDATE AUD_PIPELINES_RUN_LOG SET END_DATE=:old"), {"old": OLD})
+        conn.execute(text("UPDATE AUD_PIPELINE_RUNS SET ENDED_AT=:old"), {"old": OLD})
     return task, complete
 
 

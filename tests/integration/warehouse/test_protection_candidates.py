@@ -57,7 +57,8 @@ def test_interrupted_paged_deletion_scan_restarts_without_recording_an_outcome(
         request = conn.execute(
             text(
                 "SELECT REQUEST_ID AS request_id FROM AUD_PROTECTION_EVENTS "
-                "WHERE KIND='HARD_DELETE' AND STATUS='PENDING' ORDER BY EVENT_ID DESC LIMIT 1"
+                "WHERE EVENT_TYPE='HARD_DELETE' AND STATUS='PENDING' ORDER BY "
+                "PROTECTION_EVENT_ID DESC LIMIT 1"
             )
         ).scalar_one()
     original = LocalTaskStore.protection_match
@@ -72,7 +73,7 @@ def test_interrupted_paged_deletion_scan_restarts_without_recording_an_outcome(
         return original(store, target, candidates)
 
     def observe(conn, cursor, statement, parameters, context, executemany):
-        if "AS key_hash" in statement and "ETL_PROTECTION IS NOT NULL" in statement:
+        if "AS key_hash" in statement and "EC_PROTECTION IS NOT NULL" in statement:
             statements.append(statement)
 
     monkeypatch.setattr(LocalTaskStore, "protection_match", interrupt)
@@ -104,7 +105,7 @@ def test_interrupted_paged_deletion_scan_restarts_without_recording_an_outcome(
     assert len(statements) == 2
     assert completed_reports == [MAX_PROTECTION_EVENTS, 1]
     assert all("OFFSET" not in sql for sql in statements)
-    assert all("ETL_PROTECTION IS NOT NULL" in sql for sql in statements)
+    assert all("EC_PROTECTION IS NOT NULL" in sql for sql in statements)
     with w.engine_db.connect() as conn:
         assert conn.execute(
             text(

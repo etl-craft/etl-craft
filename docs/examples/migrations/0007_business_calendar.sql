@@ -1,5 +1,5 @@
 -- A business calendar: SALES_DAILY runs on weekdays that are not UK bank holidays. A tick on a
--- holiday is recorded as SKIPPED, naming the calendar and the date (NON_BUSINESS_DAY=SKIP).
+-- holiday is recorded as SKIPPED, naming the calendar and the date (NON_BUSINESS_DAY_POLICY=SKIP).
 --
 -- The holiday list must reach at least 30 days ahead, or `etl-craft validate` fails; `doctor`
 -- reports one that ends within 60 days. Add each next year's holidays well before then.
@@ -35,5 +35,5 @@ SET CALENDAR_ID = (
         SELECT c.CALENDAR_ID FROM CFG_CALENDARS c
         WHERE c.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT) AND c.CALENDAR_CODE = 'UK'
     ),
-    NON_BUSINESS_DAY = 'SKIP'
+    NON_BUSINESS_DAY_POLICY = 'SKIP'
 WHERE PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT) AND PIPELINE_CODE = 'SALES_DAILY';

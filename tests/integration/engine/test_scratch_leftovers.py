@@ -107,8 +107,9 @@ def test_scratch_leftover_recorded_dropped_and_refused_when_undroppable(
         with seed_wh.begin() as conn:
             conn.execute(
                 text(
-                    "CREATE TABLE main.daily (id BIGINT, PIPELINE_RUN_ID BIGINT, "
-                    "CREATE_DATE TIMESTAMP, TASK_RUN_ID BIGINT, PIPELINE_ID BIGINT, ROW_ID BIGINT)"
+                    "CREATE TABLE main.daily (id BIGINT, EC_PIPELINE_RUN_ID BIGINT, "
+                    "EC_CREATED_AT TIMESTAMP, EC_TASK_RUN_ID BIGINT, EC_PIPELINE_ID BIGINT, "
+                    "EC_ROW_ID BIGINT)"
                 )
             )
             conn.execute(text("INSERT INTO main.daily (id) VALUES (1)"))
@@ -138,9 +139,10 @@ def test_scratch_leftover_recorded_dropped_and_refused_when_undroppable(
     with engine_db.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT TARGET_ID AS target_object, SCRATCH_OBJECT AS scratch_object, "
-                "EVENT_KIND AS event_kind, ATTEMPT_ID AS attempt_id, TASK_RUN_ID AS task_run_id, "
-                "ERROR_MESSAGE AS error_message FROM AUD_SCRATCH_LEFTOVERS ORDER BY EVENT_ID"
+                "SELECT TARGET_NAME AS target_object, SCRATCH_OBJECT AS scratch_object, "
+                "EVENT_TYPE AS event_kind, ATTEMPT_ID AS attempt_id, TASK_RUN_ID AS task_run_id, "
+                "ERROR_MESSAGE AS error_message FROM AUD_SCRATCH_LEFTOVERS ORDER BY "
+                "SCRATCH_LEFTOVER_ID"
             )
         ).all()
     assert len(rows) >= 1
@@ -211,8 +213,9 @@ def test_scratch_leftover_recorded_dropped_and_refused_when_undroppable(
         with engine_db.engine.connect() as conn:
             events = conn.execute(
                 text(
-                    "SELECT SCRATCH_OBJECT AS scratch_object, EVENT_KIND AS event_kind, "
-                    "ATTEMPT_ID AS attempt_id FROM AUD_SCRATCH_LEFTOVERS ORDER BY EVENT_ID"
+                    "SELECT SCRATCH_OBJECT AS scratch_object, EVENT_TYPE AS event_kind, "
+                    "ATTEMPT_ID AS attempt_id FROM AUD_SCRATCH_LEFTOVERS ORDER BY "
+                    "SCRATCH_LEFTOVER_ID"
                 )
             ).all()
             with selected_project(1):

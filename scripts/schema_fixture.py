@@ -3,7 +3,7 @@
 ``tests/fixtures/schemas/<version>/`` is keyed by the release version: an ``aN``, ``bN`` or
 ``rcN`` pre-release ships the schema of the release it precedes and shares its folder. It holds,
 per dialect, the packaged ``schema.sql`` byte for byte (``<dialect>.sql``) and the
-``SCHEMA_MIGRATIONS`` rows that version's ``init-db`` stored in a fresh database
+``AUD_MIGRATIONS`` rows that version's ``init-db`` stored in a fresh database
 (``<dialect>-ledger.json``). The upgrade tests replay both. ``write`` runs the checkout's own
 ``init-db`` against a fresh SQLite file and a fresh PostgreSQL database (the local service,
 ``ETL_CRAFT_TEST_POSTGRES`` or ``localhost:55432``); ``check`` lets the release gate refuse a
@@ -143,7 +143,7 @@ def _sqlite_ledger(work: Path) -> list[dict[str, Any]]:
         return _rows(
             conn.execute(
                 "SELECT SOURCE, VERSION, CHECKSUM, APPLIED_AT, PROJECT_ID "
-                "FROM SCHEMA_MIGRATIONS ORDER BY VERSION"
+                "FROM AUD_MIGRATIONS ORDER BY VERSION"
             ).fetchall()
         )
 
@@ -178,7 +178,7 @@ def _postgres_ledger(work: Path) -> list[dict[str, Any]]:
             return _rows(
                 conn.execute(
                     "SELECT source, version, checksum, applied_at, project_id "
-                    "FROM etl_craft.schema_migrations ORDER BY version"
+                    "FROM etl_craft.aud_migrations ORDER BY version"
                 ).fetchall()
             )
     finally:

@@ -45,8 +45,8 @@ def test_no_direct_status_writes():
     "sql",
     [
         "SET STATUS = :status",
-        "SET END_DATE = :now,\n STATUS = :status",
-        "SET END_DATE = :now,STATUS=:status",
+        "SET ENDED_AT = :now,\n STATUS = :status",
+        "SET ENDED_AT = :now,STATUS=:status",
     ],
 )
 def test_status_write_detection(sql):
@@ -60,8 +60,8 @@ def test_sla_status_is_independent():
 @pytest.mark.parametrize(
     "sql",
     [
-        "SET REPAIR_PENDING = 'Y' WHERE STATUS = 'IN-PROGRESS'",
-        "SET END_DATE = :now WHERE STATUS = 'SUCCESS'",
+        "SET REPAIR_PENDING_FLAG = 'Y' WHERE STATUS = 'IN_PROGRESS'",
+        "SET ENDED_AT = :now WHERE STATUS = 'SUCCESS'",
     ],
 )
 def test_status_filters_are_not_lifecycle_assignments(sql):
@@ -71,7 +71,7 @@ def test_status_filters_are_not_lifecycle_assignments(sql):
 @pytest.mark.parametrize(
     "sql",
     [
-        "SELECT TASK_ID, STATUS = 'SUCCESS' AS succeeded FROM AUD_TASK_RUN_LOG",
+        "SELECT TASK_ID, STATUS = 'SUCCESS' AS succeeded FROM AUD_TASK_RUNS",
         "UPDATE FLAGS SET FLAG = 'Y' WHERE FLAG IN ('Y', STATUS = 'SUCCESS')",
     ],
 )

@@ -39,7 +39,7 @@ def feed_world(sql_world, request):
             "merge_feed",
             "SQL",
             SQL_ACTION="SCD2_MERGE",
-            TARGET_OBJECT=f"{w.schema}.uploaded",
+            TARGET_OBJECT=w.name("uploaded"),
             SELECT_QUERY=f"SELECT id,name,CAST(NULL AS BIGINT) AS UPLOAD_ID FROM {w.name('feed')}",
             MERGE_KEY="id",
             MERGE_COMPARE_COLUMNS="name",
@@ -50,7 +50,7 @@ def feed_world(sql_world, request):
             "delete_feed",
             "SQL",
             SQL_ACTION="DELETE_ROWS",
-            TARGET_OBJECT=f"{w.schema}.uploaded",
+            TARGET_OBJECT=w.name("uploaded"),
             SELECT_QUERY=f"SELECT id FROM {w.name('gone')}",
             MERGE_KEY="id",
         )
@@ -130,7 +130,7 @@ def task_log(w, task_code):
     with w.engine_db.connect() as conn:
         log = conn.execute(
             text(
-                "SELECT r.TASK_LOG AS task_log FROM AUD_TASK_RUN_LOG r "
+                "SELECT r.LOG_SUMMARY AS task_log FROM AUD_TASK_RUNS r "
                 "JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID "
                 "WHERE t.TASK_CODE=:code ORDER BY r.TASK_RUN_ID DESC"
             ),
@@ -165,16 +165,16 @@ def history(w):
     return [
         tuple(row)
         for row in w.rows(
-            "SELECT id,name,ACTIVE_FLAG,DELETE_FLAG,CREATED_BY,UPDATED_BY,UPLOAD_ID "
-            f"FROM {w.name('uploaded')} ORDER BY id,ROW_ID"
+            "SELECT id,name,EC_ACTIVE_FLAG,EC_DELETE_FLAG,EC_CREATED_BY,EC_UPDATED_BY,UPLOAD_ID "
+            f"FROM {w.name('uploaded')} ORDER BY id,EC_ROW_ID"
         )
     ]
 
 
 def locked_keys(w):
     rows = w.rows(
-        f"SELECT id,ETL_PROTECTION FROM {w.name('uploaded')} "
-        "WHERE ACTIVE_FLAG='Y' AND ETL_PROTECTION IS NOT NULL"
+        f"SELECT id,EC_PROTECTION FROM {w.name('uploaded')} "
+        "WHERE EC_ACTIVE_FLAG='Y' AND EC_PROTECTION IS NOT NULL"
     )
     return {
         key
@@ -239,7 +239,7 @@ def test_feed_with_the_other_merge_action_is_refused_before_it_writes(feed_world
     with w.engine_db.connect() as conn:
         message = conn.execute(
             text(
-                "SELECT r.ERROR_MESSAGE AS message FROM AUD_TASK_RUN_LOG r "
+                "SELECT r.ERROR_MESSAGE AS message FROM AUD_TASK_RUNS r "
                 "JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID WHERE t.TASK_CODE='merge_feed'"
             )
         ).scalar_one()

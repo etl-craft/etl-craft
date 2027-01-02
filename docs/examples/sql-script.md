@@ -1,6 +1,6 @@
 # Unmanaged SQL task
 
-Set a task's `HANDLER` to `SQL_SCRIPT`, with these `CFG_TASK_PARAMETERS`:
+Set a task's `TASK_TYPE` to `SQL_SCRIPT`, with these `CFG_TASK_PARAMETERS`:
 
 ```csv
 PARAMETER_NAME,PARAMETER_VALUE

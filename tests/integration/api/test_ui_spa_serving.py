@@ -102,13 +102,13 @@ def set_last_use(client, when):
     while datetime.now(UTC) < deadline:
         with client.engine.connect() as conn:
             row = conn.execute(
-                text("SELECT LAST_USED_AT AS used FROM CFG_API_TOKENS WHERE TOKEN_KIND='ACCESS'")
+                text("SELECT LAST_USED_AT AS used FROM CFG_API_TOKENS WHERE TOKEN_TYPE='ACCESS'")
             ).one()
         if row.used is not None:
             break
     with client.engine.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_API_TOKENS SET LAST_USED_AT=:when WHERE TOKEN_KIND='ACCESS'"),
+            text("UPDATE CFG_API_TOKENS SET LAST_USED_AT=:when WHERE TOKEN_TYPE='ACCESS'"),
             {"when": when},
         )
 

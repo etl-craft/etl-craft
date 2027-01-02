@@ -118,13 +118,13 @@ class GenericWarehouse(WarehouseDialect):
 
     def audit_column_type(self, column: str) -> str:
         """Plain UTC timestamps, and a length on every text column, as the standard requires."""
-        if column == "ETL_PROTECTION":
+        if column == "EC_PROTECTION":
             return self.text_storage()
         kind = AUDIT_COLUMN_TYPES[column]
         return "TIMESTAMP(6)" if kind.startswith("TIMESTAMP") else kind
 
     def declared_table_ddl(self, target: str, columns: str, params: Mapping[str, str]) -> str:
-        """Create an empty table from declared ``columns``, ROW_ID among them."""
+        """Create an empty table from declared ``columns``, EC_ROW_ID among them."""
         return f"CREATE TABLE {self.relation(target)} ({columns})"
 
     def cloning_storage_problem(self, cloning: CloningConfig) -> str | None:

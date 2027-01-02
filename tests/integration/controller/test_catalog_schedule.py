@@ -50,7 +50,8 @@ def rows(ctx):
     with ctx.engine.connect() as conn:
         return conn.execute(
             text(
-                "SELECT ACTOR AS actor, ACTOR_KIND AS kind, OUTCOME AS outcome, EXIT_CODE AS code, "
+                "SELECT REQUESTED_BY AS actor, REQUESTED_BY_TYPE AS kind, OUTCOME AS outcome, "
+                "EXIT_CODE AS code, "
                 "STARTED_AT AS requested_at "
                 "FROM AUD_ACTIONS WHERE COMMAND='generate-docs' ORDER BY ACTION_ID"
             )

@@ -1,4 +1,4 @@
--- Write grants on AUD_ and CFG_ tables reaching PUBLIC or another ordinary login.
+-- Write grants on AUD_, SYS_ and CFG_ tables reaching PUBLIC or another ordinary login.
 SELECT DISTINCT c.relname AS table_name,
        CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE granted.rolname END AS role_name,
        a.privilege_type AS privilege
@@ -7,7 +7,8 @@ JOIN pg_namespace n ON n.oid = c.relnamespace
 CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
 LEFT JOIN pg_roles granted ON granted.oid = a.grantee
 WHERE n.nspname = current_schema() AND c.relkind = 'r'
-  AND (c.relname LIKE 'aud\_%' ESCAPE '\' OR c.relname LIKE 'cfg\_%' ESCAPE '\')
+  AND (c.relname LIKE 'aud\_%' ESCAPE '\' OR c.relname LIKE 'sys\_%' ESCAPE '\'
+    OR c.relname LIKE 'cfg\_%' ESCAPE '\')
   AND a.privilege_type IN ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE')
   AND a.grantee <> c.relowner
   AND (a.grantee = 0 OR EXISTS (

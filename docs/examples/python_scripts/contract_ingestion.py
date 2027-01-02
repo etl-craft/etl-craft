@@ -19,7 +19,7 @@ def run(task: ScriptTask) -> ScriptResult:
             conn.execute(
                 text(
                     "INSERT INTO main.orders "
-                    "(id, amount, pipeline_id, pipeline_run_id, task_run_id) "
+                    "(id, amount, ec_pipeline_id, ec_pipeline_run_id, ec_task_run_id) "
                     "VALUES (:id, :amount, :pipeline, :run, :task)"
                 ),
                 dict(

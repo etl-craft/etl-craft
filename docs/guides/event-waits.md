@@ -1,7 +1,7 @@
 # Waiting for files or warehouse rows
 
 A pipeline can start on its schedule and wait for a source to arrive. Add a task with
-`HANDLER='EVENT_WAIT'` before the tasks that read the source. The controller checks the event
+`TASK_TYPE='EVENT_WAIT'` before the tasks that read the source. The controller checks the event
 itself, locally or on a cluster, without using an agent slot; a whole-pipeline `run` does the
 same. A frequent schedule with `OVERLAP_POLICY='SKIP'` leaves one run waiting instead of building
 a queue of empty runs.
@@ -65,7 +65,7 @@ The file matcher ignores directories and canonicalizes paths, including symbolic
 records every settled, unconsumed match. An already old file still gets a full observed settling
 interval. A change to either size or modification time restarts that interval.
 
-`AUD_GATE_WAITS` stores `WAIT_KIND='EVENT'`, the original deadline, the next check and file
+`SYS_GATE_WAITS` stores `WAIT_TYPE='EVENT'`, the original deadline, the next check and file
 observations. An indefinite wait has a NULL deadline; restarting a controller preserves it.
 File waits use native filesystem notifications through watchdog (inotify on Linux and FSEvents
 on macOS) to bring a check forward. The scheduler checks notification hints within one second,
@@ -128,7 +128,7 @@ new signals arriving after success wait for the next run. `task.event_keys` and
 `$$event_keys` uses the same escaping as `$$event_files`; an exact top-level `INPUT_PARAMS`
 value `"$$event_keys"` becomes a list.
 
-The task summary and `AUD_TASK_ATTEMPTS.TASK_LOG` contain `EVENT_EVIDENCE`: file paths, byte sizes and
+The task summary and `AUD_TASK_ATTEMPTS.LOG_SUMMARY` contain `EVENT_EVIDENCE`: file paths, byte sizes and
 nanosecond modification times, or the query's first row. `AUD_TASK_EVENTS` keeps that evidence
 as immutable JSON. File consumption in `AUD_EVENT_FILES` commits with the successful attempt
 and its dependency consumption. A failed completion consumes nothing. Once this event task

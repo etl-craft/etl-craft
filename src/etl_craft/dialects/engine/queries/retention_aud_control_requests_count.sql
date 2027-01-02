@@ -6,13 +6,13 @@ WHERE
     EXISTS(
       SELECT
         1
-      FROM AUD_PIPELINES_RUN_LOG AS r
+      FROM AUD_PIPELINE_RUNS AS r
       JOIN CFG_PIPELINES AS p
         ON p.PIPELINE_ID = r.PIPELINE_ID
       WHERE
         p.PROJECT_ID = :project_id
         AND r.STATUS IN ('SUCCESS', 'FAILED', 'SKIPPED', 'CANCELLED')
-        AND r.END_DATE < :cutoff
+        AND r.ENDED_AT < :cutoff
         AND r.PIPELINE_RUN_ID = t.PIPELINE_RUN_ID
       LIMIT 1
       OFFSET 0

@@ -44,7 +44,7 @@ def scene(engine_db):
             finish_run(conn, run)
             runs.append(run)
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET SLA_STATUS='BREACHED' WHERE PIPELINE_RUN_ID=:r"),
+            text("UPDATE AUD_PIPELINE_RUNS SET SLA_STATUS='BREACHED' WHERE PIPELINE_RUN_ID=:r"),
             {"r": runs[-1]},
         )
     ctx = OperationContext(engine_db.engine, engine_db.config, OWNER, role=ApiRole.ADMIN)

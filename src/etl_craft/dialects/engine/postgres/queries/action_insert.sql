@@ -1,5 +1,5 @@
 INSERT INTO AUD_ACTIONS
-(STARTED_AT, ENDED_AT, ACTOR, ACTOR_KIND, HOST, COMMAND, ARGUMENTS,
+(STARTED_AT, ENDED_AT, REQUESTED_BY, REQUESTED_BY_TYPE, HOST, COMMAND, ARGUMENTS,
  PROJECT_ID, PIPELINE_ID, TASK_ID, OUTCOME, EXIT_CODE)
 VALUES (:started, :ended, :actor, :kind, :host, :command, CAST(:arguments AS jsonb),
         :project, :pipeline, :task, :outcome, :exit_code)

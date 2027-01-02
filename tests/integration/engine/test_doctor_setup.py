@@ -312,7 +312,7 @@ def test_the_commands(tmp_path, monkeypatch, capsys):
         row = conn.execute(
             text(
                 "SELECT m.PROJECT_ID AS project_id, p.PROJECT_ID AS owning_project_id "
-                "FROM SCHEMA_MIGRATIONS m CROSS JOIN CFG_PROJECTS p "
+                "FROM AUD_MIGRATIONS m CROSS JOIN CFG_PROJECTS p "
                 "WHERE m.SOURCE='PROJECT' AND m.VERSION='0001_owner.sql' "
                 "AND p.PROJECT_CODE='default'"
             )
@@ -382,7 +382,7 @@ def test_bare_doctor_uses_only_approved_erasure_connector(
         conn.execute(
             text(
                 "INSERT INTO AUD_ERASURE_SUBJECTS "
-                "(PROJECT_ID,TABLE_NAME,COLUMN_NAME,SUBJECT_KEY,KEY_HMAC,KEY_CHECK,"
+                "(PROJECT_ID,TABLE_NAME,COLUMN_NAME,SUBJECT_KEY,KEY_HMAC,PRIVACY_KEY_CHECK,"
                 "REASON,CREATED_BY,CREATED_AT) VALUES "
                 "(:project,'main.second_people','person','fixture-subject',:key,:check,"
                 "'test','test',:created)"

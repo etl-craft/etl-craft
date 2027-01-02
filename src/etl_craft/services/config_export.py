@@ -159,7 +159,7 @@ def _warehouse_rows(
                 True,
                 names
                 | {
-                    c.name: column.object_kind if c.name == "OBJECT_KIND" else c.default
+                    c.name: column.object_kind if c.name == "OBJECT_TYPE" else c.default
                     for c in OBJECT_TABLES.columns
                     if c.name not in names and c.name != ACTIVE_FLAG.name
                 },
@@ -169,7 +169,7 @@ def _warehouse_rows(
             True,
             parent.parents,
             True,
-            parent.values | {"OBJECT_KIND": column.object_kind or parent.values["OBJECT_KIND"]},
+            parent.values | {"OBJECT_TYPE": column.object_kind or parent.values["OBJECT_TYPE"]},
         )
         current[OBJECT_TABLES.file][identity] = parent
         key = (*identity, column.column_name)
@@ -178,8 +178,8 @@ def _warehouse_rows(
             "COLUMN_NAME": column.column_name,
             "DATA_TYPE": column.data_type,
             "COLUMN_POSITION": column.column_position,
-            "IS_NULLABLE": column.is_nullable
-            or (previous.values["IS_NULLABLE"] if previous else None),
+            "NULLABLE_FLAG": column.is_nullable
+            or (previous.values["NULLABLE_FLAG"] if previous else None),
             "DOCUMENTATION": previous.values["DOCUMENTATION"] if previous else None,
         }
         current[SOURCE_COLUMNS.file][key] = StoredRow(

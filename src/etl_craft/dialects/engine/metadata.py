@@ -12,7 +12,7 @@ CREDENTIAL_COLUMNS = {
 }
 """Credential hashes excluded from general metadata history and warehouse mirrors."""
 
-BASE_COLUMNS = ("created_by", "create_date", "updated_by", "updated_date", "active_flag")
+BASE_COLUMNS = ("created_by", "created_at", "updated_by", "updated_at", "active_flag")
 
 
 def require_config_base(conn: Connection, table: str) -> None:
@@ -25,7 +25,7 @@ def require_config_base(conn: Connection, table: str) -> None:
         if column is None or column["nullable"]:
             problems.append(f"{name.upper()} must be present and NOT NULL")
             continue
-        expected = DateTime if name.endswith("date") else String
+        expected = DateTime if name.endswith("_at") else String
         if not isinstance(column["type"], expected):
             problems.append(f"{name.upper()} has incompatible type {column['type']}")
         elif (

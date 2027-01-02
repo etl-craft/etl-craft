@@ -61,7 +61,6 @@ class TaskRow:
     task_id: int
     pipeline_code: str
     task_code: str
-    task_type: str
     handler: str
     run_condition: str | None
     last_run: LastRun | None
@@ -126,7 +125,6 @@ def fetch_catalog_tasks(conn: Connection) -> list[TaskRow]:
             r.task_id,
             r.pipeline_code,
             r.task_code,
-            r.task_type,
             r.handler,
             r.run_condition,
             LastRun(

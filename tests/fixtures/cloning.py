@@ -19,8 +19,8 @@ def insert_pause(conn, pipeline, reason, *, closed=True):
     now = datetime.now(UTC)
     return conn.execute(
         text(
-            "INSERT INTO AUD_PIPELINE_PAUSES "
-            "(PIPELINE_ID,REASON,PAUSED_BY,PAUSED_BY_KIND,PAUSED_AT,RESUMED_AT,ACTIVE_RUNS) "
+            "INSERT INTO AUD_PAUSES "
+            "(PIPELINE_ID,REASON,PAUSED_BY,PAUSED_BY_TYPE,PAUSED_AT,RESUMED_AT,ACTIVE_RUNS) "
             "VALUES (:p,:r,'tester','SYSTEM',:now,:resumed,'FINISH') "
             "RETURNING PIPELINE_PAUSE_ID AS pause_id"
         ),

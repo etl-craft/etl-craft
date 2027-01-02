@@ -36,11 +36,11 @@ def create_table(session: Session, action: ActionContext) -> HandlerResult:
     if not action.task.allow_empty:
         refuse_empty(session, source, action.context.task_code)
     writer = writer_expression(action.uploads, "s.UPLOAD_ID")
-    actors = f", {writer} AS CREATED_BY, {writer} AS UPDATED_BY" if action.uploads else ""
+    actors = f", {writer} AS EC_CREATED_BY, {writer} AS EC_UPDATED_BY" if action.uploads else ""
     select_sql = (
-        f"SELECT s.*, CAST({int(action.context.pipeline_run_id)} AS BIGINT) AS PIPELINE_RUN_ID"
-        f", CAST({int(action.context.pipeline_id)} AS BIGINT) AS PIPELINE_ID"
-        f", CAST({int(action.context.task_run_id)} AS BIGINT) AS TASK_RUN_ID"
+        f"SELECT s.*, CAST({int(action.context.pipeline_run_id)} AS BIGINT) AS EC_PIPELINE_RUN_ID"
+        f", CAST({int(action.context.pipeline_id)} AS BIGINT) AS EC_PIPELINE_ID"
+        f", CAST({int(action.context.task_run_id)} AS BIGINT) AS EC_TASK_RUN_ID"
         f"{actors} FROM {stage} s"
     )
     replace_select(session, select_sql, source)
@@ -53,10 +53,10 @@ def replace_select(session: Session, select_sql: str, count: int) -> None:
     """Publish a fully shaped SELECT of ``count`` rows, numbered, as the dialect replaces tables."""
     target_columns = session.target_columns()
     existing = bool(target_columns)
-    has_ids = any(name.lower() == "row_id" for name, _ in target_columns)
+    has_ids = any(name.lower() == "ec_row_id" for name, _ in target_columns)
     strategy = session.dialect.replace_strategy
     base = session.row_id_base(count, existing=has_ids)
-    select_sql = f"SELECT s.*, {row_number(base)} AS ROW_ID FROM ({select_sql}) s"
+    select_sql = f"SELECT s.*, {row_number(base)} AS EC_ROW_ID FROM ({select_sql}) s"
     if strategy == "create_or_replace":
         ddl = session.dialect.replacement_ddl(
             session.conn, session.target, select_sql, session.params, existing=existing
@@ -101,9 +101,9 @@ def setup_table(session: Session, action: ActionContext) -> HandlerResult:
     """Create the target, empty, from its contract when it does not exist; leave one that does.
 
     Its columns are the target's active ``columns.csv`` rows in ``COLUMN_POSITION`` order, with
-    their declared types and ``IS_NULLABLE``, then ``PIPELINE_RUN_ID``, the audit columns of the
-    action that writes it and ``ROW_ID``. That action is ``SETUP_FOR`` when set, else the one the
-    pipeline's other tasks on the target write with.
+    their declared types and ``NULLABLE_FLAG``, then ``EC_PIPELINE_RUN_ID``, the audit columns of
+    the action that writes it and ``EC_ROW_ID``. That action is ``SETUP_FOR`` when set, else the
+    one the pipeline's other tasks on the target write with.
     """
     if session.target_columns():
         logger.info("%s exists; SETUP_TABLE leaves it as it is", session.target)

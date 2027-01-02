@@ -370,7 +370,7 @@ def test_revoked_project_refuses_a_local_claim_before_process_dispatch(isolation
     with admin.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT STATUS AS status,ERROR_MESSAGE AS error_message,TASK_LOG AS task_log "
+                "SELECT STATUS AS status,ERROR_MESSAGE AS error_message,LOG_SUMMARY AS task_log "
                 "FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:id"
             ),
             {"id": attempt},
@@ -383,7 +383,7 @@ def test_revoked_project_refuses_a_local_claim_before_process_dispatch(isolation
 @pytest.mark.parametrize("level", list(Permission))
 def test_project_levels_reach_every_pipeline_whoever_else_is_granted(isolation, principal, level):
     admin, _ = isolation
-    identity = {"account": "reader"} if principal == "account" else {"audience": "viewer"}
+    identity = {"account": "reader"} if principal == "account" else {"audience": "VIEWER"}
     if principal == "group":
         act(admin, ActionName.GROUP_ADD, name="project-readers")
         act(admin, ActionName.GROUP_ADD_MEMBER, name="project-readers", account="reader")
@@ -437,7 +437,7 @@ def test_project_revoke_and_delegated_grant_race(isolation):
         rows = (
             conn.execute(
                 text(
-                    "SELECT g.ROLE_NAME AS permission FROM CFG_ACCESS_BINDINGS g JOIN "
+                    "SELECT g.ROLE_NAME AS permission FROM CFG_ACCESS_GRANTS g JOIN "
                     "CFG_ACCOUNTS a ON a.ACCOUNT_ID=g.ACCOUNT_ID WHERE "
                     "a.ACCOUNT_NAME='operator' AND g.PIPELINE_CODE='PRIVATE' AND "
                     "g.ACTIVE_FLAG='Y'"
@@ -465,7 +465,7 @@ def test_full_config_export_never_discloses_a_hidden_pipeline(isolation, tmp_pat
 def test_project_grant_dry_run_preserves_new_projects_default_denial(isolation):
     admin, _ = isolation
     assert act(admin, ActionName.ACCESS_LIST, project="finance").bindings == ()
-    binding = {"project": "finance", "audience": "viewer", "role": "CAN_VIEW"}
+    binding = {"project": "finance", "audience": "VIEWER", "role": "CAN_VIEW"}
     preview = act(admin, ActionName.ACCESS_GRANT, **binding, dry_run=True, reason="Review")
     assert preview.dry_run and preview.change is not None
     with pytest.raises(ResourceNotFoundError):
@@ -525,7 +525,7 @@ def test_grant_errors_do_not_disclose_restricted_pipeline_names(isolation):
                 headers={"Authorization": "Bearer " + tokens["operator"]},
                 json={
                     "project": "sales",
-                    "audience": "viewer",
+                    "audience": "VIEWER",
                     "pipeline": pipeline,
                     "role": "CAN_RUN",
                     "reason": "Probe",
@@ -612,7 +612,7 @@ def test_developer_lineage_refresh_keeps_deployment_role_and_visibility(isolatio
     request = build(action.request)
     invoke(caller(admin, "manager", ApiRole.DEVELOPER), action.name, request)
     assert called == ["manager"]
-    with pytest.raises(PermissionDeniedError, match="developer"):
+    with pytest.raises(PermissionDeniedError, match="DEVELOPER"):
         invoke(caller(admin, "manager"), action.name, request)
 
 
@@ -643,7 +643,7 @@ def test_generated_catalog_omits_foreign_execution_identities(isolation, tmp_pat
         dependency = add_pipeline_dependency(conn, downstream, upstream)
         conn.execute(
             text(
-                "INSERT INTO AUD_DEPENDENCY_CONSUMPTION (PIPELINE_DEPENDENCY_ID,PIPELINE_ID,"
+                "INSERT INTO AUD_CONSUMED_RUNS (PIPELINE_DEPENDENCY_ID,PIPELINE_ID,"
                 "PIPELINE_RUN_ID,DEPENDS_ON_PIPELINE_ID,"
                 "CONSUMED_PIPELINE_RUN_ID,CONSUMED_TASK_RUN_ID) "
                 "VALUES (:d,:p,:r,:up,:ur,:ut)"
@@ -659,7 +659,7 @@ def test_generated_catalog_omits_foreign_execution_identities(isolation, tmp_pat
         )
         conn.execute(
             text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET TRIGGERED_BY_TASK_RUN_ID=:task "
+                "UPDATE AUD_PIPELINE_RUNS SET TRIGGERED_BY_TASK_RUN_ID=:task "
                 "WHERE PIPELINE_RUN_ID=:run"
             ),
             {"task": secret_run, "run": downstream_run},
@@ -715,8 +715,8 @@ def test_config_plan_refuses_a_condition_in_an_unseen_project(isolation, tmp_pat
     folder = tmp_path / "condition"
     folder.mkdir()
     (folder / "tasks.csv").write_text(
-        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER,RUN_CONDITION\n"
-        "OPEN,load,ETL,PYTHON,finance.OPEN.publish.SUCCESS\n"
+        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,RUN_CONDITION\n"
+        "OPEN,load,PYTHON,finance.OPEN.publish.SUCCESS\n"
     )
     manager = caller(admin, "manager")
     with pytest.raises(ResourceNotFoundError) as caught:

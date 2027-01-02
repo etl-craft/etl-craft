@@ -13,11 +13,11 @@ TABLE_COLUMNS = frozenset({"PASSED", "OBSERVED", "DETAIL"})
 def rule_shape_problem(level: str, key: str | None, rule_type: str) -> str | None:
     """Check the rule's level before querying its warehouse."""
     if level not in {item.value for item in BusinessRuleLevel}:
-        return f"BUSINESS_RULE_LEVEL={level!r}; expected ROW or TABLE; correct business_rules.csv"
+        return f"RULE_LEVEL={level!r}; expected ROW or TABLE; correct business_rules.csv"
     if level == BusinessRuleLevel.ROW and not key:
-        return "ROW needs BUSINESS_RULE_KEY_COLUMN; name the target row key"
+        return "ROW needs RULE_KEY_COLUMN; name the target row key"
     if level == BusinessRuleLevel.TABLE and key:
-        return f"TABLE has BUSINESS_RULE_KEY_COLUMN={key!r}; leave that column empty"
+        return f"TABLE has RULE_KEY_COLUMN={key!r}; leave that column empty"
     if level == BusinessRuleLevel.TABLE and rule_type == "INCOMPLETE":
         return "TABLE cannot use INCOMPLETE; choose REJECT or REPORT"
     return None
@@ -29,7 +29,7 @@ def copies_rejects(level: str, rule_type: str) -> bool:
 
 
 def reject_reason(rule_name: str) -> str:
-    """Name the broken rule as the reject table's ``REJECT_REASON``."""
+    """Name the broken rule as the reject table's ``EC_REJECT_REASON``."""
     return f"BUSINESS_RULE: {rule_name}"
 
 
@@ -68,17 +68,17 @@ def table_result(passed: object, observed: object, detail: object, label: str) -
         if isinstance(value, str) and len(value) > limit:
             raise HandlerError(
                 f"{label}: query returned {name} length={len(value)}; limit={limit} "
-                "characters; shorten the value in BUSINESS_RULE_SQL"
+                "characters; shorten the value in RULE_SQL"
             )
         if name != "PASSED" and value is not None and not isinstance(value, str):
             raise HandlerError(
                 f"{label}: query returned {name}={value!r}; expected text or NULL; "
-                "cast the value to text in BUSINESS_RULE_SQL"
+                "cast the value to text in RULE_SQL"
             )
     if not isinstance(passed, str) or passed not in (YesNo.YES, YesNo.NO):
         raise HandlerError(
             f"{label}: query returned PASSED={passed!r}; expected text 'Y' or 'N'; "
-            "return an uppercase text CASE expression in BUSINESS_RULE_SQL"
+            "return an uppercase text CASE expression in RULE_SQL"
         )
     return TableRuleResult(
         YesNo(passed),

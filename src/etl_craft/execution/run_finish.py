@@ -60,7 +60,7 @@ def settle_unsatisfiable(
     """Record ``SKIPPED`` for every task not yet run whose dependencies can never be met.
 
     ``running`` are the tasks the caller has in flight: a task rerun under its old row still
-    shows that row's status until its attempt starts, so they read as ``IN-PROGRESS``.
+    shows that row's status until its attempt starts, so they read as ``IN_PROGRESS``.
     Returns the tasks recorded.
     """
     with engine.connect() as conn:
@@ -318,7 +318,7 @@ def _running_elsewhere(conn: Connection, run: PipelineRun) -> PipelineOutcome | 
     """Return the outcome that leaves the run open when a task of it is still running.
 
     By the time a local run is finalized, every task this process started has ended, so a task
-    still ``IN-PROGRESS`` belongs to another process, or to one that died without recording an
+    still ``IN_PROGRESS`` belongs to another process, or to one that died without recording an
     outcome. Either way the run must not be ended under it.
     """
     running = [
@@ -331,8 +331,8 @@ def _running_elsewhere(conn: Connection, run: PipelineRun) -> PipelineOutcome | 
     listed = ", ".join(f"{row.task_code} (task_run_id={row.task_run_id})" for row in running)
     first = running[0].task_code
     message = (
-        f"{run.pipeline_code}: pipeline_run_id={run.pipeline_run_id} stays IN-PROGRESS: {listed} "
-        f"{'is' if len(running) == 1 else 'are'} still IN-PROGRESS in another process. When it "
+        f"{run.pipeline_code}: pipeline_run_id={run.pipeline_run_id} stays IN_PROGRESS: {listed} "
+        f"{'is' if len(running) == 1 else 'are'} still IN_PROGRESS in another process. When it "
         f"ends, `etl-craft run --pipeline-code {run.pipeline_code}` finishes the run. If that "
         f"process is gone, record the task's outcome with `etl-craft mark --pipeline-code "
         f"{run.pipeline_code} "

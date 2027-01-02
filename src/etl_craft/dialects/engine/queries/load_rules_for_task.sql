@@ -6,7 +6,7 @@ SELECT r.LOAD_RULE_ID AS load_rule_id,
     r.ACTION AS action,
     r.ROW_LIMIT AS row_limit,
     r.DATE_FORMAT AS date_format,
-    r.TIME_ZONE AS time_zone,
+    r.TIMEZONE AS time_zone,
     r.ACTIVE_FLAG AS active_flag
 FROM CFG_LOAD_RULES r
 WHERE r.TASK_ID = :task_id

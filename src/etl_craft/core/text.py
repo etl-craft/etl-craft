@@ -16,6 +16,9 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from etl_craft.core.errors import ConfigurationError, HandlerError
 
+ENGINE_PREFIXES = ("AUD_", "SYS_")
+"""What the names of the tables that only etl-craft writes start with."""
+
 # JDBC URLs
 
 SECRET_KEYS = frozenset(

@@ -106,12 +106,12 @@ def test_only_vendor_missing_table_errors_become_empty_metadata(key, code, missi
 def test_snowflake_description_supplies_columns_without_an_extra_read():
     conn = Mock()
     conn.execute.return_value.mappings.return_value.all.return_value = [
-        {"name": "ROW_ID", "type": "NUMBER(38,0)", "null?": "N", "default": None},
+        {"name": "EC_ROW_ID", "type": "NUMBER(38,0)", "null?": "N", "default": None},
         {"name": "NAME", "type": "VARCHAR(23)", "null?": "Y", "default": None},
     ]
     found = for_key("snowflake").read_metadata(conn, "cat.s.t")
     assert found.columns == (
-        ("ROW_ID", "NUMBER(38,0)", None, None, "NO"),
+        ("EC_ROW_ID", "NUMBER(38,0)", None, None, "NO"),
         ("NAME", "VARCHAR(23)", None, None, "YES"),
     )
     conn.execute.assert_called_once()

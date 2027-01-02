@@ -21,7 +21,7 @@ def document(value):
 def changes(conn, table):
     rows = conn.execute(
         text(
-            "SELECT CHANGE_ID AS change_id, OPERATION AS operation, ACTOR AS actor, "
+            "SELECT CHANGE_ID AS change_id, OPERATION AS operation, CHANGED_BY AS actor, "
             "ROW_KEY AS row_key, BEFORE_JSON AS before_json, AFTER_JSON AS after_json "
             "FROM AUD_METADATA_CHANGES WHERE TABLE_NAME = :table ORDER BY CHANGE_ID"
         ),
@@ -42,14 +42,15 @@ def test_each_change_is_a_typed_version_and_the_view_gives_before_and_after(engi
         pipeline = add_pipeline(conn, "SALES")
         task = add_task(conn, pipeline, "load", NOTE="first")
         conn.execute(
-            text("UPDATE CFG_PIPELINES SET CATCHUP = 'Y' WHERE PIPELINE_ID = :p"), {"p": pipeline}
+            text("UPDATE CFG_PIPELINES SET CATCHUP_FLAG = 'Y' WHERE PIPELINE_ID = :p"),
+            {"p": pipeline},
         )
         conn.execute(text("DELETE FROM CFG_TASK_PARAMETERS WHERE TASK_ID = :t"), {"t": task})
     with engine_db.engine.connect() as conn:
         versions = conn.execute(
             text(
-                "SELECT OPERATION AS operation, ACTOR AS actor, ACTOR_KIND AS kind, "
-                "PIPELINE_CODE AS code, CATCHUP AS catchup, CURRENT_FLAG AS current, "
+                "SELECT OPERATION AS operation, CHANGED_BY AS actor, CHANGED_BY_TYPE AS kind, "
+                "PIPELINE_CODE AS code, CATCHUP_FLAG AS catchup, CURRENT_FLAG AS current, "
                 "VALID_FROM AS valid_from, VALID_TO AS valid_to FROM AUD_CFG_PIPELINES_HISTORY "
                 "ORDER BY CHANGE_ID"
             )
@@ -72,7 +73,8 @@ def test_each_change_is_a_typed_version_and_the_view_gives_before_and_after(engi
         inserted, updated = changes(conn, "CFG_PIPELINES")
         assert (inserted["operation"], inserted["before_json"]) == ("INSERT", None)
         assert updated["row_key"] == str(pipeline)
-        assert (updated["before_json"]["catchup"], updated["after_json"]["catchup"]) == ("N", "Y")
+        assert updated["before_json"]["catchup_flag"] == "N"
+        assert updated["after_json"]["catchup_flag"] == "Y"
         [*_, deleted] = changes(conn, "CFG_TASK_PARAMETERS")
         assert (deleted["operation"], deleted["after_json"]) == ("DELETE", None)
         assert deleted["before_json"]["parameter_value"] == "first"
@@ -84,7 +86,7 @@ def test_each_change_is_a_typed_version_and_the_view_gives_before_and_after(engi
         ]
         assert len(ids) == len(set(ids))
     for statement in (
-        "UPDATE AUD_CFG_PIPELINES_HISTORY SET CATCHUP = 'N'",
+        "UPDATE AUD_CFG_PIPELINES_HISTORY SET CATCHUP_FLAG = 'N'",
         "UPDATE AUD_CFG_PIPELINES_HISTORY SET CURRENT_FLAG = 'Y' WHERE CURRENT_FLAG = 'N'",
         "UPDATE AUD_CFG_PIPELINES_HISTORY SET CURRENT_FLAG = 'N', PIPELINE_NAME = 'x' "
         "WHERE CURRENT_FLAG = 'Y'",

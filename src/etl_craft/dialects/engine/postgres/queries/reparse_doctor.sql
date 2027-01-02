@@ -1,5 +1,5 @@
 SELECT p.PIPELINE_CODE AS pipeline_code,r.STATUS AS status,r.FINDINGS AS findings,
-p.BLOCK_ON_REPARSE_ERROR AS block_on_reparse_error,
+p.BLOCK_ON_REPARSE_ERROR_FLAG AS block_on_reparse_error,
 EXISTS(SELECT 1 AS found
 FROM AUD_PIPELINE_REPARSES good
 WHERE good.PIPELINE_ID=p.PIPELINE_ID AND good.STATUS='SUCCESS') AS has_baseline

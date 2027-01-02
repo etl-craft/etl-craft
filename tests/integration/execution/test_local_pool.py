@@ -43,7 +43,7 @@ def admitted(project):
         == 0
     )
     with project.engine.connect() as conn:
-        run_id = conn.execute(text("SELECT PIPELINE_RUN_ID FROM AUD_PIPELINES_RUN_LOG")).scalar()
+        run_id = conn.execute(text("SELECT PIPELINE_RUN_ID FROM AUD_PIPELINE_RUNS")).scalar()
     return admit_attempt(
         project.engine,
         project.config,
@@ -69,7 +69,7 @@ def test_an_attempt_submitted_twice_runs_once_and_unknown_handles_say_so(cli_pro
         assert pool.status(handle).state is HandleState.RUNNING
         assert pool.reconcile()[0].handle == handle
         capacity = pool.capacity()
-        assert capacity.free["python"] == capacity.slots["python"] - 1
+        assert capacity.free["PYTHON"] == capacity.slots["PYTHON"] - 1
         (project.config.project_dir / "release").touch()
         wait_until(lambda: pool.status(handle).state is not HandleState.RUNNING)
     finally:
@@ -98,7 +98,7 @@ def test_cancel_stops_the_task_process_and_records_the_attempt(cli_project):
         pool.close()
     with project.engine.connect() as conn:
         row = conn.execute(
-            text("SELECT STATUS AS status, ERROR_MESSAGE AS error FROM AUD_TASK_RUN_LOG")
+            text("SELECT STATUS AS status, ERROR_MESSAGE AS error FROM AUD_TASK_RUNS")
         ).one()
     assert row.status == "FAILED"
     assert "interrupted" in row.error or "SIGTERM" in row.error, row.error

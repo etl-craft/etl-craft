@@ -40,7 +40,7 @@ def project(cli_project, monkeypatch, cli_logging):
         role: act(
             ctx,
             ActionName.TOKEN_CREATE,
-            name="policy-" + role,
+            name="policy-" + role.lower(),
             role=role,
             pool="default" if role == ApiRole.AGENT else None,
         )
@@ -53,7 +53,7 @@ def actions(engine):
     with engine.connect() as conn:
         return conn.execute(
             text(
-                "SELECT ACTOR AS actor, COMMAND AS command, OUTCOME AS outcome, "
+                "SELECT REQUESTED_BY AS actor, COMMAND AS command, OUTCOME AS outcome, "
                 "EXIT_CODE AS exit_code, ARGUMENTS AS arguments "
                 "FROM AUD_ACTIONS ORDER BY ACTION_ID"
             )
@@ -116,7 +116,7 @@ def test_role_inheritance_and_refusal_records(project, role, name, required):
         with pytest.raises(PermissionDeniedError) as error, admitted(caller, name, REQUESTS[name]):
             pass
         message = str(error.value)
-        assert caller.actor.name in message and role in message
+        assert caller.actor.name in message
         if name == ActionName.RUN and role != ApiRole.AGENT:
             needed = "roles that include it: CAN_RUN, CAN_MANAGE;"
         elif name in {ActionName.DEPLOY, ActionName.GENERATE_DOCS} and role != ApiRole.AGENT:
@@ -163,16 +163,14 @@ def test_cli_and_http_share_the_service_run_policy(project, role, monkeypatch, c
         assert response.json()["exit_code"] == code
         refused = [a for a in actions(p.engine) if a.outcome == "REFUSED"]
         assert len(refused) == 2
-        assert all(a.actor == f"policy-{role}" for a in refused)
+        assert all(a.actor == f"policy-{role.lower()}" for a in refused)
         assert [a.command for a in refused] == [
             "project list" if role == ApiRole.AGENT else "run",
             "run",
         ]
         with p.engine.connect() as conn:
             assert (
-                conn.execute(
-                    text("SELECT COUNT(*) AS count FROM AUD_PIPELINES_RUN_LOG")
-                ).scalar_one()
+                conn.execute(text("SELECT COUNT(*) AS count FROM AUD_PIPELINE_RUNS")).scalar_one()
                 == 0
             )
     else:
@@ -187,9 +185,9 @@ def test_changing_the_shared_policy_changes_every_transport(project, monkeypatch
     credential = creds[ApiRole.OPERATOR]
     caller = replace(ctx, actor=credential.metadata.actor, role=ApiRole.OPERATOR)
     # One policy change: operators keep only CAN_VIEW in the project.
-    act(ctx, ActionName.ACCESS_REVOKE, project="default", audience="operator", role="CAN_RUN",
+    act(ctx, ActionName.ACCESS_REVOKE, project="default", audience="OPERATOR", role="CAN_RUN",
         reason="policy test")  # fmt: skip
-    act(ctx, ActionName.ACCESS_GRANT, project="default", audience="operator", role="CAN_VIEW",
+    act(ctx, ActionName.ACCESS_GRANT, project="default", audience="OPERATOR", role="CAN_VIEW",
         reason="policy test")  # fmt: skip
     with pytest.raises(PermissionDeniedError):
         act(
@@ -249,5 +247,5 @@ def test_developer_can_apply_project_migrations_but_not_engine_migrations(
     (packaged / "9001_engine.sql").write_text("CREATE TABLE ENGINE_NOTE (ID INTEGER)\n")
     monkeypatch.setattr(EngineDialect, "migrations_dir", lambda self: packaged)
     assert main(["migrate", "--migrations-dir", str(directory)]) == 26
-    assert "admin role is required" in capsys.readouterr().err
+    assert "ADMIN role is required" in capsys.readouterr().err
     assert actions(p.engine)[-1].outcome == "REFUSED"

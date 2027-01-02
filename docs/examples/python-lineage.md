@@ -11,7 +11,7 @@ For column-level documentation, declare the target columns first. For example, f
 `analytics.lnd.orders_uk` target, add this row to `config/columns.csv`:
 
 ```csv
-CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,COLUMN_NAME,DATA_TYPE,COLUMN_POSITION,IS_NULLABLE,ACTIVE_FLAG
+CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,COLUMN_NAME,DATA_TYPE,COLUMN_POSITION,NULLABLE_FLAG,ACTIVE_FLAG
 analytics,lnd,orders_uk,order_id,BIGINT,1,N,Y
 ```
 

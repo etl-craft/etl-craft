@@ -80,7 +80,7 @@ def test_protected_edits_reload_unlock_and_per_cell_writers(
         assert cells["amount"]["writer"] == "etl-craft"
         act(ctx, ActionName.DATA_UNLOCK, **base, columns=("name",), reason="return")
         w.run(task, **params)
-        rows = w.rows(f"SELECT name,amount FROM {w.name(target)} WHERE ACTIVE_FLAG='Y'")
+        rows = w.rows(f"SELECT name,amount FROM {w.name(target)} WHERE EC_ACTIVE_FLAG='Y'")
         assert rows == [("Source", 10)]
         check_locked_deletion(w, ctx, task, target, params)
         if kind == "SCD1_MERGE":
@@ -101,7 +101,7 @@ def test_protected_edits_reload_unlock_and_per_cell_writers(
                 },
             )
         assert statements == []
-        assert w.rows(f"SELECT name,amount FROM {w.name(target)} WHERE ACTIVE_FLAG='Y'") == rows
+        assert w.rows(f"SELECT name,amount FROM {w.name(target)} WHERE EC_ACTIVE_FLAG='Y'") == rows
         check_mutation_boundaries(w, ctx, task, target, params, monkeypatch)
         check_outside_deletion(w, ctx, task, target)
         nested = target + "_nested"

@@ -40,22 +40,18 @@ def test_sql_run_uses_admitted_files_and_the_next_publication_uses_edits(cli_pro
     code, output = project.run("run", "--reason", "test requested run", "--pipeline-code", "P")
     assert code == 0, output
     with duckdb.connect(str(project.config.project_dir / "warehouse.duckdb")) as conn:
-        assert conn.execute("SELECT id FROM bundle_output").to_arrow_table().to_pylist() == [
-            {"id": 17}
-        ]
+        assert conn.sql("SELECT id FROM bundle_output").to_arrow_table().to_pylist() == [{"id": 17}]
     script.write_text("SELECT 29 AS id")
     code, output = project.run("deploy")
     assert code == 0, output
     code, output = project.run("run", "--reason", "test requested run", "--pipeline-code", "P")
     assert code == 0, output
     with duckdb.connect(str(project.config.project_dir / "warehouse.duckdb")) as conn:
-        assert conn.execute("SELECT id FROM bundle_output").to_arrow_table().to_pylist() == [
-            {"id": 29}
-        ]
+        assert conn.sql("SELECT id FROM bundle_output").to_arrow_table().to_pylist() == [{"id": 29}]
     with project.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT BUNDLE_ID AS bundle_id, STATUS AS status FROM AUD_PIPELINES_RUN_LOG "
+                "SELECT BUNDLE_ID AS bundle_id, STATUS AS status FROM AUD_PIPELINE_RUNS "
                 "ORDER BY PIPELINE_RUN_ID"
             )
         ).all()
@@ -111,7 +107,7 @@ def test_recovery_keeps_successes_and_admitted_files_after_definition_edits(cli_
     )
     with project.engine.begin() as conn:
         run = conn.execute(
-            text("SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG")
+            text("SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINE_RUNS")
         ).scalar_one()
         conn.execute(text("UPDATE CFG_TASKS SET ACTIVE_FLAG='N'"))
         add_task(conn, project.pipeline_id, "new", "PYTHON", SCRIPT_FILE="python_scripts/retry.py")
@@ -131,7 +127,7 @@ def test_recovery_keeps_successes_and_admitted_files_after_definition_edits(cli_
         tasks = conn.execute(
             text(
                 "SELECT TASK_ID AS task_id,STATUS AS status,ATTEMPT_COUNT AS attempts "
-                "FROM AUD_TASK_RUN_LOG WHERE PIPELINE_RUN_ID=:run"
+                "FROM AUD_TASK_RUNS WHERE PIPELINE_RUN_ID=:run"
             ),
             {"run": run},
         ).all()

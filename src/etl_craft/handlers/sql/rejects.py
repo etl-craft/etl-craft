@@ -14,8 +14,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from etl_craft.core.enums_load_rules import LoadAction
 from etl_craft.core.errors import HandlerError, SqlGuardError
 from etl_craft.core.load_rules import LoadRuleCount, composite_duplicate_key_problem
-from etl_craft.dialects.warehouse.base import REJECT_AUDIT as REJECT_AUDIT
 from etl_craft.dialects.warehouse.load_rules import ColumnPlan, needs_default_check
+from etl_craft.dialects.warehouse.rule_rejects import REJECT_AUDIT as REJECT_AUDIT
 from etl_craft.handlers.sql.session import Session
 from etl_craft.handlers.sql.spec import SqlTask
 from etl_craft.handlers.sql.tables import require_target
@@ -44,12 +44,12 @@ def _target_shape(session: Session, stage: str, task: SqlTask) -> ScreenShape:
     for name, (data_type, _) in declared.items():
         target_types.setdefault(name, data_type)
     stage_cols = session.columns(stage)
-    names = [name for name, _ in stage_cols if name.lower() != "hash_key"]
+    names = [name for name, _ in stage_cols if name.lower() != "ec_row_hash"]
     stage_types = session.column_types(stage)
     source_types = {
         name.lower(): stage_types.get(name.lower(), kind)
         for name, kind in stage_cols
-        if name.lower() != "hash_key"
+        if name.lower() != "ec_row_hash"
     }
     named = {name.lower(): name for name in names}
     task_label = task.label or f"{session.action} {session.target}"

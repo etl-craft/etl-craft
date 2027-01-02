@@ -73,12 +73,12 @@ def project(engine_db, tmp_path, monkeypatch):
         task_run(conn, ids["extract"], first, "SUCCESS", 10)
         transitions.finalize_pipeline_run(conn, first, "SUCCESS", sla_in_hours=2)
         ids["second"] = start_run(conn, ids["SALES"])
-        failed = task_run(conn, ids["extract"], ids["second"], "IN-PROGRESS")
+        failed = task_run(conn, ids["extract"], ids["second"], "IN_PROGRESS")
         transitions.finish_task_run(conn, failed, status="FAILED", error_message="source down")
         labels = conn.execute(
             text(
                 "SELECT pr.RUN_LABEL AS run_label, tr.TASK_RUN_LABEL AS task_run_label "
-                "FROM AUD_TASK_RUN_LOG tr JOIN AUD_PIPELINES_RUN_LOG pr "
+                "FROM AUD_TASK_RUNS tr JOIN AUD_PIPELINE_RUNS pr "
                 "ON pr.PIPELINE_RUN_ID=tr.PIPELINE_RUN_ID WHERE tr.TASK_RUN_ID=:id"
             ),
             {"id": failed},
@@ -105,7 +105,7 @@ def test_list(project, capsys):
         row = pipelines[name]
         assert row["PIPELINE_NAME"] == name
         assert row["REFRESH_TYPE"] == refresh
-        assert row["SLA_IN_HOURS"] == sla
+        assert row["SLA_HOURS"] == sla
         assert row["RUN_SCHEDULE"] == row["TAGS"] == row["PAUSED"] == ""
     assert pipelines["SALES"]["LAST_RUN_ID"] == str(project["second"])
     assert shlex.split(pipelines["SALES"]["RUN_LABEL"]) == [project["second_label"]]
@@ -153,10 +153,10 @@ def test_steps(project, capsys):
     code, out = run(capsys, "steps", "--pipeline-code", "SALES")
     assert code == ExitCode.SUCCESS
     assert out.splitlines() == [
-        "TASK_CODE\tSTATUS\tHANDLER\tTASK_TYPE\tRUN_CONDITION\tPARAMETERS",
-        "alert\tNOT-RUN\tALERT\tETL\tload.FAILED\t",
-        "extract\tFAILED\tPYTHON\tETL\t\tSCRIPT_FILE=python_scripts/x.py, SCRIPT_KIND=INGESTION",
-        "load\tNOT-RUN\tSQL\tETL\textract.SUCCESS AND UP.publish.SUCCESS\t"
+        "TASK_CODE\tSTATUS\tTASK_TYPE\tRUN_CONDITION\tPARAMETERS",
+        "alert\tNOT_RUN\tALERT\tload.FAILED\t",
+        "extract\tFAILED\tPYTHON\t\tSCRIPT_FILE=python_scripts/x.py, SCRIPT_KIND=INGESTION",
+        "load\tNOT_RUN\tSQL\textract.SUCCESS AND UP.publish.SUCCESS\t"
         "SQL_ACTION=SCD1_MERGE, TARGET_OBJECT=s.orders",
     ]
 
@@ -172,18 +172,18 @@ def test_history(project, capsys):
         "PIPELINE_RUN_ID",
         "STATUS",
         "RUN_DATE",
-        "START_DATE",
-        "END_DATE",
+        "STARTED_AT",
+        "ENDED_AT",
         "SLA_STATUS",
         "STARTED_BY",
-        "STARTED_BY_KIND",
+        "STARTED_BY_TYPE",
         "ENDED_BY",
-        "ENDED_BY_KIND",
+        "ENDED_BY_TYPE",
     } <= set(reader.fieldnames)
     history = list(reader)
     assert history[0]["PIPELINE_RUN_ID"] == str(project["second"])
     assert shlex.split(history[0]["RUN_LABEL"]) == [project["second_label"]]
-    assert [row["STATUS"] for row in history] == ["IN-PROGRESS", "SUCCESS"]
+    assert [row["STATUS"] for row in history] == ["IN_PROGRESS", "SUCCESS"]
     assert history[1]["SLA_STATUS"] == "MET"
 
     code, out = run(

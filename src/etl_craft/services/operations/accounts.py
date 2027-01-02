@@ -67,7 +67,7 @@ class AccountAdd(Request):
         """Check the name and how the account proves itself."""
         if self.role == ApiRole.AGENT:
             raise UsageError(
-                "agent is a token role only; use `etl-craft token create --role agent`"
+                "agent is a token role only; use `etl-craft token create --role AGENT`"
             )
         Actor(self.name, ActorKind.USER)
         if self.kind == AccountKind.SERVICE and (self.password is not None or self.oidc_subject):
@@ -88,7 +88,7 @@ class AccountAdd(Request):
                 f"account {self.name!r}: `oidc_subject` is empty; supply the provider subject"
             )
         if self.recovery and (self.role != ApiRole.ADMIN or self.kind != AccountKind.USER):
-            raise UsageError("local recovery requires a USER account with the admin role")
+            raise UsageError("local recovery requires a USER account with the ADMIN role")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -108,7 +108,7 @@ class AccountRole(AccountName):
         """Keep the agent capability on tokens, never on an account."""
         if self.role == ApiRole.AGENT:
             raise UsageError(
-                "agent is a token role only; use `etl-craft token create --role agent`"
+                "agent is a token role only; use `etl-craft token create --role AGENT`"
             )
 
 
@@ -217,7 +217,7 @@ def add_account(ctx: OperationContext, request: AccountAdd) -> Accounts:
 def set_role(ctx: OperationContext, request: AccountRole) -> Accounts:
     """Change the role inherited by every credential of this account."""
     if request.role == ApiRole.AGENT:
-        raise UsageError("agent is a token role only; use `etl-craft token create --role agent`")
+        raise UsageError("agent is a token role only; use `etl-craft token create --role AGENT`")
     return _update(ctx, request.name, "account_role", {"role": request.role})
 
 

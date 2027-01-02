@@ -20,7 +20,7 @@ describe("key wording and phone default",()=>{
   for(const row of found)expect(row.meaning.toLowerCase()).not.toContain(`${row.name.toLowerCase()} stage`);
  });
  it("gives each status a meaning that is not its own name repeated",()=>{
-  const found=statusEntries(["SUCCESS","FAILED","IN-PROGRESS","LOST","SKIPPED"]);
+  const found=statusEntries(["SUCCESS","FAILED","IN_PROGRESS","LOST","SKIPPED"]);
   for(const row of found){expect(row.meaning).not.toMatch(/run or task$/);expect(row.meaning.toLowerCase()).not.toBe(row.name.toLowerCase());}
  });
  it("starts closed on a phone and desktop when nothing is stored",()=>{

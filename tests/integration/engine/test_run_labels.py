@@ -18,10 +18,10 @@ def test_a_run_and_its_task_run_are_labelled_when_created_and_shown(engine_db):
         summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
     with engine_db.engine.connect() as conn:
         started, label = conn.execute(
-            text("SELECT START_DATE AS started, RUN_LABEL AS label FROM AUD_PIPELINES_RUN_LOG")
+            text("SELECT STARTED_AT AS started, RUN_LABEL AS label FROM AUD_PIPELINE_RUNS")
         ).one()
         task_label = conn.execute(
-            text("SELECT TASK_RUN_LABEL AS l FROM AUD_TASK_RUN_LOG")
+            text("SELECT TASK_RUN_LABEL AS l FROM AUD_TASK_RUNS")
         ).scalar_one()
     stamp = started.strftime("%Y-%m-%d %H:%M:%S") if hasattr(started, "strftime") else started[:19]
     assert label == f"ORDERS-{stamp}-{run}"

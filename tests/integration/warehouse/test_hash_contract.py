@@ -77,7 +77,7 @@ def test_unicode_composed_and_decomposed_have_distinct_hashes_and_update_on_merg
         **base,
     )
     assert second.update_count == 1
-    row = w.rows(f"SELECT id, name, HASH_KEY FROM {w.name('unicode_people')}")[0]
+    row = w.rows(f"SELECT id, name, EC_ROW_HASH FROM {w.name('unicode_people')}")[0]
     assert (row[0], row[1], row[2]) == (1, decomposed, expected_decomposed)
 
 
@@ -96,30 +96,30 @@ def test_rehash_upgrades_every_row_then_unchanged_merge_does_nothing(sql_world, 
     w.run("merge", **params)
     if kind == "SCD2_MERGE":
         w.run("merge", **{**params, "SELECT_QUERY": source.replace("'old'", "'new'")})
-    w.execute(f"UPDATE {w.name('people')} SET HASH_KEY = 'legacy'")
+    w.execute(f"UPDATE {w.name('people')} SET EC_ROW_HASH = 'legacy'")
     with selected_project(1), w.engine_db.begin() as conn:
         clear_hash_version(conn, w.name("people"))
-    before = w.rows(f"SELECT * FROM {w.name('people')} ORDER BY ROW_ID")
+    before = w.rows(f"SELECT * FROM {w.name('people')} ORDER BY EC_ROW_ID")
     with pytest.raises(HandlerError, match="rehash --target"):
         w.run("merge", **params)
     dry = rehash(w.engine_db, w.config, f"{w.schema}.people", dry_run=True)
     assert dry.rows == len(before) and dry.sql.startswith(("MERGE INTO ", "UPDATE "))
-    assert w.rows(f"SELECT * FROM {w.name('people')} ORDER BY ROW_ID") == before
+    assert w.rows(f"SELECT * FROM {w.name('people')} ORDER BY EC_ROW_ID") == before
     with w.engine_db.connect() as conn, selected_project(1):
         assert fetch_hash_version(conn, w.name("people")) is None
     result = rehash(w.engine_db, w.config, f"{w.schema}.people")
     assert result.rows == len(before)
     with w.engine_db.connect() as conn, selected_project(1):
         assert fetch_hash_version(conn, w.name("people")) == 2
-    after = w.rows(f"SELECT * FROM {w.name('people')} ORDER BY ROW_ID")
+    after = w.rows(f"SELECT * FROM {w.name('people')} ORDER BY EC_ROW_ID")
     names = w.columns("people")
     retained = [
-        i for i, name in enumerate(names) if name not in {"hash_key", "etl_protection_request_id"}
+        i for i, name in enumerate(names) if name not in {"ec_row_hash", "ec_protection_request_id"}
     ]
     assert [tuple(row[i] for i in retained) for row in before] == [
         tuple(row[i] for i in retained) for row in after
     ]
-    assert all(row[names.index("hash_key")] != "legacy" for row in after)
+    assert all(row[names.index("ec_row_hash")] != "legacy" for row in after)
     unchanged = w.run(
         "merge",
         **{
@@ -227,32 +227,32 @@ def test_correcting_repeated_compare_columns_rehashes_without_changing_business_
         "MERGE_COMPARE_COLUMNS": "city|name",
     }
     w.run("merge", **params)
-    original = w.rows(f"SELECT * FROM {w.name('people')} ORDER BY ROW_ID")
+    original = w.rows(f"SELECT * FROM {w.name('people')} ORDER BY EC_ROW_ID")
     unchanged = w.run("merge", **params)
     assert unchanged.insert_count == 0 and unchanged.update_count == 0
-    assert w.rows(f"SELECT * FROM {w.name('people')} ORDER BY ROW_ID") == original
+    assert w.rows(f"SELECT * FROM {w.name('people')} ORDER BY EC_ROW_ID") == original
     with w.engine_db.connect() as conn:
         stored = fetch_task_parameters(conn, w.tasks["merge"])
         assert stored["MERGE_KEY"] == "id"
         assert stored["MERGE_COMPARE_COLUMNS"] == "city|name"
     duplicate = w.task("merge", **(params | {"MERGE_COMPARE_COLUMNS": "city|name|name"}))
     expression = warehouse_dialect(w.config).hash_expression(["city", "name", "name"])
-    w.execute(f"UPDATE {w.name('people')} SET HASH_KEY={expression}")
-    legacy = w.rows(f"SELECT * FROM {w.name('people')} ORDER BY ROW_ID")
+    w.execute(f"UPDATE {w.name('people')} SET EC_ROW_HASH={expression}")
+    legacy = w.rows(f"SELECT * FROM {w.name('people')} ORDER BY EC_ROW_ID")
     with pytest.raises(HandlerError, match=r"MERGE_COMPARE_COLUMNS=.*repeats column 'name'"):
         sql.run(duplicate, w.engine_db)
-    assert w.rows(f"SELECT * FROM {w.name('people')} ORDER BY ROW_ID") == legacy
+    assert w.rows(f"SELECT * FROM {w.name('people')} ORDER BY EC_ROW_ID") == legacy
     w.task("merge", **params)
     dry = rehash(w.engine_db, w.config, f"{w.schema}.people", dry_run=True)
     assert dry.rows == 1
-    assert w.rows(f"SELECT * FROM {w.name('people')} ORDER BY ROW_ID") == legacy
+    assert w.rows(f"SELECT * FROM {w.name('people')} ORDER BY EC_ROW_ID") == legacy
     rehash(w.engine_db, w.config, f"{w.schema}.people")
     names = w.columns("people")
-    stamp = names.index("etl_protection_request_id")
-    upgraded = w.rows(f"SELECT * FROM {w.name('people')} ORDER BY ROW_ID")
+    stamp = names.index("ec_protection_request_id")
+    upgraded = w.rows(f"SELECT * FROM {w.name('people')} ORDER BY EC_ROW_ID")
     assert [r[:stamp] + r[stamp + 1 :] for r in upgraded] == [
         r[:stamp] + r[stamp + 1 :] for r in original
     ]
     repaired = w.run("merge", **params)
     assert repaired.insert_count == 0 and repaired.update_count == 0
-    assert w.rows(f"SELECT * FROM {w.name('people')} ORDER BY ROW_ID") == upgraded
+    assert w.rows(f"SELECT * FROM {w.name('people')} ORDER BY EC_ROW_ID") == upgraded

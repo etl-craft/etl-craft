@@ -27,8 +27,8 @@ def test_ten_projects_share_the_database_and_preserve_existing_metadata(cli_proj
                 "q.PIPELINE_CODE AS pipeline_code,r.PIPELINE_RUN_ID AS run_id,r.STATUS AS status,"
                 "t.ROWS_WRITTEN AS rows FROM CFG_PROJECTS p "
                 "JOIN CFG_PIPELINES q ON q.PROJECT_ID=p.PROJECT_ID "
-                "JOIN AUD_PIPELINES_RUN_LOG r ON r.PIPELINE_ID=q.PIPELINE_ID "
-                "JOIN AUD_TASK_RUN_LOG t ON t.PIPELINE_RUN_ID=r.PIPELINE_RUN_ID "
+                "JOIN AUD_PIPELINE_RUNS r ON r.PIPELINE_ID=q.PIPELINE_ID "
+                "JOIN AUD_TASK_RUNS t ON t.PIPELINE_RUN_ID=r.PIPELINE_RUN_ID "
                 "WHERE q.PIPELINE_CODE='POOL_DEMO'"
             )
         ).all()

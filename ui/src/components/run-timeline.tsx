@@ -57,7 +57,7 @@ export function RunTimeline({ run, compact = false, order, onTask, critical, sel
   const timeline = run.timeline ?? [];
   const segments = compact ? compactSegments(timeline) : timeline;
   if (segments.length === 0) return <p className="m-0 text-sm text-muted">No queue, wait or execution has been recorded for this run.</p>;
-  const live = run.status === "IN-PROGRESS";
+  const live = run.status === "IN_PROGRESS";
   const runEnd = run.end_date ? Date.parse(run.end_date) : now;
   const endOf = (s: TimelineSegment) => (s.ended_at ? Date.parse(s.ended_at) : live ? now : runEnd);
   const start = Math.min(...segments.map((s) => Date.parse(s.started_at)));

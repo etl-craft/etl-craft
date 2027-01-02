@@ -25,7 +25,7 @@ with a project migration (etl-craft migrate)`.
 
 - every row it inserts, updates or retires, with the values before and after and the file's
   name, in `AUD_METADATA_CHANGES`, which `etl-craft audit` shows;
-- the file and its SHA-256 in `SCHEMA_MIGRATIONS`, so an applied file can be neither edited nor
+- the file and its SHA-256 in `AUD_MIGRATIONS`, so an applied file can be neither edited nor
   removed.
 
 ## The workflow
@@ -70,7 +70,7 @@ with a project migration (etl-craft migrate)`.
   statement that can't be read this way (`DO` blocks, functions, triggers, `SET`, `PRAGMA`,
   transaction control) is refused, naming the file and the statement: split it into plain
   statements. A migration never writes accounts, groups, grants, projects, pools, tokens,
-  `SCHEMA_MIGRATIONS` or `AUD_` tables, and never changes the definition of an etl-craft table.
+  `AUD_` or `SYS_` tables, and never changes the definition of an etl-craft table.
 - **Rows refer to each other by code, never by id.** Ids differ between Engine DBs
   (development, test, production); codes do not. Look ids up by code among active rows
   (`ACTIVE_FLAG = 'Y'`), as every example does.
@@ -86,7 +86,7 @@ with a project migration (etl-craft migrate)`.
   rows.
 - **Write values as SQL literals.** Text goes in single quotes, with each quote inside it doubled
   (`'the day''s orders'`); `NULL`, unquoted, means no value; numbers stay as they are. JSON values
-  are text too. SQL in a value (`SELECT_QUERY`, `BUSINESS_RULE_SQL`) is text like any other, and
+  are text too. SQL in a value (`SELECT_QUERY`, `RULE_SQL`) is text like any other, and
   bound names such as `:pipeline_run_id`, `%` and `$$` tokens inside it are stored as written.
 - **Keep the SQL portable** when one file goes to SQLite and PostgreSQL. Everything in the
   examples runs on both: `VALUES` lists (whose columns are `column1`, `column2` and so on),
@@ -107,7 +107,7 @@ data. The package does not capture its changes, include it in config CSVs or cat
 clone it into the warehouse.
 
 A team table belongs to one project. The first project migration that creates, writes or
-changes it claims it for that project, recording the file and your actor in `AUD_TEAM_TABLES`.
+changes it claims it for that project, recording the file and your actor in `SYS_TEAM_TABLES`.
 After that, another project's migrations may read it but not write or change it: they fail
 before running, naming the table, its project and the claiming file. A table created outside
 migrations has no project until a migration claims it; `etl-craft doctor` lists such tables,
@@ -120,7 +120,7 @@ INSERT INTO CFG_CHANNELS VALUES ('EMAIL', 'ops');
 ```
 
 Your team owns the constraints, access permissions and contents of these tables. The
-variable-name requirement for connector secrets remains unchanged. `AUD_` is reserved:
+variable-name requirement for connector secrets remains unchanged. `AUD_` and `SYS_` are reserved:
 rename team tables outside that prefix before migrating.
 
 If a later package migration needs a config table name your team already uses, migration

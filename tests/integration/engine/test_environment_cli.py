@@ -388,7 +388,7 @@ def test_prod_project_migration_confirms_before_its_first_write(
         if not accepted:
             assert not conn.execute(
                 text(
-                    "SELECT VERSION FROM SCHEMA_MIGRATIONS "
+                    "SELECT VERSION FROM AUD_MIGRATIONS "
                     "WHERE SOURCE='PROJECT' AND VERSION='0001_team'"
                 )
             ).first()
@@ -417,7 +417,7 @@ def test_login_and_whoami_show_the_selected_environment(metadata_project, monkey
     monkeypatch.setattr("getpass.getpass", lambda prompt: "owner password")
     assert main(["login"]) == ExitCode.SUCCESS
     captured = capsys.readouterr()
-    assert "owner (admin)" in captured.out
+    assert "owner (ADMIN)" in captured.out
     assert "default · UAT · owner checks · local" in captured.err
     assert main(["whoami", "--format", "json"]) == ExitCode.SUCCESS
     captured = capsys.readouterr()

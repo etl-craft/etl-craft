@@ -47,8 +47,8 @@ def test_live_work_and_committed_lost_retry_and_terminal_events(engine_db):
     body = operation.scrape(ctx, now=now).body
     parse(body)
     assert value(body, "runs", status=RunStatus.IN_PROGRESS) == 1
-    assert value(body, "queue_depth", pool="default", slot_kind="warehouse") == 1
-    assert value(body, "queue_oldest_age_seconds", pool="default", slot_kind="warehouse") == 10
+    assert value(body, "queue_depth", pool="default", slot_kind="WAREHOUSE") == 1
+    assert value(body, "queue_oldest_age_seconds", pool="default", slot_kind="WAREHOUSE") == 10
     with ctx.engine.begin() as conn:
         transitions.claim_attempt(
             conn,
@@ -121,8 +121,8 @@ def test_gate_waits_and_heartbeat_age_use_explicit_times(engine_db):
     with ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO AUD_GATE_WAITS (PIPELINE_RUN_ID,FIRST_CHECK_AT,NEXT_CHECK_AT,"
-                "LOOKS,WAIT_KIND) VALUES (:run,:now,:now,0,'EVENT')"
+                "INSERT INTO SYS_GATE_WAITS (PIPELINE_RUN_ID,FIRST_CHECKED_AT,NEXT_CHECK_AT,"
+                "CHECK_COUNT,WAIT_TYPE) VALUES (:run,:now,:now,0,'EVENT')"
             ),
             {"run": run, "now": now},
         )
@@ -130,7 +130,7 @@ def test_gate_waits_and_heartbeat_age_use_explicit_times(engine_db):
     assert value(body, "gate_waits") == 1
     assert value(body, "controller_heartbeat_age_seconds") == 46
     with ctx.engine.begin() as conn:
-        conn.execute(text("UPDATE AUD_GATE_WAITS SET NEXT_CHECK_AT=NULL"))
+        conn.execute(text("UPDATE SYS_GATE_WAITS SET NEXT_CHECK_AT=NULL"))
     assert value(operation.scrape(ctx, now=now).body, "gate_waits") == 0
 
 

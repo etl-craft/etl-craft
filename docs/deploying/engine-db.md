@@ -28,7 +28,7 @@ apart from a leftover table.
 
 Every published version from 0.9.0 on upgrades in place: install the new version and run
 `etl-craft migrate`. Every Engine DB starts from the 0.9.0 baseline that `init-db` (or `setup`)
-records in `SCHEMA_MIGRATIONS`, with the SHA-256 of the `schema.sql` it applied. An Engine DB
+records in `AUD_MIGRATIONS`, with the SHA-256 of the `schema.sql` it applied. An Engine DB
 with no baseline entry was created by a development build and is refused, with the remedy:
 recreate it with `init-db` and apply the project's config files again.
 
@@ -50,7 +50,7 @@ It applies two streams of `*.sql` files, each in filename order:
 2. **PROJECT**: your own migrations, from `--migrations-dir`, else `$ETL_CRAFT_MIGRATIONS_DIR`,
    else `migrations/` in the [project directory](project-layout.md) when that folder exists.
 
-`SCHEMA_MIGRATIONS` records every applied file with the SHA-256 of its content. Each file runs in
+`AUD_MIGRATIONS` records every applied file with the SHA-256 of its content. Each file runs in
 its own transaction together with that record, so a failing file changes nothing and stops the
 run before any later file. Running `migrate` again applies only what is new.
 
@@ -100,7 +100,7 @@ report an Engine DB error naming the lock; check connectivity and authentication
 
 ## Run identity and attempt history
 
-Each run has a unique `RUN_KEY` per pipeline, a checked `TRIGGER_KIND`, nullable owner, lease
+Each run has a unique `RUN_KEY` per pipeline, a checked `TRIGGER_TYPE`, nullable owner, lease
 and configuration fingerprint fields, and `OUTPUT_REVISION` starting at 1. Command-created runs receive `manual:<uuid>`, `backfill:<date>:<uuid>` or `stand-in:<uuid>`
 keys. Engine inserts default to a generated manual key and `MANUAL`; other trigger kinds
 are supplied explicitly by the engine.
@@ -117,18 +117,18 @@ There can be only one queued, claimed or running attempt per task run.
 
 `AUD_GATE_DECISIONS` holds a downstream run or attempt's admission decision, exactly one dependency,
 selected upstream identities and revision, result, reason and decision time. Consumption records
-start at revision 1; dependency `CONSUME_REPAIRS` flags default to `Y`. The schema reference lists
+start at revision 1; dependency `CONSUME_REPAIRS_FLAG` flags default to `Y`. The schema reference lists
 all fields and constraints. Execution writes immutable attempts and updates their task summaries atomically. Run and
   attempt supervisors renew ownership leases; reconciliation fences expired attempts as `LOST`.
-`AUD_GATE_WAITS` retains each run’s pipeline or task gate polling budget across restarts.
-`TASK_ID` is NULL for pipeline admission; `FIRST_CHECK_AT`, `NEXT_CHECK_AT`, `LOOKS` and
+`SYS_GATE_WAITS` retains each run’s pipeline or task gate polling budget across restarts.
+`TASK_ID` is NULL for pipeline admission; `FIRST_CHECKED_AT`, `NEXT_CHECK_AT`, `CHECK_COUNT` and
 `WAIT_UNTIL` track the original budget. Settled gates clear `NEXT_CHECK_AT`. Waiting gates
 occupy no task agents. See [gate waits and dispatch](controller.md#gate-waits-and-dispatch).
 
 Admission records the selected upstream identities and revisions in `AUD_GATE_DECISIONS`,
 and successful downstream work consumes only its recorded satisfied decisions.
 
-`REPAIR_PENDING` on a pipeline run is set when the run is reopened; successful publication
+`REPAIR_PENDING_FLAG` on a pipeline run is set when the run is reopened; successful publication
 increments `OUTPUT_REVISION` once and clears it.
 
 ## Actors and write guards
@@ -158,8 +158,8 @@ table becomes available.
 
 ### Configuration history
 
-All `CFG_` tables require one primary-key column and non-null `CREATED_BY`, `CREATE_DATE`,
-`UPDATED_BY`, `UPDATED_DATE` and `ACTIVE_FLAG`. Actor/date types and the `Y`/`N` active values
+All `CFG_` tables require one primary-key column and non-null `CREATED_BY`, `CREATED_AT`,
+`UPDATED_BY`, `UPDATED_AT` and `ACTIVE_FLAG`. Actor/date types and the `Y`/`N` active values
 are checked for project tables too.
 
 Stop running Engine DB writers during this schema upgrade and resume them after migration
@@ -181,7 +181,7 @@ after an insert or update, or its values when deleted. With them are:
 | `VALID_FROM`, `VALID_TO` | when the version held: from its change until the next one; `VALID_TO` is 9999-12-31 while it still holds, and a deletion's version holds for no time at all |
 | `CURRENT_FLAG` | `Y` for the version that holds now; `N` for the rest and for a deletion |
 | `OPERATION` | `INSERT`, `UPDATE` or `DELETE` |
-| `ACTOR`, `ACTOR_KIND` | who made the change |
+| `CHANGED_BY`, `CHANGED_BY_TYPE` | who made the change |
 | `MIGRATION` | the project migration's filename, or `config@<revision>` for `etl-craft deploy` |
 
 A version never changes, except that the next change closes it: its `VALID_TO` is set and its
@@ -190,13 +190,13 @@ retention. Plain SQL answers what a row held and when:
 
 ```sql
 -- The SALES_MART pipeline as it stood on the morning of 1 October
-SELECT RUN_SCHEDULE, SLA_IN_HOURS, ACTIVE_FLAG, ACTOR, MIGRATION
+SELECT RUN_SCHEDULE, SLA_HOURS, ACTIVE_FLAG, CHANGED_BY, MIGRATION
 FROM AUD_CFG_PIPELINES_HISTORY
 WHERE PIPELINE_CODE = 'SALES_MART'
   AND VALID_FROM <= '2026-10-01 08:00:00+00' AND '2026-10-01 08:00:00+00' < VALID_TO;
 
 -- Every version of it, oldest first
-SELECT VALID_FROM, VALID_TO, OPERATION, ACTOR, RUN_SCHEDULE, SLA_IN_HOURS
+SELECT VALID_FROM, VALID_TO, OPERATION, CHANGED_BY, RUN_SCHEDULE, SLA_HOURS
 FROM AUD_CFG_PIPELINES_HISTORY
 WHERE PIPELINE_CODE = 'SALES_MART'
 ORDER BY CHANGE_ID;
@@ -210,12 +210,12 @@ that changes anything, from the command line or the API, with its actor and argu
 `AUD_METADATA_CHANGES` is a view over the history tables: one row per change, with the row's
 values before and after as JSON, which `etl-craft audit` reads. A column a project migration adds
 to a `CFG_` table is added to its history table as the migration runs, and a project-created
-`CFG_` table gets a history table of its own. Project-created `CFG_` and `AUD_` tables receive
+`CFG_` table gets a history table of its own. Project-created `CFG_`, `AUD_` and `SYS_` tables receive
 write guards as their DDL runs. Make metadata changes in the
 project's [configuration files](../guides/configuration-files.md) and run
 `etl-craft deploy`, or in a new project migration and run `etl-craft migrate`.
 
-A plain connection cannot write `CFG_` or `AUD_` tables. PostgreSQL requires the engine's
+A plain connection cannot write `CFG_`, `AUD_` or `SYS_` tables. PostgreSQL requires the engine's
 transaction-local actor marker, including for `TRUNCATE`. SQLite requires functions registered
 on engine connections; the SQLite shell or a BI tool instead reports `no such function:
 etl_craft_actor` (or the corresponding actor-kind function). `CREATED_BY` and `UPDATED_BY` are
@@ -245,12 +245,11 @@ Restrict the Engine DB file and its containing directory to the deployment accou
 warns when the file is writable by group or others and suggests `chmod go-w`. Filesystem access
 is the boundary: anyone who can replace the file or its triggers can bypass the connection guard.
 
-`AUD_TARGET_HASH_VERSION` records each warehouse target's published change-hash version and
-recomputation time. `AUD_TARGET_VIEW_STATEMENT` records the statement behind each view. Both are
-keyed by the target's resolved catalog, schema and table (`TARGET_CATALOG_NAME`,
+`SYS_TARGETS` records each warehouse target's published change-hash version and its recomputation
+time, and the fingerprint of the statement behind each view. Its key is the target's resolved catalog, schema and table (`TARGET_CATALOG_NAME`,
 `TARGET_SCHEMA_NAME`, `TARGET_TABLE_NAME`), and target locks use the same resolved identity. A
 target named with or without its catalog therefore shares one lock and one record.
-Business-rule flags in `AUD_BUSINESS_RULES_RESULTS` use the same components.
+Business-rule flags in `AUD_BUSINESS_RULE_FLAGS` use the same components.
 
 Run admission stores `METADATA_VERSION` and `METADATA_SNAPSHOT`, plus `BUNDLE_ID` when
 artifact storage is configured. `AUD_PROJECT_BUNDLES` holds immutable manifests, publication
@@ -398,15 +397,15 @@ etl-craft --project default purge --archive-to history
 ```
 
 The schema must differ from the working/mirror schema and the Engine DB schema. Archive tables
-keep the source `AUD_` names and columns, adding `_ETL_ARCHIVE_ENGINE_ID`,
-`_ETL_ARCHIVE_ROW_SHA256` and `_ETL_ARCHIVE_SCHEMA_VERSION`. An Engine DB identity separates
+keep the source `AUD_` names and columns, adding `EC_ARCHIVE_ENGINE_ID`,
+`EC_ARCHIVE_ROW_SHA256` and `EC_ARCHIVE_SCHEMA_VERSION`. An Engine DB identity separates
 otherwise identical integer keys from different deployments. Changed source rows produce new
 immutable content versions; existing versions are never overwritten. Dates, timestamps,
 integers and booleans remain native; unconstrained numerics, JSON and binary values use exact
 text representations to avoid warehouse coercion. Added source columns are added to the archive;
 incompatible existing types fail with exit code 30 (`ArchiveError`).
 
-Each bounded snapshot is committed to `AUD_RETENTION_ARCHIVES` before warehouse writes. Purge
+Each bounded snapshot is committed to `SYS_PENDING_ARCHIVES` before warehouse writes. Purge
 reads back and compares every archived value, then locks and revalidates the source and its
 owning run before deleting. Source deletion and the batch's `AUD_ACTIONS` counts commit together.
 Rows changed during the copy remain in the Engine DB and appear in `retained_changed`. Ancestor
@@ -426,7 +425,7 @@ Set optional periods on the intended rows of `config/tables.csv`, then run `depl
 
 | Column | Whole days | What it expires |
 |---|---|---|
-| `REJECT_RETENTION_DAYS` | 1–36500 | Old rows of `<target>__rejects`, using ingestion `CREATE_DATE` and this project's pipeline IDs |
+| `REJECT_RETENTION_DAYS` | 1–36500 | Old rows of `<target>__rejects`, using ingestion `EC_CREATED_AT` and this project's pipeline IDs |
 | `SNAPSHOT_RETENTION_DAYS` | 7–36500 | Old Iceberg snapshots and files no longer needed by retained snapshots |
 | `ORPHAN_RETENTION_DAYS` | 7–36500 | Old files not referenced by Iceberg metadata |
 
@@ -508,7 +507,7 @@ in bounded batches. Mutable audit rows gain
 SQLite rows backfill to the UTC epoch; PostgreSQL backfills to upgrade transaction time. Both
 are covered by the mandatory first full copy. Append-only rows need no update timestamp.
 
-`AUD_CLONE_STATE` stores the destination/table baseline checkpoint; `AUD_CLONE_CHANGES` stores
+`SYS_CLONE_TABLES` stores the destination/table baseline checkpoint; `SYS_CLONE_CHANGES` stores
 pending primary keys with opaque versions. A full copy records its baseline version, so an
 upgraded mirror with an older checkpoint is copied in full once. Both tables are internal and
 excluded from mirrors.

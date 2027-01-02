@@ -4,18 +4,18 @@ WITH visibility AS ({{permission_effective}}), visible AS (
  WHERE pipeline_id IS NOT NULL AND level>0
 ), current_runs AS (
  SELECT v.project_id AS project_id,COUNT(*) AS running
- FROM visible v JOIN AUD_PIPELINES_RUN_LOG r ON r.PIPELINE_ID=v.pipeline_id
- WHERE r.STATUS='IN-PROGRESS' GROUP BY v.project_id
+ FROM visible v JOIN AUD_PIPELINE_RUNS r ON r.PIPELINE_ID=v.pipeline_id
+ WHERE r.STATUS='IN_PROGRESS' GROUP BY v.project_id
 ), recent_runs AS (
  SELECT v.project_id AS project_id,
  SUM(CASE WHEN r.STATUS='FAILED' THEN 1 ELSE 0 END) AS failed,
  SUM(CASE WHEN r.SLA_STATUS='BREACHED' THEN 1 ELSE 0 END) AS sla_misses
- FROM visible v JOIN AUD_PIPELINES_RUN_LOG r ON r.PIPELINE_ID=v.pipeline_id
- WHERE r.END_DATE>=:window_start AND r.END_DATE<:window_end GROUP BY v.project_id
+ FROM visible v JOIN AUD_PIPELINE_RUNS r ON r.PIPELINE_ID=v.pipeline_id
+ WHERE r.ENDED_AT>=:window_start AND r.ENDED_AT<:window_end GROUP BY v.project_id
 ), queued AS (
  SELECT v.project_id AS project_id,COUNT(DISTINCT a.TASK_RUN_ID) AS queued_tasks
- FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=a.TASK_RUN_ID
- JOIN AUD_PIPELINES_RUN_LOG r ON r.PIPELINE_RUN_ID=t.PIPELINE_RUN_ID
+ FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS t ON t.TASK_RUN_ID=a.TASK_RUN_ID
+ JOIN AUD_PIPELINE_RUNS r ON r.PIPELINE_RUN_ID=t.PIPELINE_RUN_ID
  JOIN visible v ON v.pipeline_id=r.PIPELINE_ID
  WHERE a.STATUS='QUEUED' GROUP BY v.project_id
 )

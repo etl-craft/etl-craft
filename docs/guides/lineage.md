@@ -35,7 +35,7 @@ Each line names the task that makes the link. The summary lists every task whose
 traced, with the reason, such as `SELECT *` over a table whose columns are not known; `--strict`
 makes the command exit `1` when there is one.
 
-Lineage is stored in `AUD_COLUMN_LINEAGE` and worked out again only for a task whose SELECT,
+Lineage is stored in `SYS_LINEAGE_CACHE` and worked out again only for a task whose SELECT,
 target, source column names/types/order, warehouse dialect, active catalog or installed sqlglot
 version changed; `--re-parse` works every task out again. Python scripts are
 not traced: their SQL, if any, is inside the script.
@@ -85,7 +85,7 @@ The catalog uses the same definitions and shows their declared types without `--
 Keep object contracts in `config/tables.csv`:
 
 ```csv
-CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,OBJECT_KIND,ACTIVE_FLAG
+CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,OBJECT_TYPE,ACTIVE_FLAG
 ,raw,orders,TABLE,Y
 ,ref,rates,TABLE,Y
 ```
@@ -93,7 +93,7 @@ CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,OBJECT_KIND,ACTIVE_FLAG
 Keep their declared columns in `config/columns.csv`:
 
 ```csv
-CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,COLUMN_NAME,DATA_TYPE,COLUMN_POSITION,IS_NULLABLE,ACTIVE_FLAG
+CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,COLUMN_NAME,DATA_TYPE,COLUMN_POSITION,NULLABLE_FLAG,ACTIVE_FLAG
 ,raw,orders,id,BIGINT,1,,Y
 ,raw,orders,amount,"DECIMAL(12,2)",2,,Y
 ,ref,rates,id,BIGINT,1,,Y
@@ -126,7 +126,7 @@ Equivalent SQL type names are normalized. String lengths and timestamp precision
 explicitly declared; omitted ones are not asserted. Snowflake's generic `TIMESTAMP` alias does not
 assert an account-dependent timezone mapping; use `TIMESTAMP_NTZ`, `TIMESTAMP_LTZ` or
 `TIMESTAMP_TZ` to check it.
-`OBJECT_KIND` and `IS_NULLABLE` are optional declared expectations; warehouse comparisons
+`OBJECT_TYPE` and `NULLABLE_FLAG` are optional declared expectations; warehouse comparisons
 report mismatches or unavailable observations when these are declared. Export seeds known
 kinds and nullability and keeps existing expectations when an observation is unavailable.
 Positions are positive and distinct per
@@ -161,6 +161,6 @@ See [the example definitions](../examples/source-columns.csv) and
 ## Documentation versions
 
 A task's `DOCUMENTATION` parameter holds its description. `etl-craft docs-version` records a new
-version in `AUD_TASK_DOCUMENTATION` for each task whose text changed since its last version, and
+version in `AUD_TASK_DOCUMENTATION_VERSIONS` for each task whose text changed since its last version, and
 lists every documented task with its version; `--check` shows what would change and records
 nothing. The version follows the text itself, so it cannot fall out of step with it.

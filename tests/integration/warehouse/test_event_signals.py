@@ -159,13 +159,11 @@ def test_bad_signal_queries_fail_validation_before_run_state_changes(signal_worl
         assert part in messages
     with w.engine_db.connect() as conn:
         assert conn.execute(text("SELECT count(*) AS n FROM AUD_TASK_ATTEMPTS")).scalar_one() == 0
-        assert conn.execute(text("SELECT count(*) AS n FROM AUD_GATE_WAITS")).scalar_one() == 0
+        assert conn.execute(text("SELECT count(*) AS n FROM SYS_GATE_WAITS")).scalar_one() == 0
         assert conn.execute(text("SELECT count(*) AS n FROM AUD_EVENT_KEYS")).scalar_one() == 0
         assert (
             conn.execute(
-                text(
-                    "SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
-                ),
+                text("SELECT STATUS AS status FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
                 {"id": w.pipeline_run_id},
             ).scalar_one()
             == RunStatus.IN_PROGRESS
@@ -291,7 +289,7 @@ def test_retry_and_recovery_keep_the_successful_waits_original_keys(signal_world
         assert (
             conn.execute(
                 text(
-                    "SELECT STATUS AS status FROM AUD_TASK_RUN_LOG "
+                    "SELECT STATUS AS status FROM AUD_TASK_RUNS "
                     "WHERE PIPELINE_RUN_ID=:run AND TASK_ID=:task"
                 ),
                 {"run": w.pipeline_run_id, "task": consumer},
@@ -305,7 +303,7 @@ def test_retry_and_recovery_keep_the_successful_waits_original_keys(signal_world
         assert (
             conn.execute(
                 text(
-                    "SELECT count(*) AS n FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG r "
+                    "SELECT count(*) AS n FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS r "
                     "ON r.TASK_RUN_ID=a.TASK_RUN_ID WHERE r.TASK_ID=:task"
                 ),
                 {"task": wait},

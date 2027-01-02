@@ -101,9 +101,9 @@ def project(engine_db, tmp_path, monkeypatch):
         rules = add_task(conn, sales, "rules", "BUSINESS_RULES")
         insert_row(
             conn,
-            "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME, PIPELINE_ID, TASK_ID, "
-            "BUSINESS_RULE_SQL, BUSINESS_RULE_TYPE, BUSINESS_RULE_KEY_COLUMN, TARGET_TABLE_ID, "
-            "SEQUENCE_NUMBER) VALUES ('negative usd', :p, :t, 'SELECT 1 WHERE t.amount_usd < 0', "
+            "INSERT INTO CFG_BUSINESS_RULES (RULE_NAME, PIPELINE_ID, TASK_ID, "
+            "RULE_SQL, RULE_TYPE, RULE_KEY_COLUMN, TARGET_TABLE_ID, "
+            "WAVE_NUMBER) VALUES ('negative usd', :p, :t, 'SELECT 1 WHERE t.amount_usd < 0', "
             "'REJECT', 'id', :target, 1)",
             "BUSINESS_RULE_ID",
             p=sales,
@@ -134,7 +134,7 @@ def project(engine_db, tmp_path, monkeypatch):
         run_id = start_run(conn, ingest)
         insert_row(
             conn,
-            "INSERT INTO AUD_TASK_RUN_LOG (TASK_ID, PIPELINE_RUN_ID, STATUS, END_DATE, "
+            "INSERT INTO AUD_TASK_RUNS (TASK_ID, PIPELINE_RUN_ID, STATUS, ENDED_AT, "
             "SOURCE_COUNT, ROWS_WRITTEN, INSERT_COUNT) VALUES (:t, :r, 'SUCCESS', "
             "CURRENT_TIMESTAMP, 12, 12, 12)",
             "TASK_RUN_ID",
@@ -632,11 +632,11 @@ def test_action_spelling_uses_execution_normalization(project):
         )
     table = build_catalog(engine, config).tables["sales.orders"]
     assert {c.name for c in table.columns.values() if c.engine_managed} == {
-        "pipeline_id",
-        "pipeline_run_id",
-        "task_run_id",
-        "row_id",
-        "update_date",
+        "ec_pipeline_id",
+        "ec_pipeline_run_id",
+        "ec_task_run_id",
+        "ec_row_id",
+        "ec_updated_at",
     }
 
 
@@ -716,20 +716,20 @@ def test_runs_have_pages_with_what_they_were_built_from_and_used_by(project, tmp
         ids = dict(conn.execute(text("SELECT PIPELINE_CODE, PIPELINE_ID FROM CFG_PIPELINES")).all())
         ingest_run, stage_run = conn.execute(
             text(
-                "SELECT r.PIPELINE_RUN_ID, r.TASK_RUN_ID FROM AUD_TASK_RUN_LOG r "
+                "SELECT r.PIPELINE_RUN_ID, r.TASK_RUN_ID FROM AUD_TASK_RUNS r "
                 "JOIN CFG_TASKS t ON t.TASK_ID = r.TASK_ID WHERE t.TASK_CODE = 'stage'"
             )
         ).one()
         sales_run = start_run(conn, ids["SALES"])
         dependency, convert = conn.execute(
             text(
-                "SELECT d.TASK_DEPENDENCY_ID, d.TASK_ID FROM CFG_TASK_DEPENDENCY d "
+                "SELECT d.TASK_DEPENDENCY_ID, d.TASK_ID FROM CFG_TASK_DEPENDENCIES d "
                 "JOIN CFG_TASKS t ON t.TASK_ID = d.TASK_ID WHERE t.TASK_CODE = 'convert'"
             )
         ).one()
         conn.execute(
             text(
-                "INSERT INTO AUD_DEPENDENCY_CONSUMPTION (TASK_DEPENDENCY_ID, PIPELINE_ID, "
+                "INSERT INTO AUD_CONSUMED_RUNS (TASK_DEPENDENCY_ID, PIPELINE_ID, "
                 "PIPELINE_RUN_ID, TASK_ID, DEPENDS_ON_PIPELINE_ID, CONSUMED_PIPELINE_RUN_ID, "
                 "CONSUMED_TASK_RUN_ID) VALUES (:d, :p, :r, :t, :up, :ur, :utr)"
             ),
@@ -773,14 +773,14 @@ def test_catalog_first_endings_and_repair_labels(engine_db, tmp_path):
         for index, status in enumerate(("SUCCESS", "FAILED", "SUCCESS")):
             run = conn.execute(
                 text(
-                    "INSERT INTO AUD_PIPELINES_RUN_LOG (PIPELINE_ID,STATUS) VALUES (:p"
+                    "INSERT INTO AUD_PIPELINE_RUNS (PIPELINE_ID,STATUS) VALUES (:p"
                     "ipeline,:status) RETURNING PIPELINE_RUN_ID AS id"
                 ),
                 {"pipeline": pipeline, "status": status},
             ).scalar_one()
             conn.execute(
                 text(
-                    "INSERT INTO AUD_TASK_RUN_LOG (TASK_ID,PIPELINE_RUN_ID,STATUS,ERRO"
+                    "INSERT INTO AUD_TASK_RUNS (TASK_ID,PIPELINE_RUN_ID,STATUS,ERRO"
                     "R_MESSAGE) VALUES (:task,:run,:status,:error)"
                 ),
                 {
@@ -795,7 +795,7 @@ def test_catalog_first_endings_and_repair_labels(engine_db, tmp_path):
                     text(
                         "INSERT INTO AUD_RUN_INTERVENTIONS (PIPELINE_ID,PIPELINE_RUN_ID,AC"
                         "TION,FROM_STATUS,TO_STATUS,REASON,REQUESTED_BY) VALUES (:pipeline"
-                        ",:run,'REOPEN','FAILED','IN-PROGRESS','repair','owner')"
+                        ",:run,'REOPEN','FAILED','IN_PROGRESS','repair','owner')"
                     ),
                     {"pipeline": pipeline, "run": run},
                 )
@@ -882,13 +882,13 @@ def test_catalog_histories_keep_stored_pipeline_and_task_labels(project):
         labels = {
             row.id: row.label
             for row in conn.execute(
-                text("SELECT PIPELINE_RUN_ID AS id, RUN_LABEL AS label FROM AUD_PIPELINES_RUN_LOG")
+                text("SELECT PIPELINE_RUN_ID AS id, RUN_LABEL AS label FROM AUD_PIPELINE_RUNS")
             )
         }
         task_labels = {
             row.id: row.label
             for row in conn.execute(
-                text("SELECT TASK_RUN_ID AS id, TASK_RUN_LABEL AS label FROM AUD_TASK_RUN_LOG")
+                text("SELECT TASK_RUN_ID AS id, TASK_RUN_LABEL AS label FROM AUD_TASK_RUNS")
             )
         }
     assert all(run.run_label == labels[run.pipeline_run_id] for run in runs)

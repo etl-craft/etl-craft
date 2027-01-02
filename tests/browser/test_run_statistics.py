@@ -65,8 +65,8 @@ def triage(site):
     with open_warehouse(ctx.config) as warehouse, warehouse.begin() as conn:
         conn.execute(
             text(
-                f"CREATE TABLE {table} (PIPELINE_ID BIGINT, PIPELINE_RUN_ID BIGINT, "
-                "TASK_RUN_ID BIGINT, REJECT_REASON VARCHAR)"
+                f"CREATE TABLE {table} (EC_PIPELINE_ID BIGINT, EC_PIPELINE_RUN_ID BIGINT, "
+                "EC_TASK_RUN_ID BIGINT, EC_REJECT_REASON VARCHAR)"
             )
         )
         conn.execute(
@@ -344,8 +344,8 @@ def test_load_rule_counts_and_python_reject_breakdown_in_task_panel(site, scheme
     with open_warehouse(ctx.config) as warehouse, warehouse.begin() as conn:
         conn.execute(
             text(
-                f"CREATE TABLE {table} (PIPELINE_ID BIGINT, PIPELINE_RUN_ID BIGINT, "
-                "TASK_RUN_ID BIGINT, REJECT_REASON VARCHAR)"
+                f"CREATE TABLE {table} (EC_PIPELINE_ID BIGINT, EC_PIPELINE_RUN_ID BIGINT, "
+                "EC_TASK_RUN_ID BIGINT, EC_REJECT_REASON VARCHAR)"
             )
         )
         conn.execute(

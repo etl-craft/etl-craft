@@ -14,12 +14,13 @@ from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
 from etl_craft.core.errors import MigrationError
+from etl_craft.core.text import ENGINE_PREFIXES
 from etl_craft.dialects.engine.guards import PACKAGE_TABLES, PROJECT_CONFIG_TABLES
 
 SQLGLOT_DIALECTS = {"sqlite": "sqlite", "postgresql": "postgres"}
 CREATED = frozenset({"TABLE", "VIEW"})
 DML = (exp.Insert, exp.Update, exp.Delete, exp.Merge)
-RESERVED = frozenset({"SCHEMA_MIGRATIONS", "ETL_CRAFT_PROJECT"})
+RESERVED = frozenset({"ETL_CRAFT_PROJECT"})
 
 
 @dataclass(frozen=True)
@@ -105,7 +106,7 @@ def statement_touches(sql: str, dialect_name: str) -> list[Touch]:
 
 def package_table(name: str) -> bool:
     """Whether ``name`` is an etl-craft table or name a project migration may never change."""
-    return name in PACKAGE_TABLES | RESERVED or name.startswith("AUD_")
+    return name in PACKAGE_TABLES | RESERVED or name.startswith(ENGINE_PREFIXES)
 
 
 def project_rows(touch: Touch) -> bool:

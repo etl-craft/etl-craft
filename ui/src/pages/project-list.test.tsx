@@ -10,7 +10,7 @@ it("lists projects as one table, failing first, with the last failure to open", 
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const since = "2026-12-02T00:00:00Z";
   client.setQueryData(["health"], { projects: [project("calm", 0), project("busy", 2)], window_start: since });
-  client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+  client.setQueryData(["whoami", null], { name: "owner", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
   client.setQueryData(["failures", "busy", since], { entries: [
     { pipeline_code: "SI_CLIENT_BETA", pipeline_run_id: 246, run_label: "SI_CLIENT_BETA-246", status: "FAILED", start_date: "2026-12-02T15:45:00Z", end_date: "2026-12-02T15:46:00Z" },
   ], before: null });

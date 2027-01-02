@@ -38,7 +38,7 @@ const columns = columnsOf<RunEvent>([
   { id: "details", header: "Details", value: (e) => e.details },
 ]);
 
-const live = (run: RunView) => !run.end_date && ["QUEUED", "IN-PROGRESS"].includes(run.status) ? 5_000 : false;
+const live = (run: RunView) => !run.end_date && ["QUEUED", "IN_PROGRESS"].includes(run.status) ? 5_000 : false;
 
 /** A pipeline run's own log (starts, queues, endings, controls) as a table to sort, filter and search. */
 export function RunLog({ code, run }: { code: string; run: RunView }) {

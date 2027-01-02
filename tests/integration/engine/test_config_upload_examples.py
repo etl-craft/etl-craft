@@ -54,12 +54,13 @@ def test_every_example_applies_in_order_and_validates(metadata_project):
         checked.append((report.pipelines, report.tasks))
     assert checked == [(1, 6), (2, 11), (4, 23), (4, 23), (4, 24), (3, 17), (3, 17), (3, 17)]
     assert metadata_project.rows(
-        "SELECT p.PIPELINE_CODE AS code, c.CALENDAR_CODE AS calendar, p.NON_BUSINESS_DAY AS policy "
+        "SELECT p.PIPELINE_CODE AS code, c.CALENDAR_CODE AS calendar, p.NON_BUSINESS_DAY_POLICY "
+        "AS policy "
         "FROM CFG_PIPELINES p JOIN CFG_CALENDARS c ON c.CALENDAR_ID = p.CALENDAR_ID"
     ) == [("SALES_DAILY", "UK", "SKIP")]
 
     assert metadata_project.rows(
-        "SELECT p.PIPELINE_CODE AS pipeline_code, t.TASK_CODE AS task_code, t.HANDLER AS handler "
+        "SELECT p.PIPELINE_CODE AS pipeline_code, t.TASK_CODE AS task_code, t.TASK_TYPE AS handler "
         "FROM CFG_TASKS t JOIN CFG_PIPELINES p ON p.PIPELINE_ID = t.PIPELINE_ID "
         "WHERE p.ACTIVE_FLAG = 'Y' AND t.ACTIVE_FLAG = 'Y' AND p.PIPELINE_CODE <> 'SALES_DAILY_EU' "
         "ORDER BY 1, 2",
@@ -101,27 +102,27 @@ def test_every_example_applies_in_order_and_validates(metadata_project):
     ]
     assert metadata_project.rows(
         "SELECT p.PIPELINE_CODE AS pipeline_code, u.PIPELINE_CODE AS upstream "
-        "FROM CFG_PIPELINE_DEPENDENCY d JOIN CFG_PIPELINES p ON p.PIPELINE_ID = d.PIPELINE_ID "
+        "FROM CFG_PIPELINE_DEPENDENCIES d JOIN CFG_PIPELINES p ON p.PIPELINE_ID = d.PIPELINE_ID "
         "JOIN CFG_PIPELINES u ON u.PIPELINE_ID = d.DEPENDS_ON_PIPELINE_ID "
         "WHERE d.ACTIVE_FLAG = 'Y' ORDER BY 1, 2",
     ) == [("SALES_MART", "SALES_DAILY"), ("SALES_MART", "SALES_DAILY_EU")]
     assert metadata_project.rows(
-        "SELECT BUSINESS_RULE_NAME AS name, BUSINESS_RULE_TYPE AS kind, BUSINESS_RULE_SQL AS sql "
+        "SELECT RULE_NAME AS name, RULE_TYPE AS kind, RULE_SQL AS sql "
         "FROM CFG_BUSINESS_RULES r JOIN CFG_PIPELINES p ON p.PIPELINE_ID = r.PIPELINE_ID "
         "WHERE p.PIPELINE_CODE = 'SALES_DAILY_EU' AND r.ACTIVE_FLAG = 'Y' "
-        "AND BUSINESS_RULE_NAME IN ('test customer', 'large order this run') ORDER BY 1",
+        "AND RULE_NAME IN ('test customer', 'large order this run') ORDER BY 1",
     ) == [
         (
             "large order this run",
             "REPORT",
-            "SELECT t.ROW_ID FROM $$rows_in_scope t JOIN sales.customers c "
+            "SELECT t.EC_ROW_ID FROM $$rows_in_scope t JOIN sales.customers c "
             "ON c.customer_id = t.customer_id "
-            "AND t.amount > c.credit_limit AND t.PIPELINE_RUN_ID = :pipeline_run_id",
+            "AND t.amount > c.credit_limit AND t.EC_PIPELINE_RUN_ID = :pipeline_run_id",
         ),
         (
             "test customer",
             "REPORT",
-            "SELECT t.ROW_ID FROM $$rows_in_scope t JOIN sales.customers c "
+            "SELECT t.EC_ROW_ID FROM $$rows_in_scope t JOIN sales.customers c "
             "ON c.customer_id = t.customer_id "
             "AND c.name LIKE 'TEST%'",
         ),

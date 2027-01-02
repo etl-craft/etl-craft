@@ -1,9 +1,9 @@
 """Task documentation and its versions.
 
 A task's ``DOCUMENTATION`` parameter holds its prose. ``docs-version`` records a new version in
-``AUD_TASK_DOCUMENTATION`` whenever the text has changed since the last one, told apart by a hash
-of the text with surrounding whitespace removed, so the version cannot drift from the text the
-way a hand-set number would.
+``AUD_TASK_DOCUMENTATION_VERSIONS`` whenever the text has changed since the
+last one, told apart by a hash of the text with surrounding whitespace removed, so the
+version cannot drift from the text the way a hand-set number would.
 """
 
 from __future__ import annotations

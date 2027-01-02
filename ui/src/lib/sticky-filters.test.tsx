@@ -15,7 +15,7 @@ function Page() {
 
 function open(at: string) {
   const client = new QueryClient();
-  client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { timezone: "UTC", time_display: "UTC" } });
+  client.setQueryData(["whoami", null], { name: "owner", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC" } });
   return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[at]}><Page /></MemoryRouter></QueryClientProvider>);
 }
 

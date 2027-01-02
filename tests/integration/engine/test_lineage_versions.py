@@ -59,11 +59,11 @@ def test_postgres_lineage_tables_have_matching_descriptions(empty_engine_db):
                 "obj_description(c.oid,'pg_class') AS description "
                 "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
                 "WHERE n.nspname=current_schema() AND c.relname IN "
-                "('aud_column_lineage','aud_lineage_versions','aud_lineage_version_edges')"
+                "('sys_lineage_cache','aud_lineage_versions','aud_lineage_version_edges')"
             )
         )
         comments = {row.table_name: row.description for row in rows}
-    assert comments["aud_column_lineage"] == (
+    assert comments["sys_lineage_cache"] == (
         "Derived SQL task lineage cache keyed by SQL, parser version and source schemas."
     )
     assert comments["aud_lineage_versions"] == (

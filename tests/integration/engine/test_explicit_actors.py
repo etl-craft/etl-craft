@@ -50,14 +50,13 @@ def test_account_proof_selects_user_or_service_kind(engine_db):
         with db.engine.connect() as conn:
             recorded = conn.execute(
                 text(
-                    "SELECT STARTED_BY AS name, STARTED_BY_KIND AS kind, WRITER AS writer "
-                    "FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:run"
+                    "SELECT STARTED_BY AS name, STARTED_BY_TYPE AS kind "
+                    "FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:run"
                 ),
                 {"run": run},
             ).one()
         assert recorded.name == identity.name
         assert recorded.kind == kind
-        assert recorded.writer == "etl-craft"
 
 
 def test_unscoped_connection_can_read_but_cannot_write(engine_db):
@@ -117,7 +116,7 @@ def test_automatic_retry_uses_system_account_and_restores_requester(engine_db):
     with db.engine.connect() as conn:
         retry = conn.execute(
             text(
-                "SELECT REQUESTED_BY AS name, REQUESTED_BY_KIND AS kind FROM AUD_TASK_ATTEMPTS "
+                "SELECT REQUESTED_BY AS name, REQUESTED_BY_TYPE AS kind FROM AUD_TASK_ATTEMPTS "
                 "WHERE TASK_RUN_ID=:task AND ATTEMPT_NUMBER=2"
             ),
             {"task": summary},

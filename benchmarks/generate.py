@@ -106,8 +106,7 @@ def project_rows(index: int, scale: Scale) -> dict[str, list[dict]]:
             rows["tasks.csv"].append(
                 {
                     **identity,
-                    "TASK_TYPE": "ETL",
-                    "HANDLER": "PYTHON",
+                    "TASK_TYPE": "PYTHON",
                     "RUN_CONDITION": f"T_{task - 1:02d}.SUCCESS" if task else "",
                 }
             )

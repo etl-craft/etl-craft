@@ -48,7 +48,7 @@ Code: `execution/run_start.py`, `services/operations/`; tests: `test_explicit_ru
 1. Nothing resolves a run by recency: with two runs, a command without `--run-id` or `--run-key`
    refuses unless exactly one non-terminal whole-pipeline run exists.
 2. The same run key requested twice (including at once): one run.
-3. One `IN-PROGRESS` exclusive run per pipeline, enforced by the partial unique index even when
+3. One `IN_PROGRESS` exclusive run per pipeline, enforced by the partial unique index even when
    the service check is bypassed.
 4. Manual task selections never bind to a run implicitly; isolated selections overlap only
    where target, checkpoint and consumption isolation holds.
@@ -74,7 +74,7 @@ Code: `execution/`, `engine/`; tests: `test_retries.py`, `test_failure_classes.p
 2. Only retryable failure classes retry; a permanent one fails at once with its class recorded.
 3. Cross-pipeline admission uses the recorded decision; changing the upstream after admission
    does not change the decision. A repaired run publishes one new revision, only on `SUCCESS`.
-4. Gate waits use no agent slot and keep their budget across a restart (`AUD_GATE_WAITS`).
+4. Gate waits use no agent slot and keep their budget across a restart (`SYS_GATE_WAITS`).
 
 ### Controls and triggers
 

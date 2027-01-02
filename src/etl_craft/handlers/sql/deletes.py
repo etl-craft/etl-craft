@@ -36,7 +36,7 @@ def delete_rows(session: Session, action: ActionContext) -> HandlerResult:
     if session.protection is not None:
         stage = session.protection.stage(stage, delete=True)
     match = key_match(task.merge_key)
-    live = "" if task.hard_delete else " AND t.ACTIVE_FLAG='Y' AND t.DELETE_FLAG='N'"
+    live = "" if task.hard_delete else " AND t.EC_ACTIVE_FLAG='Y' AND t.EC_DELETE_FLAG='N'"
     count_sql = (
         f"SELECT COUNT(*) FROM {session.target} t WHERE "
         f"EXISTS (SELECT 1 FROM {stage} s WHERE {match}){live}"
@@ -56,13 +56,13 @@ def check_soft(session: Session) -> None:
     missing = [
         c
         for c in (
-            "PIPELINE_RUN_ID",
-            "PIPELINE_ID",
-            "TASK_RUN_ID",
-            "DELETE_FLAG",
-            "ACTIVE_FLAG",
-            "UPDATE_DATE",
-            "UPDATED_BY",
+            "EC_PIPELINE_RUN_ID",
+            "EC_PIPELINE_ID",
+            "EC_TASK_RUN_ID",
+            "EC_DELETE_FLAG",
+            "EC_ACTIVE_FLAG",
+            "EC_UPDATED_AT",
+            "EC_UPDATED_BY",
         )
         if c.lower() not in have
     ]
@@ -82,7 +82,7 @@ def _intent(
     keys = action.task.merge_key
     if session.protection_active is False:
         return None
-    if "etl_protection" not in {c.lower() for c, _ in session.target_columns()}:
+    if "ec_protection" not in {c.lower() for c, _ in session.target_columns()}:
         return None
     physical = {c.lower(): c for c, _ in session.target_columns()}
     hashed = session.hash([f"t.{c}" for c in keys], keys)
@@ -92,7 +92,7 @@ def _intent(
         kind,
         f"SELECT DISTINCT {hashed} AS key_hash FROM {session.target} "
         f"t WHERE EXISTS (SELECT 1 FROM {stage} s WHERE "
-        f"{key_match(keys)}){live} AND t.ETL_PROTECTION IS NOT NULL",
+        f"{key_match(keys)}){live} AND t.EC_PROTECTION IS NOT NULL",
     )
 
 
@@ -119,7 +119,7 @@ def _soft(session: Session, action: ActionContext, stage: str, count_sql: str) -
             action,
             stage,
             ProtectionKind.SOFT_DELETE,
-            " AND t.ACTIVE_FLAG='Y' AND t.DELETE_FLAG='N'",
+            " AND t.EC_ACTIVE_FLAG='Y' AND t.EC_DELETE_FLAG='N'",
         )
     columns = ", ".join(task.merge_key)
     extra = (
@@ -130,19 +130,19 @@ def _soft(session: Session, action: ActionContext, stage: str, count_sql: str) -
     source = f"(SELECT {columns}{extra} FROM {stage} GROUP BY {columns})"
     writer = writer_expression(action.uploads, "s.UPLOAD_ID")
     assignments = {
-        "DELETE_FLAG": "'Y'",
-        "ACTIVE_FLAG": "'N'",
-        "UPDATE_DATE": ":now",
-        "PIPELINE_RUN_ID": ":pipeline_run_id",
-        "PIPELINE_ID": ":pipeline_id",
-        "TASK_RUN_ID": ":task_run_id",
-        "UPDATED_BY": writer,
+        "EC_DELETE_FLAG": "'Y'",
+        "EC_ACTIVE_FLAG": "'N'",
+        "EC_UPDATED_AT": ":now",
+        "EC_PIPELINE_RUN_ID": ":pipeline_run_id",
+        "EC_PIPELINE_ID": ":pipeline_id",
+        "EC_TASK_RUN_ID": ":task_run_id",
+        "EC_UPDATED_BY": writer,
     }
     if action.uploads:
         assignments["UPLOAD_ID"] = "s.UPLOAD_ID"
     if request is not None:
-        assignments["ETL_PROTECTION_REQUEST_ID"] = ":protection_request_id"
-    condition = "t.ACTIVE_FLAG='Y' AND t.DELETE_FLAG='N'"
+        assignments["EC_PROTECTION_REQUEST_ID"] = ":protection_request_id"
+    condition = "t.EC_ACTIVE_FLAG='Y' AND t.EC_DELETE_FLAG='N'"
     sql = (
         matched_merge(session.target, source, assignments, task.merge_key)
         if session.dialect.supports_insert_merge(session.conn)

@@ -20,7 +20,7 @@ class RunFilter(StrEnum):
 
 
 class HeldPositionKind(StrEnum):
-    """What an ``AUD_HELD_POSITIONS`` row holds until its run ends ``SUCCESS`` or ``SKIPPED``."""
+    """What an ``SYS_HELD_POSITIONS`` row holds until its run ends ``SUCCESS`` or ``SKIPPED``."""
 
     OFFSET = "OFFSET"
     EVENT_KEY = "EVENT_KEY"

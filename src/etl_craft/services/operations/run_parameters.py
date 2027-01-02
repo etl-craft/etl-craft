@@ -71,9 +71,9 @@ def validate(definition: Definition, values: dict[str, dict[str, str]], pipeline
         params = admitted_parameters(definition, task_id)
         allowed = (
             {"INPUT_PARAMS", "ROW_LIMIT"}
-            if task["handler"] == Handler.PYTHON
+            if task["task_type"] == Handler.PYTHON
             else {"WATERMARK_START", "ROW_LIMIT", "ALLOW_EMPTY"}
-            if task["handler"] == Handler.SQL
+            if task["task_type"] == Handler.SQL
             else set()
         )
         pipeline_code = next(
@@ -95,7 +95,9 @@ def validate(definition: Definition, values: dict[str, dict[str, str]], pipeline
                     )
                 )
             if name == "ROW_LIMIT" and name in allowed:
-                _validate_row_limit(definition, task_id, code, str(task["handler"]), params, value)
+                _validate_row_limit(
+                    definition, task_id, code, str(task["task_type"]), params, value
+                )
                 continue
             if name not in params or name not in allowed:
                 raise UsageError(

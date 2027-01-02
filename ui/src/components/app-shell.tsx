@@ -154,7 +154,7 @@ export function AppShell() {
             </DropdownTrigger>
             <DropdownContent>
               <DropdownLabel>
-                {identity.data ? `${person ? `${person} (${identity.data.name})` : identity.data.name} · ${identity.data.role}` : "Signed in"}
+                {identity.data ? `${person ? `${person} (${identity.data.name})` : identity.data.name} · ${words(identity.data.role).toLowerCase()}` : "Signed in"}
                 {identity.data?.project_permission ? ` · ${words(identity.data.project_permission).toLowerCase()}` : ""}
               </DropdownLabel>
               <DropdownItem asChild>

@@ -63,23 +63,23 @@ class ProtectionSql:
     def drift(self) -> str:
         """Find rows changed without their committed protection fingerprint."""
         return (
-            f"SELECT COUNT(*) FROM {self.target} t WHERE ETL_ROW_FINGERPRINT IS NULL OR "
-            f"ETL_ROW_FINGERPRINT IS DISTINCT FROM {self.row_hash}"
+            f"SELECT COUNT(*) FROM {self.target} t WHERE EC_ROW_FINGERPRINT IS NULL OR "
+            f"EC_ROW_FINGERPRINT IS DISTINCT FROM {self.row_hash}"
         )
 
     def current(self, where: str) -> str:
         """Use the latest physical version, including a deleted key awaiting revival.
 
         A key has at most one active version; without one, its latest is the version a soft
-        delete closed. ROW_ID names the writing task run, not when it wrote, so it only breaks
+        delete closed. EC_ROW_ID names the writing task run, not when it wrote, so it only breaks
         a tie after the time of the last change. ``where`` selects keys over the target alias
         ``t`` before ranking, so the window covers only the keys being changed; it must read
         key columns alone, so every version of a key is kept or dropped together.
         """
         return (
             f"SELECT * FROM (SELECT t.*, ROW_NUMBER() OVER (PARTITION BY {self.key_hash} "
-            "ORDER BY CASE WHEN t.ACTIVE_FLAG = 'Y' THEN 0 WHEN t.DELETE_FLAG = 'Y' THEN 1 "
-            "ELSE 2 END, t.UPDATE_DATE DESC, t.ROW_ID DESC) AS etl_rank "
+            "ORDER BY CASE WHEN t.EC_ACTIVE_FLAG = 'Y' THEN 0 WHEN t.EC_DELETE_FLAG = 'Y' THEN 1 "
+            "ELSE 2 END, t.EC_UPDATED_AT DESC, t.EC_ROW_ID DESC) AS etl_rank "
             f"FROM {self.target} t WHERE {where}) v WHERE etl_rank = 1"
         )
 
@@ -101,7 +101,7 @@ class ProtectionSql:
         cells = "".join(
             f",{hashed} AS cell_{i}" for i, hashed in enumerate(self.cell_hashes.values())
         )
-        mutating = "p.ROW_ID IS NULL"
+        mutating = "p.EC_ROW_ID IS NULL"
         selected = "TRUE" if include_unchanged else mutating
         control = "t.LOCK_LEVEL" if lock_level else "NULL"
         return (
@@ -180,7 +180,7 @@ class ProtectionSql:
     def invalid_keys(self, keys: tuple[str, ...], *, scd2: bool) -> str:
         """Reject ambiguous current ownership and NULL business identities before activation."""
         nulls = " OR ".join(f"{key} IS NULL" for key in keys)
-        active = "WHERE ACTIVE_FLAG = 'Y'" if scd2 else ""
+        active = "WHERE EC_ACTIVE_FLAG = 'Y'" if scd2 else ""
         return (
             f"SELECT (SELECT COUNT(*) FROM {self.target} WHERE {nulls}) + "
             f"(SELECT COUNT(*) FROM (SELECT {', '.join(keys)} FROM {self.target} {active} "
@@ -202,6 +202,4 @@ def bound_relation(columns: tuple[tuple[str, str], ...], count: int) -> str:
 
 def recovery_candidates(target: str, hashed: str) -> str:
     """Stream only protected key fingerprints through the warehouse cursor once."""
-    return (
-        f"SELECT DISTINCT {hashed} AS key_hash FROM {target} t WHERE t.ETL_PROTECTION IS NOT NULL"
-    )
+    return f"SELECT DISTINCT {hashed} AS key_hash FROM {target} t WHERE t.EC_PROTECTION IS NOT NULL"

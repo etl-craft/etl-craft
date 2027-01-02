@@ -3,8 +3,8 @@
 An authenticated human admin can correct or insert values in an existing SCD1 or SCD2
 merge target through the shared service or HTTP API. The first successful edit enables
 protection for that target. Ordinary tables keep their existing behavior and may omit actor
-columns. Protected SCD targets require their full audit columns, including `CREATED_BY` and
-`UPDATED_BY`. `UPLOAD_ID` is read-only file provenance, retained by manual edits; it is not
+columns. Protected SCD targets require their full audit columns, including `EC_CREATED_BY` and
+`EC_UPDATED_BY`. `UPLOAD_ID` is read-only file provenance, retained by manual edits; it is not
 a business-value lock or an editable value.
 
 ## Writers and locks
@@ -24,7 +24,7 @@ a business-value lock or an editable value.
   values only, never `UPLOAD_ID`.
 
 SCD1 keeps the original creation attribution, and so does every upload: a write that changes,
-closes or deletes a row updates `UPDATED_BY` and never `CREATED_BY`. A deliberate SCD2 change closes the previous
+closes or deletes a row updates `EC_UPDATED_BY` and never `EC_CREATED_BY`. A deliberate SCD2 change closes the previous
 version and creates a new attributed version, including edits outside `MERGE_COMPARE_COLUMNS`.
 A deliberate edit has no execution run: its affected audit run/task IDs are NULL, and its
 warehouse evidence records a unique request ID instead. ETL writes retain their execution IDs.
@@ -109,9 +109,9 @@ unlock_values(
 
 ## Atomicity, outside writers and recovery
 
-Protection lives in each target row: `ETL_PROTECTION` is canonical versioned JSON containing
-per-cell writers and locks, `ETL_ROW_FINGERPRINT` hashes the typed business values and that
-metadata, and `ETL_PROTECTION_REQUEST_ID` identifies the committing mutation. An SCD1 or SCD2
+Protection lives in each target row: `EC_PROTECTION` is canonical versioned JSON containing
+per-cell writers and locks, `EC_ROW_FINGERPRINT` hashes the typed business values and that
+metadata, and `EC_PROTECTION_REQUEST_ID` identifies the committing mutation. An SCD1 or SCD2
 write changes business values and protection in one target MERGE on PostgreSQL, DuckDB,
 Trino/Iceberg, DuckDB/Iceberg, Snowflake and Databricks. PostgreSQL before 15 uses its
 same-transaction update/insert fallback. No warehouse side table is authoritative.

@@ -91,9 +91,9 @@ def dependents(ctx, count, *, start=False, offset=0):
 
 
 def retire_task(ctx, *, rename=False):
-    rows = "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER,ACTIVE_FLAG\nLOAD,extract,ETL,PYTHON,N\n"
+    rows = "PIPELINE_CODE,TASK_CODE,TASK_TYPE,ACTIVE_FLAG\nLOAD,extract,PYTHON,N\n"
     if rename:
-        rows += "LOAD,new_extract,ETL,PYTHON,Y\n"
+        rows += "LOAD,new_extract,PYTHON,Y\n"
     (ctx.config.project_dir / "config/tasks.csv").write_text(rows)
 
 
@@ -114,7 +114,7 @@ def test_deploy_refuses_breaking_task_condition_and_rolls_back(scenario, rename)
         )
         assert (
             conn.execute(
-                text("SELECT ACTIVE_FLAG FROM CFG_TASK_DEPENDENCY WHERE DEPENDS_ON_TASK_ID=:id"),
+                text("SELECT ACTIVE_FLAG FROM CFG_TASK_DEPENDENCIES WHERE DEPENDS_ON_TASK_ID=:id"),
                 {"id": task},
             ).scalar_one()
             == "Y"
@@ -183,8 +183,8 @@ def test_deploy_can_retry_after_the_dependent_drops_its_condition(scenario, tmp_
     (client / "python_scripts/task.py").write_text("def run(task):\n    pass\n")
     active = "N" if retire else "Y"
     (client / "config/tasks.csv").write_text(
-        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER,RUN_CONDITION,ACTIVE_FLAG\n"
-        f"REPORT0,consume0,ETL,PYTHON,,{active}\n"
+        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,RUN_CONDITION,ACTIVE_FLAG\n"
+        f"REPORT0,consume0,PYTHON,,{active}\n"
     )
     downstream = replace(
         ctx,

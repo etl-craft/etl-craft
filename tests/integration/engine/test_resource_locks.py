@@ -29,14 +29,14 @@ def take(db, who, key=42, confirmed=None):
 def expire(db):
     with db.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
+            text("UPDATE SYS_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
             {"past": datetime.now(UTC) - timedelta(seconds=1)},
         )
 
 
 def read(db):
     with db.engine.connect() as conn:
-        return conn.execute(text("SELECT HOLDER_ID AS holder_id FROM AUD_RESOURCE_LOCKS")).one()
+        return conn.execute(text("SELECT HOLDER_ID AS holder_id FROM SYS_RESOURCE_LOCKS")).one()
 
 
 def test_two_holders_cannot_take_the_same_resource(engine_db):
@@ -171,7 +171,7 @@ def test_failed_local_warehouse_work_confirms_before_unlocking(engine_db, confir
         assert confirmed == ["action:old"] * (1 if confirmable else 2)
         assert read(engine_db).holder_id == "action:new"
     with engine_db.engine.connect() as conn:
-        remaining = conn.execute(text("SELECT COUNT(*) AS remaining FROM AUD_RESOURCE_LOCKS")).one()
+        remaining = conn.execute(text("SELECT COUNT(*) AS remaining FROM SYS_RESOURCE_LOCKS")).one()
         assert remaining.remaining == 0
 
 
@@ -206,7 +206,7 @@ def test_a_busy_resource_rolls_back_the_other_reservations(engine_db):
         pytest.fail("the whole resource set was not acquired")
     with engine_db.engine.connect() as conn:
         rows = conn.execute(
-            text("SELECT LOCK_KEY AS lock_key, HOLDER_ID AS holder_id FROM AUD_RESOURCE_LOCKS")
+            text("SELECT LOCK_KEY AS lock_key, HOLDER_ID AS holder_id FROM SYS_RESOURCE_LOCKS")
         ).all()
     assert {row.lock_key: row.holder_id for row in rows} == {43: "old"}
 
@@ -227,7 +227,7 @@ def test_two_holders_cannot_split_a_group_of_resources(engine_db):
     assert sum(wins) == 1
     with engine_db.engine.connect() as conn:
         rows = conn.execute(
-            text("SELECT LOCK_KEY AS lock_key, HOLDER_ID AS holder_id FROM AUD_RESOURCE_LOCKS")
+            text("SELECT LOCK_KEY AS lock_key, HOLDER_ID AS holder_id FROM SYS_RESOURCE_LOCKS")
         ).all()
     assert {row.lock_key for row in rows} == {42, 43}
     assert {row.holder_id for row in rows} == {"a" if wins[0] else "b"}
@@ -351,7 +351,7 @@ def test_databricks_stop_check_after_rejected_row_recovers_or_keeps_lock_naming_
             exec_child._identity.reset(token)
         with engine_db.engine.connect() as conn:
             held = conn.execute(
-                text("SELECT COUNT(*) FROM AUD_RESOURCE_LOCKS WHERE LOCK_KEY=:k"),
+                text("SELECT COUNT(*) FROM SYS_RESOURCE_LOCKS WHERE LOCK_KEY=:k"),
                 {"k": 7000 + att_id},
             ).scalar_one()
             att_row = conn.execute(
@@ -359,7 +359,7 @@ def test_databricks_stop_check_after_rejected_row_recovers_or_keeps_lock_naming_
                 {"a": att_id},
             ).one()
             tr_row = conn.execute(
-                text("SELECT ERROR_MESSAGE AS msg FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:tr"),
+                text("SELECT ERROR_MESSAGE AS msg FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:tr"),
                 {"tr": tr_id},
             ).one()
             lr_n = conn.execute(

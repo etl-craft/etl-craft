@@ -145,16 +145,15 @@ def test_both_schemas_define_the_same_tables_and_columns_in_order():
         "AUD_CFG_BUSINESS_RULES_HISTORY",
         "AUD_TASK_ATTEMPTS",
         "AUD_GATE_DECISIONS",
-        "AUD_TARGET_HASH_VERSION",
-        "AUD_TARGET_VIEW_STATEMENT",
-        "AUD_CONTROLLERS",
-        "AUD_GATE_WAITS",
+        "SYS_TARGETS",
+        "SYS_CONTROLLERS",
+        "SYS_GATE_WAITS",
         "AUD_LINEAGE_VERSIONS",
         "AUD_LINEAGE_VERSION_EDGES",
     } <= postgres.keys()
     assert postgres == sqlite
-    grants = postgres["CFG_ACCESS_BINDINGS"]
-    assert {"ROLE_NAME", "GROUP_ID", "ACCOUNT_ID", "GRANTEE_ROLE"} <= set(grants)
+    grants = postgres["CFG_ACCESS_GRANTS"]
+    assert {"ROLE_NAME", "GROUP_ID", "ACCOUNT_ID", "ACCOUNT_ROLE"} <= set(grants)
     assert not {"ROLE", "CASE"} & set(grants)
     assert len(grants) == len(set(grants))
 

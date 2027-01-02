@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import type { MonitorView } from "@/lib/types";
 import { Monitor } from "@/pages/monitor";
 
-const IDENTITY = { name: "reader", role: "viewer", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } };
+const IDENTITY = { name: "reader", role: "VIEWER", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } };
 const VIEW: MonitorView = {
   as_of: "2026-11-29T12:00:00Z",
   counts: { FAILING: 1, LATE: 0, WAITING: 0, RUNNING: 0 },

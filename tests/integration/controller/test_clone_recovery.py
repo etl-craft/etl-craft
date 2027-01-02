@@ -25,8 +25,8 @@ def test_controller_killed_after_clone_commit_recovers_a_single_mirror(cli_proje
     with p.engine.connect() as conn:
         incomplete = conn.execute(
             text(
-                "SELECT COUNT(*) FROM AUD_CLONE_STATE "
-                "WHERE TABLE_NAME='AUD_ACTIONS' AND INITIALIZED=0"
+                "SELECT COUNT(*) FROM SYS_CLONE_TABLES "
+                "WHERE TABLE_NAME='AUD_ACTIONS' AND INITIALIZED_FLAG='N'"
             )
         ).scalar_one()
     assert incomplete == 1
@@ -37,12 +37,12 @@ def test_controller_killed_after_clone_commit_recovers_a_single_mirror(cli_proje
         insert_pause(conn, p.pipeline_id, "survives controller loss")
         # A killed holder must be reconciled through the existing stale-owner fencing path.
         conn.execute(
-            text("UPDATE AUD_RESOURCE_LOCKS SET LEASE_EXPIRES_AT='2000-01-01 00:00:00+00:00'")
+            text("UPDATE SYS_RESOURCE_LOCKS SET LEASE_EXPIRES_AT='2000-01-01 00:00:00+00:00'")
         )
     replacement = p.start("controller")
     p.wait_for(
-        "SELECT COUNT(*) FROM AUD_CLONE_STATE "
-        "WHERE TABLE_NAME='AUD_PIPELINE_PAUSES' AND INITIALIZED=1",
+        "SELECT COUNT(*) FROM SYS_CLONE_TABLES WHERE TABLE_NAME='AUD_PAUSES' AND "
+        "INITIALIZED_FLAG='Y'",
         expected=1,
         timeout=40,
     )
@@ -51,10 +51,7 @@ def test_controller_killed_after_clone_commit_recovers_a_single_mirror(cli_proje
     with open_warehouse(config) as warehouse, warehouse.connect() as conn:
         rows = (
             conn.execute(
-                text(
-                    "SELECT PIPELINE_PAUSE_ID AS pause_id, REASON AS reason "
-                    "FROM AUD_PIPELINE_PAUSES"
-                )
+                text("SELECT PIPELINE_PAUSE_ID AS pause_id, REASON AS reason FROM AUD_PAUSES")
             )
             .mappings()
             .all()

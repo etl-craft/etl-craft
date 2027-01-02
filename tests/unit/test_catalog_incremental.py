@@ -46,7 +46,7 @@ def scene(tmp_path):
         row = PipelineRow(task_id, code, code, None, None, None, "FULL", None)
         catalog.pipelines[code] = PipelineAsset(row, tasks=[label])
         task = TaskAsset(
-            TaskRow(task_id, code, "load", "ETL", "SQL", None, None),
+            TaskRow(task_id, code, "load", "SQL", None, None),
             {
                 "SQL_ACTION": "CREATE_TABLE",
                 "TARGET_OBJECT": target,

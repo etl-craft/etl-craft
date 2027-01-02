@@ -210,7 +210,7 @@ def test_replacement_changes_dispatch_atomically_in_both_directions(ctx):
     with ctx.engine.connect() as conn:
         versions = conn.execute(
             text(
-                "SELECT ACTIVE_RUNS AS mode,RESUMED_AT AS resumed FROM AUD_PIPELINE_PAUSES "
+                "SELECT ACTIVE_RUNS AS mode,RESUMED_AT AS resumed FROM AUD_PAUSES "
                 "ORDER BY PIPELINE_PAUSE_ID"
             )
         ).all()
@@ -281,7 +281,7 @@ def test_pause_or_replacement_racing_dispatch_serializes_at_the_pause_lock(ctx, 
 def test_pause_racing_retry_claim_keeps_unclaimed_work_queued(ctx):
     p, a, b = seed(ctx)
     with ctx.engine.begin() as conn:
-        conn.execute(text("DELETE FROM CFG_TASK_DEPENDENCY WHERE PIPELINE_ID=:p"), {"p": p})
+        conn.execute(text("DELETE FROM CFG_TASK_DEPENDENCIES WHERE PIPELINE_ID=:p"), {"p": p})
         run = start_run(conn, p)
         summary = transitions.find_or_create_task_run(conn, a, run)
         failed = transitions.queue_attempt(conn, summary.task_run_id, current_actor())
@@ -357,10 +357,7 @@ def test_task_pause_request_refuses_missing_outcome_and_pipeline_mode_before_wri
         else "task pauses take an outcome, not --active-runs"
     ) in str(refused.value)
     with ctx.engine.connect() as conn:
-        assert (
-            conn.execute(text("SELECT count(*) AS count FROM AUD_PIPELINE_PAUSES")).scalar_one()
-            == 0
-        )
+        assert conn.execute(text("SELECT count(*) AS count FROM AUD_PAUSES")).scalar_one() == 0
 
 
 def test_resume_racing_second_controller_keeps_one_next_attempt(ctx):
@@ -390,9 +387,7 @@ def test_resume_racing_second_controller_keeps_one_next_attempt(ctx):
         )
         assert (
             conn.execute(
-                text(
-                    "SELECT count(*) AS count FROM AUD_PIPELINE_PAUSES WHERE RESUMED_AT IS NOT NULL"
-                )
+                text("SELECT count(*) AS count FROM AUD_PAUSES WHERE RESUMED_AT IS NOT NULL")
             ).scalar_one()
             == 1
         )
@@ -434,7 +429,7 @@ def test_event_wait_finishes_during_drain_but_its_downstream_waits_for_resume(ct
     pause(ctx)
     with ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='PYTHON' WHERE TASK_ID=:task"), {"task": event}
+            text("UPDATE CFG_TASKS SET TASK_TYPE='PYTHON' WHERE TASK_ID=:task"), {"task": event}
         )
     path.write_text("id\n1\n")
     assert (
@@ -465,7 +460,7 @@ def test_event_wait_finishes_during_drain_but_its_downstream_waits_for_resume(ct
             conn.execute(
                 text(
                     "SELECT count(*) AS count FROM AUD_TASK_ATTEMPTS a JOIN "
-                    "AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=a.TASK_RUN_ID WHERE t.TASK_ID=:task"
+                    "AUD_TASK_RUNS t ON t.TASK_RUN_ID=a.TASK_RUN_ID WHERE t.TASK_ID=:task"
                 ),
                 {"task": load},
             ).scalar_one()
@@ -537,10 +532,7 @@ def test_task_pause_skips_an_admitted_unstarted_task_and_records_its_version(ctx
         assert intervention.outcome == RunStatus.SKIPPED
         assert intervention.version == str(
             conn.execute(
-                text(
-                    "SELECT PIPELINE_PAUSE_ID AS id FROM AUD_PIPELINE_PAUSES "
-                    "WHERE TASK_ID IS NOT NULL"
-                )
+                text("SELECT PIPELINE_PAUSE_ID AS id FROM AUD_PAUSES WHERE TASK_ID IS NOT NULL")
             ).scalar_one()
         )
 
@@ -692,7 +684,7 @@ def test_an_admitted_dependency_wait_finishes_during_drain_without_dispatching(c
         with ctx.engine.connect() as conn:
             row = conn.execute(
                 text(
-                    "SELECT NEXT_CHECK_AT AS next_check FROM AUD_GATE_WAITS "
+                    "SELECT NEXT_CHECK_AT AS next_check FROM SYS_GATE_WAITS "
                     "WHERE PIPELINE_RUN_ID=:run AND TASK_ID=:task"
                 ),
                 {"run": run, "task": target},
@@ -726,8 +718,7 @@ def test_an_admitted_dependency_wait_finishes_during_drain_without_dispatching(c
     with ctx.engine.connect() as conn:
         consumed = conn.execute(
             text(
-                "SELECT CONSUMED_PIPELINE_RUN_ID AS run "
-                "FROM AUD_DEPENDENCY_CONSUMPTION WHERE TASK_ID=:task"
+                "SELECT CONSUMED_PIPELINE_RUN_ID AS run FROM AUD_CONSUMED_RUNS WHERE TASK_ID=:task"
             ),
             {"task": target},
         ).one()
@@ -773,7 +764,7 @@ def test_resume_during_drain_refusal_preserves_the_dispatch(ctx, monkeypatch):
             conn.execute(
                 text(
                     "SELECT a.STATUS AS status FROM AUD_TASK_ATTEMPTS a "
-                    "JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=a.TASK_RUN_ID "
+                    "JOIN AUD_TASK_RUNS t ON t.TASK_RUN_ID=a.TASK_RUN_ID "
                     "WHERE t.PIPELINE_RUN_ID=:run AND t.TASK_ID=:task"
                 ),
                 {"run": run, "task": target},

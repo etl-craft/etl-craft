@@ -25,7 +25,8 @@ WHERE NOT EXISTS (SELECT 1 FROM CFG_TABLES o WHERE o.CATALOG_NAME IS NULL
     AND o.SCHEMA_NAME=v.SCHEMA_NAME AND o.TABLE_NAME=v.TABLE_NAME);
 
 -- The contracts SETUP_TABLE creates its targets from: business columns in order, with their
--- types. etl-craft adds PIPELINE_RUN_ID, the writing action's audit columns and ROW_ID itself.
+-- types. etl-craft adds EC_PIPELINE_RUN_ID, the writing action's audit columns and EC_ROW_ID
+-- itself.
 INSERT INTO CFG_COLUMNS (TABLE_ID,COLUMN_NAME,DATA_TYPE,COLUMN_POSITION)
 SELECT t.TABLE_ID,v.column3,v.column4,v.column5
 FROM (VALUES
@@ -72,7 +73,7 @@ ON t.CATALOG_NAME IS NULL AND t.SCHEMA_NAME=v.column1 AND t.TABLE_NAME=v.column2
 --   EXPORT    a slow export: it overruns its time limit and its SLA
 --   BACKFILL  a long backfill, for stopping a run and resuming it
 
-INSERT INTO CFG_PIPELINES (PIPELINE_CODE, PIPELINE_NAME, DESCRIPTION, REFRESH_TYPE, SLA_IN_HOURS,
+INSERT INTO CFG_PIPELINES (PIPELINE_CODE, PIPELINE_NAME, DESCRIPTION, REFRESH_TYPE, SLA_HOURS,
                            PIPELINE_PARAMETERS)
 VALUES
     ('SOURCE_A', 'Client Alpha interactions',
@@ -96,35 +97,35 @@ UPDATE CFG_PIPELINES SET MAX_PARALLEL_TASKS=4
 WHERE PIPELINE_CODE IN ('SOURCE_A','SOURCE_B','DEMO','EXPORT','BACKFILL');
 
 
-INSERT INTO CFG_TASKS (TASK_CODE, TASK_TYPE, PIPELINE_ID, HANDLER)
-SELECT v.column2, v.column3, p.PIPELINE_ID, v.column4
+INSERT INTO CFG_TASKS (TASK_CODE, PIPELINE_ID, TASK_TYPE)
+SELECT v.column2, p.PIPELINE_ID, v.column3
 FROM (VALUES
-    ('SOURCE_A', 'land', 'INGESTION', 'PYTHON'),
-    ('SOURCE_A', 'setup_prs', 'ETL', 'SQL'),
-    ('SOURCE_A', 'parse', 'ETL', 'SQL'),
-    ('SOURCE_A', 'purge_test_calls', 'ETL', 'SQL'),
-    ('SOURCE_B', 'land', 'INGESTION', 'PYTHON'),
-    ('SOURCE_B', 'setup_prs', 'ETL', 'SQL'),
-    ('SOURCE_B', 'parse', 'ETL', 'SQL'),
-    ('DEMO', 'land_agents', 'INGESTION', 'PYTHON'),
-    ('DEMO', 'flaky_feed', 'INGESTION', 'PYTHON'),
-    ('DEMO', 'on_failure', 'ETL', 'ALERT'),
-    ('DEMO', 'agents', 'ETL', 'SQL'),
-    ('DEMO', 'retire_agents', 'ETL', 'SQL'),
-    ('DEMO', 'setup_agent_history', 'ETL', 'SQL'),
-    ('DEMO', 'agent_history', 'ETL', 'SQL'),
-    ('DEMO', 'interactions', 'ETL', 'SQL'),
-    ('DEMO', 'setup_fact', 'ETL', 'SQL'),
-    ('DEMO', 'fact', 'ETL', 'SQL'),
-    ('DEMO', 'quality', 'ETL', 'BUSINESS_RULES'),
-    ('DEMO', 'area_summary', 'ETL', 'SQL'),
-    ('DEMO', 'source_counts', 'ETL', 'SQL'),
-    ('DEMO', 'drop_source_counts', 'ETL', 'SQL'),
-    ('DEMO', 'alert', 'ETL', 'ALERT'),
-    ('EXPORT', 'export', 'ETL', 'PYTHON'),
-    ('EXPORT', 'sla_alert', 'ETL', 'ALERT'),
-    ('BACKFILL', 'prepare', 'ETL', 'PYTHON'),
-    ('BACKFILL', 'backfill', 'ETL', 'PYTHON')
+    ('SOURCE_A', 'land', 'PYTHON'),
+    ('SOURCE_A', 'setup_prs', 'SQL'),
+    ('SOURCE_A', 'parse', 'SQL'),
+    ('SOURCE_A', 'purge_test_calls', 'SQL'),
+    ('SOURCE_B', 'land', 'PYTHON'),
+    ('SOURCE_B', 'setup_prs', 'SQL'),
+    ('SOURCE_B', 'parse', 'SQL'),
+    ('DEMO', 'land_agents', 'PYTHON'),
+    ('DEMO', 'flaky_feed', 'PYTHON'),
+    ('DEMO', 'on_failure', 'ALERT'),
+    ('DEMO', 'agents', 'SQL'),
+    ('DEMO', 'retire_agents', 'SQL'),
+    ('DEMO', 'setup_agent_history', 'SQL'),
+    ('DEMO', 'agent_history', 'SQL'),
+    ('DEMO', 'interactions', 'SQL'),
+    ('DEMO', 'setup_fact', 'SQL'),
+    ('DEMO', 'fact', 'SQL'),
+    ('DEMO', 'quality', 'BUSINESS_RULES'),
+    ('DEMO', 'area_summary', 'SQL'),
+    ('DEMO', 'source_counts', 'SQL'),
+    ('DEMO', 'drop_source_counts', 'SQL'),
+    ('DEMO', 'alert', 'ALERT'),
+    ('EXPORT', 'export', 'PYTHON'),
+    ('EXPORT', 'sla_alert', 'ALERT'),
+    ('BACKFILL', 'prepare', 'PYTHON'),
+    ('BACKFILL', 'backfill', 'PYTHON')
 ) v
 JOIN CFG_PIPELINES p ON p.PIPELINE_CODE = v.column1;
 
@@ -329,9 +330,9 @@ WHERE PIPELINE_CODE = 'DEMO';
 
 
 -- The support fact's checks: two in the first wave, one in the second.
-INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME, PIPELINE_ID, TASK_ID, BUSINESS_RULE_SQL,
-                                BUSINESS_RULE_TYPE, BUSINESS_RULE_KEY_COLUMN, TARGET_TABLE_ID,
-                                SEQUENCE_NUMBER)
+INSERT INTO CFG_BUSINESS_RULES (RULE_NAME, PIPELINE_ID, TASK_ID, RULE_SQL,
+                                RULE_TYPE, RULE_KEY_COLUMN, TARGET_TABLE_ID,
+                                WAVE_NUMBER)
 SELECT v.column1, t.PIPELINE_ID, t.TASK_ID, v.column2, v.column3, 'fact_key',
        (SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='dm' AND TABLE_NAME='support_fact'),
        CAST(v.column4 AS INTEGER)
@@ -353,8 +354,8 @@ JOIN CFG_PIPELINES p ON p.PIPELINE_CODE = 'DEMO'
 JOIN CFG_TASKS t ON t.PIPELINE_ID = p.PIPELINE_ID AND t.TASK_CODE = 'quality';
 
 -- Table checks record one result rather than flagging individual fact rows.
-INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME,PIPELINE_ID,TASK_ID,BUSINESS_RULE_SQL,
- BUSINESS_RULE_TYPE,BUSINESS_RULE_KEY_COLUMN,TARGET_TABLE_ID,SEQUENCE_NUMBER,BUSINESS_RULE_LEVEL)
+INSERT INTO CFG_BUSINESS_RULES (RULE_NAME,PIPELINE_ID,TASK_ID,RULE_SQL,
+ RULE_TYPE,RULE_KEY_COLUMN,TARGET_TABLE_ID,WAVE_NUMBER,RULE_LEVEL)
 SELECT v.column1,t.PIPELINE_ID,t.TASK_ID,v.column2,v.column3,NULL,
  (SELECT TABLE_ID FROM CFG_TABLES WHERE SCHEMA_NAME='dm' AND TABLE_NAME='support_fact'),3,'TABLE'
 FROM (VALUES
@@ -395,13 +396,13 @@ INSERT INTO CFG_COLUMNS (TABLE_ID, COLUMN_NAME, DATA_TYPE, COLUMN_POSITION) VALU
     WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'rating', 'VARCHAR(100)', 7),
     ((SELECT TABLE_ID
     FROM CFG_TABLES
-    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'pipeline_run_id', 'BIGINT', 8),
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'ec_pipeline_run_id', 'BIGINT', 8),
     ((SELECT TABLE_ID
     FROM CFG_TABLES
-    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'pipeline_id', 'BIGINT', 9),
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'ec_pipeline_id', 'BIGINT', 9),
     ((SELECT TABLE_ID
     FROM CFG_TABLES
-    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'task_run_id', 'BIGINT', 10),
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_alpha'), 'ec_task_run_id', 'BIGINT', 10),
     ((SELECT TABLE_ID
     FROM CFG_TABLES
     WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'support_identifier', 'BIGINT', 1),
@@ -425,13 +426,13 @@ INSERT INTO CFG_COLUMNS (TABLE_ID, COLUMN_NAME, DATA_TYPE, COLUMN_POSITION) VALU
     WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'score', 'BIGINT', 7),
     ((SELECT TABLE_ID
     FROM CFG_TABLES
-    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'pipeline_run_id', 'BIGINT', 8),
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'ec_pipeline_run_id', 'BIGINT', 8),
     ((SELECT TABLE_ID
     FROM CFG_TABLES
-    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'pipeline_id', 'BIGINT', 9),
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'ec_pipeline_id', 'BIGINT', 9),
     ((SELECT TABLE_ID
     FROM CFG_TABLES
-    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'task_run_id', 'BIGINT', 10),
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='client_beta'), 'ec_task_run_id', 'BIGINT', 10),
     ((SELECT TABLE_ID
     FROM CFG_TABLES
     WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'agent_code', 'VARCHAR(100)', 1),
@@ -449,10 +450,10 @@ INSERT INTO CFG_COLUMNS (TABLE_ID, COLUMN_NAME, DATA_TYPE, COLUMN_POSITION) VALU
     WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'left_company', 'VARCHAR(100)', 5),
     ((SELECT TABLE_ID
     FROM CFG_TABLES
-    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'pipeline_run_id', 'BIGINT', 6),
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'ec_pipeline_run_id', 'BIGINT', 6),
     ((SELECT TABLE_ID
     FROM CFG_TABLES
-    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'pipeline_id', 'BIGINT', 7),
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'ec_pipeline_id', 'BIGINT', 7),
     ((SELECT TABLE_ID
     FROM CFG_TABLES
-    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'task_run_id', 'BIGINT', 8);
+    WHERE SCHEMA_NAME='lnd' AND TABLE_NAME='agents'), 'ec_task_run_id', 'BIGINT', 8);

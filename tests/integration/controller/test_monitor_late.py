@@ -31,13 +31,13 @@ def scheduled(db, code="HOURLY", *, schedule="0 * * * *"):
         pipeline = add_pipeline(conn, code)
         conn.execute(
             text(
-                "UPDATE CFG_PIPELINES SET RUN_SCHEDULE=:schedule, CATCHUP='Y', "
+                "UPDATE CFG_PIPELINES SET RUN_SCHEDULE=:schedule, CATCHUP_FLAG='Y', "
                 "MAX_CATCHUP_RUNS=2 WHERE PIPELINE_ID=:id"
             ),
             {"schedule": schedule, "id": pipeline},
         )
         defined = conn.execute(
-            text("SELECT UPDATED_DATE AS at FROM CFG_PIPELINES WHERE PIPELINE_ID=:id"),
+            text("SELECT UPDATED_AT AS at FROM CFG_PIPELINES WHERE PIPELINE_ID=:id"),
             {"id": pipeline},
         ).scalar_one()
     hour = as_utc(defined).replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
@@ -86,7 +86,8 @@ def test_a_tick_skipped_by_the_overlap_policy_is_not_a_missed_start(engine_db):
     with acting_as(OWNER), engine_db.engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE CFG_PIPELINES SET OVERLAP_POLICY='SKIP', CATCHUP='N' WHERE PIPELINE_ID=:id"
+                "UPDATE CFG_PIPELINES SET OVERLAP_POLICY='SKIP', CATCHUP_FLAG='N' WHERE "
+                "PIPELINE_ID=:id"
             ),
             {"id": pipeline},
         )
@@ -105,7 +106,7 @@ def test_paused_edited_and_calendar_closed_schedules_expect_no_start(engine_db):
     with acting_as(OWNER), engine_db.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO AUD_PIPELINE_PAUSES (PIPELINE_ID, PAUSED_BY, REASON, ACTIVE_RUNS) "
+                "INSERT INTO AUD_PAUSES (PIPELINE_ID, PAUSED_BY, REASON, ACTIVE_RUNS) "
                 "VALUES (:id, 'owner', 'vendor outage', 'DRAIN')"
             ),
             {"id": paused},
@@ -134,7 +135,7 @@ def test_paused_edited_and_calendar_closed_schedules_expect_no_start(engine_db):
     assert [(r.pipeline_code, r.occurrences) for r in rows] == [("CONTROL", 3)]
     # An edit moves the boundary: ticks before it belong to the previous definition.
     with acting_as(OWNER), engine_db.engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_PIPELINES SET SLA_IN_HOURS=4 WHERE PIPELINE_CODE='CONTROL'"))
+        conn.execute(text("UPDATE CFG_PIPELINES SET SLA_HOURS=4 WHERE PIPELINE_CODE='CONTROL'"))
     edited = view(engine_db, datetime.now(UTC) + timedelta(minutes=1)).rows
     assert [r.pipeline_code for r in edited] == []
 
@@ -165,7 +166,7 @@ def test_sla_and_the_latest_whole_run_decide_late_and_failing_rows(engine_db):
         mended = add_pipeline(conn, "MENDED")
         running = start_run(conn, slow)
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE=:at WHERE PIPELINE_RUN_ID=:id"),
+            text("UPDATE AUD_PIPELINE_RUNS SET STARTED_AT=:at WHERE PIPELINE_RUN_ID=:id"),
             {"at": now - timedelta(hours=2), "id": running},
         )
         failed = start_run(conn, broken)
@@ -184,7 +185,7 @@ def test_sla_and_the_latest_whole_run_decide_late_and_failing_rows(engine_db):
 def test_a_reader_sees_and_counts_only_pipelines_they_may_view(engine_db):
     _, hour = scheduled(engine_db)
     with engine_db.engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_ACCESS_BINDINGS SET ACTIVE_FLAG='N'"))
+        conn.execute(text("UPDATE CFG_ACCESS_GRANTS SET ACTIVE_FLAG='N'"))
     reader = Actor("reader", ActorKind.USER)
     result = view(engine_db, hour + timedelta(hours=3), role=ApiRole.VIEWER, actor=reader)
     assert result.rows == () and set(result.counts.values()) == {0}

@@ -47,7 +47,7 @@ def _run(args: argparse.Namespace, out: Output) -> int:
             "PIPELINE_NAME",
             "REFRESH_TYPE",
             "RUN_SCHEDULE",
-            "SLA" if out.stdout.isatty() else "SLA_IN_HOURS",
+            "SLA" if out.stdout.isatty() else "SLA_HOURS",
         )
         extra = ("LAST_RUN", "NEXT_RUN") if out.stdout.isatty() else ()
         out.rows(

@@ -136,7 +136,7 @@ class Result:
 
 DEFINITION = (
     "CREATE TABLE lake.sales.orders (id BIGINT, name VARCHAR, amount DECIMAL(10,2), "
-    "PIPELINE_RUN_ID BIGINT, PIPELINE_ID BIGINT, TASK_RUN_ID BIGINT, ROW_ID BIGINT)"
+    "EC_PIPELINE_RUN_ID BIGINT, EC_PIPELINE_ID BIGINT, EC_TASK_RUN_ID BIGINT, EC_ROW_ID BIGINT)"
 )
 
 
@@ -154,7 +154,9 @@ ICEBERG = {
 def answer(sql: str) -> Result:
     """Answer the reads actions make directly; every other statement returns no rows."""
     upper = sql.upper()
-    if upper.startswith("SELECT COUNT(*) FROM") or upper.startswith("SELECT COALESCE(MAX(ROW_ID"):
+    if upper.startswith("SELECT COUNT(*) FROM") or upper.startswith(
+        "SELECT COALESCE(MAX(EC_ROW_ID"
+    ):
         return Result([(1,)])
     if "NULL_KEYS" in upper:
         keys = ("source_rows", "duplicate_rows", "null_keys", "duplicate_keys", "new_keys")
@@ -211,7 +213,7 @@ class GoldenSession(Session):
         audit = AUDIT_COLUMNS.get(scenario.writer or action, ())
         self.shape = [
             *[(self.cased(n), kind, p, s, "YES") for n, kind, p, s in BUSINESS],
-            ("PIPELINE_RUN_ID", "BIGINT", None, None, "YES"),
+            ("EC_PIPELINE_RUN_ID", "BIGINT", None, None, "YES"),
             *[(n, dialect.audit_column_type(n), None, None, "YES") for n in audit],
             (ROW_ID_COLUMN, "BIGINT", None, None, "YES"),
         ]

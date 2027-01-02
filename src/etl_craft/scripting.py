@@ -1,6 +1,6 @@
-"""What a Python script receives and returns: the ``HANDLER=PYTHON`` contract.
+"""What a Python script receives and returns: the ``TASK_TYPE=PYTHON`` contract.
 
-A task with ``HANDLER = 'PYTHON'`` names a script in ``SCRIPT_FILE`` by its project path, such as
+A task with ``TASK_TYPE = 'PYTHON'`` names a script in ``SCRIPT_FILE`` by its project path, such as
 ``python_scripts/orders.py``. The script defines ``run``, which takes a ``ScriptTask`` and returns a
 ``ScriptResult``::
 

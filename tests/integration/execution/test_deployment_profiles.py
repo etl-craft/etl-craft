@@ -68,7 +68,7 @@ def test_the_cluster_profile_refuses_sqlite_and_init_only_starts_nothing(ctx, ca
         assert code == ConfigurationError.exit_code
         assert "share one PostgreSQL" in error
     with ctx.engine.connect() as conn:
-        runs = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar()
+        runs = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar()
         attempts = conn.execute(text("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS")).scalar()
     assert (runs, attempts) == ((1, 0) if shared else (0, 0))
 

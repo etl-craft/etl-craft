@@ -1,4 +1,4 @@
-"""A writer's ROW_ID range and its limits, refused before any row is written."""
+"""A writer's EC_ROW_ID range and its limits, refused before any row is written."""
 
 import pytest
 
@@ -20,7 +20,7 @@ def test_each_writer_owns_its_own_range(writer, floor):
 
 @pytest.mark.parametrize("writer", [0, WRITER_LIMIT, -WRITER_LIMIT])
 def test_a_writer_outside_the_limits_is_refused(writer):
-    with pytest.raises(SqlGuardError, match=rf"c\.s\.t: ROW_ID writer {writer}; expected"):
+    with pytest.raises(SqlGuardError, match=rf"c\.s\.t: EC_ROW_ID writer {writer}; expected"):
         writer_floor("c.s.t", writer)
 
 

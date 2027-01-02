@@ -65,7 +65,7 @@ def _checked_scope(
     state = runlog.fetch_run_state(conn, run_id, run.graph.task_ids)
     if task_id in state and state[task_id].status == RunStatus.IN_PROGRESS:
         raise RunStateError(
-            f"{task_code}: already IN-PROGRESS under pipeline_run_id={run_id}; not "
+            f"{task_code}: already IN_PROGRESS under pipeline_run_id={run_id}; not "
             "starting it twice"
         )
     if run_status != RunStatus.IN_PROGRESS:
@@ -138,7 +138,7 @@ def prepare_rerun(
             )
             requested.append(run.task_codes[selected])
     message = (
-        f"{pipeline_code}: pipeline_run_id={run_id} is IN-PROGRESS; "
+        f"{pipeline_code}: pipeline_run_id={run_id} is IN_PROGRESS; "
         f"to run again: {', '.join(requested)}"
     )
     if reset:
@@ -191,7 +191,7 @@ def _end_reopened(
 ) -> PipelineOutcome:
     """End again a run reopened to run some of its tasks, or keep it open for the rest.
 
-    A task with no row under the run has yet to run, so the run stays ``IN-PROGRESS`` for
+    A task with no row under the run has yet to run, so the run stays ``IN_PROGRESS`` for
     ``run --pipeline-code`` to resume it.
     """
     with engine.connect() as conn:
@@ -200,7 +200,7 @@ def _end_reopened(
     if not_run:
         message = (
             f"{run.pipeline_code}: pipeline_run_id={run.pipeline_run_id} "
-            f"stays IN-PROGRESS ({summary}); "
+            f"stays IN_PROGRESS ({summary}); "
             f"{len(not_run)} task(s) still need to run: {', '.join(not_run)}. "
             f"`etl-craft run --pipeline-code {run.pipeline_code}` runs them"
         )

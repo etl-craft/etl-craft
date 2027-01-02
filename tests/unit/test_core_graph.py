@@ -116,7 +116,7 @@ def test_ready_success_edge_blocks_until_upstream_succeeds():
     # separately) is irrelevant here — only whether 2's edge is satisfied.
     graph = build_graph(nodes(1, 2), [edge(2, 1)])
     assert 2 not in graph.ready({})
-    assert 2 not in graph.ready({1: TaskRunState(status="IN-PROGRESS")})
+    assert 2 not in graph.ready({1: TaskRunState(status="IN_PROGRESS")})
     assert 2 not in graph.ready({1: TaskRunState(status="FAILED")})
     assert graph.ready({1: TaskRunState(status="SUCCESS")}) == [2]
 
@@ -135,7 +135,7 @@ def test_ready_always_edge_satisfied_by_any_terminal_status(upstream_status):
 
 def test_ready_always_edge_not_satisfied_while_upstream_in_progress():
     graph = build_graph(nodes(1, 2), [edge(2, 1, kind="ALWAYS")])
-    assert 2 not in graph.ready({1: TaskRunState(status="IN-PROGRESS")})
+    assert 2 not in graph.ready({1: TaskRunState(status="IN_PROGRESS")})
 
 
 def test_ready_has_data_edge_requires_success_and_positive_rows_written():
@@ -163,7 +163,7 @@ def test_ready_reattempts_failed_task_itself():
 
 def test_ready_excludes_in_progress_task_itself():
     graph = build_graph(nodes(1), [])
-    assert graph.ready({1: TaskRunState(status="IN-PROGRESS")}) == []
+    assert graph.ready({1: TaskRunState(status="IN_PROGRESS")}) == []
 
 
 def test_skipped_upstream_never_satisfies_success_edge():
@@ -227,7 +227,7 @@ def test_cross_pipeline_conditions_use_bound_facts(operator):
     graph = build_graph([TaskNode(1), node], [edge(2, 1)])
     state = {1: TaskRunState(status="SUCCESS")}
     assert graph.ready({}) == [1]
-    assert graph.ready({1: TaskRunState(status="IN-PROGRESS")}) == []
+    assert graph.ready({1: TaskRunState(status="IN_PROGRESS")}) == []
     assert 2 in graph.ready(state)
     assert (2 in graph.ready(state, {2: {10: Facts("FAILED")}})) is (operator == "OR")
     assert 2 in graph.ready(state, {2: {10: Facts("SUCCESS")}})
@@ -270,7 +270,7 @@ def test_unsatisfiable_treats_a_failure_as_final_when_no_retry_will_come():
 
 def test_unsatisfiable_ignores_an_upstream_still_in_progress():
     graph = build_graph(nodes(1, 2), [edge(2, 1)])
-    assert graph.unsatisfiable({1: TaskRunState(status="IN-PROGRESS")}) == []
+    assert graph.unsatisfiable({1: TaskRunState(status="IN_PROGRESS")}) == []
 
 
 def test_unsatisfiable_flags_a_has_data_edge_whose_upstream_wrote_nothing():

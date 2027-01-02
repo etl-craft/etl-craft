@@ -56,6 +56,7 @@ from etl_craft.engine.repository.pipelines import (
     resolve_pipeline_id,
 )
 from etl_craft.engine.repository.source_columns import fetch_source_columns
+from etl_craft.engine.repository.source_contracts import table_problems
 from etl_craft.engine.repository.tasks import fetch_target_tasks, fetch_tasks_parameters
 from etl_craft.engine.repository.validation import (
     ActiveTask,
@@ -115,7 +116,7 @@ ROWS_REPORTED = frozenset(WRITERS)
 """The SQL actions that report the rows in their target, which a ``HAS_DATA`` edge needs."""
 
 FULL_REPLACE = frozenset({SqlAction.CREATE_TABLE, SqlAction.OVERWRITE_TABLE})
-"""The SQL actions that rebuild every row of their target, and so every ``ROW_ID``."""
+"""The SQL actions that rebuild every row of their target, and so every ``EC_ROW_ID``."""
 
 
 @dataclass(frozen=True)
@@ -257,13 +258,9 @@ def validate_on(
         statement(conn, "project_by_code"), {"code": config.project}
     ).one_or_none()
     issue = None if project is None else condition_problem(conn, int(project.project_id))
-    dialect, _ = dialect_and_catalog(config)
-    for row in conn.execute(statement(conn, "inactive_table_columns")):
-        report.fail(
-            "source contract",
-            f"COLUMN_ID={row.column_id} is active under inactive "
-            f"TABLE_ID={row.table_id}; retire its columns or reactivate the table",
-        )
+    dialect, catalog = dialect_and_catalog(config)
+    for table_problem in table_problems(conn, catalog, dialect):
+        report.fail("source contract", table_problem)
     for definition in fetch_source_columns(conn):
         problem = definition_problem(definition, dialect)
         if problem:
@@ -458,7 +455,7 @@ def _unread_sql(conn: Connection, context: TaskContext) -> list[str]:
             for rule in fetch_business_rules_for_task(conn, context.task_id)
         ]
     warnings = [
-        f"{where}: BUSINESS_RULE_SQL has no $$rows_in_scope; use FROM $$rows_in_scope to avoid "
+        f"{where}: RULE_SQL has no $$rows_in_scope; use FROM $$rows_in_scope to avoid "
         "checking rows outside this run (returned keys are still intersected with its scope)"
         for where, sql, level in found
         if level == BusinessRuleLevel.ROW and expand_scope(sql) == sql
@@ -614,7 +611,7 @@ def _business_rules(conn: Connection, context: TaskContext, data: _Metadata) -> 
     rules = fetch_business_rules_for_task(conn, context.task_id)
     if not rules:
         return [
-            f"task {context.task_code} has HANDLER=BUSINESS_RULES but no active row in "
+            f"task {context.task_code} has TASK_TYPE=BUSINESS_RULES but no active row in "
             "CFG_BUSINESS_RULES"
         ]
     catalog = active_catalog(config)
@@ -642,11 +639,11 @@ def _business_rules(conn: Connection, context: TaskContext, data: _Metadata) -> 
             problems.append(str(error))
             continue
         writer = rebuilt.get(table_name(rule.target_table.split("."), catalog))
-        if (rule.business_rule_key_column or "").upper() == "ROW_ID" and writer is not None:
+        if (rule.business_rule_key_column or "").upper() == "EC_ROW_ID" and writer is not None:
             problems.append(
-                f"business rule {rule.business_rule_name!r}: BUSINESS_RULE_KEY_COLUMN is "
-                f"ROW_ID, but {writer[0]} rebuilds {rule.target_table} with {writer[1]}, which "
-                "gives every row a new ROW_ID; flags recorded against the old ones are never "
+                f"business rule {rule.business_rule_name!r}: RULE_KEY_COLUMN is "
+                f"EC_ROW_ID, but {writer[0]} rebuilds {rule.target_table} with {writer[1]}, which "
+                "gives every row a new EC_ROW_ID; flags recorded against the old ones are never "
                 "cleared. Key the rule on a column that identifies the row across runs"
             )
     return problems
@@ -657,7 +654,7 @@ def _python(conn: Connection, context: TaskContext, data: _Metadata) -> list[str
     script_kind(params, f"{context.pipeline_code}.{context.task_code}")
     name = (params.get("SCRIPT_FILE") or "").strip()
     if not name:
-        return ["SCRIPT_FILE is required for HANDLER=PYTHON, such as python_scripts/load.py"]
+        return ["SCRIPT_FILE is required for TASK_TYPE=PYTHON, such as python_scripts/load.py"]
     path = python_script(context.config, name)
     python_scripts.parse_input_params(params.get("INPUT_PARAMS"))
     problem = python_scripts.script_definition_problem(path, name)
@@ -676,7 +673,7 @@ def _alert(conn: Connection, context: TaskContext, data: _Metadata) -> list[str]
     name = params.get("ALERT_CHANNEL")
     if not name:
         return [
-            "ALERT_CHANNEL is required for HANDLER=ALERT; name a project alert channel "
+            "ALERT_CHANNEL is required for TASK_TYPE=ALERT; name a project alert channel "
             "(etl-craft alert-channel list shows them)"
         ]
     channel = conn.execute(
@@ -774,7 +771,7 @@ def _timestamp_definitions(conn: Connection, context: TaskContext, spec: SqlTask
     if spec.action in {SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE, SqlAction.OVERWRITE_TABLE} or (
         spec.action == SqlAction.DELETE_ROWS and not spec.hard_delete
     ):
-        wanted.add((qualify(spec.target_object, catalog).lower(), "update_date"))
+        wanted.add((qualify(spec.target_object, catalog).lower(), "ec_updated_at"))
     if spec.bounded and spec.watermark is not None and spec.select_sql is not None:
         wanted.update(
             (qualify(edge.source_object, catalog).lower(), edge.source_column.lower())

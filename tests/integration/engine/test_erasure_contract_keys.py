@@ -42,9 +42,9 @@ def _setup_protected_target(engine_db, tmp_path, monkeypatch):
             conn.execute(
                 text(
                     "CREATE TABLE main.protected ("
-                    "id BIGINT, account_id BIGINT, name VARCHAR, row_id BIGINT, "
-                    "ETL_PROTECTION VARCHAR, ETL_ROW_FINGERPRINT VARCHAR, "
-                    "ETL_PROTECTION_REQUEST_ID VARCHAR)"
+                    "id BIGINT, account_id BIGINT, name VARCHAR, ec_row_id BIGINT, "
+                    "EC_PROTECTION VARCHAR, EC_ROW_FINGERPRINT VARCHAR, "
+                    "EC_PROTECTION_REQUEST_ID VARCHAR)"
                 )
             )
             # Row has protection state without an embedded contract key, proving erasure
@@ -53,7 +53,7 @@ def _setup_protected_target(engine_db, tmp_path, monkeypatch):
             conn.execute(
                 text(
                     "INSERT INTO main.protected "
-                    "(id, account_id, name, row_id, ETL_PROTECTION) VALUES "
+                    "(id, account_id, name, ec_row_id, EC_PROTECTION) VALUES "
                     "(1, 10, 'Alice', 1, :payload), (2, 20, 'Bob', 2, :payload)"
                 ),
                 {"payload": payload},
@@ -125,14 +125,14 @@ def test_erasure_uses_published_contract_key_even_when_erased_column_differs(
             for row in conn.execute(
                 text(
                     "SELECT COLUMN_NAMES FROM AUD_PROTECTION_EVENTS "
-                    "WHERE KIND='ERASURE' AND STATUS='PENDING'"
+                    "WHERE EVENT_TYPE='ERASURE' AND STATUS='PENDING'"
                 )
             ).scalars()
         ]
         committed_erasure = conn.execute(
             text(
                 "SELECT COUNT(*) FROM AUD_PROTECTION_EVENTS "
-                "WHERE KIND='ERASURE' AND STATUS='COMMITTED'"
+                "WHERE EVENT_TYPE='ERASURE' AND STATUS='COMMITTED'"
             )
         ).scalar_one()
         subjects = conn.execute(
@@ -158,7 +158,7 @@ def test_erasure_fails_without_deleting_when_protected_target_has_no_contract(
     ctx, config, target = _setup_protected_target(engine_db, tmp_path, monkeypatch)
     with engine_db.engine.begin() as conn:
         pipeline = add_pipeline(conn, "P")
-        # Managed ingestion target with ETL_PROTECTION column, but no SCD merge contract.
+        # Managed ingestion target with EC_PROTECTION column, but no SCD merge contract.
         add_task(
             conn,
             pipeline,

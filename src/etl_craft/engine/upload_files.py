@@ -44,11 +44,11 @@ def stream_upload(
             "attempt is missing; expected its live owning attempt; reconcile before retrying"
         )
     definition = Definition.read(row.metadata_snapshot, identity.pipeline_run_id)
-    handler = str(definition.row("CFG_TASKS", "task_id", row.task_id)["handler"])
+    handler = str(definition.row("CFG_TASKS", "task_id", row.task_id)["task_type"])
     validators = [
         int(str(task["task_id"]))
         for task in definition.rows["CFG_TASKS"]
-        if task["handler"] == Handler.FILE_VALIDATION
+        if task["task_type"] == Handler.FILE_VALIDATION
         and task["pipeline_id"] == identity.pipeline_id
         and task["active_flag"] == YesNo.YES
     ]

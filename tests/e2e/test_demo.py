@@ -122,17 +122,17 @@ def test_the_demo_runs_locally(make_demo, installer, engine, warehouse):
     deadline = time.monotonic() + 120
     while True:
         rows = demo.engine_rows(
-            "SELECT r.STATUS AS status FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t "
+            "SELECT r.STATUS AS status FROM AUD_TASK_RUNS r JOIN CFG_TASKS t "
             "ON t.TASK_ID = r.TASK_ID WHERE t.TASK_CODE = 'backfill'"
         )
-        if rows and rows[0][0] == "IN-PROGRESS":
+        if rows and rows[0][0] == "IN_PROGRESS":
             break
         assert time.monotonic() < deadline, "the backfill never started"
         time.sleep(0.5)
     running.send_signal(signal.SIGTERM)
     running.wait(timeout=120)
     run_id, status = demo.latest_run("BACKFILL")
-    assert status == "IN-PROGRESS"
+    assert status == "IN_PROGRESS"
     assert demo.task_runs("BACKFILL", run_id) == {
         "prepare": ("SUCCESS", 1),
         "backfill": ("FAILED", 1),
@@ -170,15 +170,15 @@ def check_the_warehouse(demo: Demo) -> None:
         "ORDER BY source_system"
     ) == [("ALPHA", 3), ("BETA", 2)]
     assert demo.rows(
-        "SELECT agent_code, team, email, DELETE_FLAG FROM {c}.ds.agents ORDER BY agent_code"
+        "SELECT agent_code, team, email, EC_DELETE_FLAG FROM {c}.ds.agents ORDER BY agent_code"
     ) == [
         ("A01", "east", "ann@example.com", "N"),
         ("A02", "west", "bo@example.com", "N"),
         ("A04", "west", "di@example.com", "Y"),
     ]
     assert demo.rows(
-        "SELECT agent_code, team, ACTIVE_FLAG FROM {c}.cdc.agent_history "
-        "ORDER BY agent_code, ACTIVE_FLAG"
+        "SELECT agent_code, team, EC_ACTIVE_FLAG FROM {c}.cdc.agent_history "
+        "ORDER BY agent_code, EC_ACTIVE_FLAG"
     ) == [
         ("A01", "east", "Y"),
         ("A02", "east", "N"),
@@ -189,7 +189,7 @@ def check_the_warehouse(demo: Demo) -> None:
     assert demo.rows("SELECT SUM(interactions) FROM {c}.dm.area_summary") == [(5,)]
     actions = demo.engine_rows(
         "SELECT DISTINCT p.PARAMETER_VALUE AS action FROM CFG_TASK_PARAMETERS p "
-        "JOIN AUD_TASK_RUN_LOG r ON r.TASK_ID=p.TASK_ID "
+        "JOIN AUD_TASK_RUNS r ON r.TASK_ID=p.TASK_ID "
         "WHERE p.PARAMETER_NAME='SQL_ACTION' AND r.STATUS='SUCCESS'"
     )
     expected_actions = set(SqlAction)
@@ -197,10 +197,10 @@ def check_the_warehouse(demo: Demo) -> None:
         expected_actions.remove(SqlAction.CREATE_VIEW)
     assert {row[0] for row in actions} == {action.value for action in expected_actions}
     flagged = demo.engine_rows(
-        "SELECT r.BUSINESS_RULE_NAME AS rule, r.BUSINESS_RULE_TYPE AS kind, COUNT(*) AS n "
-        "FROM AUD_BUSINESS_RULES_RESULTS x JOIN CFG_BUSINESS_RULES r "
+        "SELECT r.RULE_NAME AS rule, r.RULE_TYPE AS kind, COUNT(*) AS n "
+        "FROM AUD_BUSINESS_RULE_FLAGS x JOIN CFG_BUSINESS_RULES r "
         "ON r.BUSINESS_RULE_ID = x.BUSINESS_RULE_ID WHERE x.ACTIVE_FLAG = 'Y' "
-        "GROUP BY r.BUSINESS_RULE_NAME, r.BUSINESS_RULE_TYPE ORDER BY r.BUSINESS_RULE_NAME"
+        "GROUP BY r.RULE_NAME, r.RULE_TYPE ORDER BY r.RULE_NAME"
     )
     assert [(rule, kind, int(n)) for rule, kind, n in flagged] == [
         ("long call", "REPORT", 1),
@@ -209,7 +209,7 @@ def check_the_warehouse(demo: Demo) -> None:
     ]
     offsets = demo.engine_rows(
         "SELECT p.PIPELINE_CODE AS p, o.OFFSET_TYPE AS kind, o.OFFSET_VALUE AS v "
-        "FROM AUD_TASK_OFFSET_TRACKER o JOIN CFG_TASKS t ON t.TASK_ID = o.TASK_ID "
+        "FROM SYS_TASK_OFFSETS o JOIN CFG_TASKS t ON t.TASK_ID = o.TASK_ID "
         "JOIN CFG_PIPELINES p ON p.PIPELINE_ID = t.PIPELINE_ID ORDER BY p.PIPELINE_CODE"
     )
     assert offsets == [
@@ -225,8 +225,8 @@ def expected_emails(demo: Demo) -> set[str]:
     assert status == RunStatus.SUCCESS
     tasks = demo.engine_rows(
         "SELECT t.TASK_CODE AS task_code,r.STATUS AS status,r.ATTEMPT_COUNT AS attempts,"
-        "r.ERROR_MESSAGE AS error FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID "
-        "WHERE r.PIPELINE_RUN_ID=:run AND t.HANDLER<>'ALERT'",
+        "r.ERROR_MESSAGE AS error FROM AUD_TASK_RUNS r JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID "
+        "WHERE r.PIPELINE_RUN_ID=:run AND t.TASK_TYPE<>'ALERT'",
         run=run_id,
     )
     assert tasks and all(

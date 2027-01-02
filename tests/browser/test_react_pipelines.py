@@ -249,7 +249,7 @@ def test_a_full_refresh_warns_before_emptying_a_target_and_waits_for_acceptance(
     with ctx.engine.connect() as conn:
         plan = conn.execute(
             text(
-                "SELECT l.FULL_REFRESH_PLAN AS plan FROM AUD_PIPELINES_RUN_LOG l "
+                "SELECT l.FULL_REFRESH_PLAN AS plan FROM AUD_PIPELINE_RUNS l "
                 "JOIN CFG_PIPELINES p ON p.PIPELINE_ID=l.PIPELINE_ID "
                 "WHERE p.PIPELINE_CODE='REFRESHED'"
             )
@@ -570,14 +570,14 @@ def test_run_and_task_history_show_stored_labels_with_numeric_links(scene):
     with ctx.engine.connect() as conn:
         run = conn.execute(
             text(
-                "SELECT PIPELINE_RUN_ID AS id, RUN_LABEL AS label FROM AUD_PIPELINES_RUN_LOG "
+                "SELECT PIPELINE_RUN_ID AS id, RUN_LABEL AS label FROM AUD_PIPELINE_RUNS "
                 "WHERE PIPELINE_ID=(SELECT PIPELINE_ID FROM CFG_PIPELINES "
                 "WHERE PIPELINE_CODE='OPS')"
             )
         ).one()
         task = conn.execute(
             text(
-                "SELECT TASK_RUN_ID AS id, TASK_RUN_LABEL AS label FROM AUD_TASK_RUN_LOG "
+                "SELECT TASK_RUN_ID AS id, TASK_RUN_LABEL AS label FROM AUD_TASK_RUNS "
                 "WHERE PIPELINE_RUN_ID=:id ORDER BY TASK_RUN_ID"
             ),
             {"id": run.id},
@@ -752,7 +752,7 @@ def test_pipeline_manager_delegates_only_here_and_revokes_with_audit(scene, sche
         expect(dialog.get_by_text("All projects", exact=True)).to_have_count(0)
         expect(dialog.get_by_label("Pipeline", exact=True)).to_have_count(0)
         expect(dialog.get_by_label("Tag", exact=True)).to_have_count(0)
-        dialog.get_by_label("Every account with role", exact=False).select_option("operator")
+        dialog.get_by_label("Every account with role", exact=False).select_option("OPERATOR")
         dialog.get_by_label(re.compile(r"^Role")).select_option("CAN_RUN")
         dialog.get_by_label("Reason (kept in the audit trail)").fill("Operations team")
         shoot(page, f"pipeline-grant-dialog-{scheme}-{width}")
@@ -778,7 +778,7 @@ def test_pipeline_manager_delegates_only_here_and_revokes_with_audit(scene, sche
 
             page.route("**/api/v1/access/grants", forge)
             page.get_by_role("button", name="Grant access", exact=True).click()
-            dialog.get_by_label("Every account with role", exact=False).select_option("operator")
+            dialog.get_by_label("Every account with role", exact=False).select_option("OPERATOR")
             dialog.get_by_label(re.compile(r"^Role")).select_option("CAN_RUN")
             dialog.get_by_label("Reason (kept in the audit trail)").fill("Forged target")
             dialog.get_by_role("button", name="Grant access", exact=True).click()
@@ -795,16 +795,16 @@ def test_pipeline_manager_delegates_only_here_and_revokes_with_audit(scene, sche
         with ctx.engine.connect() as conn:
             audit = conn.execute(
                 text(
-                    "SELECT ACTOR AS actor, ACTIVE_FLAG AS active_flag "
-                    "FROM AUD_CFG_ACCESS_BINDINGS_HISTORY "
-                    "WHERE GRANTEE_ROLE='operator' AND PIPELINE_CODE='OPS' "
+                    "SELECT CHANGED_BY AS actor, ACTIVE_FLAG AS active_flag "
+                    "FROM AUD_CFG_ACCESS_GRANTS_HISTORY "
+                    "WHERE ACCOUNT_ROLE='OPERATOR' AND PIPELINE_CODE='OPS' "
                     "AND CURRENT_FLAG='Y'"
                 )
             ).one()
             assert audit.actor == "alice" and audit.active_flag == "N"
         untouched = act(ctx, ActionName.ACCESS_LIST, project="default").bindings
-        assert [g for g in untouched if g.audience == "operator" and g.pipeline != "OPS"] == [
-            g for g in baseline if g.audience == "operator" and g.pipeline != "OPS"
+        assert [g for g in untouched if g.audience == "OPERATOR" and g.pipeline != "OPS"] == [
+            g for g in baseline if g.audience == "OPERATOR" and g.pipeline != "OPS"
         ]
         page.goto(url + "/ui/projects/default/pipelines/SALES?tab=access")
         expect(page.get_by_role("heading", name=re.compile("Access to SALES"))).to_be_visible()
@@ -1139,7 +1139,7 @@ def test_run_page_shows_retry_error_and_events(site, scheme, width):
         for summary_id, duration in ((audit_summary, 1), (extract_summary, 8), (summary, 5)):
             conn.execute(
                 text(
-                    "UPDATE AUD_TASK_RUN_LOG SET START_DATE=:start, END_DATE=:end "
+                    "UPDATE AUD_TASK_RUNS SET STARTED_AT=:start, ENDED_AT=:end "
                     "WHERE TASK_RUN_ID=:task"
                 ),
                 {"start": ended - timedelta(seconds=duration), "end": ended, "task": summary_id},
@@ -1217,7 +1217,7 @@ def test_run_page_confirms_server_preview_then_audits_reason(site, choice, endpo
         with ctx.engine.connect() as conn:
             return conn.execute(
                 text(
-                    "SELECT ACTOR AS actor, ARGUMENTS AS arguments FROM AUD_ACTIONS "
+                    "SELECT REQUESTED_BY AS actor, ARGUMENTS AS arguments FROM AUD_ACTIONS "
                     "WHERE COMMAND=:command ORDER BY ACTION_ID"
                 ),
                 {"command": command},

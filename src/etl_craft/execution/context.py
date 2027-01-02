@@ -93,7 +93,6 @@ def build_task_context(
         event_digests=tuple((p, sha, size) for p, (sha, size) in digests.items()),
         event_keys=event_data.keys,
         event_rows=event_data.rows,
-        writer=row.writer,
         uploads=uploads,
         upload_inputs=uploads,
         started_at=as_utc(row.started_at),
@@ -104,7 +103,7 @@ def _detail(definition: Definition, pipeline_id: int, task_id: int) -> TaskExecu
     task = definition.row("CFG_TASKS", "task_id", task_id)
     pipeline = definition.row("CFG_PIPELINES", "pipeline_id", pipeline_id)
     return TaskExecutionDetail(
-        str(task["handler"]),
+        str(task["task_type"]),
         str(task["task_code"]),
         pipeline_id,
         str(pipeline["pipeline_code"]),

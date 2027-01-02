@@ -196,7 +196,7 @@ def test_group_targets_preserve_membership_semantics_and_role_precedence(cli_pro
             )
             for answer in selected.values():
                 assert not answer["available"]
-                assert "admin role is required" in answer["reason"]
+                assert "ADMIN role is required" in answer["reason"]
         selected = answers(client, admin, group_name="readers", member_name="member")
         assert all(a["available"] for a in selected.values())
         act(ctx, ActionName.GROUP_DISABLE, name="readers")
@@ -265,7 +265,8 @@ def test_task_definition_and_log_refusals_are_read_only_public_answers(cli_proje
         assert found[ActionName.ERASE]["reason"] == refused_erasure.json()["message"]
         assert not found[ActionName.DATA_PROVENANCE]["available"]
         assert (
-            "HANDLER=PYTHON; expected SQL SCD1/SCD2" in found[ActionName.DATA_PROVENANCE]["reason"]
+            "TASK_TYPE=PYTHON; expected SQL SCD1/SCD2"
+            in found[ActionName.DATA_PROVENANCE]["reason"]
         )
         assert not found[ActionName.LOGS]["available"]
         refused = client.get(f"{PROJECT}/attempts/987654/log", headers=admin)
@@ -335,7 +336,7 @@ def test_role_commands_and_channel_state_match_public_refusals(cli_project):
                 client, credential(ctx, role), role_name="analyst", role_action=str(ActionName.RUN)
             )
             assert all(
-                not a["available"] and "admin role is required" in a["reason"]
+                not a["available"] and "ADMIN role is required" in a["reason"]
                 for a in selected.values()
             )
         selected = answers(client, admin, project_code="default", channel_name="missing")

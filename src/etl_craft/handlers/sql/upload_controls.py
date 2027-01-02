@@ -101,7 +101,7 @@ def named_blanks(
     allowed = [
         n
         for n in names
-        if n not in keys and not is_upload_control(n) and n not in {"hash_key", "upload_id"}
+        if n not in keys and not is_upload_control(n) and n not in {"ec_row_hash", "upload_id"}
     ]
     blanks = {
         value: frozenset(part.strip().lower() for part in value.split("|") if part.strip())
@@ -124,7 +124,7 @@ def named_blanks(
 def fill_and_protect(session: Session, action: ActionContext, stage: str) -> str:
     """Return the stage with the values the merge writes: kept, cleared and locked cells."""
     task, guard = action.task, session.protection
-    names = tuple(name for name, _ in session.columns(stage) if name.lower() != "hash_key")
+    names = tuple(name for name, _ in session.columns(stage) if name.lower() != "ec_row_hash")
     blanks = has_blanks(names)
     kept = KeptValues(task.preserve_target, session.dialect.string_type if blanks else None)
     if guard is not None and action.respect_protection:

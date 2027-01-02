@@ -2,11 +2,11 @@
 
 The caller selects the task's run by id or key, or by a single non-terminal identity.
 It runs only when it may: not again once ``SUCCESS`` or ``SKIPPED`` under the run, not
-while it is already ``IN-PROGRESS``, and only when enough of its dependencies are satisfied. A
+while it is already ``IN_PROGRESS``, and only when enough of its dependencies are satisfied. A
 task whose dependencies can never be satisfied under the run is recorded ``SKIPPED``.
 
 The task itself runs in a freshly started interpreter, supervised with its time limit. Its
-output goes to the attempt's log file, whose tail is kept in ``TASK_LOG``. When that process
+output goes to the attempt's log file, whose tail is kept in ``LOG_SUMMARY``. When that process
 ends without recording an outcome (it crashed, was killed, or ran out of time), the task is
 recorded ``FAILED`` with the reason. While it runs, the run is watched: once an operator
 aborts it (``etl-craft abort``), the task process is stopped and the task is ``CANCELLED``.
@@ -328,7 +328,7 @@ def _run_overridden(
             )
     if status == RunStatus.IN_PROGRESS:
         return _skipped(
-            f"{task_code}: already IN-PROGRESS under pipeline_run_id={pipeline_run_id}; not "
+            f"{task_code}: already IN_PROGRESS under pipeline_run_id={pipeline_run_id}; not "
             "starting it twice"
         )
     if status in SETTLED_STATUSES and not override.rerun:
@@ -418,7 +418,7 @@ def preflight(
         if status == RunStatus.IN_PROGRESS and not queued_here:
             return TaskOutcome(
                 RunStatus.IN_PROGRESS,
-                f"{task_code}: already IN-PROGRESS under pipeline_run_id={pipeline_run_id}; not "
+                f"{task_code}: already IN_PROGRESS under pipeline_run_id={pipeline_run_id}; not "
                 "starting it twice",
             ), NO_CROSS
         if run_status == RunStatus.SKIPPED:

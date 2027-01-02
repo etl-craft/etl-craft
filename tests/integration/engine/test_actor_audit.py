@@ -63,21 +63,19 @@ def test_attribution_and_immutable_command_requests(engine_db):
     with acting_as(ALICE), engine.begin() as conn:
         pipeline = add_pipeline(conn, "P")
         run = transitions.create_active_run(conn, pipeline)
-        row = conn.execute(
-            text("SELECT STARTED_BY, STARTED_BY_KIND FROM AUD_PIPELINES_RUN_LOG")
-        ).one()
+        row = conn.execute(text("SELECT STARTED_BY, STARTED_BY_TYPE FROM AUD_PIPELINE_RUNS")).one()
         assert tuple(row) == ("alice", "USER")
         transitions.finalize_pipeline_run(conn, run, "SUCCESS")
         assert tuple(
-            conn.execute(text("SELECT ENDED_BY, ENDED_BY_KIND FROM AUD_PIPELINES_RUN_LOG")).one()
+            conn.execute(text("SELECT ENDED_BY, ENDED_BY_TYPE FROM AUD_PIPELINE_RUNS")).one()
         ) == ("etl-craft", "SYSTEM")
     with acting_as(ALICE), engine.begin() as conn:
         skipped = transitions.create_active_run(conn, pipeline)
-        assert transitions.end_run_if(conn, skipped, "IN-PROGRESS", "SKIPPED")
+        assert transitions.end_run_if(conn, skipped, "IN_PROGRESS", "SKIPPED")
         assert tuple(
             conn.execute(
                 text(
-                    "SELECT ENDED_BY, ENDED_BY_KIND FROM AUD_PIPELINES_RUN_LOG "
+                    "SELECT ENDED_BY, ENDED_BY_TYPE FROM AUD_PIPELINE_RUNS "
                     "WHERE PIPELINE_RUN_ID=:run"
                 ),
                 {"run": skipped},
@@ -89,7 +87,7 @@ def test_attribution_and_immutable_command_requests(engine_db):
     with engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT ACTOR AS actor, ACTOR_KIND AS kind, OUTCOME AS outcome, "
+                "SELECT REQUESTED_BY AS actor, REQUESTED_BY_TYPE AS kind, OUTCOME AS outcome, "
                 "ARGUMENTS AS arguments FROM AUD_ACTIONS ORDER BY ACTION_ID"
             )
         ).all()
@@ -125,7 +123,7 @@ def test_refused_manual_run_admission_records_actor_pipeline_and_reason(ctx):
     with ctx.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT ACTOR AS actor, PIPELINE_ID AS pipeline_id, OUTCOME AS outcome, "
+                "SELECT REQUESTED_BY AS actor, PIPELINE_ID AS pipeline_id, OUTCOME AS outcome, "
                 "ARGUMENTS AS arguments FROM AUD_ACTIONS WHERE COMMAND=:command "
                 "ORDER BY ACTION_ID"
             ),
@@ -143,7 +141,7 @@ def test_refused_manual_run_admission_records_actor_pipeline_and_reason(ctx):
         assert arguments["refusal_reason"] == str(refused.value)
         assert (
             conn.execute(
-                text("SELECT COUNT(*) AS n FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:pipeline"),
+                text("SELECT COUNT(*) AS n FROM AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:pipeline"),
                 {"pipeline": pipeline_id},
             ).scalar_one()
             == 0
@@ -170,7 +168,7 @@ def test_project_changes_record_before_after_actor_and_migration(engine_db, tmp_
     with engine_db.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT ACTOR, ACTOR_KIND, TABLE_NAME, BEFORE_JSON, AFTER_JSON "
+                "SELECT CHANGED_BY, CHANGED_BY_TYPE, TABLE_NAME, BEFORE_JSON, AFTER_JSON "
                 "FROM AUD_METADATA_CHANGES WHERE MIGRATION='0001_edit.sql' "
                 "ORDER BY CHANGE_ID"
             )
@@ -228,7 +226,7 @@ def seeded_tables(db):
         )
         channel = conn.execute(
             text(
-                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,URL_SECRET,"
+                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,CHANNEL_TYPE,URL_SECRET,"
                 "SIGNING_SECRET,DEFAULT_ALERT_ON) VALUES "
                 "(1,'actor_guard','WEBHOOK','ACTOR_URL','ACTOR_KEY','FAILURE') "
                 "RETURNING CHANNEL_ID AS channel_id"
@@ -249,22 +247,21 @@ def seeded_tables(db):
             "manifest": "{}",
             "attempt_id": attempt,
             "duplicate_count": 0,
-            "kind": ControlAcknowledgement.PROCESS,
+            "checked_part": ControlAcknowledgement.PROCESS,
             "request_key": "audit-guard-fixture",
             "attempt_ids": "[]",
-            "requested_by_kind": ActorKind.USER,
+            "requested_by_type": ActorKind.USER,
             "target_table_id": contract,
             "column_position": 1,
             "operation": "INSERT",
             "current_flag": "Y",
             "table_id": contract,
-            "role": "viewer",
+            "account_role": "VIEWER",
             "role_name": Permission.CAN_VIEW,
             "role_id": 1,
             "action_name": "run",
-            "grantee_role": ApiRole.VIEWER,
-            "business_rule_key_column": "id",
-            "account_kind": AccountKind.SERVICE,
+            "rule_key_column": "id",
+            "account_type": AccountKind.SERVICE,
             "token_sha256": "0" * 64,
             "pipeline_id": p1,
             "pipeline_code": "DOWN",
@@ -278,7 +275,7 @@ def seeded_tables(db):
             "item_key": "sender-item-id",
             "report_id": "actor-item-report",
             "item_attempt_number": 2,
-            "evidence": '{"files":[]}',
+            "event_details": '{"files":[]}',
             "wait_until": datetime.now(UTC),
             "pipeline_dependency_id": dependency,
             "consumed_pipeline_run_id": r2,
@@ -289,12 +286,12 @@ def seeded_tables(db):
             "paused_by": "alice",
             "reason": "test",
             "level": AnnouncementLevel.INFO,
-            "business_rule_type": "REPORT",
-            "business_rule_sql": "SELECT 1",
+            "rule_type": "REPORT",
+            "rule_sql": "SELECT 1",
             "offset_type": "NUMBER",
             "result": "SATISFIED",
-            "actor": "alice",
-            "actor_kind": "USER",
+            "changed_by": "alice",
+            "changed_by_type": "USER",
             "host": "host",
             "command": "run",
             "arguments": "{}",
@@ -305,16 +302,16 @@ def seeded_tables(db):
             "target_table_name": "t",
             "recomputed_at": datetime.now(UTC),
             "reservation_id": "test-process",
-            "birth_time": 1.0,
+            "process_birth": 1.0,
             "pool_connections": 10,
             "session_connections": 1,
             "local_task_connections": 0,
-            "backend_pid": 1,
+            "database_process_id": 1,
             "backend_started_at": datetime.now(UTC),
             "heartbeat_at": datetime.now(UTC),
             "expires_at": datetime.now(UTC),
             "mirror_id": "actor-mirror",
-            "table_name": "AUD_PIPELINE_PAUSES",
+            "table_name": "AUD_PAUSES",
             "row_key": "[1]",
             "metadata_snapshot": "{}",
         }
@@ -325,12 +322,12 @@ def seeded_tables(db):
         tables = [
             table if engine.dialect.name == "sqlite" else table.lower()
             for table in declared
-            if table.startswith(("CFG_", "AUD_")) and table in live
+            if table.startswith(("CFG_", "AUD_", "SYS_")) and table in live
         ]
         for table in tables:
             if conn.exec_driver_sql(f'SELECT 1 FROM "{table}" LIMIT 1').first():
                 continue
-            if table.upper() == "AUD_AGENT_REQUEST_RECEIPTS":
+            if table.upper() == "SYS_AGENT_REQUEST_RECEIPTS":
                 from etl_craft.core.enums import ActionName
                 from etl_craft.engine.agent_receipts import Receipt, ReceiptKey, record
 
@@ -370,30 +367,32 @@ def seeded_tables(db):
                         value = datetime.now(UTC)
                     else:
                         value = 1 if "INT" in type_name or "NUMERIC" in type_name else "sample"
-                if table.upper() == "AUD_PIPELINE_PAUSES":
+                if table.upper() == "AUD_PAUSES":
                     if lower == "outcome":
                         value = RunStatus.SUCCESS
                     elif lower == "active_runs":
                         value = None
-                if table.upper() == "AUD_CONNECTION_RESERVATIONS" and lower == "role":
+                if table.upper() == "SYS_CONNECTION_RESERVATIONS" and lower == "process_type":
                     value = ProcessRole.UI
                 if table.upper() == "AUD_CONTROL_REQUESTS":
                     value = {"status": ControlStatus.REQUESTED, "action": ControlAction.STOP}.get(
                         lower, value
                     )
-                if table.upper() == "AUD_BUSINESS_RULES_RESULTS" and lower == "status":
+                if table.upper() == "AUD_BUSINESS_RULE_FLAGS" and lower == "status":
                     value = "REPORT"
-                if table.upper() == "AUD_HELD_POSITIONS" and lower == "kind":
+                if table.upper() == "SYS_HELD_POSITIONS" and lower == "position_type":
                     value = HeldPositionKind.OFFSET
                 if table.upper() == "AUD_ERASURE_SUBJECTS":
-                    value = {"key_hmac": "a" * 64, "key_check": "c" * 64, "active_flag": "Y"}.get(
-                        lower, value
-                    )
+                    value = {
+                        "key_hmac": "a" * 64,
+                        "privacy_key_check": "c" * 64,
+                        "active_flag": "Y",
+                    }.get(lower, value)
                 if table.upper() == "AUD_PROTECTION_EVENTS":
                     value = {
                         "status": "COMMITTED",
-                        "kind": "WRITE",
-                        "key_check": "c" * 64,
+                        "event_type": "WRITE",
+                        "privacy_key_check": "c" * 64,
                         "column_names": "[]",
                         "value_hashes": "[]",
                     }.get(lower, value)
@@ -405,11 +404,11 @@ def seeded_tables(db):
                     if lower == "reason":
                         continue  # an ACCEPTED decision carries no reason
                     value = "ACCEPTED" if lower == "status" else value
-                if table.upper() == "AUD_AGENTS" and lower == "status":
+                if table.upper() == "SYS_AGENTS" and lower == "status":
                     value = AgentStatus.ACTIVE
                 if table.upper() == "AUD_AGENT_COMMANDS" and lower == "command":
                     value = AgentCommand.DRAIN
-                if table.upper() == "AUD_SCRATCH_LEFTOVERS" and lower == "event_kind":
+                if table.upper() == "AUD_SCRATCH_LEFTOVERS" and lower == "event_type":
                     value = ScratchEventKind.LEFT_BEHIND
                 if table.upper() == "CFG_LOAD_RULES":
                     value = {
@@ -417,7 +416,7 @@ def seeded_tables(db):
                         "action": "REJECT",
                         "row_limit": "10",
                         "date_format": None,
-                        "time_zone": None,
+                        "timezone": None,
                     }.get(lower, value)
                 if table.upper() == "AUD_LOAD_RULE_COUNTS":
                     value = {
@@ -433,14 +432,14 @@ def seeded_tables(db):
                 payload[key] = conn.execute(
                     text("SELECT BUSINESS_RULE_ID FROM CFG_BUSINESS_RULES")
                 ).scalar_one()
-            if table.upper() != "AUD_BUSINESS_RULES_RUN_LOG" and "business_rule_run_id" in [
+            if table.upper() != "AUD_BUSINESS_RULE_RUNS" and "business_rule_run_id" in [
                 c["name"].lower() for c in columns
             ]:
                 key = next(
                     c["name"] for c in columns if c["name"].lower() == "business_rule_run_id"
                 )
                 payload[key] = conn.execute(
-                    text("SELECT BUSINESS_RULE_RUN_ID FROM AUD_BUSINESS_RULES_RUN_LOG")
+                    text("SELECT BUSINESS_RULE_RUN_ID FROM AUD_BUSINESS_RULE_RUNS")
                 ).scalar_one()
             if table.upper() == "AUD_UPLOADS":
                 seeded = {
@@ -452,17 +451,17 @@ def seeded_tables(db):
                 for column in columns:
                     if column["name"].lower() in seeded:
                         payload[column["name"]] = seeded[column["name"].lower()]
-            if table.upper() == "AUD_ATTEMPT_LOG_CHUNKS":
+            if table.upper() == "SYS_ATTEMPT_LOG_CHUNKS":
                 # Part of the composite key, which the loop above can leave out.
                 name = next(c["name"] for c in columns if c["name"].lower() == "sequence_number")
                 payload.setdefault(name, 0)
             # An agent is a token, and an agent's rows name a registered agent.
             for column in columns:
                 lower = column["name"].lower()
-                if lower == "agent_id" and table.upper() == "AUD_AGENTS":
+                if lower == "agent_id" and table.upper() == "SYS_AGENTS":
                     source = "SELECT TOKEN_ID FROM CFG_API_TOKENS"
                 elif lower == "agent_id":
-                    source = "SELECT AGENT_ID FROM AUD_AGENTS"
+                    source = "SELECT AGENT_ID FROM SYS_AGENTS"
                 else:
                     continue
                 payload[column["name"]] = conn.execute(text(source)).scalars().first()
@@ -506,7 +505,7 @@ def test_plain_connections_cannot_mutate_any_protected_table(engine_db):
                 if table.upper() in (
                     "CFG_GROUPS",
                     "CFG_GROUP_MEMBERS",
-                    "CFG_ACCESS_BINDINGS",
+                    "CFG_ACCESS_GRANTS",
                     "CFG_ROLES",
                     "CFG_ROLE_ACTIONS",
                 ) and sql.startswith(("DELETE", "TRUNCATE")):
@@ -518,7 +517,7 @@ def test_plain_connections_cannot_mutate_any_protected_table(engine_db):
             with engine_db.engine.begin() as conn:
                 conn.execute(text("UPDATE CFG_PROJECTS SET GOVERNANCE='RELAXED'"))
             with pytest.raises(error, match=r"is derived.*change CFG_PIPELINES.START_CONDITION"):
-                plain.execute("UPDATE CFG_PIPELINE_DEPENDENCY SET ACTIVE_FLAG='N'")
+                plain.execute("UPDATE CFG_PIPELINE_DEPENDENCIES SET ACTIVE_FLAG='N'")
             plain.rollback()
     finally:
         plain.close()
@@ -629,9 +628,7 @@ def test_cli_actor_requests_and_read_only_audit(
     command("pipelines", "re-parse", "--pipeline", "P")
     command("run", "--reason", "test requested run", "--pipeline-code", "P", "--init-only")
     with engine_db.engine.connect() as conn:
-        run_id = conn.execute(
-            text("SELECT PIPELINE_RUN_ID FROM AUD_PIPELINES_RUN_LOG")
-        ).scalar_one()
+        run_id = conn.execute(text("SELECT PIPELINE_RUN_ID FROM AUD_PIPELINE_RUNS")).scalar_one()
     command("pause", "--pipeline-code", "P", "--reason", "wait")
     command("resume", "--pipeline-code", "P", "--reason", "ready")
     command("abort", "--pipeline-code", "P", "--reason", "stop")
@@ -659,7 +656,7 @@ def test_cli_actor_requests_and_read_only_audit(
     with engine_db.engine.connect() as conn:
         actions = conn.execute(
             text(
-                "SELECT COMMAND AS command, ACTOR AS actor, ACTOR_KIND AS kind, "
+                "SELECT COMMAND AS command, REQUESTED_BY AS actor, REQUESTED_BY_TYPE AS kind, "
                 "ARGUMENTS AS arguments FROM AUD_ACTIONS ORDER BY ACTION_ID"
             )
         ).all()
@@ -692,17 +689,14 @@ def test_cli_actor_requests_and_read_only_audit(
         ]
         row = conn.execute(
             text(
-                "SELECT STARTED_BY, STARTED_BY_KIND, ENDED_BY, ENDED_BY_KIND "
-                "FROM AUD_PIPELINES_RUN_LOG"
+                "SELECT STARTED_BY, STARTED_BY_TYPE, ENDED_BY, ENDED_BY_TYPE FROM AUD_PIPELINE_RUNS"
             )
         ).one()
         assert tuple(row) == (actor_name, "SERVICE", actor_name, "SERVICE")
-        row = conn.execute(
-            text("SELECT PAUSED_BY_KIND, RESUMED_BY_KIND FROM AUD_PIPELINE_PAUSES")
-        ).one()
+        row = conn.execute(text("SELECT PAUSED_BY_TYPE, RESUMED_BY_TYPE FROM AUD_PAUSES")).one()
         assert tuple(row) == ("SERVICE", "SERVICE")
         assert set(
-            conn.execute(text("SELECT REQUESTED_BY_KIND FROM AUD_RUN_INTERVENTIONS")).scalars()
+            conn.execute(text("SELECT REQUESTED_BY_TYPE FROM AUD_RUN_INTERVENTIONS")).scalars()
         ) == {"SERVICE"}
 
     monkeypatch.setenv("ETL_CRAFT_TOKEN", "invalid")
@@ -730,7 +724,7 @@ def test_terminal_attempts_and_append_only_rows_are_immutable(engine_db):
     tables = seeded_tables(engine_db)
     protected = {
         "AUD_TASK_ATTEMPTS",
-        "AUD_ATTEMPT_ACKNOWLEDGEMENTS",
+        "AUD_ATTEMPT_END_CHECKS",
         "AUD_TASK_EVENTS",
         "AUD_EVENT_FILES",
         "AUD_EVENT_FILE_DECISIONS",
@@ -739,7 +733,7 @@ def test_terminal_attempts_and_append_only_rows_are_immutable(engine_db):
         "AUD_PROJECT_BUNDLES",
         "AUD_RUN_INTERVENTIONS",
         "AUD_GATE_DECISIONS",
-        "AUD_DEPENDENCY_CONSUMPTION",
+        "AUD_CONSUMED_RUNS",
         "AUD_METADATA_CHANGES",
         "AUD_ACTIONS",
         "AUD_PIPELINE_REPARSES",
@@ -840,7 +834,7 @@ def test_nested_action_secrets_never_reach_audit_logs_cli_or_api(engine_db, log_
     from etl_craft.api.app import create_app
     from etl_craft.cli.output import Output
     from etl_craft.core import log
-    from etl_craft.core.enums import ActionName, ApiRole
+    from etl_craft.core.enums import ActionName
     from etl_craft.core.errors import ConfigurationError
     from etl_craft.services.operations import OperationContext, tokens
     from etl_craft.services.operations.actions import invoke
@@ -893,7 +887,7 @@ def test_nested_action_secrets_never_reach_audit_logs_cli_or_api(engine_db, log_
             .all()
         )
         for table in inspect(conn).get_table_names():
-            if table.lower().startswith("aud_"):
+            if table.lower().startswith(("aud_", "sys_")):
                 rows = conn.exec_driver_sql('SELECT * FROM "' + table + '"').all()
                 assert secret not in str(rows) and url_secret not in str(rows), table
     for visible in (str(row), logs.getvalue(), output.getvalue(), response.text):
@@ -926,7 +920,7 @@ def test_run_parameter_overrides_are_attributed_and_immutable(engine_db):
             store(conn, run, 1, "submission", "a" * 64, {"load": {"INPUT_PARAMS": "{}"}})
         row = conn.execute(
             text(
-                "SELECT CREATED_BY AS actor,CREATED_BY_KIND AS kind FROM "
+                "SELECT CREATED_BY AS actor,CREATED_BY_TYPE AS kind FROM "
                 "AUD_RUN_PARAMETER_OVERRIDES WHERE PIPELINE_RUN_ID=:run"
             ),
             {"run": run},
@@ -951,7 +945,7 @@ def test_alert_channel_changes_have_typed_history_and_delivery_facts_are_immutab
     with acting_as(ALICE), engine_db.engine.begin() as conn:
         channel = conn.execute(
             text(
-                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,URL_SECRET,"
+                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,CHANNEL_TYPE,URL_SECRET,"
                 "SIGNING_SECRET) VALUES(1,'ops','WEBHOOK','ALERT_URL',"
                 "'ALERT_KEY') RETURNING CHANNEL_ID"
             )
@@ -966,19 +960,20 @@ def test_alert_channel_changes_have_typed_history_and_delivery_facts_are_immutab
             ending_snapshot='{"status":"FAILED"}',
         )
         actor = conn.execute(
-            text("SELECT ACTOR AS actor FROM AUD_CFG_ALERT_CHANNELS_HISTORY WHERE CURRENT_FLAG='Y'")
+            text(
+                "SELECT CHANGED_BY AS actor FROM AUD_CFG_ALERT_CHANNELS_HISTORY WHERE "
+                "CURRENT_FLAG='Y'"
+            )
         ).scalar_one()
         assert actor == "alice"
         row = conn.execute(
-            text(
-                "SELECT CREATED_BY AS actor,CREATED_BY_KIND AS kind FROM AUD_ALERT_EVENT_DELIVERIES"
-            )
+            text("SELECT CREATED_BY AS actor,CREATED_BY_TYPE AS kind FROM AUD_ALERT_DELIVERIES")
         ).one()
         assert row.actor == "alice" and row.kind == ActorKind.USER
     for sql in (
-        "UPDATE AUD_ALERT_EVENT_DELIVERIES SET STATUS='SENT'",
-        "UPDATE AUD_ALERT_EVENT_DELIVERIES SET ENDING_SNAPSHOT='{}'",
-        "DELETE FROM AUD_ALERT_EVENT_DELIVERIES",
+        "UPDATE AUD_ALERT_DELIVERIES SET STATUS='SENT'",
+        "UPDATE AUD_ALERT_DELIVERIES SET ENDING_SNAPSHOT='{}'",
+        "DELETE FROM AUD_ALERT_DELIVERIES",
     ):
         with (
             pytest.raises(DBAPIError, match=r"append-only|written only"),
@@ -1013,7 +1008,7 @@ def test_agent_request_receipt_replays_committed_result_and_rejects_changed_inpu
         acting_as(ALICE),
         engine_db.engine.begin() as conn,
     ):
-        conn.execute(text("UPDATE AUD_AGENT_REQUEST_RECEIPTS SET RESULT='{}'"))
+        conn.execute(text("UPDATE SYS_AGENT_REQUEST_RECEIPTS SET RESULT='{}'"))
 
 
 def test_agent_receipt_retention_keeps_live_attempts(engine_db):
@@ -1040,6 +1035,6 @@ def test_agent_receipt_retention_keeps_live_attempts(engine_db):
         assert retire_agent_receipts(engine_db.engine, after_grace, dry_run=False) == 1
     with engine_db.engine.connect() as conn:
         result = conn.execute(
-            text("SELECT REQUEST_KEY AS request_key FROM AUD_AGENT_REQUEST_RECEIPTS")
+            text("SELECT REQUEST_KEY AS request_key FROM SYS_AGENT_REQUEST_RECEIPTS")
         ).scalar_one()
     assert result == "live"

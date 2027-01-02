@@ -1,6 +1,6 @@
 # SQL scripts
 
-`HANDLER=SQL_SCRIPT` runs arbitrary warehouse SQL from `sql_scripts/`, including procedures,
+`TASK_TYPE=SQL_SCRIPT` runs arbitrary warehouse SQL from `sql_scripts/`, including procedures,
 grants, maintenance and custom DML. It is an ordinary task: use `RUN_CONDITION` to place
 it before or after managed SQL or [Python tasks](python-scripts.md). There are no pre/post
 parameters on other handlers. Run it with the existing `etl-craft run` command.
@@ -63,7 +63,7 @@ Bound values are never logged; audit text omits literals, procedure bodies and c
 credentials in configuration, never inline SQL or `INPUT_PARAMS`; database error messages can
 include data. The complete file is still available in your project and bundle.
 
-These tasks do not publish hash versions, allocate ROW_ID or take managed target locks.
+These tasks do not publish hash versions, allocate EC_ROW_ID or take managed target locks.
 `validate` warns when parsed writes target a table also targeted by a managed SQL task, naming
 both tasks. SQLGlot infers table and SELECT-column lineage where possible; the catalog labels
 it **unmanaged**, and unknown procedure effects remain unknown. This warning does not make an

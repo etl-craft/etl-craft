@@ -3,6 +3,7 @@
 from dataclasses import replace
 from uuid import uuid4
 
+from etl_craft.core.text import qualify
 from etl_craft.handlers import business_rules
 from fixtures.metadata import add_table, insert
 
@@ -13,9 +14,9 @@ def add_rule(
     with w.engine_db.begin() as conn:
         return insert(
             conn,
-            "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME, PIPELINE_ID, TASK_ID, "
-            "BUSINESS_RULE_SQL, BUSINESS_RULE_TYPE, BUSINESS_RULE_KEY_COLUMN, TARGET_TABLE_ID, "
-            "SEQUENCE_NUMBER,BUSINESS_RULE_LEVEL) VALUES "
+            "INSERT INTO CFG_BUSINESS_RULES (RULE_NAME, PIPELINE_ID, TASK_ID, "
+            "RULE_SQL, RULE_TYPE, RULE_KEY_COLUMN, TARGET_TABLE_ID, "
+            "WAVE_NUMBER,RULE_LEVEL) VALUES "
             "(:name, :p, :t, :rule_sql, :type, :key, :target, :seq,:level)",
             "BUSINESS_RULE_ID",
             name=name,
@@ -24,7 +25,7 @@ def add_rule(
             rule_sql=sql,
             type=rule_type,
             key=key,
-            target=add_table(conn, f"{w.schema}.{target}"),
+            target=add_table(conn, qualify(w.name(target), w.catalog)),
             seq=sequence,
             level=level,
         )
@@ -40,7 +41,7 @@ def run_rules(w, *, force=False, rerun=False, full_refresh=False, **params):
 
 def rule_rejects(w, table, *columns):
     """The reasons and named columns of the rows copied into ``<table>__rejects``."""
-    chosen = ", ".join(("reject_reason", *columns))
+    chosen = ", ".join(("ec_reject_reason", *columns))
     return sorted(w.rows(f"SELECT {chosen} FROM {w.name(table + '__rejects')}"), key=repr)
 
 
@@ -110,7 +111,7 @@ def check_rule_reject_types(w):
         # Another tool made this table: a managed task refuses to create such a column.
         w.execute(
             f"CREATE TABLE {w.name(table)} AS SELECT 1 AS id, 7 AS {quote}order{quote}, "
-            f"{nested} AS parts, {binary} AS raw_bytes, {w.pipeline_run_id} AS pipeline_run_id"
+            f"{nested} AS parts, {binary} AS raw_bytes, {w.pipeline_run_id} AS ec_pipeline_run_id"
         )
         w.task("rules")
         with w.engine_db.begin() as conn:
@@ -170,15 +171,15 @@ def check_table_business_rules(w):
                     with w.engine_db.connect() as conn:
                         row = conn.execute(
                             text(
-                                "SELECT PASSED AS passed,OBSERVED AS observed "
-                                "FROM AUD_BUSINESS_RULES_RUN_LOG WHERE BUSINESS_RULE_ID=:rule"
+                                "SELECT PASSED_FLAG AS passed,OBSERVED AS observed "
+                                "FROM AUD_BUSINESS_RULE_RUNS WHERE BUSINESS_RULE_ID=:rule"
                             ),
                             {"rule": rule},
                         ).one()
                         assert (row.passed, row.observed) == (passed, "2")
                         assert (
                             conn.execute(
-                                text("SELECT COUNT(*) FROM AUD_BUSINESS_RULES_RESULTS")
+                                text("SELECT COUNT(*) FROM AUD_BUSINESS_RULE_FLAGS")
                             ).scalar_one()
                             == 0
                         )

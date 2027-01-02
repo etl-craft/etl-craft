@@ -1,5 +1,5 @@
-SELECT ACCOUNT_ID AS account_id, ACCOUNT_NAME AS name, ACCOUNT_KIND AS kind,
-ROLE AS role,
+SELECT ACCOUNT_ID AS account_id, ACCOUNT_NAME AS name, ACCOUNT_TYPE AS kind,
+ACCOUNT_ROLE AS role,
     EMAIL AS email,
     FIRST_NAME AS first_name,
     LAST_NAME AS last_name,

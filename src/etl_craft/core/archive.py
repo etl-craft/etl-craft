@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from etl_craft.core.enums import ArchiveKind, ArchiveStep
 from etl_craft.core.errors import ArchiveError
-from etl_craft.core.text import is_safe_identifier, sha256_hex
+from etl_craft.core.text import ENGINE_PREFIXES, is_safe_identifier, sha256_hex
 from etl_craft.core.time import as_utc
 
 Scalar = str | int | bool | None
@@ -91,7 +91,7 @@ class ArchivePart:
         names = {column.name for column in self.columns}
         if (
             not is_safe_identifier(self.table)
-            or not self.table.startswith("AUD_")
+            or not self.table.startswith(ENGINE_PREFIXES)
             or not self.keys
             or not set(self.keys) <= names
             or any(len(row) != len(self.columns) for row in self.rows)

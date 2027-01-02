@@ -19,7 +19,7 @@ def current(w):
         return [
             {k.lower(): v for k, v in r.items()}
             for r in conn.execute(
-                text(f"SELECT * FROM {w.name('protected')} WHERE active_flag = 'Y' ORDER BY id")
+                text(f"SELECT * FROM {w.name('protected')} WHERE ec_active_flag = 'Y' ORDER BY id")
             ).mappings()
         ]
 
@@ -92,7 +92,8 @@ def test_value_locks_effective_hashes_provenance_and_unlock(sql_world, kind):
     if kind == "SCD2_MERGE":
         assert count_versions(w, "Y") == 1
         assert (
-            w.rows(f"SELECT COUNT(*) FROM {w.name('protected')} WHERE active_flag='N'")[0][0] >= 4
+            w.rows(f"SELECT COUNT(*) FROM {w.name('protected')} WHERE ec_active_flag='N'")[0][0]
+            >= 4
         )
 
 
@@ -168,7 +169,7 @@ def test_roles_validation_and_unobserved_writes_fail_closed(sql_world):
     w = sql_world
     ctx, params = prepare(w, "SCD1_MERGE")
     for role in (ApiRole.VIEWER, ApiRole.OPERATOR, ApiRole.DEVELOPER):
-        with pytest.raises(PermissionDeniedError, match="admin"):
+        with pytest.raises(PermissionDeniedError, match="administrator"):
             act(
                 replace(ctx, role=role),
                 ActionName.DATA_EDIT,
@@ -185,7 +186,7 @@ def test_roles_validation_and_unobserved_writes_fail_closed(sql_world):
             pipeline_code="P",
             task_code="load",
             key={"id": 1},
-            values={"updated_by": "forged"},
+            values={"ec_updated_by": "forged"},
             reason="fix",
         )
     with pytest.raises(UsageError, match="non-NULL"):
@@ -238,7 +239,7 @@ def test_protected_replacement_and_atomic_evidence_rollback(sql_world, monkeypat
         values={"name": "Human"},
         reason="fix",
     )
-    before = w.rows(f"SELECT * FROM {w.name('protected')} ORDER BY row_id")
+    before = w.rows(f"SELECT * FROM {w.name('protected')} ORDER BY ec_row_id")
     for action in ("CREATE_TABLE", "OVERWRITE_TABLE", "APPEND_TABLE", "DROP_TABLE"):
         with pytest.raises(HandlerError, match="cannot replace protected"):
             w.run(
@@ -263,7 +264,7 @@ def test_protected_replacement_and_atomic_evidence_rollback(sql_world, monkeypat
             values={"name": "Lost"},
             reason="fix",
         )
-    assert w.rows(f"SELECT * FROM {w.name('protected')} ORDER BY row_id") == before
+    assert w.rows(f"SELECT * FROM {w.name('protected')} ORDER BY ec_row_id") == before
     assert any(
         r["writer"] == "alice"
         for r in act(
@@ -422,7 +423,7 @@ def test_values_api_uses_human_credentials_and_shared_role_policy(sql_world, req
             audit = (
                 conn.execute(
                     text(
-                        "SELECT ACTOR AS actor, ACTOR_KIND AS actor_kind, "
+                        "SELECT REQUESTED_BY AS actor, REQUESTED_BY_TYPE AS actor_kind, "
                         "PIPELINE_ID AS pipeline_id, "
                         "TASK_ID AS task_id, ARGUMENTS AS arguments FROM AUD_ACTIONS "
                         "WHERE COMMAND = 'data edit' ORDER BY ACTION_ID DESC LIMIT 1"
@@ -447,7 +448,7 @@ def test_values_api_uses_human_credentials_and_shared_role_policy(sql_world, req
             )
         assert "O'Connor" not in json.dumps(arguments)
         assert current(w)[0]["name"] == "O'Connor"
-        assert current(w)[0].get("UPDATED_BY", current(w)[0].get("updated_by")) == "alice"
+        assert current(w)[0]["ec_updated_by"] == "alice"
         assert client.post(path, json={**body, "unknown": True}, headers=headers).status_code == 400
         act(ctx, ActionName.PROJECT_SET, project="default", governance="STRICT", reason="restore")
         act(
@@ -508,7 +509,7 @@ def test_noncompare_edits_null_values_and_historical_tampering(sql_world):
     incoming = {**params, "SELECT_QUERY": params["SELECT_QUERY"].replace("10 AS", "20 AS")}
     w.run("load", **incoming)
     assert current(w)[0]["name"] is None and current(w)[0]["amount"] == 20
-    w.execute(f"UPDATE {w.name('protected')} SET name='tampered' WHERE active_flag='N'")
+    w.execute(f"UPDATE {w.name('protected')} SET name='tampered' WHERE ec_active_flag='N'")
     with pytest.raises(HandlerError, match="unobserved warehouse writes"):
         w.run("load", **incoming)
 
@@ -516,7 +517,9 @@ def test_noncompare_edits_null_values_and_historical_tampering(sql_world):
 def count_versions(w, active):
     with w.warehouse.connect() as conn:
         return conn.execute(
-            text(f"SELECT COUNT(*) AS count FROM {w.name('protected')} WHERE active_flag=:active"),
+            text(
+                f"SELECT COUNT(*) AS count FROM {w.name('protected')} WHERE ec_active_flag=:active"
+            ),
             {"active": active},
         ).scalar_one()
 
@@ -720,12 +723,12 @@ def test_nested_business_column_refuses_first_edit_or_lock_without_target_writes
     params = {
         **params,
         "SELECT_QUERY": f"SELECT id,CAST('Nested' AS VARCHAR(30)) AS name,amount,numbers "
-        f"FROM {w.name('protected')} WHERE ACTIVE_FLAG='Y'",
+        f"FROM {w.name('protected')} WHERE EC_ACTIVE_FLAG='Y'",
     }
     w.run("load", **params)
-    before = w.rows(f"SELECT * FROM {w.name('protected')} ORDER BY ROW_ID")
+    before = w.rows(f"SELECT * FROM {w.name('protected')} ORDER BY EC_ROW_ID")
     assert w.rows(
-        f"SELECT ETL_ROW_FINGERPRINT FROM {w.name('protected')} WHERE ACTIVE_FLAG='Y'"
+        f"SELECT EC_ROW_FINGERPRINT FROM {w.name('protected')} WHERE EC_ACTIVE_FLAG='Y'"
     ) == [(None,)]
     with target_mutations(w, "protected") as statements, pytest.raises(HandlerError) as refusal:
         act(
@@ -748,12 +751,12 @@ def test_nested_business_column_refuses_first_edit_or_lock_without_target_writes
     ):
         assert part in message, message
     assert statements == []
-    assert w.rows(f"SELECT * FROM {w.name('protected')} ORDER BY ROW_ID") == before
+    assert w.rows(f"SELECT * FROM {w.name('protected')} ORDER BY EC_ROW_ID") == before
     with w.engine_db.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_PROTECTION_EVENTS")).scalar_one() == 0
     w.run("load", **params)
-    assert w.rows(f"SELECT * FROM {w.name('protected')} ORDER BY ROW_ID") == before
+    assert w.rows(f"SELECT * FROM {w.name('protected')} ORDER BY EC_ROW_ID") == before
     act(ctx, ActionName.REHASH, target=w.name("protected"))
     assert w.rows(
-        f"SELECT ETL_ROW_FINGERPRINT FROM {w.name('protected')} WHERE ACTIVE_FLAG='Y'"
+        f"SELECT EC_ROW_FINGERPRINT FROM {w.name('protected')} WHERE EC_ACTIVE_FLAG='Y'"
     ) == [(None,)]

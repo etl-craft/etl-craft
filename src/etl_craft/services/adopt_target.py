@@ -3,7 +3,7 @@
 Adoption builds a new table with the writer's complete managed shape, fills it in one INSERT
 from a SELECT over the existing table, then swaps it in. The original is dropped unless the
 caller keeps it as ``<target>_pre_adopt``. Managed columns the SELECT supplies keep their values;
-the others start as ``ACTIVE_FLAG='Y'``, ``DELETE_FLAG='N'``, the adoption time and the
+the others start as ``EC_ACTIVE_FLAG='Y'``, ``EC_DELETE_FLAG='N'``, the adoption time and the
 ``adopt-target`` writer. Merge targets are then rehashed, which publishes hash version 2.
 """
 
@@ -47,15 +47,22 @@ MERGES = frozenset({SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE})
 WRITERS = frozenset({SqlAction.APPEND_TABLE, SqlAction.OVERWRITE_TABLE, *MERGES})
 ADOPT_WRITER = "adopt-target"
 KEPT_SUFFIX = "_pre_adopt"
-SUPPLIED = ("CREATE_DATE", "CREATED_BY", "UPDATE_DATE", "UPDATED_BY", "ACTIVE_FLAG", "DELETE_FLAG")
+SUPPLIED = (
+    "EC_CREATED_AT",
+    "EC_CREATED_BY",
+    "EC_UPDATED_AT",
+    "EC_UPDATED_BY",
+    "EC_ACTIVE_FLAG",
+    "EC_DELETE_FLAG",
+)
 """Managed columns the SELECT may carry over; the engine assigns every other managed column."""
 DEFAULTS = {
-    "CREATE_DATE": ":now",
-    "UPDATE_DATE": ":now",
-    "CREATED_BY": ":writer",
-    "UPDATED_BY": ":writer",
-    "ACTIVE_FLAG": "'Y'",
-    "DELETE_FLAG": "'N'",
+    "EC_CREATED_AT": ":now",
+    "EC_UPDATED_AT": ":now",
+    "EC_CREATED_BY": ":writer",
+    "EC_UPDATED_BY": ":writer",
+    "EC_ACTIVE_FLAG": "'Y'",
+    "EC_DELETE_FLAG": "'N'",
 }
 
 
@@ -164,7 +171,7 @@ def _adopt(session: Session, action: str, request: AdoptRequest) -> AdoptResult:
     """Build, fill, check and swap in the adopted table, or only plan it."""
     target = session.target
     present = {name.upper() for name, _ in require_target(session)}
-    managed = ("PIPELINE_RUN_ID", *AUDIT_COLUMNS[action])
+    managed = ("EC_PIPELINE_RUN_ID", *AUDIT_COLUMNS[action])
     if set(managed) <= present:
         return AdoptResult(target, action, False, request.dry_run, None, None, ())
     session.check_target_format()
@@ -209,9 +216,9 @@ def _adopt(session: Session, action: str, request: AdoptRequest) -> AdoptResult:
         session.scratch("adopt_rows"), select_sql, step="stage the exact adoption rows"
     )
     count = session.count(f"SELECT COUNT(*) FROM {source}", step="count adopted source rows")
-    base = session.row_id_base(count, existing="ROW_ID" in present)
+    base = session.row_id_base(count, existing="EC_ROW_ID" in present)
     insert = (
-        f"INSERT INTO {candidate.target} ({', '.join(names)}, ROW_ID) "
+        f"INSERT INTO {candidate.target} ({', '.join(names)}, EC_ROW_ID) "
         f"SELECT {', '.join(values)}, {row_number(base)} FROM {source} s"
     )
     params = {"now": datetime.now(UTC), "writer": ADOPT_WRITER}
@@ -236,7 +243,7 @@ def _select_columns(session: Session, select_sql: str) -> tuple[dict[str, str], 
     assigned = sorted(
         name.upper()
         for name, _ in shape
-        if name.upper() in {*IDENTITY_COLUMNS, "HASH_KEY", ROW_ID_COLUMN, *PROTECTION_COLUMNS}
+        if name.upper() in {*IDENTITY_COLUMNS, "EC_ROW_HASH", ROW_ID_COLUMN, *PROTECTION_COLUMNS}
     )
     if assigned:
         raise HandlerError(
@@ -267,7 +274,7 @@ def _check_values(session: Session, candidate: str, audit: tuple[str, ...]) -> N
     """Refuse supplied flags or stamps the writer cannot maintain, before the swap."""
     checks = [
         f"{flag} IS NULL OR {flag} NOT IN ('Y', 'N')"
-        for flag in ("ACTIVE_FLAG", "DELETE_FLAG")
+        for flag in ("EC_ACTIVE_FLAG", "EC_DELETE_FLAG")
         if flag in audit
     ] + [f"{stamp} IS NULL" for stamp in SUPPLIED[:4] if stamp in audit]
     if not checks:

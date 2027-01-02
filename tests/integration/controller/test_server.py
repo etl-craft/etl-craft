@@ -47,7 +47,7 @@ def test_only_one_leader_and_session_release_not_history_controls_restart(engine
     with engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT STOPPED_AT FROM AUD_CONTROLLERS WHERE CONTROLLER_ID=:id"),
+                text("SELECT STOPPED_AT FROM SYS_CONTROLLERS WHERE CONTROLLER_ID=:id"),
                 {"id": first},
             ).scalar_one()
             is None
@@ -63,7 +63,7 @@ def test_working_set_retains_admitted_graphs_across_edits_and_restart(engine_db)
         old = start_run(conn, second)
         conn.execute(
             text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET STATUS='SUCCESS', END_DATE=:now "
+                "UPDATE AUD_PIPELINE_RUNS SET STATUS='SUCCESS', ENDED_AT=:now "
                 "WHERE PIPELINE_RUN_ID=:id"
             ),
             {"now": datetime.now(UTC), "id": old},
@@ -94,7 +94,7 @@ def test_working_set_retains_admitted_graphs_across_edits_and_restart(engine_db)
     with ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET STATUS='SUCCESS', END_DATE=:now "
+                "UPDATE AUD_PIPELINE_RUNS SET STATUS='SUCCESS', ENDED_AT=:now "
                 "WHERE PIPELINE_RUN_ID=:id"
             ),
             {"now": datetime.now(UTC), "id": run},
@@ -123,7 +123,7 @@ def test_controller_keeps_admitted_runs_visible_while_paused(engine_db):
 def test_server_picks_up_cli_run_and_second_server_is_refused(cli_project):
     p = cli_project
     server = p.start("controller")
-    p.wait_for("SELECT COUNT(*) FROM AUD_CONTROLLERS", expected=1)
+    p.wait_for("SELECT COUNT(*) FROM SYS_CONTROLLERS", expected=1)
     code, output = p.run("controller")
     assert code != 0 and "controller 1 on" in output and "is active" in output
     code, output = p.run(
@@ -138,11 +138,11 @@ def test_server_picks_up_cli_run_and_second_server_is_refused(cli_project):
     )
     assert code == 0, output
     p.wait_for(
-        "SELECT STATUS FROM AUD_PIPELINES_RUN_LOG WHERE RUN_KEY='server:one'", expected="SUCCESS"
+        "SELECT STATUS FROM AUD_PIPELINE_RUNS WHERE RUN_KEY='server:one'", expected="SUCCESS"
     )
     server.signal(signal.SIGTERM)
     assert server.wait() == 0, server.output
-    p.wait_for("SELECT COUNT(*) FROM AUD_CONTROLLERS WHERE STOPPED_AT IS NOT NULL", expected=1)
+    p.wait_for("SELECT COUNT(*) FROM SYS_CONTROLLERS WHERE STOPPED_AT IS NOT NULL", expected=1)
     with p.engine.connect() as conn:
         assert (
             conn.execute(
@@ -197,19 +197,19 @@ def test_shutdown_stops_tasks_and_leaves_exact_run_resumable(cli_project):
     assert code == 0, output
     server = p.start("controller")
     p.wait_for("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS WHERE STATUS='RUNNING'", expected=1)
-    p.wait_for("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS WHERE PID IS NOT NULL", expected=1)
+    p.wait_for("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS WHERE PROCESS_ID IS NOT NULL", expected=1)
     wait_for_script(p)
     server.signal(signal.SIGTERM)
     assert server.wait() == 0, server.output
-    p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="IN-PROGRESS")
-    p.wait_for("SELECT OWNER_ID FROM AUD_PIPELINES_RUN_LOG", expected=None)
+    p.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="IN_PROGRESS")
+    p.wait_for("SELECT LEASE_OWNER_ID FROM AUD_PIPELINE_RUNS", expected=None)
     replacement = p.start("controller")
-    p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS")
+    p.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="SUCCESS")
     replacement.signal(signal.SIGTERM)
     assert replacement.wait() == 0, replacement.output
     with p.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
-        assert conn.execute(text("SELECT ATTEMPT_COUNT FROM AUD_TASK_RUN_LOG")).scalar_one() == 2
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 1
+        assert conn.execute(text("SELECT ATTEMPT_COUNT FROM AUD_TASK_RUNS")).scalar_one() == 2
 
 
 @pytest.mark.chaos
@@ -243,10 +243,10 @@ def test_killed_server_reconciles_before_retrying_exact_task_run(cli_project):
             {"expired": expired},
         )
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET LEASE_EXPIRES_AT=:expired"), {"expired": expired}
+            text("UPDATE AUD_PIPELINE_RUNS SET LEASE_EXPIRES_AT=:expired"), {"expired": expired}
         )
     replacement = p.start("controller")
-    p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=20)
+    p.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="SUCCESS", timeout=20)
     replacement.signal(signal.SIGTERM)
     assert replacement.wait() == 0, replacement.output
     with p.engine.connect() as conn:
@@ -258,7 +258,7 @@ def test_killed_server_reconciles_before_retrying_exact_task_run(cli_project):
         ).all()
         assert [a.status for a in attempts] == ["LOST", "SUCCESS"]
         assert attempts[0].task_run_id == attempts[1].task_run_id
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 1
 
 
 @pytest.mark.engine_postgres
@@ -290,7 +290,7 @@ def test_shutdown_interrupts_gate_wait_without_starting_a_task(cli_project):
         upstream = add_pipeline(conn, "UPSTREAM")
         task = add_task(conn, upstream, "waiting", "PYTHON")
         upstream_run = start_run(conn, upstream)
-        task_run(conn, task, upstream_run, status="IN-PROGRESS")
+        task_run(conn, task, upstream_run, status="IN_PROGRESS")
         add_dependency(conn, p.pipeline_id, p.task_id, task, upstream_pipeline=upstream)
     assert (
         p.run(
@@ -321,7 +321,7 @@ def test_shutdown_interrupts_gate_wait_without_starting_a_task(cli_project):
         == 0
     )
     server = p.start("controller")
-    p.wait_for("SELECT COUNT(*) FROM AUD_GATE_WAITS WHERE NEXT_CHECK_AT IS NOT NULL", expected=1)
+    p.wait_for("SELECT COUNT(*) FROM SYS_GATE_WAITS WHERE NEXT_CHECK_AT IS NOT NULL", expected=1)
     started = time.monotonic()
     server.signal(signal.SIGTERM)
     assert server.wait(timeout=5) == 0, server.output
@@ -330,9 +330,9 @@ def test_shutdown_interrupts_gate_wait_without_starting_a_task(cli_project):
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS")).scalar_one() == 0
         assert (
             conn.execute(
-                text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG WHERE RUN_KEY='gate'")
+                text("SELECT STATUS FROM AUD_PIPELINE_RUNS WHERE RUN_KEY='gate'")
             ).scalar_one()
-            == "IN-PROGRESS"
+            == "IN_PROGRESS"
         )
 
 
@@ -363,13 +363,12 @@ def test_operator_cancellation_takes_precedence_over_shutdown_resume(cli_project
     wait_for_script(p)
     code, output = p.run("abort", "--pipeline-code", "P", "--run-key", "cancel", "--reason", "stop")
     assert code == 0, output
-    p.wait_for("SELECT OWNER_ID FROM AUD_PIPELINES_RUN_LOG", expected=None)
+    p.wait_for("SELECT LEASE_OWNER_ID FROM AUD_PIPELINE_RUNS", expected=None)
     with p.engine.connect() as conn:
         assert (
-            conn.execute(text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
-            == "CANCELLED"
+            conn.execute(text("SELECT STATUS FROM AUD_PIPELINE_RUNS")).scalar_one() == "CANCELLED"
         )
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_TASK_RUN_LOG")).scalar_one() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_TASK_RUNS")).scalar_one() == 1
     server.signal(signal.SIGTERM)
     assert server.wait() == 0, server.output
     assert "P: pipeline_run_id=1 CANCELLED" in server.output
@@ -450,7 +449,7 @@ def test_a_silent_warehouse_holds_up_only_the_runs_that_need_it(cli_project, mon
     monkeypatch.setattr(connections, "is_single_writer", lambda config: False)
     monkeypatch.setattr(connections, "probe_warehouse", silent)
     monkeypatch.setattr(connections, "ANSWER_SECONDS", 0, raising=False)
-    status = "SELECT STATUS FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID="
+    status = "SELECT STATUS FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID="
     with caplog.at_level("WARNING", "etl_craft"), controller_holding_a_task(p) as (_, stop):
         try:
             assert asked.is_set()
@@ -475,10 +474,10 @@ def test_a_run_that_loses_its_lease_does_not_stop_the_controller(cli_project, mo
         past = datetime.now(UTC) - timedelta(seconds=1)
         with p.engine.begin() as conn:
             conn.execute(
-                text("UPDATE AUD_PIPELINES_RUN_LOG SET LEASE_EXPIRES_AT=:past"), {"past": past}
+                text("UPDATE AUD_PIPELINE_RUNS SET LEASE_EXPIRES_AT=:past"), {"past": past}
             )
         (p.config.project_dir / "release").touch()
-        p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=30)
+        p.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="SUCCESS", timeout=30)
         assert server.is_alive() and not stop.is_set()
 
 
@@ -550,7 +549,7 @@ def test_server_and_its_attempt_ride_out_an_engine_db_outage(cli_project):
     with engine_db_cut_off(p.engine):
         wait_for_output(server, "the Engine DB is unavailable")
         (p.config.project_dir / "release").write_text("go")
-    p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=30)
+    p.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="SUCCESS", timeout=30)
     assert server.process.poll() is None, server.output
     wait_for_output(server, "the Engine DB answers again")
     with p.engine.connect() as conn:
@@ -567,7 +566,7 @@ def test_an_outage_longer_than_its_budget_stops_the_server_naming_the_setting(cl
     raw["Orchestration"]["Engine_db_outage_seconds"] = 2
     p.config.config_path.write_text(yaml.safe_dump(raw, sort_keys=False))
     server = p.start("controller")
-    p.wait_for("SELECT COUNT(*) FROM AUD_CONTROLLERS", expected=1)
+    p.wait_for("SELECT COUNT(*) FROM SYS_CONTROLLERS", expected=1)
     with engine_db_cut_off(p.engine):
         code = server.wait(timeout=60)
     assert code != 0
@@ -610,7 +609,7 @@ def test_a_controller_records_the_automatic_starts_it_allows(engine_db):
         started = controllers.start(engine, "NONE")
         with engine.connect() as conn:
             allowed = conn.execute(
-                text("SELECT ALLOWED_AUTO_RESTARTS FROM AUD_CONTROLLERS WHERE CONTROLLER_ID=:id"),
+                text("SELECT ALLOWED_AUTO_RESTARTS FROM SYS_CONTROLLERS WHERE CONTROLLER_ID=:id"),
                 {"id": started},
             ).scalar_one()
         controllers.heartbeat(engine, started, stopped=True)

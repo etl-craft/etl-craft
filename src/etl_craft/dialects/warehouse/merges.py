@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 
-def numbered_source(source: str, expression: str, column: str = "ROW_ID") -> str:
+def numbered_source(source: str, expression: str, column: str = "EC_ROW_ID") -> str:
     """Allocate computed identifiers in the target statement's source."""
     return f"(SELECT numbered.*, {expression} AS {column} FROM {source} numbered)"
 
@@ -49,9 +49,9 @@ class VersionMerge:
         return internal_column(self.columns, "__etl_close_version")
 
     def source(self) -> str:
-        """Each old ROW_ID matches once; every successor is an unmatched source row."""
+        """Each old EC_ROW_ID matches once; every successor is an unmatched source row."""
         key = " AND ".join(f"t.{column}=s.{column}" for column in self.keys)
-        active = f"{key} AND t.ACTIVE_FLAG='Y'"
+        active = f"{key} AND t.EC_ACTIVE_FLAG='Y'"
         selected = self.condition
         close_flag = insert_flag = ""
         if self.metadata_condition is not None:
@@ -59,7 +59,7 @@ class VersionMerge:
             close_flag = f",({self.condition}) AS {self.closing}"
             insert_flag = f",FALSE AS {self.closing}"
         close = (
-            f"SELECT s.*, t.ROW_ID AS {self.matched}, FALSE AS {self.inserting}{close_flag} "
+            f"SELECT s.*, t.EC_ROW_ID AS {self.matched}, FALSE AS {self.inserting}{close_flag} "
             f"FROM {self.stage} s JOIN {self.target} t ON {active} "
             f"WHERE {selected}"
         )
@@ -67,7 +67,7 @@ class VersionMerge:
             f"SELECT s.*, CAST(NULL AS BIGINT) AS {self.matched}, "
             f"TRUE AS {self.inserting}{insert_flag} "
             f"FROM {self.stage} s LEFT JOIN {self.target} t "
-            f"ON {active} AND NOT ({self.condition}) WHERE t.ROW_ID IS NULL"
+            f"ON {active} AND NOT ({self.condition}) WHERE t.EC_ROW_ID IS NULL"
         )
         return f"({close} UNION ALL {insert})"
 
@@ -87,14 +87,14 @@ class VersionMerge:
         key = " AND ".join(f"t.{c}=s.{c}" for c in self.keys)
         source = (
             f"(SELECT s.*,({self.condition}) AS {self.closing} FROM {self.stage} s "
-            f"JOIN {self.target} t ON {key} AND t.ACTIVE_FLAG='Y' "
+            f"JOIN {self.target} t ON {key} AND t.EC_ACTIVE_FLAG='Y' "
             f"WHERE ({self.condition}) OR ({self.metadata_condition}))"
         )
         fields = self.updates(assignments, metadata)
         updated = ", ".join(f"{c}={v}" for c, v in fields.items())
         return (
             f"UPDATE {self.target} t SET {updated} FROM {source} s "
-            f"WHERE {key} AND t.ACTIVE_FLAG='Y' RETURNING s.{self.closing} AS closed"
+            f"WHERE {key} AND t.EC_ACTIVE_FLAG='Y' RETURNING s.{self.closing} AS closed"
         )
 
     def updates(
@@ -124,14 +124,14 @@ class VersionMerge:
         updated = ", ".join(f"{column}={value}" for column, value in fields.items())
         columns, values = insert
         return (
-            f"MERGE INTO {self.target} t USING {source} s ON t.ROW_ID=s.{self.matched} "
+            f"MERGE INTO {self.target} t USING {source} s ON t.EC_ROW_ID=s.{self.matched} "
             f"WHEN MATCHED THEN UPDATE SET {updated} "
             f"WHEN NOT MATCHED AND s.{self.inserting} THEN INSERT ({columns}) VALUES ({values})"
         )
 
 
 def matched_merge(
-    target: str, source: str, assignments: Mapping[str, str], keys: tuple[str, ...] = ("ROW_ID",)
+    target: str, source: str, assignments: Mapping[str, str], keys: tuple[str, ...] = ("EC_ROW_ID",)
 ) -> str:
     """Publish a matched target update in one atomic statement."""
     updated = ", ".join(f"{column}={value}" for column, value in assignments.items())
@@ -153,6 +153,6 @@ def delete_merge(
 def rehash_source(target: str, expression: str, metadata: str, fingerprint: str) -> str:
     """Hash maintenance changes no business or ordinary audit value."""
     return (
-        f"(SELECT t.ROW_ID AS ROW_ID,{expression} AS new_hash,{metadata} AS protection,"
+        f"(SELECT t.EC_ROW_ID AS EC_ROW_ID,{expression} AS new_hash,{metadata} AS protection,"
         f"{fingerprint} AS fingerprint FROM {target} t)"
     )

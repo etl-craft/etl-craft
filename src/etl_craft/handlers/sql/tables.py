@@ -1,7 +1,7 @@
-"""Target tables: creating their shape, their ROW_ID key, and keeping them in step with the SELECT.
+"""Target tables: creating their shape and EC_ROW_ID key, and keeping them in step with the SELECT.
 
-Every table the engine creates carries, after the SELECT's own columns, ``PIPELINE_RUN_ID``,
-the audit columns of its action (``AUDIT_COLUMNS``) and ``ROW_ID``, a generated key that business
+Every table the engine creates carries, after the SELECT's own columns, ``EC_PIPELINE_RUN_ID``,
+the audit columns of its action (``AUDIT_COLUMNS``) and ``EC_ROW_ID``, a generated key that business
 rules reference. Only ``CREATE_TABLE`` and ``SETUP_TABLE`` create tables; every other action
 needs its target to exist already, created by a ``SETUP_TABLE`` task or by hand.
 
@@ -32,44 +32,44 @@ from etl_craft.core.protection import PROTECTION_COLUMNS
 from etl_craft.handlers.sql.session import ROW_ID_COLUMN, Session
 from etl_craft.handlers.sql.upload_controls import is_upload_control
 
-IDENTITY_COLUMNS = ("PIPELINE_ID", "PIPELINE_RUN_ID", "TASK_RUN_ID")
+IDENTITY_COLUMNS = ("EC_PIPELINE_ID", "EC_PIPELINE_RUN_ID", "EC_TASK_RUN_ID")
 
 AUDIT_COLUMNS: dict[str, tuple[str, ...]] = {
-    SqlAction.CREATE_TABLE: ("PIPELINE_ID", "TASK_RUN_ID"),
-    SqlAction.OVERWRITE_TABLE: ("PIPELINE_ID", "TASK_RUN_ID", "UPDATE_DATE"),
-    SqlAction.APPEND_TABLE: ("PIPELINE_ID", "TASK_RUN_ID", "CREATE_DATE"),
+    SqlAction.CREATE_TABLE: ("EC_PIPELINE_ID", "EC_TASK_RUN_ID"),
+    SqlAction.OVERWRITE_TABLE: ("EC_PIPELINE_ID", "EC_TASK_RUN_ID", "EC_UPDATED_AT"),
+    SqlAction.APPEND_TABLE: ("EC_PIPELINE_ID", "EC_TASK_RUN_ID", "EC_CREATED_AT"),
     SqlAction.SCD1_MERGE: (
-        "PIPELINE_ID",
-        "TASK_RUN_ID",
-        "HASH_KEY",
-        "CREATE_DATE",
-        "CREATED_BY",
-        "UPDATE_DATE",
-        "UPDATED_BY",
-        "DELETE_FLAG",
-        "ACTIVE_FLAG",
+        "EC_PIPELINE_ID",
+        "EC_TASK_RUN_ID",
+        "EC_ROW_HASH",
+        "EC_CREATED_AT",
+        "EC_CREATED_BY",
+        "EC_UPDATED_AT",
+        "EC_UPDATED_BY",
+        "EC_DELETE_FLAG",
+        "EC_ACTIVE_FLAG",
         *PROTECTION_COLUMNS,
     ),
     SqlAction.SCD2_MERGE: (
-        "PIPELINE_ID",
-        "TASK_RUN_ID",
-        "HASH_KEY",
-        "CREATE_DATE",
-        "CREATED_BY",
-        "UPDATE_DATE",
-        "UPDATED_BY",
-        "DELETE_FLAG",
-        "ACTIVE_FLAG",
+        "EC_PIPELINE_ID",
+        "EC_TASK_RUN_ID",
+        "EC_ROW_HASH",
+        "EC_CREATED_AT",
+        "EC_CREATED_BY",
+        "EC_UPDATED_AT",
+        "EC_UPDATED_BY",
+        "EC_DELETE_FLAG",
+        "EC_ACTIVE_FLAG",
         *PROTECTION_COLUMNS,
     ),
 }
-"""The audit columns each action adds after ``PIPELINE_RUN_ID``, in order."""
+"""The audit columns each action adds after ``EC_PIPELINE_RUN_ID``, in order."""
 
 
 ENGINE_COLUMNS = frozenset(
     name.lower()
     for name in (
-        "PIPELINE_RUN_ID",
+        "EC_PIPELINE_RUN_ID",
         ROW_ID_COLUMN,
         *(column for columns in AUDIT_COLUMNS.values() for column in columns),
     )
@@ -143,19 +143,19 @@ def _plain(name: str) -> str:
 
 
 def create_target_shape(session: Session, stage: str, audit_columns: tuple[str, ...]) -> None:
-    """Create the target, empty: the stage's columns, ``PIPELINE_RUN_ID``, ``audit_columns``."""
+    """Create the target, empty: the stage's columns, ``EC_PIPELINE_RUN_ID``, ``audit_columns``."""
     columns = [
         name
         for name, _ in session.columns(stage)
-        if not is_upload_control(name) or "ETL_PROTECTION" not in audit_columns
+        if not is_upload_control(name) or "EC_PROTECTION" not in audit_columns
     ]
     parts = [f"s.{name}" for name in columns]
-    parts.append("CAST(NULL AS BIGINT) AS PIPELINE_RUN_ID")
+    parts.append("CAST(NULL AS BIGINT) AS EC_PIPELINE_RUN_ID")
     parts.extend(
         f"CAST(NULL AS {session.dialect.audit_column_type(column)}) AS {column}"
         for column in audit_columns
     )
-    # Each insert computes ROW_ID, so the empty table only needs the column.
+    # Each insert computes EC_ROW_ID, so the empty table only needs the column.
     parts.append(f"CAST(NULL AS BIGINT) AS {ROW_ID_COLUMN}")
     session.create_table_as(
         session.target,
@@ -171,7 +171,7 @@ def create_declared_target(
     audit_columns: tuple[str, ...],
     name: str | None = None,
 ) -> None:
-    """Declare business columns, the managed columns and ROW_ID in the CREATE statement."""
+    """Declare business columns, the managed columns and EC_ROW_ID in the CREATE statement."""
     target = session.target if name is None else name
     shape = declared_columns(session, business, audit_columns)
     key = " PRIMARY KEY" if session.dialect.enforces_primary_keys else ""
@@ -192,17 +192,19 @@ def declared_columns(
         {
             name: kind
             for name, kind in business
-            if not is_upload_control(name) or "ETL_PROTECTION" not in audit
+            if not is_upload_control(name) or "EC_PROTECTION" not in audit
         }
-        | {"PIPELINE_RUN_ID": "BIGINT"}
+        | {"EC_PIPELINE_RUN_ID": "BIGINT"}
         | {name: session.dialect.audit_column_type(name) for name in audit}
     )
 
 
 def key_row_id(session: Session, target: str) -> None:
-    """Key a table created from a SELECT on ROW_ID, where the warehouse enforces keys."""
+    """Key a table created from a SELECT on EC_ROW_ID, where the warehouse enforces keys."""
     if session.dialect.enforces_primary_keys:
-        session.run(f"ALTER TABLE {target} ADD PRIMARY KEY ({ROW_ID_COLUMN})", step="key on ROW_ID")
+        session.run(
+            f"ALTER TABLE {target} ADD PRIMARY KEY ({ROW_ID_COLUMN})", step="key on EC_ROW_ID"
+        )
 
 
 def require_target(session: Session) -> list[tuple[str, str]]:
@@ -226,10 +228,12 @@ def audit_columns(session: Session, action: str) -> tuple[str, ...]:
             action in {SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE}
             or session.action == SqlAction.SETUP_TABLE
             or session.protection is not None
-            or "etl_protection" in present
+            or "ec_protection" in present
         )
         actors = tuple(
-            name for name in ("CREATED_BY", "UPDATED_BY") if required or name.lower() in present
+            name
+            for name in ("EC_CREATED_BY", "EC_UPDATED_BY")
+            if required or name.lower() in present
         )
         columns = tuple(dict.fromkeys((*columns, *actors)))
     return columns
@@ -244,7 +248,7 @@ def check_target_audit(session: Session, action: str) -> list[tuple[str, str]]:
 
         if problem := target_problem(session.target, dict(target_columns)):
             raise SqlGuardError(problem)
-    required = ("PIPELINE_RUN_ID", *audit)
+    required = ("EC_PIPELINE_RUN_ID", *audit)
     have = {name.lower() for name, _ in target_columns}
     missing_audit = [column for column in required if column.lower() not in have]
     if missing_audit:
@@ -255,7 +259,7 @@ def check_target_audit(session: Session, action: str) -> list[tuple[str, str]]:
             "table). SCHEMA_EVOLUTION adds only the SELECT's own columns"
         )
     check_identity_types(session)
-    if "UPDATE_DATE" in audit:
+    if "EC_UPDATED_AT" in audit:
         check_update_precision(session)
     return target_columns
 
@@ -263,14 +267,14 @@ def check_target_audit(session: Session, action: str) -> list[tuple[str, str]]:
 def check_or_evolve(session: Session, stage: str, action: str, *, schema_evolution: bool) -> None:
     """Check the existing target against the stage, adding new columns when allowed."""
     target_columns = check_target_audit(session, action)
-    required = ("PIPELINE_RUN_ID", *audit_columns(session, action))
+    required = ("EC_PIPELINE_RUN_ID", *audit_columns(session, action))
     managed = {column.lower() for column in required} | {ROW_ID_COLUMN.lower()}
     if action in {SqlAction.APPEND_TABLE, SqlAction.OVERWRITE_TABLE}:
-        managed.update({"created_by", "updated_by"})
+        managed.update({"ec_created_by", "ec_updated_by"})
     stage_columns = [
         (name, kind)
         for name, kind in session.columns(stage)
-        if name.upper() != "HASH_KEY"
+        if name.upper() != "EC_ROW_HASH"
         and not (action in {SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE} and is_upload_control(name))
     ]
     stage_names = [name for name, _ in stage_columns]
@@ -439,13 +443,13 @@ def _describe_key(merge_key: tuple[str, ...], values: Sequence[object]) -> str:
 
 
 def add_hash_key(session: Session, stage: str, compare_columns: tuple[str, ...]) -> None:
-    """Add ``HASH_KEY`` to the stage, over ``MERGE_COMPARE_COLUMNS``.
+    """Add ``EC_ROW_HASH`` to the stage, over ``MERGE_COMPARE_COLUMNS``.
 
     Added after the schema check, which compares the SELECT's own columns only.
     """
-    session.add_column(stage, "HASH_KEY", "VARCHAR(32)")
+    session.add_column(stage, "EC_ROW_HASH", "VARCHAR(32)")
     hashed = session.hash([f"{stage}.{column}" for column in compare_columns], compare_columns)
-    session.run(f"UPDATE {stage} SET HASH_KEY = {hashed}", step="hash the compare columns")
+    session.run(f"UPDATE {stage} SET EC_ROW_HASH = {hashed}", step="hash the compare columns")
 
 
 def check_identity_types(session: Session, columns: tuple[str, ...] = IDENTITY_COLUMNS) -> None:
@@ -461,9 +465,9 @@ def check_identity_types(session: Session, columns: tuple[str, ...] = IDENTITY_C
 
 
 def check_update_precision(session: Session) -> None:
-    """Use the action's cached target definition before writing any UPDATE_DATE."""
+    """Use the action's cached target definition before writing any EC_UPDATED_AT."""
     kinds = {name.lower(): kind for name, kind in session.target_columns()}
     if problem := session.dialect.timestamp_precision_problem(
-        session.target, "UPDATE_DATE", kinds["update_date"]
+        session.target, "EC_UPDATED_AT", kinds["ec_updated_at"]
     ):
         raise SqlGuardError(problem)

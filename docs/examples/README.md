@@ -162,7 +162,7 @@ With any example configured and its Engine DB initialized or migrated, create a 
 credential locally (save the printed value securely):
 
 ```bash
-etl-craft token create --name dashboard --role viewer --expires 30d
+etl-craft token create --name dashboard --role VIEWER --expires 30d
 ```
 
 The name identifies one deployment account. Repeat with that name and role to issue another
@@ -193,7 +193,7 @@ confirmation. Tags are current metadata labels, independent of schedules and per
 ### Triggering a child
 
 The [pipeline trigger configuration example](../guides/pipeline-triggers.md#configuration-file-example)
-adds an ETL `RUN_PIPELINE` task and its three parameters through the existing config CSV files.
+adds a `RUN_PIPELINE` task and its three parameters through the existing config CSV files.
 It covers controller execution, WAIT/DETACH modes and explicit rerun generations.
 
 ## Managed PostgreSQL Engine DBs

@@ -28,7 +28,7 @@ const stateOf = (f: UploadRow): { status: string; label: string } =>
     : f.status === "REFUSED" || f.status === "FAILED"
       ? { status: "FAILED", label: f.status.charAt(0) + f.status.slice(1).toLowerCase() }
       : f.pipeline_run_id
-        ? { status: "IN-PROGRESS", label: "In run" }
+        ? { status: "IN_PROGRESS", label: "In run" }
         : { status: "QUEUED", label: "Queued" };
 
 export function Uploads() {

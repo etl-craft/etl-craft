@@ -1,7 +1,11 @@
 """The generated reference pages list exactly what the code reads, and every name is explained."""
 
+import csv
 import re
+import sqlite3
+from contextlib import closing
 from dataclasses import fields, is_dataclass
+from io import StringIO
 from typing import get_args
 
 import pytest
@@ -88,32 +92,68 @@ def test_every_engine_db_table_is_described_and_read_whole(dialect):
     text = (SCHEMAS / dialect / "schema.sql").read_text(encoding="utf-8")
     assert [t.name for t in tables] == re.findall(r"^CREATE TABLE (\w+)", text, re.MULTILINE)
     assert [t.name for t in tables if not t.comment] == []
+
+
+def created_schema():
+    """Create the SQLite schema in memory and return its connection."""
+    text = (SCHEMAS / "sqlite" / "schema.sql").read_text(encoding="utf-8")
+    conn = sqlite3.connect(":memory:")
+    for name in set(re.findall(r"\b(etl_craft_\w+)\(", text)):
+        conn.create_function(name, -1, lambda *_: "x")
+    conn.executescript(text)
+    return conn
+
+
+@pytest.mark.parametrize("dialect", ["postgres", "sqlite"])
+def test_the_schema_reference_reads_the_columns_keys_and_links_the_database_has(dialect):
+    with closing(created_schema()) as conn:
+        for table in pages.schema_tables(SCHEMAS / dialect / "schema.sql"):
+            info = conn.execute(f"PRAGMA table_info({table.name})").fetchall()
+            assert [c.name for c in table.columns] == [name for _, name, *_ in info], table.name
+            assert set(table.primary) == {name for _, name, *_, key in info if key}, table.name
+            links = {(c, link.parent) for link in table.links for c in link.columns}
+            found = conn.execute(f"PRAGMA foreign_key_list({table.name})").fetchall()
+            assert links == {(column, parent) for _, _, parent, column, *_ in found}, table.name
+
+
+def test_the_schema_page_lists_and_draws_every_table_and_link():
+    page = pages.schema_page()
+    tables = pages.schema_tables()
+    placed = [name for names in pages.SCHEMA_AREAS.values() for name in names]
+    histories = [t.name for t in tables if re.fullmatch(r"AUD_CFG_\w+_HISTORY", t.name)]
+    assert sorted(placed + histories) == sorted(t.name for t in tables)
     for table in tables:
-        body = re.search(rf"CREATE TABLE {table.name} \((.*?)\n\);", text, re.DOTALL).group(1)
-        declared = [
-            line.split()[0]
-            for line in body.splitlines()
-            if re.match(r"^\s+[A-Z_][A-Z_0-9]*\s", line)
-            and line.split()[0]
-            not in {"CONSTRAINT", "CHECK", "CASE", "OR", "AND", "PRIMARY", "FOREIGN", "UNIQUE"}
-        ]
-        assert [c.name for c in table.columns] == declared, table.name
-        if table.name in {"CFG_ACCESS_BINDINGS", "AUD_CFG_ACCESS_BINDINGS_HISTORY"}:
-            columns = {column.name for column in table.columns}
-            assert {"ROLE_NAME", "ACCOUNT_ID", "GRANTEE_ROLE"} <= columns
-            assert not {"ROLE", "CASE"} & columns
-        if table.name == "CFG_BUSINESS_RULES":
-            assert "TARGET_TABLE_ID" in [column.name for column in table.columns]
-            assert "TARGET_TABLE" not in [column.name for column in table.columns]
+        assert f"### `{table.name}`" in page
+        if table.name in histories:
+            continue
+        assert f"| [`{table.name}`](#{table.name.lower()}) | {table.summary} |" in page
+        for link in table.links:
+            line = rf'{link.parent} \S+ {table.name} : "{", ".join(link.columns)}"'
+            assert re.search(line, page), line
+
+
+def test_the_schema_list_opens_as_one_row_per_column():
+    rows = list(csv.DictReader(StringIO(pages.schema_csv())))
+    tables = pages.schema_tables()
+    assert [(r["TABLE_NAME"], r["COLUMN_NAME"]) for r in rows] == [
+        (table.name, column.name) for table in tables for column in table.columns
+    ]
+    assert all(row["AREA"] and row["WHAT_IT_HOLDS"] and row["TYPE"] for row in rows)
+    found = {(r["TABLE_NAME"], r["COLUMN_NAME"]): r for r in rows}
+    assert found["CFG_TASKS", "PIPELINE_ID"]["REFERS_TO"] == "CFG_PIPELINES.PIPELINE_ID"
+    assert found["CFG_ACCESS_GRANTS", "PROJECT_ID"]["REFERS_TO"] == (
+        "CFG_PROJECTS.PROJECT_ID, CFG_PIPELINES.PROJECT_ID"
+    )
+    assert found["CFG_PROJECTS", "PROJECT_ID"]["PRIMARY_KEY_FLAG"] == "Y"
 
 
 def test_the_schema_page_shows_types_allowed_values_and_unique_keys():
     page = pages.schema_page()
-    assert "## `AUD_RUN_INTERVENTIONS`" in page
-    assert "## `AUD_TASK_ATTEMPTS`" in page
-    assert "## `AUD_GATE_DECISIONS`" in page
-    assert "| `CONFIG_SHA256` | `VARCHAR(64)` |" in page
-    assert "| `CONSUME_REPAIRS` | `VARCHAR(1)` | no | `'Y'` | `Y`, `N` |" in page
+    assert "### `AUD_RUN_INTERVENTIONS`" in page
+    assert "### `AUD_TASK_ATTEMPTS`" in page
+    assert "### `AUD_GATE_DECISIONS`" in page
+    assert "| `LEASE_OWNER_ID` | `VARCHAR` |" in page
+    assert "| `CONSUME_REPAIRS_FLAG` | `VARCHAR` | no | `'Y'` | `Y`, `N` |" in page
     assert "| `REFRESH_TYPE` | `VARCHAR` | no |  | `FULL`, `INCREMENTAL` |" in page
     assert "Unique: `PROJECT_ID, PIPELINE_CODE`." in page
     assert "| `ACTIVE_FLAG` | `VARCHAR` | no | `'Y'` | `Y`, `N` |" in page
@@ -196,5 +236,5 @@ def test_the_guide_mirrors_only_tables_that_have_a_primary_key():
     without_key = {name for name, body in tables.items() if "PRIMARY KEY" not in body}
     guide = (pages.REPO / "docs/deploying/cloning.md").read_text(encoding="utf-8")
     mirrored = {name.upper() for name in re.findall(r"'etl_craft\.(aud_\w+)'", guide)}
-    assert without_key == {"AUD_GATE_WAITS"}, "name every other one in the guide's warning too"
-    assert mirrored and mirrored <= tables.keys() - without_key
+    assert not without_key, "give each one a primary key; change-data-capture tools need it"
+    assert mirrored and mirrored <= tables.keys()

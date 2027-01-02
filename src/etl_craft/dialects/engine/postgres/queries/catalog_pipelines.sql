@@ -7,13 +7,13 @@ SELECT p.PIPELINE_ID AS pipeline_id,
            p.START_CONDITION AS start_condition,
        p.RUN_SCHEDULE AS run_schedule,
            p.AUTO_RESTART_CONDITION AS auto_restart_condition,
-           p.SLA_IN_HOURS AS sla_in_hours,
+           p.SLA_HOURS AS sla_in_hours,
        p.REFRESH_TYPE AS refresh_type, r.PIPELINE_RUN_ID AS pipeline_run_id,
-       r.STATUS AS run_status, r.START_DATE AS run_start, r.END_DATE AS run_end,
+       r.STATUS AS run_status, r.STARTED_AT AS run_start, r.ENDED_AT AS run_end,
        r.SLA_STATUS AS sla_status
 FROM CFG_PIPELINES p
 LEFT JOIN LATERAL (
-    SELECT * FROM AUD_PIPELINES_RUN_LOG
+    SELECT * FROM AUD_PIPELINE_RUNS
     WHERE PIPELINE_ID = p.PIPELINE_ID
     ORDER BY PIPELINE_RUN_ID DESC LIMIT 1
 ) r ON TRUE

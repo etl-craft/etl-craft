@@ -148,12 +148,12 @@ def test_config_apply_keeps_other_projects_and_links_same_code_upstream(engine_d
         row = conn.execute(
             text(
                 "SELECT d.PIPELINE_ID AS child,d.DEPENDS_ON_PIPELINE_ID AS parent "
-                "FROM CFG_PIPELINE_DEPENDENCY d"
+                "FROM CFG_PIPELINE_DEPENDENCIES d"
             )
         ).one()
         assert row.parent == upstream and row.child != upstream
         task_edge = conn.execute(
-            text("SELECT TASK_ID AS child,DEPENDS_ON_TASK_ID AS parent FROM CFG_TASK_DEPENDENCY")
+            text("SELECT TASK_ID AS child,DEPENDS_ON_TASK_ID AS parent FROM CFG_TASK_DEPENDENCIES")
         ).one()
         assert task_edge.parent == upstream_task and task_edge.child != upstream_task
     assert (
@@ -185,13 +185,13 @@ def test_developer_cannot_change_a_projects_approved_connections(engine_db, tmp_
     with engine_db.engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE CFG_ACCESS_BINDINGS SET ROLE_NAME='CAN_MANAGE' "
-                "WHERE GRANTEE_ROLE='operator' AND PIPELINE_CODE IS NULL AND TAG IS NULL"
+                "UPDATE CFG_ACCESS_GRANTS SET ROLE_NAME='CAN_MANAGE' "
+                "WHERE ACCOUNT_ROLE='OPERATOR' AND PIPELINE_CODE IS NULL AND TAG IS NULL"
             )
         )
     developer = replace(ctx, role=ApiRole.DEVELOPER)
     invoke(developer, ActionName.DEPLOY, original)
-    with pytest.raises(PermissionDeniedError, match="admin role is required"):
+    with pytest.raises(PermissionDeniedError, match="ADMIN role is required"):
         invoke(developer, ActionName.DEPLOY, upload("redirected.db"))
     with engine_db.engine.connect() as conn:
         assert (
@@ -262,7 +262,7 @@ def test_project_migration_filenames_and_checksums_are_independent(engine_db, tm
     with engine_db.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT PROJECT_ID AS project_id,CHECKSUM AS checksum FROM SCHEMA_MIGRATIONS "
+                "SELECT PROJECT_ID AS project_id,CHECKSUM AS checksum FROM AUD_MIGRATIONS "
                 "WHERE SOURCE='PROJECT' AND VERSION='0001_team.sql'"
             )
         ).all()
@@ -320,8 +320,8 @@ def test_a_grant_for_a_code_reaches_only_its_own_project(engine_db):
         other_pipeline = pipeline(conn, other, "P")
         conn.execute(
             text(
-                "INSERT INTO CFG_ACCESS_BINDINGS (PROJECT_ID,PIPELINE_CODE,GRANTEE_ROLE,ROLE_NAME) "
-                "VALUES (1,'P','viewer','CAN_VIEW')"
+                "INSERT INTO CFG_ACCESS_GRANTS (PROJECT_ID,PIPELINE_CODE,ACCOUNT_ROLE,ROLE_NAME) "
+                "VALUES (1,'P','VIEWER','CAN_VIEW')"
             )
         )
     ctx = OperationContext(engine_db.engine, engine_db.config, SYSTEM_ACTOR, role=ApiRole.VIEWER)
@@ -330,8 +330,8 @@ def test_a_grant_for_a_code_reaches_only_its_own_project(engine_db):
     with engine_db.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO CFG_ACCESS_BINDINGS (PROJECT_ID,GRANTEE_ROLE,ROLE_NAME) "
-                "VALUES (:id,'viewer','CAN_VIEW')"
+                "INSERT INTO CFG_ACCESS_GRANTS (PROJECT_ID,ACCOUNT_ROLE,ROLE_NAME) "
+                "VALUES (:id,'VIEWER','CAN_VIEW')"
             ),
             {"id": other},
         )
@@ -365,7 +365,8 @@ def test_cloning_copies_only_the_selected_projects_metadata_and_history(engine_d
         own_run = start_run(conn, own)
         conn.execute(
             text(
-                "INSERT INTO AUD_GATE_WAITS (PIPELINE_RUN_ID,FIRST_CHECK_AT,LOOKS,WAIT_KIND) "
+                "INSERT INTO SYS_GATE_WAITS (PIPELINE_RUN_ID,FIRST_CHECKED_AT,CHECK_COUNT,"
+                "WAIT_TYPE) "
                 "VALUES (:run,:now,0,'PIPELINE_RUN')"
             ),
             {"run": own_run, "now": datetime.now(UTC)},
@@ -382,7 +383,7 @@ def test_cloning_copies_only_the_selected_projects_metadata_and_history(engine_d
     with selected_project(other):
         clone(engine_db.engine, config)
     with duckdb.connect(str(target)) as conn:
-        assert conn.execute("SELECT PIPELINE_RUN_ID FROM AUD_GATE_WAITS").fetchall() == [(own_run,)]
+        assert conn.execute("SELECT PIPELINE_RUN_ID FROM SYS_GATE_WAITS").fetchall() == [(own_run,)]
         assert conn.execute("SELECT PIPELINE_CODE FROM CFG_PIPELINES").fetchall() == [("VISIBLE",)]
         assert conn.execute("SELECT PROJECT_ID FROM CFG_PROJECTS").fetchall() == [(other,)]
         assert conn.execute("SELECT PIPELINE_ID FROM CFG_TASKS").fetchall() == [(own,)]
@@ -422,8 +423,8 @@ def test_delayed_developer_publication_cannot_restore_a_superseded_contract(
         with engine_db.engine.begin() as conn:
             conn.execute(
                 text(
-                    "UPDATE CFG_ACCESS_BINDINGS SET ROLE_NAME='CAN_MANAGE' "
-                    "WHERE GRANTEE_ROLE='operator' AND PIPELINE_CODE IS NULL AND TAG IS NULL"
+                    "UPDATE CFG_ACCESS_GRANTS SET ROLE_NAME='CAN_MANAGE' "
+                    "WHERE ACCOUNT_ROLE='OPERATOR' AND PIPELINE_CODE IS NULL AND TAG IS NULL"
                 )
             )
 
@@ -521,8 +522,8 @@ def test_run_creation_pins_owning_projects_pauses(engine_db, ambient):
         task = add_task(conn, own, "T", "ALERT")
         conn.execute(
             text(
-                "INSERT INTO AUD_PIPELINE_PAUSES "
-                "(PIPELINE_ID,TASK_ID,OUTCOME,PAUSED_AT,PAUSED_BY,PAUSED_BY_KIND,REASON) "
+                "INSERT INTO AUD_PAUSES "
+                "(PIPELINE_ID,TASK_ID,OUTCOME,PAUSED_AT,PAUSED_BY,PAUSED_BY_TYPE,REASON) "
                 "VALUES (:pipeline,:task,'SUCCESS',CURRENT_TIMESTAMP,'system','SYSTEM','test')"
             ),
             {"pipeline": own, "task": task},

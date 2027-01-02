@@ -21,9 +21,6 @@ from etl_craft.core.enums_agents import (
 from etl_craft.core.enums_agents import (
     ScratchEventKind as ScratchEventKind,
 )
-from etl_craft.core.enums_agents import (
-    SlotKind as SlotKind,
-)
 from etl_craft.core.enums_catalog import (
     GapAttribute as GapAttribute,
 )
@@ -121,7 +118,7 @@ class RunStatus(StrEnum):
     """
 
     QUEUED = "QUEUED"
-    IN_PROGRESS = "IN-PROGRESS"
+    IN_PROGRESS = "IN_PROGRESS"
     SUCCESS = "SUCCESS"
     FAILED = "FAILED"
     SKIPPED = "SKIPPED"
@@ -450,6 +447,13 @@ class EdgeKind(StrEnum):
     CONDITION = "CONDITION"
 
 
+class SlotKind(StrEnum):
+    """The process capacity an entire attempt consumes."""
+
+    PYTHON = "PYTHON"
+    WAREHOUSE = "WAREHOUSE"
+
+
 class Handler(StrEnum):
     """The handler that runs a task."""
 
@@ -671,13 +675,6 @@ class TriggerMode(StrEnum):
 
     WAIT = "WAIT"
     DETACH = "DETACH"
-
-
-class TaskType(StrEnum):
-    """The execution category written on a task definition."""
-
-    INGESTION = "INGESTION"
-    ETL = "ETL"
 
 
 class DatabricksQueryStatus(StrEnum):

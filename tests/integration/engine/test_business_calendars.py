@@ -51,8 +51,8 @@ def scheduled(db, *, schedule="0 6 * * *", policy="SKIP", holidays=None):
         conn.execute(
             text(
                 "UPDATE CFG_PIPELINES SET RUN_SCHEDULE=:schedule, SCHEDULE_TIMEZONE='UTC', "
-                "SCHEDULE_START_DATE='2026-12-24', CATCHUP='Y', MAX_CATCHUP_RUNS=10, "
-                "CALENDAR_ID=:calendar, NON_BUSINESS_DAY=:policy WHERE PIPELINE_ID=:id"
+                "SCHEDULE_START_DATE='2026-12-24', CATCHUP_FLAG='Y', MAX_CATCHUP_RUNS=10, "
+                "CALENDAR_ID=:calendar, NON_BUSINESS_DAY_POLICY=:policy WHERE PIPELINE_ID=:id"
             ),
             {"schedule": schedule, "calendar": calendar, "policy": policy, "id": pipeline},
         )
@@ -66,7 +66,7 @@ def ticks(db):
         rows = conn.execute(
             text(
                 "SELECT r.RUN_DATE AS run_date, r.STATUS AS status, r.RUN_KEY AS run_key, "
-                "i.REASON AS reason FROM AUD_PIPELINES_RUN_LOG r JOIN AUD_RUN_INTERVENTIONS i "
+                "i.REASON AS reason FROM AUD_PIPELINE_RUNS r JOIN AUD_RUN_INTERVENTIONS i "
                 "ON i.PIPELINE_RUN_ID=r.PIPELINE_RUN_ID ORDER BY r.RUN_KEY"
             )
         ).all()

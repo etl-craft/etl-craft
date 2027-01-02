@@ -16,7 +16,7 @@ def test_killed_reject_cleanup_recovers_and_retains_its_admitted_counts(cli_proj
     with project.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO CFG_TABLES (SCHEMA_NAME,TABLE_NAME,OBJECT_KIND,REJECT_RETENTION_DAYS) "
+                "INSERT INTO CFG_TABLES (SCHEMA_NAME,TABLE_NAME,OBJECT_TYPE,REJECT_RETENTION_DAYS) "
                 "VALUES ('main','retained','TABLE',30)"
             )
         )
@@ -25,11 +25,11 @@ def test_killed_reject_cleanup_recovers_and_retains_its_admitted_counts(cli_proj
         conn.execute(text("CREATE TABLE retained (id BIGINT)"))
         conn.execute(
             text(
-                "CREATE TABLE retained__rejects (id BIGINT,PIPELINE_ID BIGINT,"
-                "PIPELINE_RUN_ID BIGINT,"
-                "TASK_RUN_ID BIGINT,CREATE_DATE TIMESTAMPTZ,CREATED_BY VARCHAR,"
-                "REJECT_REASON VARCHAR,"
-                "REJECT_COLUMN VARCHAR)"
+                "CREATE TABLE retained__rejects (id BIGINT,EC_PIPELINE_ID BIGINT,"
+                "EC_PIPELINE_RUN_ID BIGINT,"
+                "EC_TASK_RUN_ID BIGINT,EC_CREATED_AT TIMESTAMPTZ,EC_CREATED_BY VARCHAR,"
+                "EC_REJECT_REASON VARCHAR,"
+                "EC_REJECT_COLUMN VARCHAR)"
             )
         )
         for key, stamp in (
@@ -48,7 +48,7 @@ def test_killed_reject_cleanup_recovers_and_retains_its_admitted_counts(cli_proj
     assert code == 137, output
     with project.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
+            text("UPDATE SYS_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
             {"past": datetime(2000, 1, 1, tzinfo=UTC)},
         )
         requested = conn.execute(

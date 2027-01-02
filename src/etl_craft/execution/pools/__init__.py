@@ -22,9 +22,6 @@ from etl_craft.core.placement import slot_kind as slot_kind
 if TYPE_CHECKING:
     from etl_craft.execution.attempt_types import TaskOutcome
 
-SLOT_KINDS = ("python", "warehouse")
-"""Python scripts take ``python`` slots; every other handler, ``warehouse`` ones."""
-
 
 @dataclass(frozen=True)
 class AttemptSpec:

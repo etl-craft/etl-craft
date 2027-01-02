@@ -122,7 +122,7 @@ def test_per_item_retries_are_recorded_as_they_finish(scene):
         rows = conn.execute(
             text(
                 "SELECT STATUS AS status, ITEM_ATTEMPT_NUMBER AS number FROM "
-                "AUD_TASK_ITEMS ORDER BY ITEM_RECORD_ID"
+                "AUD_TASK_ITEMS ORDER BY TASK_ITEM_ID"
             )
         ).all()
     assert [(r.status, r.number) for r in rows] == [
@@ -199,7 +199,7 @@ def control(ctx, request):
     with ctx.engine.connect() as conn:
         project_id = conn.execute(
             text(
-                "SELECT p.PROJECT_ID AS project_id FROM AUD_PIPELINES_RUN_LOG r "
+                "SELECT p.PROJECT_ID AS project_id FROM AUD_PIPELINE_RUNS r "
                 "JOIN CFG_PIPELINES p ON p.PIPELINE_ID=r.PIPELINE_ID WHERE r.PIPELINE_RUN_ID=:run"
             ),
             {"run": request.run_id},
@@ -553,7 +553,7 @@ def test_two_prepare_batches_record_each_key_and_retained_skip_once(scene):
         rows = conn.execute(
             text(
                 "SELECT ITEM_KEY AS key,STATUS AS status FROM AUD_TASK_ITEMS "
-                "WHERE STATUS IN ('QUEUED','SKIPPED') ORDER BY ITEM_RECORD_ID"
+                "WHERE STATUS IN ('QUEUED','SKIPPED') ORDER BY TASK_ITEM_ID"
             )
         ).all()
     assert [(r.key, r.status) for r in rows] == [

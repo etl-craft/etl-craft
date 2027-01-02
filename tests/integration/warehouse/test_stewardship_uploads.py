@@ -63,8 +63,8 @@ def test_complete_upload_flow_keeps_each_stewards_account(upload_world):
         rows = (
             conn.execute(
                 text(
-                    f"SELECT id AS id,name AS name,CREATED_BY AS creator,"
-                    f"UPDATED_BY AS writer FROM {w.name('uploaded')} ORDER BY id"
+                    f"SELECT id AS id,name AS name,EC_CREATED_BY AS creator,"
+                    f"EC_UPDATED_BY AS writer FROM {w.name('uploaded')} ORDER BY id"
                 )
             )
             .mappings()
@@ -74,7 +74,8 @@ def test_complete_upload_flow_keeps_each_stewards_account(upload_world):
         landed = (
             conn.execute(
                 text(
-                    f"SELECT id AS id,name AS name,CREATED_BY AS creator,UPDATED_BY AS writer "
+                    f"SELECT id AS id,name AS name,EC_CREATED_BY AS creator,EC_UPDATED_BY AS "
+                    f"writer "
                     f"FROM {w.name('landed')} ORDER BY id"
                 )
             )
@@ -213,8 +214,9 @@ def test_complete_protected_upload_flow_orders_files_and_locks_each_writer(uploa
         rows = (
             conn.execute(
                 text(
-                    f"SELECT id AS id,name AS name,CREATED_BY AS creator,UPDATED_BY AS writer "
-                    f"FROM {w.name('uploaded')} WHERE ACTIVE_FLAG='Y' ORDER BY id"
+                    f"SELECT id AS id,name AS name,EC_CREATED_BY AS creator,EC_UPDATED_BY AS "
+                    f"writer "
+                    f"FROM {w.name('uploaded')} WHERE EC_ACTIVE_FLAG='Y' ORDER BY id"
                 )
             )
             .mappings()
@@ -246,7 +248,7 @@ def test_complete_protected_upload_flow_orders_files_and_locks_each_writer(uploa
         accounts = (
             conn.execute(
                 text(
-                    "SELECT ACCOUNT AS account FROM AUD_UPLOADS WHERE UPLOAD_ID IN (:a,:b) "
+                    "SELECT UPLOADED_BY AS account FROM AUD_UPLOADS WHERE UPLOAD_ID IN (:a,:b) "
                     "ORDER BY UPLOAD_ID"
                 ),
                 {"a": alice["upload_id"], "b": bob["upload_id"]},
@@ -257,7 +259,7 @@ def test_complete_protected_upload_flow_orders_files_and_locks_each_writer(uploa
         assert (
             conn.execute(
                 text(
-                    "SELECT r.duplicate_count FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t "
+                    "SELECT r.duplicate_count FROM AUD_TASK_RUNS r JOIN CFG_TASKS t "
                     "ON r.task_id=t.task_id WHERE r.pipeline_run_id=:run AND t.task_code='apply'"
                 ),
                 {"run": run_id},
@@ -305,7 +307,7 @@ def test_one_refused_file_does_not_prevent_another_file_loading(upload_world):
         rows = (
             conn.execute(
                 text(
-                    f"SELECT id AS id,CREATED_BY AS creator,UPDATED_BY AS writer "
+                    f"SELECT id AS id,EC_CREATED_BY AS creator,EC_UPDATED_BY AS writer "
                     f"FROM {w.name('uploaded')} ORDER BY id"
                 )
             )
@@ -329,7 +331,7 @@ def test_a_run_without_uploads_validates_nothing_and_skips_downstream(upload_wor
         tasks = dict(
             conn.execute(
                 text(
-                    "SELECT t.TASK_CODE AS task_code,l.STATUS AS status FROM AUD_TASK_RUN_LOG l "
+                    "SELECT t.TASK_CODE AS task_code,l.STATUS AS status FROM AUD_TASK_RUNS l "
                     "JOIN CFG_TASKS t ON t.TASK_ID=l.TASK_ID WHERE l.PIPELINE_RUN_ID=:run"
                 ),
                 {"run": run_id},
@@ -360,7 +362,7 @@ def test_a_marked_validation_does_not_release_unvalidated_files(upload_world):
         error = conn.execute(
             text(
                 "SELECT a.ERROR_MESSAGE AS error FROM AUD_TASK_ATTEMPTS a "
-                "JOIN AUD_TASK_RUN_LOG l ON l.TASK_RUN_ID=a.TASK_RUN_ID "
+                "JOIN AUD_TASK_RUNS l ON l.TASK_RUN_ID=a.TASK_RUN_ID "
                 "JOIN CFG_TASKS t ON t.TASK_ID=l.TASK_ID WHERE t.TASK_CODE='land' "
                 "AND l.PIPELINE_RUN_ID=:run"
             ),
@@ -419,7 +421,7 @@ def test_archived_upload_reruns_through_real_validation_and_loading(upload_world
         rows = (
             conn.execute(
                 text(
-                    f"SELECT name AS name,CREATED_BY AS creator,UPDATED_BY AS writer "
+                    f"SELECT name AS name,EC_CREATED_BY AS creator,EC_UPDATED_BY AS writer "
                     f"FROM {w.name('uploaded')} WHERE id=1"
                 )
             )
@@ -436,7 +438,7 @@ def test_archived_upload_reruns_through_real_validation_and_loading(upload_world
         accepted_attempts = conn.execute(
             text(
                 "SELECT COUNT(*) AS count FROM AUD_TASK_ATTEMPTS a "
-                "JOIN AUD_TASK_RUN_LOG tr ON tr.TASK_RUN_ID=a.TASK_RUN_ID "
+                "JOIN AUD_TASK_RUNS tr ON tr.TASK_RUN_ID=a.TASK_RUN_ID "
                 "JOIN CFG_TASKS t ON t.TASK_ID=tr.TASK_ID "
                 "WHERE tr.PIPELINE_RUN_ID=:run AND t.TASK_CODE='validate_file' "
                 "AND a.STATUS='SUCCESS'"
@@ -491,7 +493,7 @@ def test_api_edit_and_cli_upload_keep_each_cells_actual_human_writer(
             },
         )
         assert edited.status_code == 200, edited.text
-        assert w.rows(f"SELECT UPLOAD_ID FROM {w.name('uploaded')} WHERE ACTIVE_FLAG='Y'") == [
+        assert w.rows(f"SELECT UPLOAD_ID FROM {w.name('uploaded')} WHERE EC_ACTIVE_FLAG='Y'") == [
             (first["upload_id"],)
         ]
         path = tmp_path / "data.csv"
@@ -548,7 +550,7 @@ def test_api_edit_and_cli_upload_keep_each_cells_actual_human_writer(
             },
         )
         assert refused.status_code == 400 and "managed" in refused.text
-        assert w.rows(f"SELECT UPLOAD_ID FROM {w.name('uploaded')} WHERE ACTIVE_FLAG='Y'") == [
+        assert w.rows(f"SELECT UPLOAD_ID FROM {w.name('uploaded')} WHERE EC_ACTIVE_FLAG='Y'") == [
             (second["upload_id"],)
         ]
 
@@ -647,7 +649,7 @@ def test_staged_unknown_lock_level_is_refused_before_target_write(upload_world):
     with w.engine_db.connect() as conn:
         message = conn.execute(
             text(
-                "SELECT ERROR_MESSAGE AS message FROM AUD_TASK_RUN_LOG "
+                "SELECT ERROR_MESSAGE AS message FROM AUD_TASK_RUNS "
                 "WHERE PIPELINE_RUN_ID=:run AND STATUS='FAILED'"
             ),
             {"run": uploaded["pipeline_run_id"]},
@@ -697,7 +699,8 @@ def test_service_upload_none_neither_creates_nor_releases_locks(upload_world):
         result = drive_upload(w, response.json()["pipeline_run_id"])
         assert result.status == RunStatus.SUCCESS, result.message
     rows = w.rows(
-        f"SELECT id,name,ETL_PROTECTION FROM {w.name('uploaded')} WHERE ACTIVE_FLAG='Y' ORDER BY id"
+        f"SELECT id,name,EC_PROTECTION FROM {w.name('uploaded')} WHERE EC_ACTIVE_FLAG='Y' ORDER "
+        f"BY id"
     )
     assert rows[0][1] == "human"
     assert json.loads(rows[0][2])["cells"]["name"]["locked"]
@@ -708,7 +711,7 @@ def test_service_upload_none_neither_creates_nor_releases_locks(upload_world):
             conn.execute(
                 text(
                     "SELECT COUNT(*) FROM AUD_PROTECTION_EVENTS "
-                    "WHERE UPLOAD_ID=:upload AND KIND='UNLOCK'"
+                    "WHERE UPLOAD_ID=:upload AND EVENT_TYPE='UNLOCK'"
                 ),
                 {"upload": response.json()["upload_id"]},
             ).scalar_one()

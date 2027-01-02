@@ -31,7 +31,7 @@ def table_world(world, engine_db):
         pipeline_run_id=run_id,
         tasks={"rules": task},
     )
-    world.execute(f"UPDATE {world.name('orders')} SET PIPELINE_RUN_ID={run_id}")
+    world.execute(f"UPDATE {world.name('orders')} SET EC_PIPELINE_RUN_ID={run_id}")
     return world
 
 
@@ -39,14 +39,13 @@ def result_row(w, rule):
     with w.engine_db.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT STATUS AS status,PASSED AS passed,OBSERVED AS observed,DETAIL AS detail "
-                "FROM AUD_BUSINESS_RULES_RUN_LOG WHERE BUSINESS_RULE_ID=:rule"
+                "SELECT STATUS AS status,PASSED_FLAG AS passed,OBSERVED AS observed,DETAIL AS "
+                "detail "
+                "FROM AUD_BUSINESS_RULE_RUNS WHERE BUSINESS_RULE_ID=:rule"
             ),
             {"rule": rule},
         ).one()
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_BUSINESS_RULES_RESULTS")).scalar_one() == 0
-        )
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_BUSINESS_RULE_FLAGS")).scalar_one() == 0
         return row
 
 
@@ -57,7 +56,7 @@ def test_table_rule_types_and_scopes_store_one_result_without_row_flags(
     table_world, scoped, rule_type, passed
 ):
     w = table_world
-    w.execute(f"UPDATE {w.name('orders')} SET PIPELINE_RUN_ID=0 WHERE order_id=10")
+    w.execute(f"UPDATE {w.name('orders')} SET EC_PIPELINE_RUN_ID=0 WHERE order_id=10")
     source = "$$rows_in_scope" if scoped else w.name("orders")
     count = 2 if scoped else 3
     expected = count if passed == "Y" else count + 1
@@ -83,7 +82,7 @@ def fill_without_pipeline_id(w):
     """Fill ``orders`` as a script may: row 11 by this run, row 10 by an earlier one."""
     w.execute(
         f"CREATE TABLE {w.name('orders')} AS SELECT 11 AS order_id, "
-        f"{w.pipeline_run_id} AS pipeline_run_id UNION ALL SELECT 10, {w.pipeline_run_id - 1}"
+        f"{w.pipeline_run_id} AS ec_pipeline_run_id UNION ALL SELECT 10, {w.pipeline_run_id - 1}"
     )
     w.task("rules")
 
@@ -99,7 +98,7 @@ def test_rows_of_several_runs_need_the_pipelines_column(sql_world):
         run_rules(w, rerun=True, **wide)
     message = str(failure.value)
     assert "2 of 2 business rule(s) failed" in message
-    assert message.count(f"{w.name('orders')} has no PIPELINE_ID column") == 2
+    assert message.count(f"{w.name('orders')} has no EC_PIPELINE_ID column") == 2
     assert "or run the task with --force" in message
     assert run_rules(w, force=True, **wide).insert_count == 2
 
@@ -142,12 +141,12 @@ def test_table_output_failures_are_recorded_and_logged(table_world, caplog):
             run_rules(w)
         message = str(caught.value)
         assert expected in message and f"bad_{index}" in message and "P.rules" in message
-        assert "BUSINESS_RULE_SQL" in message
+        assert "RULE_SQL" in message
         with w.engine_db.connect() as conn:
             stored = conn.execute(
                 text(
                     "SELECT STATUS AS status,DETAIL AS detail FROM "
-                    "AUD_BUSINESS_RULES_RUN_LOG WHERE BUSINESS_RULE_ID=:rule"
+                    "AUD_BUSINESS_RULE_RUNS WHERE BUSINESS_RULE_ID=:rule"
                 ),
                 {"rule": rule},
             ).one()
@@ -158,7 +157,7 @@ def test_table_output_failures_are_recorded_and_logged(table_world, caplog):
 def test_table_retry_skips_successful_rules_and_force_rechecks_scoped_rows(table_world, caplog):
     caplog.set_level(logging.INFO, logger="etl_craft.handlers.business_rules")
     w = table_world
-    w.execute(f"UPDATE {w.name('orders')} SET PIPELINE_RUN_ID=0 WHERE order_id=10")
+    w.execute(f"UPDATE {w.name('orders')} SET EC_PIPELINE_RUN_ID=0 WHERE order_id=10")
     good = add_rule(w, "already_passed", "SELECT 'Y' AS PASSED", level="TABLE", key=None)
     later = add_rule(w, "later", "SELECT 'N' AS PASSED", level="TABLE", key=None, sequence=2)
     with pytest.raises(HandlerError, match="later"):
@@ -166,15 +165,13 @@ def test_table_retry_skips_successful_rules_and_force_rechecks_scoped_rows(table
     with w.engine_db.begin() as conn:
         conn.execute(
             text(
-                "UPDATE CFG_BUSINESS_RULES SET BUSINESS_RULE_SQL='SELECT 1 AS other' "
+                "UPDATE CFG_BUSINESS_RULES SET RULE_SQL='SELECT 1 AS other' "
                 "WHERE BUSINESS_RULE_ID=:rule"
             ),
             {"rule": good},
         )
         conn.execute(
-            text(
-                "UPDATE CFG_BUSINESS_RULES SET BUSINESS_RULE_SQL=:sql WHERE BUSINESS_RULE_ID=:rule"
-            ),
+            text("UPDATE CFG_BUSINESS_RULES SET RULE_SQL=:sql WHERE BUSINESS_RULE_ID=:rule"),
             {
                 "rule": later,
                 "sql": "SELECT CASE WHEN COUNT(*)=2 THEN 'Y' ELSE 'N' END AS PASSED "
@@ -212,7 +209,7 @@ def test_table_results_are_shared_by_run_history_status_explain_and_catalog(
     )
     with w.engine_db.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='BUSINESS_RULES' WHERE TASK_ID=:task"),
+            text("UPDATE CFG_TASKS SET TASK_TYPE='BUSINESS_RULES' WHERE TASK_ID=:task"),
             {"task": w.tasks["rules"]},
         )
     w.new_run()
@@ -301,9 +298,7 @@ def test_table_reject_finishes_its_wave_before_refusing_later_waves(table_world)
     with w.engine_db.connect() as conn:
         assert (
             conn.execute(
-                text(
-                    "SELECT COUNT(*) FROM AUD_BUSINESS_RULES_RUN_LOG WHERE BUSINESS_RULE_ID=:rule"
-                ),
+                text("SELECT COUNT(*) FROM AUD_BUSINESS_RULE_RUNS WHERE BUSINESS_RULE_ID=:rule"),
                 {"rule": later},
             ).scalar_one()
             == 0

@@ -83,7 +83,7 @@ def test_exported_files_load_back_without_a_change(exported):
 
     header = (exported.config_dir / "tasks.csv").read_text("utf-8").splitlines()[0]
     assert header == (
-        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER,RUN_CONDITION,"
+        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,RUN_CONDITION,"
         "TARGET_CATALOG_NAME,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME,TARGET_ACTIVE_FLAG,ACTIVE_FLAG"
     )
     pipelines = {
@@ -97,7 +97,7 @@ def test_exported_files_load_back_without_a_change(exported):
         "SALES_MART": "Y",
     }
     daily = pipelines["SALES_DAILY"]
-    assert (daily["SLA_IN_HOURS"], daily["SCHEDULE_START_DATE"], daily["MAX_CATCHUP_RUNS"]) == (
+    assert (daily["SLA_HOURS"], daily["SCHEDULE_START_DATE"], daily["MAX_CATCHUP_RUNS"]) == (
         "1.5",
         "2026-11-01",
         "3",
@@ -157,8 +157,7 @@ def test_apply_inserts_updates_and_preserves_absent_keys(exported):
             {
                 "PIPELINE_CODE": "SALES_MART",
                 "TASK_CODE": "archive",
-                "TASK_TYPE": "ETL",
-                "HANDLER": "PYTHON",
+                "TASK_TYPE": "PYTHON",
                 "RUN_CONDITION": "publish.SUCCESS",
             },
         ],
@@ -216,7 +215,7 @@ def test_apply_inserts_updates_and_preserves_absent_keys(exported):
         == europe_tasks
     )
     labels = exported.rows(
-        "SELECT DISTINCT ACTOR AS actor, MIGRATION AS migration FROM AUD_METADATA_CHANGES "
+        "SELECT DISTINCT CHANGED_BY AS actor, MIGRATION AS migration FROM AUD_METADATA_CHANGES "
         "WHERE CHANGE_ID > (SELECT MAX(CHANGE_ID) - :n FROM AUD_METADATA_CHANGES)",
         n=changes_logged(exported) - logged,
     )
@@ -283,11 +282,11 @@ def test_the_command_plans_applies_and_exports(metadata_project, capsys, monkeyp
 
     edit(
         metadata_project.config_dir / "pipelines.csv",
-        lambda rows: [{**row, "SLA_IN_HOURS": "4"} for row in rows],
+        lambda rows: [{**row, "SLA_HOURS": "4"} for row in rows],
     )
     assert main(["config", "plan"]) == ExitCode.SUCCESS
     planned = capsys.readouterr().out
-    assert "SALES_MART  (SLA_IN_HOURS: '' -> '4')" in planned
+    assert "SALES_MART  (SLA_HOURS: '' -> '4')" in planned
     assert planned.endswith("plan only: nothing was changed\n")
 
     assert main(["deploy", "--format", "json"]) == ExitCode.SUCCESS
@@ -455,7 +454,7 @@ def test_export_as_of_a_time_or_a_run_writes_the_rows_that_stood_then(
         edit(path, without(code))
     edit(
         exported.config_dir / "pipelines.csv",
-        lambda rows: [{**row, "SLA_IN_HOURS": "7"} for row in rows],
+        lambda rows: [{**row, "SLA_HOURS": "7"} for row in rows],
     )
     assert sync(exported).changes
     for when, folder in ((moment.isoformat(), "at-time"), (str(run), "at-run")):
@@ -489,7 +488,11 @@ def test_rule_target_edit_updates_fk_keeps_id_and_rolls_back_plan(exported):
     edit(
         exported.config_dir / "business_rules.csv",
         lambda rows: [
-            row | {"TABLE_NAME": "orders_eu"} if row["PIPELINE_CODE"] == "SALES_DAILY" else row
+            (
+                row | {"TARGET_TABLE_NAME": "orders_eu"}
+                if row["PIPELINE_CODE"] == "SALES_DAILY"
+                else row
+            )
             for row in rows
         ],
     )
@@ -518,7 +521,7 @@ def test_rule_target_edit_updates_fk_keeps_id_and_rolls_back_plan(exported):
 @pytest.mark.parametrize(
     "key",
     [
-        "CATCHUP",
+        "CATCHUP_FLAG",
         "DEPENDS_ON_PAST",
         "EMAIL_ON_FAILURE",
         "RETRIES",
@@ -632,7 +635,7 @@ def test_table_and_column_documentation_deploys_with_history_and_keeps_the_contr
         "COLUMN_NAME": "order_id",
         "DATA_TYPE": "INTEGER",
         "COLUMN_POSITION": "1",
-        "IS_NULLABLE": "",
+        "NULLABLE_FLAG": "",
         "DOCUMENTATION": "Key",
         "ACTIVE_FLAG": "Y",
     }
@@ -783,7 +786,7 @@ def test_a_pipeline_names_a_calendar_from_the_config_files(exported):
     done = sync(exported)
     assert (done.applied, done.failed) == (True, False)
     assert exported.rows(
-        "SELECT c.CALENDAR_CODE AS code, p.NON_BUSINESS_DAY AS policy FROM CFG_PIPELINES p "
+        "SELECT c.CALENDAR_CODE AS code, p.NON_BUSINESS_DAY_POLICY AS policy FROM CFG_PIPELINES p "
         "JOIN CFG_CALENDARS c ON c.CALENDAR_ID = p.CALENDAR_ID ORDER BY p.PIPELINE_CODE"
     ) == [("UK", "SKIP"), ("US", "SKIP")]
     assert active(exported, "CFG_CALENDAR_HOLIDAYS") == 17

@@ -4,9 +4,9 @@ SELECT t.TASK_RUN_ID AS task_run_id, t.TASK_ID AS task_id,
        p.METADATA_SNAPSHOT AS metadata_snapshot,
            p.SSO_GROUP_IDS AS sso_group_ids,
            p.STARTED_BY AS started_by,
-           p.STARTED_BY_KIND AS started_by_kind,
-       c.PIPELINE_CODE AS pipeline_code, task.HANDLER AS handler
-FROM AUD_TASK_RUN_LOG t JOIN AUD_PIPELINES_RUN_LOG p ON p.PIPELINE_RUN_ID=t.PIPELINE_RUN_ID
+           p.STARTED_BY_TYPE AS started_by_kind,
+       c.PIPELINE_CODE AS pipeline_code, task.TASK_TYPE AS handler
+FROM AUD_TASK_RUNS t JOIN AUD_PIPELINE_RUNS p ON p.PIPELINE_RUN_ID=t.PIPELINE_RUN_ID
 JOIN CFG_PIPELINES c ON c.PIPELINE_ID=p.PIPELINE_ID
 JOIN CFG_TASKS task ON task.TASK_ID=t.TASK_ID
 WHERE t.TASK_RUN_ID=:task_run_id

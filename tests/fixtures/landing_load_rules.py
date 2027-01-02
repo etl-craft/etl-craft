@@ -45,7 +45,7 @@ def _prepare_landing(
     context = replace(w.task(task_code, **params), handler=Handler.PYTHON)
     with w.engine_db.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='PYTHON' WHERE TASK_ID=:id"),
+            text("UPDATE CFG_TASKS SET TASK_TYPE='PYTHON' WHERE TASK_ID=:id"),
             {"id": context.task_id},
         )
         conn.execute(
@@ -56,7 +56,7 @@ def _prepare_landing(
             conn.execute(
                 text(
                     "INSERT INTO CFG_LOAD_RULES (PIPELINE_ID, TASK_ID, COLUMN_NAME, PROBLEM, "
-                    "ACTION, ROW_LIMIT, DATE_FORMAT, TIME_ZONE, ACTIVE_FLAG) "
+                    "ACTION, ROW_LIMIT, DATE_FORMAT, TIMEZONE, ACTIVE_FLAG) "
                     "VALUES (:pid, :t, :c, :p, :a, :l, :f, :z, 'Y')"
                 ),
                 {
@@ -238,14 +238,15 @@ def check_landing_fan_out_and_evolution(w, target: str) -> None:
     stats1 = LandingStats()
     task, _ = _prepare_landing(w, target, cols, rules=rules, task_code="land_fanout", stats=stats1)
 
-    # Pre-create an old-style __rejects table WITHOUT LANDING_TASK_ID or ITEM_KEY
+    # Pre-create an old-style __rejects table WITHOUT EC_LANDING_TASK_ID or EC_ITEM_KEY
     w.execute(
         f"CREATE TABLE {w.name(target)}__rejects AS "
         "SELECT CAST('1' AS VARCHAR(50)) AS id, CAST('x' AS VARCHAR(50)) AS city, "
-        "CAST(1 AS BIGINT) AS PIPELINE_RUN_ID, CAST(1 AS BIGINT) AS PIPELINE_ID, "
-        "CAST(1 AS BIGINT) AS TASK_RUN_ID, CURRENT_TIMESTAMP AS CREATE_DATE, "
-        "CAST('old' AS VARCHAR(50)) AS UPDATED_BY, CAST('old' AS VARCHAR(50)) AS REJECT_REASON, "
-        "CAST('city' AS VARCHAR(50)) AS REJECT_COLUMN WHERE 1=0"
+        "CAST(1 AS BIGINT) AS EC_PIPELINE_RUN_ID, CAST(1 AS BIGINT) AS EC_PIPELINE_ID, "
+        "CAST(1 AS BIGINT) AS EC_TASK_RUN_ID, CURRENT_TIMESTAMP AS EC_CREATED_AT, "
+        "CAST('old' AS VARCHAR(50)) AS EC_UPDATED_BY, CAST('old' AS VARCHAR(50)) AS "
+        "EC_REJECT_REASON, "
+        "CAST('city' AS VARCHAR(50)) AS EC_REJECT_COLUMN WHERE 1=0"
     )
 
     # Item A and Item B both reject 1 row; Item B must NOT wipe Item A's rejects
@@ -273,7 +274,7 @@ def check_landing_fan_out_and_evolution(w, target: str) -> None:
     finally:
         current_item.reset(tok_b)
 
-    rej_rows = sorted(w.rows(f"SELECT ITEM_KEY, city FROM {w.name(target)}__rejects"))
+    rej_rows = sorted(w.rows(f"SELECT EC_ITEM_KEY, city FROM {w.name(target)}__rejects"))
     assert rej_rows == [("item_a", "Bengaluru"), ("item_b", "Hyderabad")]
     assert stats1.counts() == (
         LoadRuleCount("city", LoadProblem.TEXT_TOO_LONG, LoadAction.REJECT, 2),
@@ -297,7 +298,7 @@ def check_landing_fan_out_and_evolution(w, target: str) -> None:
         )
     finally:
         current_item.reset(tok_a2)
-    rej_after = sorted(w.rows(f"SELECT ITEM_KEY, city FROM {w.name(target)}__rejects"))
+    rej_after = sorted(w.rows(f"SELECT EC_ITEM_KEY, city FROM {w.name(target)}__rejects"))
     assert rej_after == [("item_a", "Thiruvananthapuram"), ("item_b", "Hyderabad")]
 
     # Item B exceeds ROW_LIMIT=1 (2 bad rows) -> fails, Item B's landing rows stay unchanged
@@ -315,7 +316,7 @@ def check_landing_fan_out_and_evolution(w, target: str) -> None:
             )
     finally:
         current_item.reset(tok_b2)
-    assert sorted(w.rows(f"SELECT id, city FROM {w.name(target)} WHERE item_key='item_b'")) == [
+    assert sorted(w.rows(f"SELECT id, city FROM {w.name(target)} WHERE ec_item_key='item_b'")) == [
         (3, "Goa")
     ]
     # Summed counts include item_a's 1 + item_b's 2 = 3

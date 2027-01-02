@@ -93,7 +93,7 @@ def test_rename_preserves_offsets_and_events(rename_project, kind, value):
         assert consumed_keys(conn, task, ["once", "other"]) == {"once"}
         assert (
             conn.execute(
-                text("SELECT TASK_ID AS task_id FROM AUD_PIPELINE_PAUSES WHERE RESUMED_AT IS NULL")
+                text("SELECT TASK_ID AS task_id FROM AUD_PAUSES WHERE RESUMED_AT IS NULL")
             ).scalar_one()
             == task
         )
@@ -118,9 +118,7 @@ def test_rename_preserves_offsets_and_events(rename_project, kind, value):
         assert consumed_keys(conn, task, ["once"]) == {"once"}
         assert (
             conn.execute(
-                text(
-                    "SELECT ROWS_WRITTEN AS count FROM AUD_TASK_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
-                ),
+                text("SELECT ROWS_WRITTEN AS count FROM AUD_TASK_RUNS WHERE PIPELINE_RUN_ID=:id"),
                 {"id": done.run.pipeline_run_id},
             ).scalar_one()
             == 0
@@ -178,7 +176,7 @@ def test_rename_refuses_pending_window_on_terminal_run(rename_project):
         save_task_offset(conn, task, StoredOffset("TIMESTAMP", "2026-01-01T00:00:00+00:00"))
         conn.execute(
             text(
-                "UPDATE AUD_TASK_OFFSET_TRACKER SET PENDING_TASK_RUN_ID=:run, "
+                "UPDATE SYS_TASK_OFFSETS SET PENDING_TASK_RUN_ID=:run, "
                 "PENDING_UPPER_BOUND=:high WHERE TASK_ID=:task"
             ),
             {"run": task_id, "task": task, "high": datetime(2026, 1, 2, tzinfo=UTC)},
@@ -242,7 +240,7 @@ def test_old_config_refuses_renamed_away_code(rename_project, tmp_path, task_ren
     directory.mkdir()
     filename = "tasks.csv" if task_rename else "pipelines.csv"
     payload = (
-        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER\nP,T,ETL,PYTHON\n"
+        "PIPELINE_CODE,TASK_CODE,TASK_TYPE\nP,T,PYTHON\n"
         if task_rename
         else "PIPELINE_CODE,PIPELINE_NAME,REFRESH_TYPE\nP,P,FULL\n"
     )
@@ -393,7 +391,7 @@ def test_grants_follow_identity_without_widening_project_access(rename_project):
     with ctx.engine.connect() as conn:
         before = conn.execute(
             text(
-                "SELECT BINDING_ID AS id FROM CFG_ACCESS_BINDINGS "
+                "SELECT ACCESS_GRANT_ID AS id FROM CFG_ACCESS_GRANTS "
                 "WHERE PROJECT_ID=1 AND PIPELINE_CODE='P'"
             )
         ).scalar_one()
@@ -403,16 +401,16 @@ def test_grants_follow_identity_without_widening_project_access(rename_project):
         assert pipeline_access(conn, viewer).levels["NEW"] == Permission.CAN_RUN
         row = conn.execute(
             text(
-                "SELECT BINDING_ID AS id,PIPELINE_CODE AS code,ROLE_NAME AS "
-                "permission FROM CFG_ACCESS_BINDINGS WHERE BINDING_ID=:id"
+                "SELECT ACCESS_GRANT_ID AS id,PIPELINE_CODE AS code,ROLE_NAME AS "
+                "permission FROM CFG_ACCESS_GRANTS WHERE ACCESS_GRANT_ID=:id"
             ),
             {"id": before},
         ).one()
         assert row.id == before and row.code == "NEW" and row.permission == Permission.CAN_RUN
         history = conn.execute(
             text(
-                "SELECT PIPELINE_CODE AS code,ACTOR AS actor FROM "
-                "AUD_CFG_ACCESS_BINDINGS_HISTORY WHERE BINDING_ID=:id ORDER BY "
+                "SELECT PIPELINE_CODE AS code,CHANGED_BY AS actor FROM "
+                "AUD_CFG_ACCESS_GRANTS_HISTORY WHERE ACCESS_GRANT_ID=:id ORDER BY "
                 "CHANGE_ID"
             ),
             {"id": before},
@@ -422,7 +420,7 @@ def test_grants_follow_identity_without_widening_project_access(rename_project):
         untouched = conn.execute(
             text(
                 "SELECT PIPELINE_CODE AS code,ROLE_NAME AS permission "
-                "FROM CFG_ACCESS_BINDINGS WHERE PROJECT_ID=:id"
+                "FROM CFG_ACCESS_GRANTS WHERE PROJECT_ID=:id"
             ),
             {"id": other},
         ).one()
@@ -532,7 +530,7 @@ def test_plan_warns_about_retire_and_insert_without_blocking(rename_project, tmp
     directory = tmp_path / "replacement"
     directory.mkdir()
     (directory / "tasks.csv").write_text(
-        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER,ACTIVE_FLAG\nP,T,ETL,PYTHON,N\nP,NEXT,ETL,PYTHON,Y\n"
+        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,ACTIVE_FLAG\nP,T,PYTHON,N\nP,NEXT,PYTHON,Y\n"
     )
     (directory / "task_parameters.csv").write_text(
         "PIPELINE_CODE,TASK_CODE,PARAMETER_NAME,PARAMETER_VALUE\nP,NEXT,SCRIPT_FILE,python_scripts/sales/fetch_orders.py\nP,NEXT,SCRIPT_KIND,INGESTION\n"
@@ -610,7 +608,7 @@ def test_pipeline_dependency_consumption_survives_rename(rename_project):
         finish_run(conn, run)
         conn.execute(
             text(
-                "INSERT INTO AUD_DEPENDENCY_CONSUMPTION "
+                "INSERT INTO AUD_CONSUMED_RUNS "
                 "(PIPELINE_DEPENDENCY_ID,PIPELINE_ID,PIPELINE_RUN_ID,"
                 "DEPENDS_ON_PIPELINE_ID,CONSUMED_PIPELINE_RUN_ID) "
                 "VALUES (:dep,:pipe,:run,:up,:source)"
@@ -624,7 +622,7 @@ def test_pipeline_dependency_consumption_survives_rename(rename_project):
         assert (
             conn.execute(
                 text(
-                    "SELECT PIPELINE_ID AS id FROM CFG_PIPELINE_DEPENDENCY "
+                    "SELECT PIPELINE_ID AS id FROM CFG_PIPELINE_DEPENDENCIES "
                     "WHERE PIPELINE_DEPENDENCY_ID=:id"
                 ),
                 {"id": dependency},
@@ -659,9 +657,7 @@ def test_stale_code_reservations_survive_metadata_retention(rename_project, tmp_
     with pytest.raises(MetadataFileError, match="renamed to 'NEW'"):
         act(ctx, ActionName.CONFIG_PLAN, config_dir=directory)
     (directory / "pipelines.csv").unlink()
-    (directory / "tasks.csv").write_text(
-        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER\nFINAL,T,ETL,PYTHON\n"
-    )
+    (directory / "tasks.csv").write_text("PIPELINE_CODE,TASK_CODE,TASK_TYPE\nFINAL,T,PYTHON\n")
     with pytest.raises(MetadataFileError, match="renamed to 'NEXT'"):
         act(ctx, ActionName.CONFIG_PLAN, config_dir=directory)
 
@@ -786,7 +782,7 @@ def test_rename_refresh_checks_warehouse_source_columns_without_nested_writer(re
         act(ctx, ActionName.RENAME, pipeline_code="NEW", task_code="T", to="NEXT", reason="check")
     with ctx.engine.connect() as conn:
         assert conn.execute(text("SELECT TASK_CODE AS code FROM CFG_TASKS")).scalar_one() == "T"
-        assert conn.execute(text("SELECT COUNT(*) AS n FROM AUD_RESOURCE_LOCKS")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) AS n FROM SYS_RESOURCE_LOCKS")).scalar_one() == 0
 
 
 def test_api_rename_uses_the_selected_projects_published_files(rename_project):
@@ -909,7 +905,7 @@ def test_renaming_an_upstream_rewrites_start_condition_and_retains_edge(rename_p
         assert (
             conn.execute(
                 text(
-                    "SELECT ACTIVE_FLAG FROM CFG_PIPELINE_DEPENDENCY "
+                    "SELECT ACTIVE_FLAG FROM CFG_PIPELINE_DEPENDENCIES "
                     "WHERE PIPELINE_DEPENDENCY_ID=:edge AND DEPENDS_ON_PIPELINE_ID=:upstream"
                 ),
                 {"edge": edge, "upstream": pipeline},
@@ -918,16 +914,16 @@ def test_renaming_an_upstream_rewrites_start_condition_and_retains_edge(rename_p
         )
 
 
-RENAMES_HEADER = "OBJECT_KIND,PIPELINE_CODE,OLD_CODE,NEW_CODE,REASON\n"
+RENAMES_HEADER = "OBJECT_TYPE,PIPELINE_CODE,OLD_CODE,NEW_CODE,REASON\n"
 
 
-def declared(tmp_path, renames, pipelines="NEW,P,FULL\n", tasks="NEW,T2,ETL,PYTHON\n"):
+def declared(tmp_path, renames, pipelines="NEW,P,FULL\n", tasks="NEW,T2,PYTHON\n"):
     directory = tmp_path / "declared"
     directory.mkdir(exist_ok=True)
     (directory / "pipelines.csv").write_text(
         "PIPELINE_CODE,PIPELINE_NAME,REFRESH_TYPE\n" + pipelines
     )
-    (directory / "tasks.csv").write_text("PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER\n" + tasks)
+    (directory / "tasks.csv").write_text("PIPELINE_CODE,TASK_CODE,TASK_TYPE\n" + tasks)
     (directory / "renames.csv").write_text(RENAMES_HEADER + renames)
     return directory
 
@@ -1024,13 +1020,13 @@ def test_a_non_terminal_run_refuses_the_declared_rename_and_the_whole_deploy(
 @pytest.mark.parametrize(
     "renames,tasks,expected",
     [
-        ("PIPE,NEW,P,NEW,r\n", "", "column OBJECT_KIND"),
+        ("PIPE,NEW,P,NEW,r\n", "", "column OBJECT_TYPE"),
         ("PIPELINE,NEW,P,NEW,\n", "", "column REASON: empty"),
         ("PIPELINE,NEW,P,NEW,a\nPIPELINE,NEW,P,NEW,b\n", "", "both rename PIPELINE 'P'"),
         ("TASK,P,A,B,a\nTASK,P,B,A,b\n", "", "rename into each other"),
         ("PIPELINE,NEW,P,NEW,a\nTASK,P,T,T2,b\n", "", "name the pipeline's final code"),
-        ("PIPELINE,NEW,P,NEW,a\n", "NEW,T,ETL,PYTHON\nNEW,P,ETL,PYTHON\n", None),
-        ("TASK,NEW,T,T2,a\n", "NEW,T,ETL,PYTHON\n", "still names TASK 'T'"),
+        ("PIPELINE,NEW,P,NEW,a\n", "NEW,T,PYTHON\nNEW,P,PYTHON\n", None),
+        ("TASK,NEW,T,T2,a\n", "NEW,T,PYTHON\n", "still names TASK 'T'"),
     ],
 )
 def test_malformed_and_stale_rename_files_are_refused_offline(tmp_path, renames, tasks, expected):

@@ -214,7 +214,6 @@ def pipeline_steps(ctx: OperationContext, request: StepsInput) -> StepsView:
                     row.task_id,
                     row.task_code,
                     row.task_run_id,
-                    row.task_type,
                     row.handler,
                     row.run_condition,
                     dict(sorted(fetch_task_parameters(conn, row.task_id).items())),
@@ -542,7 +541,7 @@ def open_log(ctx: OperationContext, attempt_id: int, offset: int) -> OpenedLog:
         if shared is None and row.status not in LIVE_ATTEMPTS:
             raise ResourceNotFoundError(
                 f"attempt_id={attempt_id}: no stored log or uploaded chunks; expected a recorded "
-                "log location; inspect preserved TASK_LOG and restore the original log source"
+                "log location; inspect preserved LOG_SUMMARY and restore the original log source"
             )
         raise ResourceNotFoundError(
             f"attempt_id={attempt_id}: log pending upload; expected acknowledged log bytes; "

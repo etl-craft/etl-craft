@@ -138,7 +138,7 @@ def test_missing_query_adapter_refuses_abort_before_mutating_the_scope(ctx, monk
     _, run, first, _ = seed(ctx)
     attempt = queue(ctx, run, first)
     with ctx.engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_TASKS SET HANDLER='SQL' WHERE TASK_ID=:id"), {"id": first})
+        conn.execute(text("UPDATE CFG_TASKS SET TASK_TYPE='SQL' WHERE TASK_ID=:id"), {"id": first})
         conn.execute(
             text(
                 "DELETE FROM CFG_TASK_PARAMETERS WHERE TASK_ID=:id AND PARAMETER_NAME='SCRIPT_KIND'"
@@ -380,7 +380,7 @@ def test_control_identity_and_acknowledgements_are_immutable(ctx):
         ctx.engine.begin() as conn,
     ):
         conn.execute(
-            text("DELETE FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS WHERE ATTEMPT_ID=:id"), {"id": attempt}
+            text("DELETE FROM AUD_ATTEMPT_END_CHECKS WHERE ATTEMPT_ID=:id"), {"id": attempt}
         )
     original = act(ctx, ActionName.CONTROL_REQUEST, control_id=done.control_id)
     assert original.reason == "maintenance"
@@ -433,7 +433,7 @@ def test_request_key_racing_across_runs_has_one_owner(ctx):
 def test_server_query_acknowledgement_requires_handler_completion_not_just_exit(ctx, behavior):
     pipeline, run, first, _ = seed(ctx, admit=False)
     with ctx.engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_TASKS SET HANDLER='SQL' WHERE TASK_ID=:id"), {"id": first})
+        conn.execute(text("UPDATE CFG_TASKS SET TASK_TYPE='SQL' WHERE TASK_ID=:id"), {"id": first})
         conn.execute(
             text(
                 "DELETE FROM CFG_TASK_PARAMETERS WHERE TASK_ID=:id AND PARAMETER_NAME='SCRIPT_KIND'"
@@ -663,7 +663,7 @@ def test_tagged_server_controls_request_cancellation_without_claiming_completion
     attempt = queue(ctx, run, first)
     with ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER=:handler WHERE TASK_ID=:id"),
+            text("UPDATE CFG_TASKS SET TASK_TYPE=:handler WHERE TASK_ID=:id"),
             {"handler": handler, "id": first},
         )
     claim_again(ctx, attempt)
@@ -717,15 +717,16 @@ def silent_probe(ctx, monkeypatch):
         run = start_run(conn, pipeline)
         conn.execute(
             text(
-                "INSERT INTO AUD_GATE_WAITS (PIPELINE_RUN_ID,TASK_ID,FIRST_CHECK_AT,LOOKS,"
-                "WAIT_KIND) VALUES (:run,:task,:past,1,'EVENT')"
+                "INSERT INTO SYS_GATE_WAITS (PIPELINE_RUN_ID,TASK_ID,FIRST_CHECKED_AT,CHECK_COUNT,"
+                "WAIT_TYPE) VALUES (:run,:task,:past,1,'EVENT')"
             ),
             {"run": run, "task": wait, "past": past},
         )
         conn.execute(
             text(
-                "INSERT INTO AUD_RESOURCE_LOCKS (LOCK_KEY,RESOURCE_NAME,HOLDER_ID,OWNER_ID,ACTOR,"
-                "ACTOR_KIND,ACQUIRED_AT,LEASE_EXPIRES_AT,UPDATED_AT) VALUES "
+                "INSERT INTO SYS_RESOURCE_LOCKS (LOCK_KEY,RESOURCE_NAME,HOLDER_ID,LEASE_OWNER_ID,"
+                "ACQUIRED_BY,"
+                "ACQUIRED_BY_TYPE,ACQUIRED_AT,LEASE_EXPIRES_AT,ROW_CHANGED_AT) VALUES "
                 "(:key,'event wait',:holder,'dead','system','SYSTEM',:past,:past,:past)"
             ),
             {
@@ -811,4 +812,4 @@ def test_mark_uses_admitted_tasks_and_refuses_later_graph_additions(ctx):
         )
     with ctx.engine.connect() as conn:
         assert runlog.fetch_task_run_status(conn, first, run) == RunStatus.SUCCESS
-        assert conn.execute(text("SELECT count(*) AS n FROM AUD_TASK_RUN_LOG")).scalar_one() == 1
+        assert conn.execute(text("SELECT count(*) AS n FROM AUD_TASK_RUNS")).scalar_one() == 1

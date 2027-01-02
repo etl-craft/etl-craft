@@ -65,14 +65,14 @@ def test_postgres_evolution_preserves_dependent_view_index_comments_and_row_ids(
         "MERGE_COMPARE_COLUMNS": "name",
     }
     w.run("people", SELECT_QUERY=shape, **params)
-    w.execute(f"CREATE VIEW {w.name('people_view')} AS SELECT id, row_id FROM {target}")
+    w.execute(f"CREATE VIEW {w.name('people_view')} AS SELECT id, ec_row_id FROM {target}")
     w.execute(f"CREATE INDEX people_name_idx ON {target} (name)")
     w.execute(f"COMMENT ON TABLE {target} IS 'people table'")
     w.execute(f"COMMENT ON COLUMN {target}.name IS 'person name'")
-    before = w.rows(f"SELECT id, row_id FROM {w.name('people_view')}")
+    before = w.rows(f"SELECT id, ec_row_id FROM {w.name('people_view')}")
     source = f"SELECT id, name, CAST(123.45 AS DECIMAL(12,2)) AS amount FROM {target} WHERE 1 = 0"
     w.run("people", SELECT_QUERY=source, SCHEMA_EVOLUTION="true", **params)
-    assert w.rows(f"SELECT id, row_id FROM {w.name('people_view')}") == before
+    assert w.rows(f"SELECT id, ec_row_id FROM {w.name('people_view')}") == before
     assert set(
         w.rows(
             "SELECT indexname FROM pg_indexes WHERE schemaname = :schema AND tablename = 'people'",
@@ -94,7 +94,10 @@ def test_postgres_evolution_preserves_dependent_view_index_comments_and_row_ids(
         **params,
     )
     # The same task run numbers the second key after its first.
-    assert sorted(w.rows(f"SELECT row_id - task_run_id * 4294967296 FROM {target}")) == [(1,), (2,)]
+    assert sorted(w.rows(f"SELECT ec_row_id - ec_task_run_id * 4294967296 FROM {target}")) == [
+        (1,),
+        (2,),
+    ]
 
 
 @pytest.mark.parametrize(

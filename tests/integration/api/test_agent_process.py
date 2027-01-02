@@ -81,13 +81,13 @@ def test_agent_runs_its_pinned_bundle_without_engine_or_store_credentials(
         with p.engine.connect() as conn:
             row = conn.execute(
                 text(
-                    "SELECT OWNER_ID AS owner_id, ROWS_WRITTEN AS rows_written "
+                    "SELECT LEASE_OWNER_ID AS owner_id, ROWS_WRITTEN AS rows_written "
                     "FROM AUD_TASK_ATTEMPTS"
                 )
             ).one()
             logs = conn.execute(
                 text(
-                    "SELECT CONTENT AS content FROM AUD_ATTEMPT_LOG_CHUNKS ORDER BY SEQUENCE_NUMBER"
+                    "SELECT CONTENT AS content FROM SYS_ATTEMPT_LOG_CHUNKS ORDER BY SEQUENCE_NUMBER"
                 )
             ).all()
         if fan_out:
@@ -125,9 +125,9 @@ def test_agent_runs_its_pinned_bundle_without_engine_or_store_credentials(
         assert "task succeeded in " in text_log
         agent.signal(signal.SIGTERM)
         # Sooner than its next ten-second renewal, so a slot that frees now takes no new task.
-        p.wait_for("SELECT STATUS FROM AUD_AGENTS", expected="DRAINING", timeout=3)
+        p.wait_for("SELECT STATUS FROM SYS_AGENTS", expected="DRAINING", timeout=3)
         assert agent.wait(timeout=40) == 0, agent.output
-        p.wait_for("SELECT STATUS FROM AUD_AGENTS", expected="GONE")
+        p.wait_for("SELECT STATUS FROM SYS_AGENTS", expected="GONE")
     except AssertionError as error:
         raise AssertionError(
             f"{error}\nagent:\n{agent.output}\ncontroller:\n{controller.output}"
@@ -281,7 +281,7 @@ def test_a_lost_agent_stops_its_writer_before_a_second_holder(cluster, monkeypat
     with p.engine.connect() as conn:
         attempt = conn.execute(
             text(
-                "SELECT ATTEMPT_ID AS attempt_id, PID AS pid, PROCESS_START AS birth, "
+                "SELECT ATTEMPT_ID AS attempt_id, PROCESS_ID AS pid, PROCESS_BIRTH AS birth, "
                 "LEASE_EXPIRES_AT AS lease FROM AUD_TASK_ATTEMPTS"
             )
         ).one()
@@ -442,7 +442,7 @@ def test_agent_killed_after_upload_leaves_chunks_for_a_restarted_controller(clus
     assert controller.wait(timeout=20) == -signal.SIGKILL, controller.output
     with acting_as(SYSTEM_ACTOR), p.engine.begin() as conn:
         before = conn.execute(
-            text("SELECT CONTENT AS content FROM AUD_ATTEMPT_LOG_CHUNKS ORDER BY SEQUENCE_NUMBER")
+            text("SELECT CONTENT AS content FROM SYS_ATTEMPT_LOG_CHUNKS ORDER BY SEQUENCE_NUMBER")
         ).all()
         conn.execute(
             text("UPDATE AUD_TASK_ATTEMPTS SET LEASE_EXPIRES_AT=:past"),
@@ -507,7 +507,7 @@ def test_a_controller_restart_leaves_the_agents_tasks_running(cluster, monkeypat
         monkeypatch.setenv("ETL_CRAFT_TOKEN", controller_token)
         controller = p.start("controller", "--no-ui")
         (agent_dir / "release").touch()
-        p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=30)
+        p.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="SUCCESS", timeout=30)
         p.wait_for("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS", expected=1)
     except AssertionError as error:
         raise AssertionError(
@@ -537,7 +537,7 @@ def test_a_start_the_engine_db_answers_slowly_still_runs_the_task_once(cluster, 
             timeout=40,
         )
     try:
-        p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=30)
+        p.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="SUCCESS", timeout=30)
         p.wait_for("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS", expected=1)
     except AssertionError as error:
         raise AssertionError(
@@ -634,10 +634,10 @@ def test_children_never_receive_agent_token(cluster, monkeypatch):
     except AssertionError as error:
         with p.engine.connect() as conn:
             messages = conn.execute(
-                text("SELECT ERROR_MESSAGE AS message FROM AUD_TASK_RUN_LOG")
+                text("SELECT ERROR_MESSAGE AS message FROM AUD_TASK_RUNS")
             ).all()
             chunks = conn.execute(
-                text("SELECT CONTENT AS content FROM AUD_ATTEMPT_LOG_CHUNKS")
+                text("SELECT CONTENT AS content FROM SYS_ATTEMPT_LOG_CHUNKS")
             ).all()
         raise AssertionError(
             f"{error}\n{messages}\n{chunks}\n{agent.output}\n{controller.output}"
@@ -666,7 +666,7 @@ def test_api_only_agent_runs_upload_validation_and_load(cluster, monkeypatch):
         "def run(task):\n"
         "    with task.warehouse() as engine, engine.begin() as conn:\n"
         "        conn.execute(text('CREATE TABLE uploaded "
-        "(id INTEGER,UPLOAD_ID BIGINT,CREATED_BY VARCHAR,UPDATED_BY VARCHAR)'))\n"
+        "(id INTEGER,UPLOAD_ID BIGINT,EC_CREATED_BY VARCHAR,EC_UPDATED_BY VARCHAR)'))\n"
         "        for upload in task.uploads:\n"
         "            assert upload.path.read_bytes() == b'id|name\\n1|accepted\\n'\n"
         "            conn.execute(text('INSERT INTO uploaded VALUES "
@@ -706,17 +706,17 @@ def test_api_only_agent_runs_upload_validation_and_load(cluster, monkeypatch):
     monkeypatch.setenv("ETL_CRAFT_TOKEN", token.token)
     agent = p.start("agent", "--api", url, "--project-dir", str(agent_dir), "--drain-seconds", "0")
     try:
-        p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=40)
+        p.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="SUCCESS", timeout=40)
         with acting_as(SYSTEM_ACTOR), p.engine.connect() as conn:
             row = conn.execute(
-                text("SELECT STATUS AS status,ACCOUNT AS account FROM AUD_UPLOADS")
+                text("SELECT STATUS AS status,UPLOADED_BY AS account FROM AUD_UPLOADS")
             ).one()
         assert row.status == "LOADED" and row.account == "steward"
         from etl_craft.warehouse.connection import open_warehouse
 
         with open_warehouse(p.config) as warehouse, warehouse.connect() as conn:
             row = conn.execute(
-                text("SELECT CREATED_BY AS creator,UPDATED_BY AS writer FROM uploaded")
+                text("SELECT EC_CREATED_BY AS creator,EC_UPDATED_BY AS writer FROM uploaded")
             ).one()
         assert row.creator == row.writer == "steward"
     except AssertionError as error:
@@ -727,7 +727,7 @@ def test_api_only_agent_runs_upload_validation_and_load(cluster, monkeypatch):
                 .all()
             )
             logs = (
-                conn.execute(text("SELECT CONTENT AS content FROM AUD_ATTEMPT_LOG_CHUNKS"))
+                conn.execute(text("SELECT CONTENT AS content FROM SYS_ATTEMPT_LOG_CHUNKS"))
                 .scalars()
                 .all()
             )
@@ -813,9 +813,9 @@ def test_explicit_small_python_agent_records_success_or_memory_failure(
                     )
                 ).one()
                 logs = conn.execute(
-                    text("SELECT CONTENT AS content FROM AUD_ATTEMPT_LOG_CHUNKS")
+                    text("SELECT CONTENT AS content FROM SYS_ATTEMPT_LOG_CHUNKS")
                 ).all()
-                host = conn.execute(text("SELECT HOST AS host FROM AUD_AGENTS")).scalar_one()
+                host = conn.execute(text("SELECT HOST AS host FROM SYS_AGENTS")).scalar_one()
             assert row.failure == FailureClass.PERMANENT
             for part in (
                 host,
@@ -872,13 +872,13 @@ def test_agent_terminal_exit_records_real_evidence(cluster, monkeypatch, outcome
     monkeypatch.setenv("ETL_CRAFT_TOKEN", token.token)
     agent = p.start("agent", "--api", url, "--project-dir", str(agent_dir), "--drain-seconds", "0")
     p.wait_for("SELECT STATUS FROM AUD_TASK_ATTEMPTS", expected=outcome, timeout=30)
-    p.wait_for("SELECT count(*) FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS", expected=2, timeout=10)
+    p.wait_for("SELECT count(*) FROM AUD_ATTEMPT_END_CHECKS", expected=2, timeout=10)
     with p.engine.connect() as conn:
         evidence = (
             conn.execute(
                 text(
-                    "SELECT KIND AS kind,EVIDENCE_KIND AS evidence_kind "
-                    "FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS"
+                    "SELECT CHECKED_PART AS kind,CONFIRMATION_TYPE AS evidence_kind FROM "
+                    "AUD_ATTEMPT_END_CHECKS"
                 )
             )
             .mappings()
@@ -886,12 +886,12 @@ def test_agent_terminal_exit_records_real_evidence(cluster, monkeypatch, outcome
         )
         attempt = conn.execute(
             text(
-                "SELECT PID AS pid, PROCESS_START AS birth, AGENT_INSTANCE_ID AS instance "
+                "SELECT PROCESS_ID AS pid, PROCESS_BIRTH AS birth, AGENT_INSTANCE_ID AS instance "
                 "FROM AUD_TASK_ATTEMPTS"
             )
         ).one()
         registered = conn.execute(
-            text("SELECT INSTANCE_ID AS instance FROM AUD_AGENTS")
+            text("SELECT INSTANCE_ID AS instance FROM SYS_AGENTS")
         ).scalar_one()
     assert {r["kind"] for r in evidence} == {"PROCESS", "QUERIES"}
     assert all(r["evidence_kind"] == "VERIFIED" for r in evidence)
@@ -900,7 +900,7 @@ def test_agent_terminal_exit_records_real_evidence(cluster, monkeypatch, outcome
             log = "".join(
                 conn.execute(
                     text(
-                        "SELECT CONTENT AS content FROM AUD_ATTEMPT_LOG_CHUNKS "
+                        "SELECT CONTENT AS content FROM SYS_ATTEMPT_LOG_CHUNKS "
                         "ORDER BY SEQUENCE_NUMBER"
                     )
                 ).scalars()
@@ -981,16 +981,16 @@ def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypa
             try:
                 try:
                     p.wait_for(
-                        "SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=45
+                        "SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="SUCCESS", timeout=45
                     )
                 except AssertionError as error:
                     with p.engine.connect() as conn:
                         evidence = (
                             conn.execute(
                                 text(
-                                    "SELECT ATTEMPT_ID AS id, STATUS AS status, PID AS pid, "
-                                    "NOT_BEFORE AS due, RETRY_ON AS retry_on, "
-                                    "RETRYABLE AS retryable, "
+                                    "SELECT ATTEMPT_ID AS id, STATUS AS status, PROCESS_ID AS pid, "
+                                    "RETRY_NOT_BEFORE AS due, RETRY_ON AS retry_on, "
+                                    "(RETRYABLE_FLAG='Y') AS retryable, "
                                     "FAILURE_CLASS AS failure_class, ERROR_MESSAGE AS message "
                                     "FROM AUD_TASK_ATTEMPTS ORDER BY ATTEMPT_NUMBER"
                                 )
@@ -1007,7 +1007,7 @@ def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypa
                 with p.engine.connect() as conn:
                     rows = conn.execute(
                         text(
-                            "SELECT STATUS AS status, RETRYABLE AS retryable, "
+                            "SELECT STATUS AS status, (RETRYABLE_FLAG='Y') AS retryable, "
                             "FAILURE_CLASS AS failure_class, ERROR_MESSAGE AS message "
                             "FROM AUD_TASK_ATTEMPTS ORDER BY ATTEMPT_NUMBER"
                         )
@@ -1015,7 +1015,7 @@ def test_agent_start_transport_outage_retries_and_finishes_run(cluster, monkeypa
                     logs = conn.execute(
                         text(
                             "SELECT a.ATTEMPT_NUMBER AS number, c.CONTENT AS content "
-                            "FROM AUD_ATTEMPT_LOG_CHUNKS c JOIN AUD_TASK_ATTEMPTS a "
+                            "FROM SYS_ATTEMPT_LOG_CHUNKS c JOIN AUD_TASK_ATTEMPTS a "
                             "ON a.ATTEMPT_ID = c.ATTEMPT_ID ORDER BY c.SEQUENCE_NUMBER"
                         )
                     ).all()
@@ -1096,7 +1096,7 @@ def test_a_trigger_whose_start_goes_wrong_still_starts_its_pipeline_once(
     try:
         # An agent that stopped after one of them would never start the next.
         p.wait_for(
-            "SELECT r.STATUS FROM AUD_PIPELINES_RUN_LOG r JOIN CFG_PIPELINES c "
+            "SELECT r.STATUS FROM AUD_PIPELINE_RUNS r JOIN CFG_PIPELINES c "
             "ON c.PIPELINE_ID=r.PIPELINE_ID WHERE c.PIPELINE_CODE='PARENT'",
             expected="SUCCESS",
             timeout=60,
@@ -1110,14 +1110,14 @@ def test_a_trigger_whose_start_goes_wrong_still_starts_its_pipeline_once(
         rows = conn.execute(
             text(
                 "SELECT k.TASK_CODE AS code, a.STATUS AS status FROM AUD_TASK_ATTEMPTS a "
-                "JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=a.TASK_RUN_ID "
+                "JOIN AUD_TASK_RUNS t ON t.TASK_RUN_ID=a.TASK_RUN_ID "
                 "JOIN CFG_TASKS k ON k.TASK_ID=t.TASK_ID "
-                "WHERE k.HANDLER='RUN_PIPELINE' ORDER BY a.ATTEMPT_ID"
+                "WHERE k.TASK_TYPE='RUN_PIPELINE' ORDER BY a.ATTEMPT_ID"
             )
         ).all()
         started = conn.execute(
             text(
-                "SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG r JOIN CFG_PIPELINES c "
+                "SELECT COUNT(*) FROM AUD_PIPELINE_RUNS r JOIN CFG_PIPELINES c "
                 "ON c.PIPELINE_ID=r.PIPELINE_ID WHERE c.PIPELINE_CODE='P' AND r.STATUS='SUCCESS'"
             )
         ).scalar_one()

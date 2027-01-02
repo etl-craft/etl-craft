@@ -79,7 +79,7 @@ pre { background: var(--panel); border: 1px solid var(--border); border-radius: 
    Amber is kept for retries and warnings. Every state also shows its symbol and word. */
 .status.SUCCESS { color: var(--ok); }
 .status.FAILED { color: var(--bad); }
-.status.IN-PROGRESS { color: var(--run); }
+.status.IN_PROGRESS { color: var(--run); }
 .status.SKIPPED, .status.CANCELLED, .status.PAUSED { color: var(--neutral); }
 .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--border); color: var(--muted); }
 .badge.warn { color: var(--warn); border-color: var(--warn); }
@@ -159,7 +159,7 @@ svg.lineage.tracing .col.on text { font-weight: 700; }
 .bars .bar { fill: var(--muted, #999); }
 .bars .bar.SUCCESS { fill: var(--ok); }
 .bars .bar.FAILED { fill: var(--bad); }
-.bars .bar.IN-PROGRESS { fill: var(--run); }
+.bars .bar.IN_PROGRESS { fill: var(--run); }
 .bars .bar.SKIPPED, .bars .bar.CANCELLED { fill: var(--neutral); }
 
 /* Outcome colours supplement the state text and warning symbol. */

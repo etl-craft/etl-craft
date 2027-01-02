@@ -45,12 +45,12 @@ it("renders every platform and maintenance page action from both server answers"
   for (const [, page, labels] of cases) {
     for (const available of [false, true]) {
       vi.mocked(getJson).mockImplementation(async path => {
-        if (path.endsWith("/capabilities")) return { actions: endpoints.flatMap(endpoint => ["GET", "POST"].map(method => ({ endpoint: "/api/v1" + endpoint, method, available, reason: available ? "" : "admin role is required for this action" }))) };
+        if (path.endsWith("/capabilities")) return { actions: endpoints.flatMap(endpoint => ["GET", "POST"].map(method => ({ endpoint: "/api/v1" + endpoint, method, available, reason: available ? "" : "ADMIN role is required for this action" }))) };
         return { accounts: [], groups: [], roles: [], projects: [], pools: [], tokens: [], announcements: [], channels: [], bindings: [] };
       });
       const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(["whoami", null], { name: "reader", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
-      const actions = endpoints.flatMap(endpoint => ["GET", "POST"].map(method => ({ endpoint: "/api/v1" + endpoint, method, available, reason: available ? "" : "admin role is required for this action" })));
+  client.setQueryData(["whoami", null], { name: "reader", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+      const actions = endpoints.flatMap(endpoint => ["GET", "POST"].map(method => ({ endpoint: "/api/v1" + endpoint, method, available, reason: available ? "" : "ADMIN role is required for this action" })));
       client.setQueryData(["action-availability", undefined, undefined, undefined], { actions });
       client.setQueryData(["action-availability", "default", undefined, undefined], { actions });
       client.setQueryData(["health"], { projects: [{ project: "default", environment_type: "CUSTOM", governance: "STRICT" }] });
@@ -59,7 +59,7 @@ it("renders every platform and maintenance page action from both server answers"
         const button = await screen.findByRole("button", { name: label });
         await waitFor(() => available
           ? expect(button).not.toHaveAttribute("aria-disabled", "true")
-          : expect(button).toHaveAccessibleDescription("admin role is required for this action"));
+          : expect(button).toHaveAccessibleDescription("ADMIN role is required for this action"));
         if (!available) expect(button).toHaveAttribute("aria-disabled", "true");
       }
       view.unmount();
@@ -71,7 +71,7 @@ it("renders every platform and maintenance page action from both server answers"
 it("fails closed when an action has no server answer", async () => {
   vi.mocked(getJson).mockImplementation(async path => path.endsWith("/capabilities") ? { actions: [] } : { projects: [] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(["whoami", null], { name: "reader", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+  client.setQueryData(["whoami", null], { name: "reader", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
   client.setQueryData(["health"], { projects: [{ project: "default", environment_type: "CUSTOM", governance: "STRICT" }] });
   render(<QueryClientProvider client={client}><MemoryRouter><ToastProvider><ActionButton code="default" label="Change" title="Change" effect="Change" endpoint="/missing" body={() => ({})} describe={() => "Done"} /></ToastProvider></MemoryRouter></QueryClientProvider>);
   const button = screen.getByRole("button", { name: "Change" });
@@ -88,15 +88,15 @@ it("fails closed when an action has no server answer", async () => {
 
 it("keeps an account menu open when the table refreshes", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(["whoami", null], { name: "reader", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
-  const account = { name: "reader", kind: "USER", role: "viewer", active_flag: "Y", failed_signins: 0 };
+  client.setQueryData(["whoami", null], { name: "reader", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+  const account = { name: "reader", kind: "USER", role: "VIEWER", active_flag: "Y", failed_signins: 0 };
   client.setQueryData(["health"], { projects: [] });
   client.setQueryData(["admin", "/api/v1/accounts", undefined], { accounts: [account] });
   client.setQueryData(["action-availability", undefined, undefined, undefined], { actions: [] });
-  client.setQueryData(["action-availability", undefined, undefined, { account_name: "reader" }], { actions: [{ endpoint: "/api/v1/accounts/disable", method: "POST", available: false, reason: "admin role is required" }] });
+  client.setQueryData(["action-availability", undefined, undefined, { account_name: "reader" }], { actions: [{ endpoint: "/api/v1/accounts/disable", method: "POST", available: false, reason: "ADMIN role is required" }] });
   render(<QueryClientProvider client={client}><MemoryRouter><ToastProvider><AccountsTab /></ToastProvider></MemoryRouter></QueryClientProvider>);
   fireEvent.keyDown(screen.getByRole("button", { name: "Actions for reader" }), { key: "Enter" });
-  expect(await screen.findByRole("menuitem", { name: "Disable" })).toHaveAccessibleDescription("admin role is required");
+  expect(await screen.findByRole("menuitem", { name: "Disable" })).toHaveAccessibleDescription("ADMIN role is required");
   act(() => client.setQueryData(["admin", "/api/v1/accounts", undefined], { accounts: [{ ...account, failed_signins: 1 }] }));
   await screen.findByRole("cell", { name: "1" });
   expect(screen.getByRole("menuitem", { name: "Disable" })).toBeVisible();
@@ -109,10 +109,10 @@ it("keeps an agent's command menu open when the agent list refreshes", async () 
   const agent = { agent_id: 7, pool: "default", host: "agent-host", version: "0.9.0a1", status: "ACTIVE", heartbeat_at: "2026-11-24T00:00:00Z", attempts: [], free_cpu: 4, free_memory_mb: 2048, pending_commands: [] };
   client.setQueryData(["agents"], { agents: [agent] });
   client.setQueryData(["action-availability", undefined, undefined, undefined], { actions: [] });
-  client.setQueryData(["action-availability", undefined, undefined, { agent_id: 7 }], { actions: ["DRAIN", "RESUME", "STOP"].map(() => ({ endpoint: "/api/v1/agents/commands", method: "POST", available: false, reason: "operator role is required" })) });
+  client.setQueryData(["action-availability", undefined, undefined, { agent_id: 7 }], { actions: ["DRAIN", "RESUME", "STOP"].map(() => ({ endpoint: "/api/v1/agents/commands", method: "POST", available: false, reason: "OPERATOR role is required" })) });
   render(<QueryClientProvider client={client}><MemoryRouter><ToastProvider><Agents /></ToastProvider></MemoryRouter></QueryClientProvider>);
   fireEvent.keyDown(screen.getByRole("button", { name: "Actions for agent 7" }), { key: "Enter" });
-  expect(await screen.findByRole("menuitem", { name: "Drain" })).toHaveAccessibleDescription("operator role is required");
+  expect(await screen.findByRole("menuitem", { name: "Drain" })).toHaveAccessibleDescription("OPERATOR role is required");
   act(() => client.setQueryData(["agents"], { agents: [{ ...agent, pending_commands: [{ command: "DRAIN" }] }] }));
   await screen.findByRole("cell", { name: "DRAIN" });
   expect(screen.getByRole("menuitem", { name: "Drain" })).toBeVisible();
@@ -121,8 +121,8 @@ it("keeps an agent's command menu open when the agent list refreshes", async () 
 
 it("keeps data actions visible with the server's task-definition refusal", () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(["whoami", null], { name: "reader", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
-  const reason = "OPS/load: HANDLER=PYTHON; expected SQL SCD1/SCD2; select a merge task";
+  client.setQueryData(["whoami", null], { name: "reader", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+  const reason = "OPS/load: TASK_TYPE=PYTHON; expected SQL SCD1/SCD2; select a merge task";
   client.setQueryData(["health"], { projects: [{ project: "default", environment_type: "CUSTOM", governance: "STRICT" }] });
   client.setQueryData(["pipeline", "default", "OPS"], { pipeline_code: "OPS", paused: null, task_pauses: [] });
   client.setQueryData(["task", "default", "OPS", "load"], { task_code: "load", handler: "PYTHON", parameters: {}, merge_key: [], merge_columns: [] });
@@ -139,7 +139,7 @@ it("keeps data actions visible with the server's task-definition refusal", () =>
 
 it("uses the exact log availability reason before offering a read", () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(["whoami", null], { name: "reader", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+  client.setQueryData(["whoami", null], { name: "reader", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
   const reason = "attempt_id=7: log pending upload; wait for the agent";
   client.setQueryData(["action-availability", "default", undefined, { attempt_id: 7 }], { actions: [{ endpoint: "/api/v1/attempts/{attempt_id}/log/events", method: "GET", available: true, reason: "" }, { endpoint: "/api/v1/attempts/{attempt_id}/log", method: "GET", available: false, reason }] });
   render(<QueryClientProvider client={client}><AttemptLog code="default" attempt={{ attempt_id: 7, attempt_number: 1, status: "SUCCESS" }} /></QueryClientProvider>);
@@ -151,7 +151,7 @@ it("uses the exact log availability reason before offering a read", () => {
 
 it("keeps an item's mark dialog and chosen status across row updates", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(["whoami", null], { name: "reader", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+  client.setQueryData(["whoami", null], { name: "reader", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
   const record = { key: "file-a", status: "FAILED", row_count: 0, started: null, ended: null, error: null };
   const data = { task_run_id: 1, task_run_label: "task", records: [record], progress: { failed: 1, total: 1, done: 0, skipped: 0 }, availability: ["RERUN", "CANCEL", "MARK"].map(action => ({ action, item_key: "file-a", available: true, reason: "" })) };
   client.setQueryData(["health"], { projects: [{ project: "default", environment_type: "CUSTOM", governance: "STRICT" }] });
@@ -170,7 +170,7 @@ it("keeps an item's mark dialog and chosen status across row updates", async () 
 
 it("uses a binding's tag rather than the page's project permission for revoke", () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(["whoami", null], { name: "manager", role: "developer", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+  client.setQueryData(["whoami", null], { name: "manager", role: "DEVELOPER", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
   client.setQueryData(["health"], { projects: [{ project: "default", environment_type: "CUSTOM", governance: "STRICT" }] });
   client.setQueryData(["admin", "/api/v1/access/grants", { project: "default" }], { bindings: [{ scope: "PROJECT", project: "default", pipeline: null, tag: "team", group: null, account: "reader", audience: null, environment: null, role: "CAN_VIEW", action: null, active_flag: "Y" }] });
   client.setQueryData(["admin", "/api/v1/roles", undefined], { roles: [] });
@@ -184,12 +184,12 @@ it("uses a binding's tag rather than the page's project permission for revoke", 
 
 
 it("keeps run controls visible with the server's failed-read reason", async () => {
-  vi.mocked(getJson).mockRejectedValue(new Error("operator role is required"));
+  vi.mocked(getJson).mockRejectedValue(new Error("OPERATOR role is required"));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["health"], { projects: [{ project: "default", environment_type: "CUSTOM", governance: "STRICT" }] });
   render(<QueryClientProvider client={client}><MemoryRouter><ToastProvider><ScopeControls code="default" pipeline="P" runId={1} /></ToastProvider></MemoryRouter></QueryClientProvider>);
   for (const name of ["Stop", "Abort", "Recover", "Restart", "Run paused"]) {
-    await waitFor(() => expect(screen.getByRole("button", { name })).toHaveAccessibleDescription("operator role is required"));
+    await waitFor(() => expect(screen.getByRole("button", { name })).toHaveAccessibleDescription("OPERATOR role is required"));
     expect(screen.getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
   }
   act(() => client.setQueryData(["capabilities", "default", "P", 1, ""], { actions: ["STOP", "ABORT", "RECOVER", "RESTART", "RUN_PAUSED"].map(action => ({ action, available: true, reason: "", preserves_successful_work: true })) }));
@@ -216,10 +216,10 @@ it("keeps an incomplete confirmation focusable and describes the missing input",
 
 it("asks a row action's availability only when someone reaches for it", async () => {
   vi.mocked(getJson).mockImplementation(async path => path.endsWith("/capabilities")
-    ? { actions: [{ endpoint: "/api/v1/tokens/revoke", method: "POST", available: false, reason: "admin role is required" }] }
+    ? { actions: [{ endpoint: "/api/v1/tokens/revoke", method: "POST", available: false, reason: "ADMIN role is required" }] }
     : { tokens: [] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(["whoami", null], { name: "reader", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+  client.setQueryData(["whoami", null], { name: "reader", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
   client.setQueryData(["health"], { projects: [] });
   const rows = [1, 2, 3].map(id => (
     <ActionButton key={id} label={`Revoke ${id}`} title="Revoke" effect="Revoke" endpoint="/tokens/revoke" availabilityTarget={{ token_id: id }} askReason={false} body={() => ({ token_id: id })} describe={() => "Done"} />
@@ -229,7 +229,7 @@ it("asks a row action's availability only when someone reaches for it", async ()
   expect(screen.getByRole("button", { name: "Revoke 2" })).not.toHaveAttribute("aria-disabled");
   expect(asked()).toHaveLength(0);
   fireEvent.pointerEnter(screen.getByRole("button", { name: "Revoke 2" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Revoke 2" })).toHaveAccessibleDescription("admin role is required"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Revoke 2" })).toHaveAccessibleDescription("ADMIN role is required"));
   expect(asked()).toHaveLength(1);
   expect(asked()[0]?.[1]).toEqual({ token_id: 2 });
 });

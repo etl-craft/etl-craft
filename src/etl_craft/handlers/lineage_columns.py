@@ -1,7 +1,7 @@
 """Columns the engine adds to the tables it writes, as lineage sees them.
 
-A table the engine creates holds the SELECT's columns, then ``PIPELINE_RUN_ID``, the audit
-columns of its writing action and ``ROW_ID``. Lineage knows them only when a SELECT names one.
+A table the engine creates holds the SELECT's columns, then ``EC_PIPELINE_RUN_ID``, the audit
+columns of its writing action and ``EC_ROW_ID``. Lineage knows them only when a SELECT names one.
 """
 
 from collections.abc import Collection, Iterable, Mapping
@@ -24,8 +24,8 @@ def engine_columns(
 ) -> dict[str, tuple[str, ...]]:
     """Return the columns the engine adds to each table a managed SQL task writes.
 
-    A table the engine creates holds the SELECT's columns, then ``PIPELINE_RUN_ID``, the audit
-    columns of its writing action (``SETUP_FOR`` for ``SETUP_TABLE``) and ``ROW_ID``.
+    A table the engine creates holds the SELECT's columns, then ``EC_PIPELINE_RUN_ID``, the audit
+    columns of its writing action (``SETUP_FOR`` for ``SETUP_TABLE``) and ``EC_ROW_ID``.
     """
     owned: dict[str, tuple[str, ...]] = {}
     for _, params in tasks:
@@ -34,7 +34,7 @@ def engine_columns(
             action = (params.get("SETUP_FOR") or "").upper()
         target = (params.get("TARGET_OBJECT") or "").strip()
         if target and action in AUDIT_COLUMNS:
-            columns = ("PIPELINE_RUN_ID", *AUDIT_COLUMNS[action], ROW_ID_COLUMN)
+            columns = ("EC_PIPELINE_RUN_ID", *AUDIT_COLUMNS[action], ROW_ID_COLUMN)
             owned[table_key(target, catalog)] = columns
     return owned
 

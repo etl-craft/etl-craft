@@ -14,7 +14,7 @@ report. This skill lists the ways a write goes wrong here and how to prove each 
   rows in the test itself, in plain Python, or as a hand-written literal table. Never derive
   the expectation by running the same action again or by reading what etl-craft wrote.
 - **Compare whole rows by named column**, sorted by key: business columns, the audit columns
-  (`PIPELINE_RUN_ID`, `TASK_RUN_ID`, the SCD flags and dates, `ROW_ID`) and the hash. A count
+  (`EC_PIPELINE_RUN_ID`, `EC_TASK_RUN_ID`, the SCD flags and dates, `EC_ROW_ID`) and the hash. A count
   alone proves nothing.
 - **Every warehouse the action supports.** Use `sql_world` from `tests/fixtures/sql_warehouse.py`
   (DuckDB, PostgreSQL, Trino over Iceberg, DuckDB over Iceberg); narrow with
@@ -52,7 +52,7 @@ Code: `handlers/sql/actions.py`, `handlers/sql/tables.py`; tests: `test_sql_acti
 `test_scd_lifecycle.py`, `test_scd_protection.py`, `tests/fixtures/sql_merges.py`.
 
 1. Insert, update and unchanged rows in one batch: only the changed rows get a new
-   `TASK_RUN_ID` and, for SCD2, a new version; `rows_written` counts what changed.
+   `EC_TASK_RUN_ID` and, for SCD2, a new version; `rows_written` counts what changed.
 2. Duplicate keys in the source fail unless a dedupe order chooses; ties in that order fail
    unless the tied rows are identical.
 3. A NULL key is refused before the target changes; a composite key with one NULL part too.
@@ -64,15 +64,15 @@ Code: `handlers/sql/actions.py`, `handlers/sql/tables.py`; tests: `test_sql_acti
    protection, and refused clearly where it does not.
 7. Rehash: after `etl-craft rehash`, an unchanged merge writes nothing.
 
-### Appends, replacements and ROW_ID
+### Appends, replacements and EC_ROW_ID
 
 Code: `handlers/sql/actions.py`, `handlers/sql/replacement.py`; tests: `test_sql_appends.py`,
 `test_sql_replacement.py`, `test_sql_row_ids.py`.
 
-1. A retried append replaces only its own batch (`TASK_RUN_ID`), keeps every other run's rows.
+1. A retried append replaces only its own batch (`EC_TASK_RUN_ID`), keeps every other run's rows.
 2. A replacement interrupted at each `sql.replace.*` fault point leaves either the old table or
    the new one, never a mix or an empty table.
-3. Concurrent writers to one target get unique, gap-tolerant ROW_IDs; no ROW_ID is reused after
+3. Concurrent writers to one target get unique, gap-tolerant ROW_IDs; no EC_ROW_ID is reused after
    a failed attempt.
 4. `OVERWRITE_TABLE`, `APPEND_TABLE`, the merges, `DELETE_ROWS` and `DROP_TABLE` fail on a missing
    target; only `CREATE_TABLE` and `SETUP_TABLE` create one; `CREATE_VIEW` never creates a table.

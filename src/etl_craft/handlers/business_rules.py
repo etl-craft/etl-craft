@@ -115,7 +115,7 @@ def run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
     rules = list(state.rules)
     if not rules:
         raise HandlerError(
-            f"task {context.task_code} has HANDLER=BUSINESS_RULES but no active row in "
+            f"task {context.task_code} has TASK_TYPE=BUSINESS_RULES but no active row in "
             "CFG_BUSINESS_RULES"
         )
     catalog = active_catalog(config)
@@ -210,8 +210,7 @@ def check_rule(rule: BusinessRule, catalog: str, dialect: str | None = None) -> 
         rule.business_rule_key_column or ""
     ):
         raise SqlGuardError(
-            f"{name}: BUSINESS_RULE_KEY_COLUMN={rule.business_rule_key_column!r} is not a plain "
-            "column name"
+            f"{name}: RULE_KEY_COLUMN={rule.business_rule_key_column!r} is not a plain column name"
         )
     try:
         split_object_ref(rule.target_table, param_name="TARGET_TABLE")
@@ -225,7 +224,7 @@ def check_rule(rule: BusinessRule, catalog: str, dialect: str | None = None) -> 
         dialect,
     )
     if problem is not None:
-        raise SqlGuardError(f"{name}: BUSINESS_RULE_SQL {problem}")
+        raise SqlGuardError(f"{name}: RULE_SQL {problem}")
     table = qualify(rule.target_table, catalog)
     if not is_safe_object_ref(table):
         raise SqlGuardError(
@@ -256,7 +255,7 @@ def check_output(checked: _Rule, context: TaskContext, warehouse: Engine) -> str
             raise SqlGuardError(
                 f"business rule {rule.business_rule_name!r} on task "
                 f"{context.pipeline_code}.{context.task_code}: could not verify TABLE output; "
-                "expected PASSED and optionally OBSERVED, DETAIL; correct BUSINESS_RULE_SQL "
+                "expected PASSED and optionally OBSERVED, DETAIL; correct RULE_SQL "
                 f"or restore target {checked.table!r}/the warehouse; warehouse reported: {error}"
             ) from error
         return ""
@@ -289,8 +288,8 @@ def check_output(checked: _Rule, context: TaskContext, warehouse: Engine) -> str
             columns = [column[0] for column in result.cursor.description]
     except SQLAlchemyError as error:
         raise SqlGuardError(
-            f"business rule {rule.business_rule_name!r}: could not verify BUSINESS_RULE_SQL "
-            f"output for BUSINESS_RULE_KEY_COLUMN={rule.business_rule_key_column!r}; "
+            f"business rule {rule.business_rule_name!r}: could not verify RULE_SQL "
+            f"output for RULE_KEY_COLUMN={rule.business_rule_key_column!r}; "
             "expected a complete read-only SELECT returning that key; restore the target/warehouse "
             f"connection or correct the rule and run validate again; warehouse reported: {error}"
         ) from error
@@ -299,9 +298,9 @@ def check_output(checked: _Rule, context: TaskContext, warehouse: Engine) -> str
     )
     if found is None:
         raise SqlGuardError(
-            f"business rule {rule.business_rule_name!r}: BUSINESS_RULE_SQL returns {columns!r}; "
-            f"expected BUSINESS_RULE_KEY_COLUMN={rule.business_rule_key_column!r}; "
-            "select that target row key in BUSINESS_RULE_SQL"
+            f"business rule {rule.business_rule_name!r}: RULE_SQL returns {columns!r}; "
+            f"expected RULE_KEY_COLUMN={rule.business_rule_key_column!r}; "
+            "select that target row key in RULE_SQL"
         )
     return quote_output_key(found, dialect)
 
@@ -355,7 +354,7 @@ class _RuleRunner:
     def wave(self, number: int, rules: list[_Rule]) -> list[RuleOutcome]:
         """Run one wave's rules in parallel; ``HandlerError`` naming every rule that failed."""
         names = ", ".join(rule.rule.business_rule_name for rule in rules)
-        logger.info("wave SEQUENCE_NUMBER=%d: %s", number, names)
+        logger.info("wave WAVE_NUMBER=%d: %s", number, names)
         agents = min(max(self.context.config.limits.max_parallel_tasks, 1), len(rules))
         with ThreadPoolExecutor(agents, thread_name_prefix="etl-craft-rule") as pool:
             futures = [
@@ -371,7 +370,7 @@ class _RuleRunner:
         if failures:
             raise HandlerError(
                 f"{len(failures)} of {len(rules)} business rule(s) failed in wave "
-                f"SEQUENCE_NUMBER={number}: " + "; ".join(failures)
+                f"WAVE_NUMBER={number}: " + "; ".join(failures)
             )
         return outcomes
 
@@ -489,8 +488,7 @@ class _RuleRunner:
         except Exception as error:
             # The worker boundary records malformed outputs and warehouse failures before failing.
             message = (
-                f"{label}: query failed: {error}; correct BUSINESS_RULE_SQL or {checked.table} "
-                "and retry"
+                f"{label}: query failed: {error}; correct RULE_SQL or {checked.table} and retry"
             )
             logger.error("%s", message)
             recorded = (
@@ -500,7 +498,7 @@ class _RuleRunner:
                     f"business rule {rule.business_rule_id} on task {self.context.task_id}: "
                     f"query failure diagnostic length={len(message)} "
                     f"exceeds DETAIL limit={RULE_TEXT_LIMIT}; "
-                    "see the full attempt log, correct BUSINESS_RULE_SQL and retry"
+                    "see the full attempt log, correct RULE_SQL and retry"
                 )
             )
             end_failure = self._record_failed_rule(checked, run_id, detail=recorded)
@@ -555,15 +553,15 @@ class _RuleRunner:
         rows = self._query(f"SELECT * FROM {table} WHERE 1 = 0", keys=True)
         names = tuple(str(name) for name in rows)
         columns = {name.lower() for name in names}
-        if "pipeline_id" in self.scope and "pipeline_id" not in columns:
+        if "ec_pipeline_id" in self.scope and "ec_pipeline_id" not in columns:
             raise HandlerError(
-                f"{checked.table} has no PIPELINE_ID column; PIPELINE_RUN_ID_FILTER="
+                f"{checked.table} has no EC_PIPELINE_ID column; PIPELINE_RUN_ID_FILTER="
                 f"{RunFilter.SINCE_LAST_SUCCESS} finds the rows of this pipeline's runs by it; "
                 "add the column and fill it with $$pipeline_id, or run the task with --force "
                 "to check every row"
             )
-        if "active_flag" in columns:
-            versions = "t.ACTIVE_FLAG = 'Y'"
+        if "ec_active_flag" in columns:
+            versions = "t.EC_ACTIVE_FLAG = 'Y'"
             return f"{self.scope} AND {versions}", versions, names
         return self.scope, "1=1", names
 
@@ -629,8 +627,8 @@ class _RuleRunner:
         if nulls:
             raise HandlerError(
                 f"business rule {rule.business_rule_name!r}: returned {nulls} NULL key(s) in "
-                f"BUSINESS_RULE_KEY_COLUMN={rule.business_rule_key_column!r}; expected non-NULL "
-                "target row keys; correct BUSINESS_RULE_SQL to return a key for every flagged row"
+                f"RULE_KEY_COLUMN={rule.business_rule_key_column!r}; expected non-NULL "
+                "target row keys; correct RULE_SQL to return a key for every flagged row"
             )
         dropped = sum(count for key, count in found.items() if key not in in_scope)
         return found.keys() & in_scope, in_scope, returned, dropped
@@ -701,7 +699,7 @@ def table_query(
     if len(found) != 1:
         raise HandlerError(
             f"{label}: query returned {'at least ' if found else ''}{len(found)} rows; "
-            "expected exactly one; return one aggregate result in BUSINESS_RULE_SQL"
+            "expected exactly one; return one aggregate result in RULE_SQL"
         )
     values = dict(zip((name.upper() for name in columns), found[0], strict=True))
     return table_result(values["PASSED"], values.get("OBSERVED"), values.get("DETAIL"), label)

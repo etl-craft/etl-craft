@@ -37,9 +37,11 @@ def attempts(engine, run):
         return conn.execute(
             text(
                 "SELECT a.ATTEMPT_ID AS attempt_id, a.TASK_RUN_ID AS task_run_id, "
-                "a.ATTEMPT_NUMBER AS attempt_number, a.STATUS AS status, a.RETRYABLE AS retryable, "
-                "a.OWNER_ID AS owner_id, a.NOT_BEFORE AS not_before FROM AUD_TASK_ATTEMPTS a "
-                "JOIN AUD_TASK_RUN_LOG r ON r.TASK_RUN_ID=a.TASK_RUN_ID "
+                "a.ATTEMPT_NUMBER AS attempt_number, a.STATUS AS status, (a.RETRYABLE_FLAG='Y') AS "
+                "retryable, "
+                "a.LEASE_OWNER_ID AS owner_id, a.RETRY_NOT_BEFORE AS not_before FROM "
+                "AUD_TASK_ATTEMPTS a "
+                "JOIN AUD_TASK_RUNS r ON r.TASK_RUN_ID=a.TASK_RUN_ID "
                 "WHERE r.PIPELINE_RUN_ID=:run ORDER BY a.ATTEMPT_ID"
             ),
             {"run": run},
@@ -295,7 +297,7 @@ class OneSlotPool:
         self.submitted = []
 
     def capacity(self):
-        return Capacity({"python": 1, "warehouse": 1}, {"python": 1, "warehouse": 1})
+        return Capacity({"PYTHON": 1, "WAREHOUSE": 1}, {"PYTHON": 1, "WAREHOUSE": 1})
 
     def submit(self, spec):
         self.submitted.append(spec.attempt_id)
@@ -350,7 +352,7 @@ def one_task(engine, config, attempts=(), *, agents=False, **parameters):
 def test_scheduler_observes_a_retry_agents_can_claim_before_dispatch(engine_db, config):
     engine = engine_db.engine
     scheduler, pool, task = one_task(engine, config, ["FAILED"], agents=True, RETRIES="1")
-    pool.capacity = lambda: Capacity({"python": 1}, {"python": 0})
+    pool.capacity = lambda: Capacity({"PYTHON": 1}, {"PYTHON": 0})
     try:
         assert not scheduler.step()
         _, retry = attempts(engine, scheduler.pipeline_run_id)

@@ -10,8 +10,8 @@ WHERE
  WHERE u.UPLOAD_ID=t.ACTION_ID
  LIMIT 1
  OFFSET 0) AND
- NOT EXISTS (SELECT 1 AS protected FROM AUD_TASK_OFFSET_TRACKER pending
- JOIN AUD_TASK_RUN_LOG owner ON owner.TASK_RUN_ID=pending.PENDING_TASK_RUN_ID
+ NOT EXISTS (SELECT 1 AS protected FROM SYS_TASK_OFFSETS pending
+ JOIN AUD_TASK_RUNS owner ON owner.TASK_RUN_ID=pending.PENDING_TASK_RUN_ID
  WHERE pending.PENDING_TASK_RUN_ID IS NOT NULL AND owner.PIPELINE_RUN_ID=t.PIPELINE_RUN_ID
  LIMIT 1
  OFFSET 0) AND
@@ -23,13 +23,13 @@ WHERE
         OR EXISTS(
           SELECT
             1
-          FROM AUD_PIPELINES_RUN_LOG AS r
+          FROM AUD_PIPELINE_RUNS AS r
           JOIN CFG_PIPELINES AS p
             ON p.PIPELINE_ID = r.PIPELINE_ID
           WHERE
             p.PROJECT_ID = :project_id
             AND r.STATUS IN ('SUCCESS', 'FAILED', 'SKIPPED', 'CANCELLED')
-            AND r.END_DATE < :cutoff
+            AND r.ENDED_AT < :cutoff
             AND r.PIPELINE_RUN_ID = t.PIPELINE_RUN_ID
           LIMIT 1
           OFFSET 0

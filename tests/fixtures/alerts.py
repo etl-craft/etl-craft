@@ -20,7 +20,7 @@ def failed_delivery(ctx, pipeline, source):
         task = add_task(conn, pipeline, "notify", "ALERT", ALERT_CHANNEL="ops", ALERT_ON="FAILURE")
         channel = conn.execute(
             text(
-                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,URL_SECRET,"
+                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,CHANNEL_TYPE,URL_SECRET,"
                 "SIGNING_SECRET,DEFAULT_ALERT_ON) VALUES"
                 "(1,'ops','WEBHOOK','ALERT_URL','ALERT_KEY','FAILURE') RETURNING CHANNEL_ID"
             )

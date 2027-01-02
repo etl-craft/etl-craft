@@ -51,8 +51,8 @@ agent and an HTTPS proxy. It is separate from the repository's development servi
    For example, run `docker compose run --rm -T ui setup --admin-name NAME --password-stdin`.
 3. Open a one-shot shell with `docker compose run --rm --entrypoint /bin/sh ui` and sign
    in there with `etl-craft login`. In that shell, issue an admin service token with
-   `etl-craft token create --name host --role admin` and a pool-bound token with
-   `etl-craft token create --name agent-one --role agent --pool default`.
+   `etl-craft token create --name host --role ADMIN` and a pool-bound token with
+   `etl-craft token create --name agent-one --role AGENT --pool default`.
    Set `CONTROLLER_TOKEN` and `AGENT_TOKEN` from your secret manager, then run
    `docker compose up -d --wait`. Follow [project bundles](project-bundles.md) to publish and
    re-parse your project's execution files before submitting work.

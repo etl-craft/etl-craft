@@ -71,7 +71,7 @@ def test_delivered_email_layout_and_escaping(tmp_path, outcome):
                 page = browser.new_page(viewport={"width": width, "height": 1000})
                 page.set_content(delivered["HTML"])
                 expect(page.get_by_role("heading", level=1)).to_contain_text(
-                    "IN-PROGRESS" if outcome == "SLA" else outcome
+                    "IN_PROGRESS" if outcome == "SLA" else outcome
                 )
                 assert page.locator("script").count() == 0
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

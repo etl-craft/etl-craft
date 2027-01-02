@@ -31,7 +31,7 @@ LEFT JOIN CFG_TASKS t ON t.PIPELINE_ID = p.PIPELINE_ID AND t.TASK_CODE = v.colum
 
 -- A schedule and an SLA.
 UPDATE CFG_PIPELINES
-SET RUN_SCHEDULE = '0 5 * * 1-5', OVERLAP_POLICY = 'SKIP', SLA_IN_HOURS = 1.5
+SET RUN_SCHEDULE = '0 5 * * 1-5', OVERLAP_POLICY = 'SKIP', SLA_HOURS = 1.5
 WHERE PROJECT_ID = (SELECT PROJECT_ID
 FROM ETL_CRAFT_PROJECT) AND PIPELINE_CODE = 'SALES_DAILY' AND ACTIVE_FLAG = 'Y';
 
@@ -62,8 +62,8 @@ WHERE TASK_ID = (SELECT ID FROM codes_in_use WHERE CODE = 'SALES_MART.publish');
 
 -- A business rule, found by its task and name.
 UPDATE CFG_BUSINESS_RULES
-SET BUSINESS_RULE_TYPE = 'REJECT'
-WHERE BUSINESS_RULE_NAME = 'large order this run' AND ACTIVE_FLAG = 'Y'
+SET RULE_TYPE = 'REJECT'
+WHERE RULE_NAME = 'large order this run' AND ACTIVE_FLAG = 'Y'
   AND TASK_ID = (SELECT ID FROM codes_in_use WHERE CODE = 'SALES_DAILY.check_orders');
 
 -- A task's code. Runs refer to a task by id, so its history stays with it; commands and logs

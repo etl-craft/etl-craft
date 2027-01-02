@@ -35,7 +35,7 @@ def controller(ctx):
 def ended_at(ctx, run_id):
     with ctx.engine.connect() as conn:
         value = conn.execute(
-            text("SELECT END_DATE AS ended FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"),
+            text("SELECT ENDED_AT AS ended FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
             {"id": run_id},
         ).scalar_one()
     return as_utc(value)
@@ -45,8 +45,8 @@ def next_run(ctx, previous):
     with ctx.engine.connect() as conn:
         return conn.execute(
             text(
-                "SELECT PIPELINE_RUN_ID AS id, STATUS AS status, TRIGGER_KIND AS kind "
-                "FROM AUD_PIPELINES_RUN_LOG WHERE RUN_KEY=:key"
+                "SELECT PIPELINE_RUN_ID AS id, STATUS AS status, TRIGGER_TYPE AS kind "
+                "FROM AUD_PIPELINE_RUNS WHERE RUN_KEY=:key"
             ),
             {"key": f"restart:{previous}"},
         ).one()
@@ -116,7 +116,7 @@ def test_schedule_free_event_watcher_continues_after_success_and_skip(ctx):
             elif not arrived:
                 with ctx.engine.connect() as conn:
                     waiting = conn.execute(
-                        text("SELECT COUNT(*) AS count FROM AUD_GATE_WAITS WHERE TASK_ID=:id"),
+                        text("SELECT COUNT(*) AS count FROM SYS_GATE_WAITS WHERE TASK_ID=:id"),
                         {"id": wait},
                     ).scalar_one()
                 if waiting:
@@ -170,7 +170,7 @@ def test_recovering_the_failed_run_resumes_its_automatic_restart_chain(ctx):
     with ctx.engine.begin() as conn:
         assert (
             conn.execute(
-                text("SELECT COUNT(*) AS count FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:id"),
+                text("SELECT COUNT(*) AS count FROM AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:id"),
                 {"id": pipeline},
             ).scalar_one()
             == 1
@@ -221,7 +221,7 @@ def test_two_controllers_race_to_one_restart_key_and_one_audit_record(ctx):
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT COUNT(*) AS count FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:id"),
+                text("SELECT COUNT(*) AS count FROM AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:id"),
                 {"id": pipeline},
             ).scalar_one()
             == 2
@@ -262,7 +262,7 @@ def test_invalid_restart_metadata_names_object_value_expectation_and_remedy(ctx,
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT COUNT(*) AS count FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:id"),
+                text("SELECT COUNT(*) AS count FROM AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:id"),
                 {"id": pipeline},
             ).scalar_one()
             == 1

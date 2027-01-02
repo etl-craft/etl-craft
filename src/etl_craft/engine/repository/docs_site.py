@@ -1,4 +1,4 @@
-"""The URL the catalog site is published at, in ``AUD_DOCS_PUBLICATION``."""
+"""The URL the catalog site is published at, in ``AUD_DOCS_PUBLICATIONS``."""
 
 from __future__ import annotations
 

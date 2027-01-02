@@ -36,8 +36,7 @@ def _python_task(folder: Path, code: str) -> None:
         "tasks.csv",
         PIPELINE_CODE="P",
         TASK_CODE=code,
-        TASK_TYPE="ETL",
-        HANDLER="PYTHON",
+        TASK_TYPE="PYTHON",
         ACTIVE_FLAG="Y",
     )
     for name, value in (("SCRIPT_FILE", "python_scripts/load.py"), ("SCRIPT_KIND", "INGESTION")):

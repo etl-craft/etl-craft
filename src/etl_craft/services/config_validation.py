@@ -25,6 +25,7 @@ from etl_craft.engine.repository.config_rows import (
     OBJECT_TABLES,
     PIPELINES,
     SOURCE_COLUMNS,
+    TARGET_NAMES,
     TASK_PARAMETERS,
     TASKS,
     Column,
@@ -65,18 +66,13 @@ def row_problem(
         return _load_rule_problem(values)
     if table is BUSINESS_RULES and provided is None:
         return rule_shape_problem(
-            str(values["BUSINESS_RULE_LEVEL"]),
-            None
-            if values["BUSINESS_RULE_KEY_COLUMN"] is None
-            else str(values["BUSINESS_RULE_KEY_COLUMN"]),
-            str(values["BUSINESS_RULE_TYPE"]),
+            str(values["RULE_LEVEL"]),
+            None if values["RULE_KEY_COLUMN"] is None else str(values["RULE_KEY_COLUMN"]),
+            str(values["RULE_TYPE"]),
         )
     if table is TASKS:
         schema, target = values["TARGET_SCHEMA_NAME"], values["TARGET_TABLE_NAME"]
-        targets_given = provided is None or all(
-            key in provided
-            for key in ("TARGET_CATALOG_NAME", "TARGET_SCHEMA_NAME", "TARGET_TABLE_NAME")
-        )
+        targets_given = provided is None or all(key in provided for key in TARGET_NAMES)
         if targets_given and (
             (schema is None) != (target is None)
             or (schema is None and values["TARGET_CATALOG_NAME"] is not None)
@@ -127,10 +123,10 @@ def _load_rule_problem(values: dict[str, Value]) -> str | None:
         except MetadataError as error:
             return str(error)
     fmt = values.get("DATE_FORMAT")
-    tz = values.get("TIME_ZONE")
+    tz = values.get("TIMEZONE")
     if problem != LoadProblem.BAD_DATE and (fmt is not None or tz is not None):
         return (
-            f"{where}: DATE_FORMAT and TIME_ZONE apply only to PROBLEM=BAD_DATE; "
+            f"{where}: DATE_FORMAT and TIMEZONE apply only to PROBLEM=BAD_DATE; "
             "clear them in load_rules.csv"
         )
     if fmt is not None:
@@ -149,15 +145,15 @@ def _load_rule_problem(values: dict[str, Value]) -> str | None:
 def _table_problem(values: dict[str, Value]) -> str | None:
     for name in ("REJECT_RETENTION_DAYS", "SNAPSHOT_RETENTION_DAYS", "ORPHAN_RETENTION_DAYS"):
         days = values.get(name)
-        if days is not None and (int(str(days)) > 36500 or values.get("OBJECT_KIND") == "VIEW"):
+        if days is not None and (int(str(days)) > 36500 or values.get("OBJECT_TYPE") == "VIEW"):
             return f"{name}={days!r}: expected at most 36500 days on a TABLE; correct tables.csv"
     return _identifier_problem(OBJECT_TABLES, values)
 
 
 def _identifier_problem(table: ConfigTable, values: dict[str, Value]) -> str | None:
     names = (
-        ("TARGET_CATALOG_NAME", "TARGET_SCHEMA_NAME", "TARGET_TABLE_NAME")
-        if table is TASKS
+        TARGET_NAMES
+        if table in (TASKS, BUSINESS_RULES)
         else ("CATALOG_NAME", "SCHEMA_NAME", "TABLE_NAME", "COLUMN_NAME")
     )
     for name in names:

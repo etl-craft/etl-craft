@@ -16,8 +16,8 @@ from etl_craft.core.enums import ActionName, ActionOutcome, IcebergMaintenance
 from etl_craft.core.errors import MetadataError
 from etl_craft.core.faults import fault_point
 from etl_craft.core.text import is_safe_identifier, qualify
-from etl_craft.dialects.warehouse.base import REJECT_COLUMNS
 from etl_craft.dialects.warehouse.retention import rejects_statement, relation_kind
+from etl_craft.dialects.warehouse.rule_rejects import REJECT_COLUMNS
 from etl_craft.engine import locks, resource_locks
 from etl_craft.engine.audit import ActionRequest
 from etl_craft.engine.queries import statement
@@ -95,7 +95,7 @@ class WarehouseRetention:
             name = target.name(catalog)
             if target.object_kind == "VIEW":
                 raise MetadataError(
-                    f"{name}: OBJECT_KIND=VIEW; expected TABLE; unset its retention"
+                    f"{name}: OBJECT_TYPE=VIEW; expected TABLE; unset its retention"
                 )
             self.check_ownership(target, name)
             for action, days in target.procedures():
@@ -164,7 +164,7 @@ class WarehouseRetention:
                 f"{table}: missing columns {sorted(missing)}; expected the package reject "
                 "ledger; restore its audit shape before purge"
             )
-        for column in ("CREATE_DATE", "PIPELINE_ID"):
+        for column in ("EC_CREATED_AT", "EC_PIPELINE_ID"):
             actual = types.get(column.lower())
             expected = dialect.audit_column_type(column)
             if actual is None or not dialect.archive_type_matches(actual, expected):

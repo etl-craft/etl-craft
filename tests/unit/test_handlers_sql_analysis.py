@@ -107,7 +107,7 @@ def test_the_demo_sql_reads_as_read_only_queries_in_every_warehouse_dialect(dial
             raw,
             pipeline_run_id=7,
             pipeline_run_id_substitution=uses("pipeline_run_id"),
-            run_filter="pipeline_run_id = 7" if uses("pipeline_run_id_filter") else None,
+            run_filter="ec_pipeline_run_id = 7" if uses("pipeline_run_id_filter") else None,
             pipeline_id_substitution=uses("pipeline_id"),
             task_run_id_substitution=uses("task_run_id"),
             run_date_substitution=uses("run_date"),

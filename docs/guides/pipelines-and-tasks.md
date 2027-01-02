@@ -20,7 +20,7 @@ Set `RUN_CONDITION` on task rows and `START_CONDITION` on pipeline rows to defin
 
 Every `CFG_` row has `ACTIVE_FLAG` (`Y` or `N`): setting it to `N` retires the row without
 deleting it, and only active rows are read. Codes are unique among active rows, so a retired
-pipeline's code can be used again. `CREATED_BY`, `CREATE_DATE`, `UPDATED_BY` and `UPDATED_DATE`
+pipeline's code can be used again. `CREATED_BY`, `CREATED_AT`, `UPDATED_BY` and `UPDATED_AT`
 are kept by database triggers, with the actor as the creator and updater.
 
 The demo's [`metadata/demo.sql`](https://github.com/etl-craft/etl-craft/blob/main/examples/demo/metadata/demo.sql)
@@ -36,11 +36,11 @@ writes five pipelines this way, and runs as written on SQLite and PostgreSQL.
 | `RUN_SCHEDULE` | a five-field cron expression or supported macro for the controller (see [Schedules](../deploying/controller.md#schedules-and-logical-dates)) |
 | `SCHEDULE_TIMEZONE` | nullable IANA timezone; NULL uses `Orchestration.Timezone` (default `UTC`) |
 | `SCHEDULE_START_DATE` | nullable local date to begin scheduling; NULL uses the creation timestamp |
-| `CATCHUP` | controller: `Y` queues bounded missed ticks; `N` (default) queues only the latest; older missed ticks start nothing and leave no run |
+| `CATCHUP_FLAG` | controller: `Y` queues bounded missed ticks; `N` (default) queues only the latest; older missed ticks start nothing and leave no run |
 | `MAX_CATCHUP_RUNS` | positive whole number, default 1; maximum retained ticks with catch-up enabled |
 | `OVERLAP_POLICY` | controller: `SKIP` (default) starts nothing for a tick due while work is pending and leaves no run; `QUEUE` retains them |
 | `AUTO_RESTART_CONDITION` | what may start the pipeline on its own: `SCHEDULE` (default: its `RUN_SCHEDULE`), `NONE` (only a person or a trigger starts it), and run endings `SUCCESS`, `SKIPPED`, `FAILURE` or `ALWAYS` (all three), joined with `|`, for example `SCHEDULE|SUCCESS`. A cancelled run never restarts. The environment's `Orchestration.Allowed_auto_restarts` decides what may start there. The controller starts the next run (trigger kind `RESTART`, run key `restart:<previous run id>`) at least 15 seconds after the previous one ended, when no run is active and the pipeline is not paused; see [Restarting a pipeline](event-waits.md#restarting-a-pipeline) |
-| `SLA_IN_HOURS` | how long a run may take; each run is marked `MET` or `BREACHED` (see [Running a pipeline](running-pipelines.md#sla)) |
+| `SLA_HOURS` | how long a run may take; each run is marked `MET` or `BREACHED` (see [Running a pipeline](running-pipelines.md#sla)) |
 | `REFRESH_TYPE` | `FULL` or `INCREMENTAL`; SQL tasks read it through [`$$pipeline_run_id_filter`](sql-tasks.md) |
 | `PIPELINE_PARAMETERS` | a JSON object of pipeline tags (below) |
 | `COMMIT_POSITIONS` | `TASK` (default) or `RUN`: when the source positions the pipeline's tasks reach are committed (see [Commit positions](#commit-positions)) |
@@ -53,7 +53,7 @@ writes five pipelines this way, and runs as written on SQLite and PostgreSQL.
 
 Wrong types and unknown keys fail
 `validate` and are refused by `deploy`; remove an unknown key or use an allowed one.
-The pipeline's `CATCHUP` and `MAX_CATCHUP_RUNS` columns control schedule catch-up.
+The pipeline's `CATCHUP_FLAG` and `MAX_CATCHUP_RUNS` columns control schedule catch-up.
 
 ### Pipeline tag values
 
@@ -106,7 +106,7 @@ Later tasks read what the run landed by run, through `$$pipeline_run_id_filter`.
 
 With `SINCE_LAST_SUCCESS` a row may be processed twice, but none is left behind.
 
-Held positions are kept in `AUD_HELD_POSITIONS`, one row per offset, event key or file, with the
+Held positions are kept in `SYS_HELD_POSITIONS`, one row per offset, event key or file, with the
 run and task run that reached them. The run page lists them, with their task, kind and value,
 under one of three headings:
 
@@ -124,11 +124,10 @@ The single-run API read ([`GET /runs/{run_id}`](../deploying/http-api.md)) retur
 |---|---|
 | `PIPELINE_ID` | the pipeline the task belongs to |
 | `TASK_CODE` | the task's code, unique in its pipeline: one ASCII letter followed by letters, digits or `_`, at most 128 characters |
-| `TASK_TYPE` | `INGESTION` (it brings data in) or `ETL` (it works on data already in); shown by `steps` and the catalog |
-| `HANDLER` | what runs the task (below) |
+| `TASK_TYPE` | what runs the task (below) |
 | `RUN_CONDITION` | Expression that makes this task ready. A blank condition makes it ready when its run starts. See [Run conditions](dependencies.md). |
 
-| `HANDLER` | Runs | Guide |
+| `TASK_TYPE` | Runs | Guide |
 |---|---|---|
 | `SQL` | one read-only SELECT, wrapped by the engine in one of nine actions | [SQL tasks](sql-tasks.md) |
 | `SQL_SCRIPT` | unmanaged SQL from `sql_scripts/` | [SQL scripts](sql-scripts.md) |
@@ -177,9 +176,9 @@ INSERT INTO CFG_PIPELINES (PIPELINE_CODE, PIPELINE_NAME, DESCRIPTION, REFRESH_TY
 VALUES ('SALES_DAILY', 'Daily sales', 'Loads yesterday''s orders and checks them.', 'FULL',
         '0 6 * * *');
 
-INSERT INTO CFG_TASKS (TASK_CODE, TASK_TYPE, PIPELINE_ID, HANDLER)
+INSERT INTO CFG_TASKS (TASK_CODE, PIPELINE_ID, TASK_TYPE)
 SELECT v.column1, v.column2, p.PIPELINE_ID, v.column3
-FROM (VALUES ('load_orders', 'ETL', 'SQL'), ('check_orders', 'ETL', 'BUSINESS_RULES')) v
+FROM (VALUES ('load_orders', 'SQL'), ('check_orders', 'BUSINESS_RULES')) v
 JOIN CFG_PIPELINES p ON p.PIPELINE_CODE = 'SALES_DAILY' AND p.ACTIVE_FLAG = 'Y';
 
 INSERT INTO CFG_TABLES (SCHEMA_NAME,TABLE_NAME) VALUES ('sales','orders');
@@ -206,7 +205,7 @@ After `etl-craft deploy` derives the edges, `etl-craft graph --pipeline-code SAL
 --pipeline-code SALES_DAILY` says what is still missing before it can run:
 
 ```text
-[FAIL] SALES_DAILY.check_orders: task check_orders has HANDLER=BUSINESS_RULES but no active row in CFG_BUSINESS_RULES
+[FAIL] SALES_DAILY.check_orders: task check_orders has TASK_TYPE=BUSINESS_RULES but no active row in CFG_BUSINESS_RULES
 [FAIL] SALES_DAILY.load_orders: SCRIPT_FILE='sql_scripts/orders.sql': no such file .../sql_scripts/orders.sql
 checked 1 pipeline(s) and 2 task(s): 2 failed, 0 warning(s)
 ```
@@ -217,7 +216,7 @@ SALES_DAILY` runs it.
 
 ## Starting child pipelines
 
-Use an ETL task with `HANDLER=RUN_PIPELINE` to launch another pipeline. `WAIT` frees the
+Use a task with `TASK_TYPE=RUN_PIPELINE` to launch another pipeline. `WAIT` frees the
 agent while the controller waits for the child's ending; `DETACH` ends after admission.
 See [Pipeline trigger tasks](pipeline-triggers.md) for parameters, rerun identities and controls.
 

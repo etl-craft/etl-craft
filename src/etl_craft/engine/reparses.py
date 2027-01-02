@@ -72,7 +72,7 @@ def admitted(conn: Connection, pipeline_id: int) -> tuple[str, str, str]:
         messages = (
             "; ".join(str(finding["message"]) for finding in findings) or "no re-parse recorded"
         )
-        reason = "no version has passed yet" if good is None else "BLOCK_ON_REPARSE_ERROR=Y"
+        reason = "no version has passed yet" if good is None else "BLOCK_ON_REPARSE_ERROR_FLAG=Y"
         raise RunRefusedError(
             f"pipeline {identity.pipeline_code!r}: {reason}; findings: {messages}; "
             "correct the findings "

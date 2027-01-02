@@ -9,7 +9,7 @@ SELECT PROJECT_ID AS project_id,
     ENVIRONMENT_NAME AS environment_name,
     GOVERNANCE AS governance,
     SCHEMA_CHECK_SCHEDULE AS schema_check_schedule,
-    SCHEMA_CHECK_ON_DEMAND AS schema_check_on_demand,
+    SCHEMA_CHECK_ON_DEMAND_FLAG AS schema_check_on_demand,
     ALLOWED_AUTO_RESTARTS AS allowed_auto_restarts
 FROM CFG_PROJECTS
 ORDER BY PROJECT_CODE

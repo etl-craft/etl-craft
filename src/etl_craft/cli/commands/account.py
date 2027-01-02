@@ -138,7 +138,7 @@ def _run(args: argparse.Namespace, out: Output) -> int:
         text=lambda: out.rows(
             [
                 *(
-                    [("ACCOUNT", "KIND", "ROLE", "ACTIVE", "EMAIL", "FIRST_NAME", "LAST_NAME")]
+                    [("ACCOUNT", "TYPE", "ROLE", "ACTIVE", "EMAIL", "FIRST_NAME", "LAST_NAME")]
                     if out.stdout.isatty()
                     else []
                 ),

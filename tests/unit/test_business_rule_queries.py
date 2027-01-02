@@ -64,15 +64,15 @@ def test_conversion_refuses_attacker_identifiers(key):
 @pytest.mark.parametrize(
     ("dialect", "key"),
     [
-        ("postgres", '"row_id"'),
-        ("snowflake", '"ROW_ID"'),
-        ("databricks", "`row_id`"),
-        ("trino", '"row_id"'),
+        ("postgres", '"ec_row_id"'),
+        ("snowflake", '"EC_ROW_ID"'),
+        ("databricks", "`ec_row_id`"),
+        ("trino", '"ec_row_id"'),
     ],
 )
 def test_conversion_quotes_the_key_and_preserves_the_legacy_body(dialect, key):
     original = "SELECT 1 FROM sales.customers c WHERE c.id=t.customer_id -- original comment"
-    converted = converted_rule(original, "ROW_ID", dialect)
+    converted = converted_rule(original, "EC_ROW_ID", dialect)
     assert converted == f"SELECT t.{key} FROM $$rows_in_scope t WHERE EXISTS (\n{original}\n)"
 
 

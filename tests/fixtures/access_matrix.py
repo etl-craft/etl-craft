@@ -89,7 +89,7 @@ def build_estate(engine_db) -> Estate:  # type: ignore[no-untyped-def]
             attempt = transitions.queue_attempt(conn, summary, OWNER)
             ids[code] = {"run_id": run, "task_run_id": summary, "attempt_id": attempt}
     # The audience defaults every project in this estate starts from, as the default project does.
-    for audience, role in (("viewer", "CAN_VIEW"), ("operator", "CAN_RUN")):
+    for audience, role in (("VIEWER", "CAN_VIEW"), ("OPERATOR", "CAN_RUN")):
         act(admin, ActionName.ACCESS_GRANT, audience=audience, role=role, project="sales",
             reason="matrix")  # fmt: skip
     act(admin, ActionName.ROLE_CREATE, name="runner", actions=("run", "control", "logs"))

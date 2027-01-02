@@ -6,7 +6,7 @@ import logging
 from dataclasses import replace
 
 from etl_craft.config.model import ConnectorConfig
-from etl_craft.core.enums import DeploymentTopology
+from etl_craft.core.enums import DeploymentTopology, SlotKind
 from etl_craft.core.errors import ConfigurationError
 from etl_craft.core.resources import (
     CONTROLLER_MEMORY,
@@ -88,7 +88,7 @@ def _refuse_unaffordable(allocation: Allocation, sizing: Sizing, *, server: bool
         )
     if sizing.task_slots.value:
         return
-    cpu_cost, memory_cost = TASK_COST["warehouse"]
+    cpu_cost, memory_cost = TASK_COST[SlotKind.WAREHOUSE]
     if server:
         logger.warning(
             "starting with no task slots (%s): runs stay queued until a slot fits",

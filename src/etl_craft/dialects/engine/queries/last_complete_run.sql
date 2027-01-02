@@ -1,12 +1,12 @@
 -- The newest whole-pipeline run before :run_id that ended SUCCESS with all of :task_ids. A task
 -- that did not run, because a standing pause supplied its SUCCESS, does not count.
 SELECT r.PIPELINE_RUN_ID AS run_id
-FROM AUD_PIPELINES_RUN_LOG r
+FROM AUD_PIPELINE_RUNS r
 WHERE r.PIPELINE_ID = :pipeline_id
   AND r.PIPELINE_RUN_ID < :run_id
   AND r.STATUS = 'SUCCESS'
   AND r.TASK_SELECTION IS NULL
-  AND (SELECT COUNT(*) FROM AUD_TASK_RUN_LOG t
+  AND (SELECT COUNT(*) FROM AUD_TASK_RUNS t
        WHERE t.TASK_ID IN :task_ids
          AND t.PIPELINE_RUN_ID = r.PIPELINE_RUN_ID
          AND t.STATUS = 'SUCCESS'

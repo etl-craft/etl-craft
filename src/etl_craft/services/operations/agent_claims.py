@@ -91,7 +91,7 @@ def _reserve(
             agent_id,
             agent.pool,
             {
-                f"{kind}_free": free[kind] > 0 and kind in request.free_kinds
+                f"{kind.lower()}_free": free[kind] > 0 and kind in request.free_kinds
                 for kind in (SlotKind.PYTHON, SlotKind.WAREHOUSE)
             }
             | {

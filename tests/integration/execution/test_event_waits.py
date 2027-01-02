@@ -56,7 +56,7 @@ def test_appearing_and_growing_files_resume_the_original_wait(world):
     with engine.connect() as conn:
         assert run_event_files(conn, run) == (str(path.resolve()),)
         log = conn.execute(
-            text("SELECT TASK_LOG AS task_log FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
+            text("SELECT LOG_SUMMARY AS task_log FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"),
             {"id": done.task_run_id},
         ).scalar_one()
         assert json.loads(log.removeprefix("EVENT_EVIDENCE = ")) == {
@@ -66,8 +66,8 @@ def test_appearing_and_growing_files_resume_the_original_wait(world):
         }
         wait = conn.execute(
             text(
-                "SELECT FIRST_CHECK_AT AS first_check_at, WAIT_UNTIL AS wait_until "
-                "FROM AUD_GATE_WAITS WHERE WAIT_KIND='EVENT'"
+                "SELECT FIRST_CHECKED_AT AS first_check_at, WAIT_UNTIL AS wait_until "
+                "FROM SYS_GATE_WAITS WHERE WAIT_TYPE='EVENT'"
             )
         ).one()
         assert str(wait.first_check_at).startswith(now.strftime("%Y-%m-%d %H:%M:%S"))
@@ -136,7 +136,7 @@ def test_evidence_and_consumption_are_immutable(world, table):
 def test_task_command_returns_waiting_without_attempt(world):
     engine, config, _, _, run = setup(world, EVENT_FILE="absent")
     outcome = run_task(engine, config, "P", "wait")
-    assert outcome.waiting and outcome.status == "IN-PROGRESS"
+    assert outcome.waiting and outcome.status == "IN_PROGRESS"
     with engine.connect() as conn:
         assert run_event_files(conn, run) == ()
         assert conn.execute(text("SELECT count(*) FROM AUD_TASK_ATTEMPTS")).scalar_one() == 0
@@ -223,7 +223,7 @@ def test_scheduler_checks_events_with_no_available_worker_and_resumes(world):
 
     class FullPool:
         def capacity(self):
-            return Capacity({"python": 1, "warehouse": 1}, {"python": 0, "warehouse": 0})
+            return Capacity({"PYTHON": 1, "WAREHOUSE": 1}, {"PYTHON": 0, "WAREHOUSE": 0})
 
         def submit(self, spec):
             pytest.fail("an event wait must never submit to an agent")
@@ -305,7 +305,7 @@ def test_timeout_dependents_follow_normal_conditions(world, policy, expected):
 
     class Pool:
         def capacity(self):
-            return Capacity({"python": 1, "warehouse": 1}, {"python": 0, "warehouse": 0})
+            return Capacity({"PYTHON": 1, "WAREHOUSE": 1}, {"PYTHON": 0, "WAREHOUSE": 0})
 
         def submit(self, spec):
             pytest.fail("event waits never use an agent")
@@ -321,7 +321,7 @@ def test_timeout_dependents_follow_normal_conditions(world, policy, expected):
             conn.execute(
                 text(
                     "SELECT TASK_ID AS task_id, ERROR_MESSAGE AS error_message "
-                    "FROM AUD_TASK_RUN_LOG WHERE PIPELINE_RUN_ID=:run"
+                    "FROM AUD_TASK_RUNS WHERE PIPELINE_RUN_ID=:run"
                 ),
                 {"run": run},
             ).all()
@@ -373,7 +373,7 @@ def test_cancellation_during_probe_cannot_commit_evidence_or_consumption(world, 
         return result
 
     monkeypatch.setattr(events, "probe", cancel_after_probe)
-    with pytest.raises(StaleTransitionError, match="IN-PROGRESS"):
+    with pytest.raises(StaleTransitionError, match="IN_PROGRESS"):
         check_event(engine, config, run, task, datetime.now(UTC))
     with engine.connect() as conn:
         assert consumed_files(conn, task) == set()
@@ -422,7 +422,7 @@ def test_sql_probe_and_evidence_use_either_engine_db(world):
     assert result.status == "SUCCESS"
     with engine.connect() as conn:
         evidence = conn.execute(
-            text("SELECT EVIDENCE FROM AUD_TASK_EVENTS WHERE TASK_RUN_ID=:id"),
+            text("SELECT EVENT_DETAILS FROM AUD_TASK_EVENTS WHERE TASK_RUN_ID=:id"),
             {"id": result.task_run_id},
         ).scalar_one()
     assert json.loads(evidence) == {"row": {"ready": 1}}
@@ -441,7 +441,7 @@ def test_indefinite_wait_survives_restart_without_resetting_to_finite_timeout(wo
     with engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT WAIT_UNTIL FROM AUD_GATE_WAITS WHERE WAIT_KIND='EVENT'")
+                text("SELECT WAIT_UNTIL FROM SYS_GATE_WAITS WHERE WAIT_TYPE='EVENT'")
             ).scalar_one()
             is None
         )
@@ -554,7 +554,7 @@ def test_the_time_a_run_spends_waiting_for_a_delivery_is_reported_apart(world):
     assert 3590 <= entry.waited_seconds <= 3700, entry.waited_seconds
     with acting_as(Actor("owner", ActorKind.USER)), engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE=:at WHERE PIPELINE_RUN_ID=:r"),
+            text("UPDATE AUD_PIPELINE_RUNS SET STARTED_AT=:at WHERE PIPELINE_RUN_ID=:r"),
             {"at": now - timedelta(hours=1), "r": run},
         )
         finish_run(conn, run)
@@ -573,8 +573,8 @@ def test_event_wait_can_poll_past_the_dependency_budget(world):
     with engine.connect() as conn:
         wait = conn.execute(
             text(
-                "SELECT LOOKS AS looks FROM AUD_GATE_WAITS WHERE PIPELINE_RUN_ID=:run "
-                "AND TASK_ID=:task AND WAIT_KIND='EVENT'"
+                "SELECT CHECK_COUNT AS looks FROM SYS_GATE_WAITS WHERE PIPELINE_RUN_ID=:run "
+                "AND TASK_ID=:task AND WAIT_TYPE='EVENT'"
             ),
             {"run": run, "task": task},
         ).one()
@@ -625,13 +625,13 @@ def test_rejected_event_wait_statement_ends_the_run_once(world, monkeypatch):
     assert "recover the run after upgrading" in outcome.message
     with engine.connect() as conn:
         status = conn.execute(
-            text("SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:run"),
+            text("SELECT STATUS AS status FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:run"),
             {"run": run},
         ).one()
         assert status.status == "FAILED"
         result = conn.execute(
             text(
-                "SELECT STATUS AS status, ERROR_MESSAGE AS error_message FROM AUD_TASK_RUN_LOG "
+                "SELECT STATUS AS status, ERROR_MESSAGE AS error_message FROM AUD_TASK_RUNS "
                 "WHERE PIPELINE_RUN_ID=:run AND TASK_ID=:task"
             ),
             {"run": run, "task": task},

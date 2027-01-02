@@ -38,7 +38,7 @@ def run(task: ScriptTask) -> ScriptResult:
                 f"CREATE TABLE IF NOT EXISTS {table} (interaction_id BIGINT, "
                 "agent_code VARCHAR(100), support_area VARCHAR(100), contact_date VARCHAR(100), "
                 "status VARCHAR(100), duration_seconds VARCHAR(100), rating VARCHAR(100), "
-                "pipeline_run_id BIGINT, pipeline_id BIGINT, task_run_id BIGINT)"
+                "ec_pipeline_run_id BIGINT, ec_pipeline_id BIGINT, ec_task_run_id BIGINT)"
             )
         )
         for row in rows:

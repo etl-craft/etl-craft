@@ -76,7 +76,7 @@ def test_declared_columns_are_documented_not_stored_as_derived_audit(engine_db):
     assert task["mapping"]["edges"][0]["target_column"] == "id"
     assert not [gap for gap in document["gaps"] if gap["attribute"] == GapAttribute.LINEAGE]
     with engine_db.engine.connect() as conn:
-        assert not conn.execute(text("SELECT * FROM AUD_COLUMN_LINEAGE")).first()
+        assert not conn.execute(text("SELECT * FROM SYS_LINEAGE_CACHE")).first()
 
 
 def test_catalog_definition_edges_keep_kinds_repairs_inactive_tasks_and_gates(engine_db):
@@ -90,7 +90,7 @@ def test_catalog_definition_edges_keep_kinds_repairs_inactive_tasks_and_gates(en
         add_pipeline_dependency(conn, after, pipeline, "ALWAYS")
         target = add_task(conn, pipeline, "load", "PYTHON", SCRIPT_FILE="load.py")
         conn.execute(
-            text("UPDATE CFG_PIPELINES SET CONSUME_REPAIRS='N' WHERE PIPELINE_ID=:pipeline"),
+            text("UPDATE CFG_PIPELINES SET CONSUME_REPAIRS_FLAG='N' WHERE PIPELINE_ID=:pipeline"),
             {"pipeline": pipeline},
         )
         for kind in ("SUCCESS", "FAILURE", "ALWAYS", "HAS_DATA"):

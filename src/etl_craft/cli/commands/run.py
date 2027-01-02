@@ -125,7 +125,7 @@ def _run(args: argparse.Namespace, out: Output) -> int:
     )
     # Ctrl-C, SIGTERM and SIGHUP stop the run at its next safe point: its task processes are
     # stopped and their attempts recorded. SIGKILL cannot be caught: its task processes are left
-    # running, their rows IN-PROGRESS until their leases expire and reconciliation releases them.
+    # running, their rows IN_PROGRESS until their leases expire and reconciliation releases them.
     stopping = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
     with interrupts.deferred(*stopping):
         done = _call_run(args, out, request)

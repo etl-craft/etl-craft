@@ -218,7 +218,7 @@ def publish(
             f"{label}: the target does not exist; expected a table with the columns columns.csv "
             "declares; remedy: add a SETUP_TABLE task for it that runs first"
         )
-    if "hash_key" in actual or "etl_protection" in actual:
+    if "ec_row_hash" in actual or "ec_protection" in actual:
         raise HandlerError(
             f"{label}: expected a non-SCD landing table; "
             "remedy: land first, then use a managed merge for protected targets"

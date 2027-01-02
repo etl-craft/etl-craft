@@ -26,7 +26,7 @@ def scene(engine_db):
         run = start_run(conn, sales)
         secret = start_run(conn, hidden)
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET RUN_KEY='nightly-7' WHERE PIPELINE_RUN_ID=:r"),
+            text("UPDATE AUD_PIPELINE_RUNS SET RUN_KEY='nightly-7' WHERE PIPELINE_RUN_ID=:r"),
             {"r": run},
         )
     owner = OperationContext(engine_db.engine, engine_db.config, OWNER, role=ApiRole.ADMIN)

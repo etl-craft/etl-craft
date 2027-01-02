@@ -20,7 +20,7 @@ from fixtures.metadata import add_pipeline
 from fixtures.races import paused_after
 from fixtures.sql_warehouse import warehouses
 
-TABLE = "AUD_PIPELINE_PAUSES"
+TABLE = "AUD_PAUSES"
 
 
 @pytest.fixture
@@ -31,7 +31,10 @@ def postgres_clone(sql_world, postgres_database):
 
 def clone_initialized(conn):
     return conn.execute(
-        text("SELECT INITIALIZED AS initialized FROM AUD_CLONE_STATE WHERE TABLE_NAME=:table"),
+        text(
+            "SELECT (INITIALIZED_FLAG='Y') AS initialized FROM SYS_CLONE_TABLES "
+            "WHERE TABLE_NAME=:table"
+        ),
         {"table": TABLE},
     ).scalar_one()
 
@@ -106,29 +109,29 @@ def test_full_clone_times_out_behind_a_writer(sql_world, postgres_clone, monkeyp
 
 def test_gate_waits_with_null_task_identity_are_cloned_and_removed(sql_world):
     world = sql_world
-    table = "AUD_GATE_WAITS"
+    table = "SYS_GATE_WAITS"
     config = configured(world, table)
     clone(world.engine_db, config)
     with world.engine_db.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO AUD_GATE_WAITS "
-                "(PIPELINE_RUN_ID,TASK_ID,FIRST_CHECK_AT,LOOKS,WAIT_KIND) "
+                "INSERT INTO SYS_GATE_WAITS "
+                "(PIPELINE_RUN_ID,TASK_ID,FIRST_CHECKED_AT,CHECK_COUNT,WAIT_TYPE) "
                 "VALUES (:run,NULL,CURRENT_TIMESTAMP,0,'EVENT')"
             ),
             {"run": world.pipeline_run_id},
         )
     assert clone(world.engine_db, config)[0].rows == 1
     with world.engine_db.begin() as conn:
-        conn.execute(text("UPDATE AUD_GATE_WAITS SET LOOKS=1"))
+        conn.execute(text("UPDATE SYS_GATE_WAITS SET CHECK_COUNT=1"))
     assert clone(world.engine_db, config)[0].rows == 1
     with world.warehouse.connect() as conn:
         row = conn.execute(
-            text(f"SELECT TASK_ID AS task_id,LOOKS AS looks FROM {world.name(table)}")
+            text(f"SELECT TASK_ID AS task_id,CHECK_COUNT AS looks FROM {world.name(table)}")
         ).one()
         assert row.task_id is None and row.looks == 1
     with world.engine_db.begin() as conn:
-        conn.execute(text("DELETE FROM AUD_GATE_WAITS"))
+        conn.execute(text("DELETE FROM SYS_GATE_WAITS"))
     assert clone(world.engine_db, config)[0].rows == 0
     with world.warehouse.connect() as conn:
         assert conn.execute(text(f"SELECT COUNT(*) FROM {world.name(table)}")).scalar_one() == 0
@@ -144,7 +147,7 @@ def test_timestamp_primary_keys_clone_incrementally(sql_world):
             text(
                 "INSERT INTO AUD_ERASURE_SUBJECTS "
                 "(PROJECT_ID,TABLE_NAME,COLUMN_NAME,SUBJECT_KEY,KEY_HMAC,REASON,"
-                "CREATED_BY,CREATED_AT,KEY_CHECK) VALUES "
+                "CREATED_BY,CREATED_AT,PRIVACY_KEY_CHECK) VALUES "
                 "(1,'warehouse.ds.people','person','private',:digest,'request','owner',:now,:check)"
             ),
             {"digest": "a" * 64, "check": "c" * 64, "now": datetime.now(UTC)},
@@ -160,7 +163,7 @@ def assert_source(world):
             conn.execute(
                 text(
                     "SELECT PIPELINE_PAUSE_ID AS pause_id, REASON AS reason "
-                    "FROM AUD_PIPELINE_PAUSES "
+                    "FROM AUD_PAUSES "
                     "ORDER BY PIPELINE_PAUSE_ID"
                 )
             )
@@ -191,7 +194,7 @@ def test_incremental_matches_full_after_changes_and_retention(sql_world):
     assert clone(world.engine_db, config)[0].rows == 0
     with world.engine_db.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_PIPELINE_PAUSES SET REASON=:r WHERE PIPELINE_PAUSE_ID=:p"),
+            text("UPDATE AUD_PAUSES SET REASON=:r WHERE PIPELINE_PAUSE_ID=:p"),
             {"r": "a bound ' quote", "p": keys[0]},
         )
         insert_pause(conn, world.pipeline_id, "new")
@@ -199,9 +202,7 @@ def test_incremental_matches_full_after_changes_and_retention(sql_world):
     token = purpose.set("retention")
     try:
         with world.engine_db.begin() as conn:
-            conn.execute(
-                text("DELETE FROM AUD_PIPELINE_PAUSES WHERE PIPELINE_PAUSE_ID=:p"), {"p": keys[-1]}
-            )
+            conn.execute(text("DELETE FROM AUD_PAUSES WHERE PIPELINE_PAUSE_ID=:p"), {"p": keys[-1]})
     finally:
         purpose.reset(token)
     assert clone(world.engine_db, config)[0].rows == 0

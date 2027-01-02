@@ -133,8 +133,8 @@ def test_snowflake_rename_keeps_the_explicit_destination_namespace(key, keyword,
 
 def test_an_iceberg_tasks_native_stage_uses_native_alter():
     dialect = for_key("snowflake_iceberg")
-    assert dialect.add_column_sql("stage", "HASH_KEY", "VARCHAR(32)", target=False) == (
-        "ALTER TABLE stage ADD COLUMN HASH_KEY VARCHAR(32)"
+    assert dialect.add_column_sql("stage", "EC_ROW_HASH", "VARCHAR(32)", target=False) == (
+        "ALTER TABLE stage ADD COLUMN EC_ROW_HASH VARCHAR(32)"
     )
     assert dialect.add_column_sql("target", "value", "VARCHAR", target=True) == (
         "ALTER ICEBERG TABLE target ADD COLUMN value VARCHAR"

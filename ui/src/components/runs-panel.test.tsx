@@ -40,7 +40,7 @@ function panel(
     pages: [{ entries, before: null }],
     pageParams: [undefined],
   });
-  client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { timezone: "UTC", time_display: "absolute" } });
+  client.setQueryData(["whoami", null], { name: "owner", role: "ADMIN", settings: { timezone: "UTC", time_display: "absolute" } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -112,7 +112,7 @@ describe("the shared runs layout", () => {
     unmount();
 
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { timezone: "UTC", time_display: "absolute" } });
+    client.setQueryData(["whoami", null], { name: "owner", role: "ADMIN", settings: { timezone: "UTC", time_display: "absolute" } });
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter>

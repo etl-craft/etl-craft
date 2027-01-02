@@ -248,7 +248,7 @@ def test_physical_row_events_never_become_another_business_keys_provenance(sql_w
         owner,
         ActionName.ERASE,
         table=w.name("protected"),
-        column="ROW_ID",
+        column="EC_ROW_ID",
         value="1",
         reason="request",
     )

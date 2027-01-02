@@ -68,8 +68,9 @@ def test_script_failure_policy_and_historical_explanation(
         attempts = conn.execute(
             text(
                 "SELECT a.FAILURE_CLASS AS failure_class, a.FAILURE_SOURCE AS failure_source, "
-                "a.FAILURE_CODE AS failure_code, a.RETRY_ON AS retry_on, a.RETRYABLE AS retryable "
-                "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=a.TASK_RUN_ID "
+                "a.FAILURE_CODE AS failure_code, a.RETRY_ON AS retry_on, (a.RETRYABLE_FLAG='Y') AS "
+                "retryable "
+                "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS t ON t.TASK_RUN_ID=a.TASK_RUN_ID "
                 "WHERE t.TASK_ID=:task ORDER BY a.ATTEMPT_NUMBER"
             ),
             {"task": task_id},
@@ -162,7 +163,7 @@ with acting_as(SYSTEM_ACTOR), selected_project(1):
     with engine_db.engine.connect() as conn:
         evidence = conn.execute(
             text(
-                "SELECT ATTEMPT_ID AS attempt_id, STATUS AS status, PEAK_RSS_BYTES AS rss, "
+                "SELECT ATTEMPT_ID AS attempt_id, STATUS AS status, PEAK_MEMORY_BYTES AS rss, "
                 "CPU_SECONDS AS cpu, FIRST_ERROR_OFFSET AS anchor_offset "
                 "FROM AUD_TASK_ATTEMPTS"
             )

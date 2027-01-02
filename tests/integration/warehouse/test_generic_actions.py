@@ -91,13 +91,15 @@ def assert_only_target(world: SqlWorld, *names: str) -> None:
 
 
 def test_setup_creates_the_declared_table_once(world: SqlWorld) -> None:
-    """The table has the declared columns, the audit columns and a keyed ROW_ID."""
+    """The table has the declared columns, the audit columns and a keyed EC_ROW_ID."""
     create(world, "SCD1_MERGE")
     create(world, "SCD1_MERGE")
     columns = world.columns("t")
     assert columns[:4] == ["id", "name", "amount", "seen"]
-    assert {"pipeline_run_id", "task_run_id", "create_date", "updated_by"} <= set(columns)
-    assert columns[-1] == "row_id"
+    assert {"ec_pipeline_run_id", "ec_task_run_id", "ec_created_at", "ec_updated_by"} <= set(
+        columns
+    )
+    assert columns[-1] == "ec_row_id"
 
 
 def test_overwrite_replaces_rows_and_audit(world: SqlWorld) -> None:
@@ -108,10 +110,10 @@ def test_overwrite_replaces_rows_and_audit(world: SqlWorld) -> None:
     result = load(world, "OVERWRITE_TABLE", SECOND)
     assert (result.source_count, result.insert_count) == (3, 3)
     assert read(world) == [(1, "Eve"), (2, "Bob"), (3, "Zoë 100%")]
-    assert world.rows(f"SELECT DISTINCT PIPELINE_RUN_ID FROM {world.schema}.t") == [(run,)]
-    ((written,),) = world.rows(f"SELECT DISTINCT UPDATE_DATE FROM {world.schema}.t")
+    assert world.rows(f"SELECT DISTINCT EC_PIPELINE_RUN_ID FROM {world.schema}.t") == [(run,)]
+    ((written,),) = world.rows(f"SELECT DISTINCT EC_UPDATED_AT FROM {world.schema}.t")
     assert abs((datetime.now(UTC).replace(tzinfo=None) - written).total_seconds()) < 600
-    ((ids,),) = world.rows(f"SELECT COUNT(DISTINCT ROW_ID) FROM {world.schema}.t")
+    ((ids,),) = world.rows(f"SELECT COUNT(DISTINCT EC_ROW_ID) FROM {world.schema}.t")
     assert ids == 3
     assert_only_target(world, "t")
 
@@ -138,10 +140,10 @@ def test_create_table_needs_no_contract(sql_world: SqlWorld) -> None:
         )
         assert result.insert_count == 1
         assert sql_world.columns("quick")[expected:] == [
-            "pipeline_run_id",
-            "pipeline_id",
-            "task_run_id",
-            "row_id",
+            "ec_pipeline_run_id",
+            "ec_pipeline_id",
+            "ec_task_run_id",
+            "ec_row_id",
         ]
     assert_only_target(sql_world, "quick")
 
@@ -183,10 +185,10 @@ def test_scd1_updates_inserts_and_restores(world: SqlWorld) -> None:
         MERGE_KEY="id",
         SELECT_QUERY="SELECT 2 AS id",
     )
-    assert read(world, "id, DELETE_FLAG", "ACTIVE_FLAG = 'N'") == [(2, "Y")]
+    assert read(world, "id, EC_DELETE_FLAG", "EC_ACTIVE_FLAG = 'N'") == [(2, "Y")]
     world.new_run()
     assert load(world, "SCD1_MERGE", SECOND).update_count == 1
-    assert read(world, "id", "DELETE_FLAG = 'Y'") == []
+    assert read(world, "id", "EC_DELETE_FLAG = 'Y'") == []
 
 
 def test_scd1_sees_a_value_become_null_and_back(world: SqlWorld) -> None:
@@ -209,7 +211,7 @@ def test_scd2_keeps_history(world: SqlWorld) -> None:
     world.new_run()
     result = load(world, "SCD2_MERGE", SECOND)
     assert (result.insert_count, result.update_count, result.rows_written) == (1, 1, 3)
-    assert read(world, "id, name, ACTIVE_FLAG") == [
+    assert read(world, "id, name, EC_ACTIVE_FLAG") == [
         (1, "Ada", "N"),
         (1, "Eve", "Y"),
         (2, "Bob", "Y"),
@@ -279,7 +281,7 @@ def test_duplicate_keys_are_refused_or_ordered(world: SqlWorld) -> None:
         (ROW.replace("1 AS id", "NULL AS id"), "NULL_KEY"),
         (ROW.replace(", 10.50 AS amount", ""), "declares amount, which the SELECT does not"),
         (ROW + ", 1 AS extra", "returns extra, which columns.csv does not declare"),
-        (ROW + ", 1 AS task_run_id", "which etl-craft writes itself"),
+        (ROW + ", 1 AS ec_task_run_id", "which etl-craft writes itself"),
         (ROW.replace("10.50", "'abc'"), "stage the SELECT failed"),
     ],
 )
@@ -287,10 +289,10 @@ def test_refusals_leave_the_target_alone(world: SqlWorld, select: str, message: 
     """Each bad SELECT fails with its own message, before the target is written."""
     create(world, "SCD1_MERGE")
     load(world, "SCD1_MERGE", FIRST)
-    before = read(world, "id, name, UPDATE_DATE")
+    before = read(world, "id, name, EC_UPDATED_AT")
     with pytest.raises(HandlerError, match=message):
         load(world, "SCD1_MERGE", select)
-    assert read(world, "id, name, UPDATE_DATE") == before
+    assert read(world, "id, name, EC_UPDATED_AT") == before
     assert_only_target(world, "t")
 
 
@@ -382,7 +384,7 @@ def test_a_failure_at_each_step_undoes_the_load(
     create(world, kind)
     load(world, kind, FIRST)
     world.new_run()
-    before = read(world, "id, name, PIPELINE_RUN_ID")
+    before = read(world, "id, name, EC_PIPELINE_RUN_ID")
     params = {"SQL_ACTION": kind, "TARGET_OBJECT": "t", "SELECT_QUERY": SECOND}
     context = world.task("load", **params, **(MERGE if "MERGE" in kind else {}))
     if kill:
@@ -396,7 +398,7 @@ def test_a_failure_at_each_step_undoes_the_load(
         assert child.exitcode == 137
         with world.engine_db.begin() as conn:
             conn.execute(
-                text("UPDATE AUD_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
+                text("UPDATE SYS_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
                 {"past": datetime.now(UTC) - timedelta(seconds=1)},
             )
     else:
@@ -404,7 +406,7 @@ def test_a_failure_at_each_step_undoes_the_load(
             patch.setenv("ETL_CRAFT_FAULT", point)
             with pytest.raises(InjectedFaultError):
                 sql.run(context, world.engine_db)
-    assert read(world, "id, name, PIPELINE_RUN_ID") == before
+    assert read(world, "id, name, EC_PIPELINE_RUN_ID") == before
     world.warehouse.dispose()
     sql.run(context, world.engine_db)
     names = {name for _, name in read(world)}

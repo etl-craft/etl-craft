@@ -47,8 +47,8 @@ def attempt(conn, task_run_id, number, status, queued, started=None, ended=None)
 def wait(conn, run, task, kind, first, *, open_until=None, deadline=None):
     conn.execute(
         text(
-            "INSERT INTO AUD_GATE_WAITS (PIPELINE_RUN_ID,TASK_ID,FIRST_CHECK_AT,NEXT_CHECK_AT,"
-            "LOOKS,WAIT_UNTIL,WAIT_KIND) VALUES (:run,:task,:first,:next,1,:deadline,:kind)"
+            "INSERT INTO SYS_GATE_WAITS (PIPELINE_RUN_ID,TASK_ID,FIRST_CHECKED_AT,NEXT_CHECK_AT,"
+            "CHECK_COUNT,WAIT_UNTIL,WAIT_TYPE) VALUES (:run,:task,:first,:next,1,:deadline,:kind)"
         ),
         {
             "run": run,
@@ -92,7 +92,7 @@ def recorded(engine_db):
             task: add_dependency(conn, pipeline, task, load) for task in (timed, bypassed, refused)
         }
         run = start_run(conn, pipeline)
-        loaded = task_run(conn, load, run, "IN-PROGRESS")
+        loaded = task_run(conn, load, run, "IN_PROGRESS")
         attempt(conn, loaded, 1, "FAILED", at(0), at(5), at(60))
         attempt(conn, loaded, 2, "QUEUED", at(70))
         wait(conn, run, None, "DEPENDENCY", at(-30), deadline=at(300))
@@ -134,7 +134,7 @@ def test_segments_match_the_recorded_rows(recorded):
 def test_a_wait_stopped_with_its_run_ends_and_a_run_with_no_rows_has_none(recorded, engine_db):
     ctx, run, pipeline = recorded
     with acting_as(SYSTEM_ACTOR), engine_db.engine.begin() as conn:
-        conn.execute(text("UPDATE AUD_GATE_WAITS SET NEXT_CHECK_AT=NULL WHERE WAIT_KIND='EVENT'"))
+        conn.execute(text("UPDATE SYS_GATE_WAITS SET NEXT_CHECK_AT=NULL WHERE WAIT_TYPE='EVENT'"))
         finish_run(conn, run, "CANCELLED")
         quiet = start_run(conn, pipeline)
     timeline = invoke(ctx, ActionName.RUN_DETAIL, RunId(run_id=run)).timeline
@@ -149,7 +149,7 @@ def test_event_and_child_waits_end_with_their_task(recorded, engine_db):
         event = conn.execute(
             text("SELECT TASK_ID FROM CFG_TASKS WHERE TASK_CODE='EVENT'")
         ).scalar_one()
-        conn.execute(text("UPDATE AUD_GATE_WAITS SET NEXT_CHECK_AT=NULL WHERE WAIT_KIND='EVENT'"))
+        conn.execute(text("UPDATE SYS_GATE_WAITS SET NEXT_CHECK_AT=NULL WHERE WAIT_TYPE='EVENT'"))
         task_run(conn, event, run, "SKIPPED")
         child = add_task(conn, pipeline, "CHILD")
         wait(conn, run, child, "PIPELINE_RUN", at(20))

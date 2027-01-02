@@ -122,8 +122,7 @@ def test_other_project_token_cannot_publish_an_owned_attempt(owned_project_attem
         assert part in str(caught.value)
     with ctx.engine.connect() as conn:
         assert (
-            conn.execute(text("SELECT COUNT(*) AS n FROM AUD_TARGET_HASH_VERSION")).scalar_one()
-            == 0
+            conn.execute(text("SELECT COUNT(HASH_VERSION) AS n FROM SYS_TARGETS")).scalar_one() == 0
         )
         refused = conn.execute(
             text("SELECT COUNT(*) AS n FROM AUD_ACTIONS WHERE OUTCOME='REFUSED'")

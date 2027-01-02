@@ -44,7 +44,7 @@ class _SpyPool:
         self.dispatched: list[int] = []
 
     def capacity(self) -> Capacity:
-        return Capacity({"python": 1, "warehouse": 1}, {"python": 0, "warehouse": 0})
+        return Capacity({"PYTHON": 1, "WAREHOUSE": 1}, {"PYTHON": 0, "WAREHOUSE": 0})
 
     def status(self, handle: ExecutionHandle) -> HandleStatus:
         return HandleStatus(handle, HandleState.RUNNING)
@@ -198,8 +198,8 @@ def test_concurrent_exclusive_admissions_carry_winner_without_reread(engine_db, 
         active = (
             conn.execute(
                 text(
-                    "SELECT PIPELINE_RUN_ID FROM AUD_PIPELINES_RUN_LOG "
-                    "WHERE PIPELINE_ID = :pid AND STATUS = 'IN-PROGRESS'"
+                    "SELECT PIPELINE_RUN_ID FROM AUD_PIPELINE_RUNS "
+                    "WHERE PIPELINE_ID = :pid AND STATUS = 'IN_PROGRESS'"
                 ),
                 {"pid": pipeline_b},
             )
@@ -210,8 +210,8 @@ def test_concurrent_exclusive_admissions_carry_winner_without_reread(engine_db, 
         queued_active = (
             conn.execute(
                 text(
-                    "SELECT PIPELINE_RUN_ID FROM AUD_PIPELINES_RUN_LOG "
-                    "WHERE PIPELINE_ID = :pid AND STATUS = 'IN-PROGRESS'"
+                    "SELECT PIPELINE_RUN_ID FROM AUD_PIPELINE_RUNS "
+                    "WHERE PIPELINE_ID = :pid AND STATUS = 'IN_PROGRESS'"
                 ),
                 {"pid": pipeline_a},
             )
@@ -237,9 +237,9 @@ def test_failed_rule_ending_is_recorded_and_reconcile_ends_orphaned_rule_run(
         conn.execute(
             text(
                 "INSERT INTO CFG_BUSINESS_RULES ("
-                "PIPELINE_ID, TASK_ID, BUSINESS_RULE_NAME, TARGET_TABLE_ID, "
-                "BUSINESS_RULE_KEY_COLUMN, BUSINESS_RULE_SQL, BUSINESS_RULE_TYPE, "
-                "BUSINESS_RULE_LEVEL, SEQUENCE_NUMBER, ACTIVE_FLAG"
+                "PIPELINE_ID, TASK_ID, RULE_NAME, TARGET_TABLE_ID, "
+                "RULE_KEY_COLUMN, RULE_SQL, RULE_TYPE, "
+                "RULE_LEVEL, WAVE_NUMBER, ACTIVE_FLAG"
                 ") VALUES ("
                 ":pipeline_id, :task_id, 'broken_rule', :target_id, 'order_id', "
                 "'SELECT order_id FROM $$rows_in_scope WHERE no_such_column = 1', "
@@ -277,7 +277,7 @@ def test_failed_rule_ending_is_recorded_and_reconcile_ends_orphaned_rule_run(
     def failing_end_rule(self, ending):
         if ending.status == RunStatus.FAILED:
             raise OperationalError(
-                "UPDATE AUD_BUSINESS_RULES_RUN_LOG", {}, Exception("engine db lost on end_rule")
+                "UPDATE AUD_BUSINESS_RULE_RUNS", {}, Exception("engine db lost on end_rule")
             )
         return real_end_rule(self, ending)
 
@@ -301,8 +301,8 @@ def test_failed_rule_ending_is_recorded_and_reconcile_ends_orphaned_rule_run(
     with db.engine.connect() as conn:
         rule_row = conn.execute(
             text(
-                "SELECT BUSINESS_RULE_RUN_ID AS id, STATUS AS status, END_DATE AS end_date "
-                "FROM AUD_BUSINESS_RULES_RUN_LOG WHERE TASK_RUN_ID = :task_run_id"
+                "SELECT BUSINESS_RULE_RUN_ID AS id, STATUS AS status, ENDED_AT AS end_date "
+                "FROM AUD_BUSINESS_RULE_RUNS WHERE TASK_RUN_ID = :task_run_id"
             ),
             {"task_run_id": task_run_id},
         ).one()
@@ -316,7 +316,7 @@ def test_failed_rule_ending_is_recorded_and_reconcile_ends_orphaned_rule_run(
         task_row = conn.execute(
             text(
                 "SELECT STATUS AS status, ERROR_MESSAGE AS error_message "
-                "FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID = :task_run_id"
+                "FROM AUD_TASK_RUNS WHERE TASK_RUN_ID = :task_run_id"
             ),
             {"task_run_id": task_run_id},
         ).one()
@@ -335,15 +335,15 @@ def test_failed_rule_ending_is_recorded_and_reconcile_ends_orphaned_rule_run(
         for rec in caplog.records
     )
 
-    # Reconcile ends the orphaned IN-PROGRESS rule run whose attempt already ended.
+    # Reconcile ends the orphaned IN_PROGRESS rule run whose attempt already ended.
     monkeypatch.undo()
     report = reconcile(db.engine, pipeline_id=pipeline)
     assert rule_row.id in report.rule_runs
     with db.engine.connect() as conn:
         reconciled = conn.execute(
             text(
-                "SELECT STATUS AS status, END_DATE AS end_date "
-                "FROM AUD_BUSINESS_RULES_RUN_LOG WHERE BUSINESS_RULE_RUN_ID = :id"
+                "SELECT STATUS AS status, ENDED_AT AS end_date "
+                "FROM AUD_BUSINESS_RULE_RUNS WHERE BUSINESS_RULE_RUN_ID = :id"
             ),
             {"id": rule_row.id},
         ).one()

@@ -85,8 +85,8 @@ def schedule_problems(
                     (
                         str(row.pipeline_code),
                         f"RUN_SCHEDULE={row.run_schedule!r} with calendar {calendar.code} and "
-                        f"NON_BUSINESS_DAY={policy} runs on no date in the next year; correct "
-                        "the schedule or the calendar",
+                        f"NON_BUSINESS_DAY_POLICY={policy} runs on no date in the next year; "
+                        "correct the schedule or the calendar",
                     )
                 )
         except EtlCraftError as error:

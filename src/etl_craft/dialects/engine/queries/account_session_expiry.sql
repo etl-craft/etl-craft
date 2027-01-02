@@ -1,7 +1,7 @@
 SELECT COALESCE(r.EXPIRES_AT, t.EXPIRES_AT) AS expires_at,
     t.LAST_USED_AT AS last_used_at,
-    t.CREATE_DATE AS created_at,
-    t.TOKEN_KIND AS token_kind
+    t.CREATED_AT AS created_at,
+    t.TOKEN_TYPE AS token_kind
 FROM CFG_API_TOKENS t
 LEFT JOIN CFG_API_TOKENS r
 ON r.TOKEN_ID=t.REFRESH_TOKEN_ID

@@ -7,7 +7,7 @@ at every CREATE and DROP. Work tables are recorded in the Engine DB before they 
 the next try drops what a killed one left. Locks and erasures change the work tables too, and the
 states of protected rows are stored in the target's own transaction.
 
-Merges compare the columns themselves instead of a stored hash; ``HASH_KEY`` stays NULL.
+Merges compare the columns themselves instead of a stored hash; ``EC_ROW_HASH`` stays NULL.
 """
 
 from __future__ import annotations
@@ -124,8 +124,8 @@ def _create_table(session: Session, action: ActionContext) -> HandlerResult:
         session,
         "build",
         f"CREATE TABLE {{table}} AS SELECT etl_src.*, {int(context.pipeline_run_id)} AS "
-        f"PIPELINE_RUN_ID, {int(context.pipeline_id)} AS PIPELINE_ID, "
-        f"{int(context.task_run_id)} AS TASK_RUN_ID, {_numbered(base)} AS ROW_ID "
+        f"EC_PIPELINE_RUN_ID, {int(context.pipeline_id)} AS EC_PIPELINE_ID, "
+        f"{int(context.task_run_id)} AS EC_TASK_RUN_ID, {_numbered(base)} AS EC_ROW_ID "
         f"FROM {as_subquery(action.select_sql)} etl_src",
     )
     drop_erased(session, built)
@@ -166,7 +166,7 @@ def _append_table(session: Session, action: ActionContext) -> HandlerResult:
         session.run(f"DELETE FROM {session.relation}", step="empty the target for a full refresh")
     else:
         session.run(
-            f"DELETE FROM {session.relation} WHERE TASK_RUN_ID = :task_run_id",
+            f"DELETE FROM {session.relation} WHERE EC_TASK_RUN_ID = :task_run_id",
             {"task_run_id": action.context.task_run_id},
             step="clear this task run's previous append",
         )
@@ -177,15 +177,15 @@ def _append_table(session: Session, action: ActionContext) -> HandlerResult:
 
 
 _INSERTED = {
-    "PIPELINE_RUN_ID": ":pipeline_run_id",
-    "PIPELINE_ID": ":pipeline_id",
-    "TASK_RUN_ID": ":task_run_id",
-    "CREATE_DATE": ":now",
-    "CREATED_BY": ":updated_by",
-    "UPDATE_DATE": ":now",
-    "UPDATED_BY": ":updated_by",
-    "DELETE_FLAG": "'N'",
-    "ACTIVE_FLAG": "'Y'",
+    "EC_PIPELINE_RUN_ID": ":pipeline_run_id",
+    "EC_PIPELINE_ID": ":pipeline_id",
+    "EC_TASK_RUN_ID": ":task_run_id",
+    "EC_CREATED_AT": ":now",
+    "EC_CREATED_BY": ":updated_by",
+    "EC_UPDATED_AT": ":now",
+    "EC_UPDATED_BY": ":updated_by",
+    "EC_DELETE_FLAG": "'N'",
+    "EC_ACTIVE_FLAG": "'Y'",
 }
 
 
@@ -198,15 +198,15 @@ def _insert(
     where: str = "",
 ) -> None:
     """Insert the stage's rows with the audit columns this action writes, numbered."""
-    written = {"PIPELINE_RUN_ID", *AUDIT_COLUMNS[action.task.action]}
+    written = {"EC_PIPELINE_RUN_ID", *AUDIT_COLUMNS[action.task.action]}
     audit = {name: value for name, value in _INSERTED.items() if name in written}
     if action.uploads and action.task.action not in MERGES:
         present = {name.lower() for name, _ in session.target_columns()}
         writer = writer_expression(action.uploads, "s.UPLOAD_ID")
         audit |= dict.fromkeys(
-            (name for name in ("CREATED_BY", "UPDATED_BY") if name.lower() in present), writer
+            (name for name in ("EC_CREATED_BY", "EC_UPDATED_BY") if name.lower() in present), writer
         )
-    columns = ", ".join((*names, *audit, "ROW_ID"))
+    columns = ", ".join((*names, *audit, "EC_ROW_ID"))
     values = ", ".join((*(f"s.{name}" for name in names), *audit.values(), _numbered(base)))
     session.run(
         f"INSERT INTO {session.relation} ({columns}) SELECT {values} FROM {stage} s{where}",
@@ -292,7 +292,7 @@ def _changed(columns: Sequence[str], target: str) -> str:
         parts.append(f"{old} <> {new}")
         parts.append(f"({old} IS NULL AND {new} IS NOT NULL)")
         parts.append(f"({old} IS NOT NULL AND {new} IS NULL)")
-    return " OR ".join((*parts, f"{target}.DELETE_FLAG = 'Y'"))
+    return " OR ".join((*parts, f"{target}.EC_DELETE_FLAG = 'Y'"))
 
 
 @dataclass(frozen=True)
@@ -424,7 +424,7 @@ def _scd1_write(
         name: f"(SELECT s.{name} FROM {stage} s WHERE {match})"
         for name in names
         if name.lower() not in keys
-    } | {name: value for name, value in _INSERTED.items() if not name.startswith("CREATE")}
+    } | {name: value for name, value in _INSERTED.items() if not name.startswith("EC_CREATED")}
     return _write_merge(
         session,
         action,
@@ -445,16 +445,16 @@ def _scd2_write(
     assignments = {
         name: value
         for name, value in _INSERTED.items()
-        if not name.startswith("CREATE") and name != "DELETE_FLAG"
-    } | {"ACTIVE_FLAG": "'N'"}
+        if not name.startswith("EC_CREATED") and name != "EC_DELETE_FLAG"
+    } | {"EC_ACTIVE_FLAG": "'N'"}
     return _write_merge(
         session,
         action,
         staged,
         assignments,
-        f"{target}.ACTIVE_FLAG = 'Y' AND "
+        f"{target}.EC_ACTIVE_FLAG = 'Y' AND "
         f"EXISTS (SELECT 1 FROM {stage} s WHERE {match} AND ({_changed(compared, target)}))",
-        f"SELECT 1 FROM {session.relation} WHERE {match} AND {target}.ACTIVE_FLAG = 'Y'",
+        f"SELECT 1 FROM {session.relation} WHERE {match} AND {target}.EC_ACTIVE_FLAG = 'Y'",
     )
 
 
@@ -516,15 +516,16 @@ def _delete_rows(session: Session, action: ActionContext) -> HandlerResult:
     target, relation = session.table, session.relation
     matched = f"EXISTS (SELECT 1 FROM {stage} s WHERE {_match(task.merge_key, target)})"
     if not task.hard_delete:
-        matched += f" AND {target}.ACTIVE_FLAG = 'Y' AND {target}.DELETE_FLAG = 'N'"
+        matched += f" AND {target}.EC_ACTIVE_FLAG = 'Y' AND {target}.EC_DELETE_FLAG = 'N'"
     count = session.count(f"SELECT COUNT(*) FROM {relation} WHERE {matched}", step="rows to delete")
     if task.hard_delete:
         session.run(f"DELETE FROM {relation} WHERE {matched}", step="delete the rows")
     else:
         session.run(
-            f"UPDATE {relation} SET DELETE_FLAG = 'Y', ACTIVE_FLAG = 'N', UPDATE_DATE = :now, "
-            "PIPELINE_RUN_ID = :pipeline_run_id, PIPELINE_ID = :pipeline_id, "
-            f"TASK_RUN_ID = :task_run_id{_deleted_by(session, action, stage, request)} "
+            f"UPDATE {relation} SET EC_DELETE_FLAG = 'Y', EC_ACTIVE_FLAG = 'N', EC_UPDATED_AT = "
+            f":now, "
+            "EC_PIPELINE_RUN_ID = :pipeline_run_id, EC_PIPELINE_ID = :pipeline_id, "
+            f"EC_TASK_RUN_ID = :task_run_id{_deleted_by(session, action, stage, request)} "
             f"WHERE {matched}",
             {**_stamp(action), "etl_request": request},
             step="flag the rows deleted",
@@ -535,14 +536,13 @@ def _delete_rows(session: Session, action: ActionContext) -> HandlerResult:
 
 def _deleted_by(session: Session, action: ActionContext, stage: str, request: str | None) -> str:
     """Return the assignments that say who deleted a row, and under which protection request."""
-    stamped = "" if request is None else ", ETL_PROTECTION_REQUEST_ID = :etl_request"
+    stamped = "" if request is None else ", EC_PROTECTION_REQUEST_ID = :etl_request"
     if not action.uploads:
-        return f", UPDATED_BY = :updated_by{stamped}"
+        return f", EC_UPDATED_BY = :updated_by{stamped}"
     match = _match(action.task.merge_key, session.table)
     upload = f"(SELECT MAX(s.UPLOAD_ID) FROM {stage} s WHERE {match})"
-    return (
-        f", UPDATED_BY = {writer_expression(action.uploads, upload)}, UPLOAD_ID = {upload}{stamped}"
-    )
+    writer = writer_expression(action.uploads, upload)
+    return f", EC_UPDATED_BY = {writer}, UPLOAD_ID = {upload}{stamped}"
 
 
 _ACTIONS: dict[SqlAction, Callable[[Session, ActionContext], HandlerResult]] = {

@@ -29,22 +29,22 @@ def seed_flags(db, count):
     with db.engine.begin() as conn:
         pipeline = add_pipeline(conn, "P")
         task = add_task(conn, pipeline, "rules", handler="BUSINESS_RULES")
-        task_run_id = task_run(conn, task, start_run(conn, pipeline), "IN-PROGRESS")
+        task_run_id = task_run(conn, task, start_run(conn, pipeline), "IN_PROGRESS")
         rules = []
         for name in ("primary", "other"):
             rule_id = insert(
                 conn,
-                "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME, PIPELINE_ID, TASK_ID, "
-                "BUSINESS_RULE_SQL, BUSINESS_RULE_TYPE, BUSINESS_RULE_KEY_COLUMN, TARGET_TABLE_ID, "
-                "SEQUENCE_NUMBER) VALUES (:name, :pipeline, :task, 'SELECT 1', 'REJECT', "
-                "'ROW_ID', :target, 1)",
+                "INSERT INTO CFG_BUSINESS_RULES (RULE_NAME, PIPELINE_ID, TASK_ID, "
+                "RULE_SQL, RULE_TYPE, RULE_KEY_COLUMN, TARGET_TABLE_ID, "
+                "WAVE_NUMBER) VALUES (:name, :pipeline, :task, 'SELECT 1', 'REJECT', "
+                "'EC_ROW_ID', :target, 1)",
                 "BUSINESS_RULE_ID",
                 name=name,
                 pipeline=pipeline,
                 task=task,
                 target=add_table(conn, "sales.orders"),
             )
-            rule = BusinessRule(rule_id, name, "SELECT 1", "REJECT", "ROW_ID", "sales.orders", 1)
+            rule = BusinessRule(rule_id, name, "SELECT 1", "REJECT", "EC_ROW_ID", "sales.orders", 1)
             binding = begin_rule_run(conn, rule_id, task_run_id, BEFORE)
             rules.append((rule, binding.business_rule_run_id))
         rule, run_id = rules[0]
@@ -73,7 +73,7 @@ def parameter_limit(conn):
 
 def observe_updates(engine, callback):
     def before_execute(conn, cursor, statement, parameters, context, executemany):
-        if "UPDATE AUD_BUSINESS_RULES_RESULTS" in statement:
+        if "UPDATE AUD_BUSINESS_RULE_FLAGS" in statement:
             callback(parameters)
 
     event.listen(engine, "before_cursor_execute", before_execute)
@@ -88,26 +88,23 @@ def assert_cleared(db, keys, rules):
         assert fetch_active_rule_keys(conn, other.business_rule_id) == {"key-0"}
         cleared = conn.execute(
             text(
-                "SELECT COUNT(*) FROM AUD_BUSINESS_RULES_RESULTS "
-                "WHERE BUSINESS_RULE_ID = :rule AND ACTIVE_FLAG = 'N' AND END_DATE = :now"
+                "SELECT COUNT(*) FROM AUD_BUSINESS_RULE_FLAGS "
+                "WHERE BUSINESS_RULE_ID = :rule AND ACTIVE_FLAG = 'N' AND ENDED_AT = :now"
             ),
             {"rule": rule.business_rule_id, "now": NOW},
         ).scalar_one()
         assert cleared == len(keys)
         history = conn.execute(
             text(
-                "SELECT COUNT(*) FROM AUD_BUSINESS_RULES_RESULTS "
-                "WHERE BUSINESS_RULE_ID = :rule AND ACTIVE_FLAG = 'N' AND END_DATE = :before"
+                "SELECT COUNT(*) FROM AUD_BUSINESS_RULE_FLAGS "
+                "WHERE BUSINESS_RULE_ID = :rule AND ACTIVE_FLAG = 'N' AND ENDED_AT = :before"
             ),
             {"rule": rule.business_rule_id, "before": BEFORE},
         ).scalar_one()
         assert history == bool(keys)
         assert (
             conn.execute(
-                text(
-                    "SELECT STATUS FROM AUD_BUSINESS_RULES_RUN_LOG "
-                    "WHERE BUSINESS_RULE_RUN_ID = :run"
-                ),
+                text("SELECT STATUS FROM AUD_BUSINESS_RULE_RUNS WHERE BUSINESS_RULE_RUN_ID = :run"),
                 {"run": run_id},
             ).scalar_one()
             == "SUCCESS"
@@ -190,19 +187,16 @@ def test_a_later_batch_failure_rolls_back_flags_and_rule_completion(engine_db):
         assert fetch_active_rule_keys(conn, rule.business_rule_id) == set(keys) | {"keep"}
         assert (
             conn.execute(
-                text(
-                    "SELECT STATUS FROM AUD_BUSINESS_RULES_RUN_LOG "
-                    "WHERE BUSINESS_RULE_RUN_ID = :run"
-                ),
+                text("SELECT STATUS FROM AUD_BUSINESS_RULE_RUNS WHERE BUSINESS_RULE_RUN_ID = :run"),
                 {"run": run_id},
             ).scalar_one()
-            == "IN-PROGRESS"
+            == "IN_PROGRESS"
         )
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) FROM AUD_BUSINESS_RULES_RESULTS "
-                    "WHERE BUSINESS_RULE_KEY = 'new' OR END_DATE = :now"
+                    "SELECT COUNT(*) FROM AUD_BUSINESS_RULE_FLAGS "
+                    "WHERE FLAGGED_KEY = 'new' OR ENDED_AT = :now"
                 ),
                 {"now": NOW},
             ).scalar_one()
