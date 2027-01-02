@@ -18,6 +18,7 @@ from etl_craft.agent.task_store import RemoteTaskStore
 from etl_craft.config import ConnectorConfig, load_config
 from etl_craft.config.loader_helpers import selected_agent_profiles
 from etl_craft.core import log
+from etl_craft.core.actor import SYSTEM_ACTOR, acting_as
 from etl_craft.core.alerts import HTTP_TIMEOUT, RETRY_DELAYS
 from etl_craft.core.counts import Counts
 from etl_craft.core.enums import (
@@ -84,8 +85,8 @@ def _arguments() -> argparse.Namespace:
 
 
 def main() -> int:
-    """Run one handler with its own error sequence."""
-    with capture_errors():
+    """Run one handler as the engine, like a local task process, with its own error sequence."""
+    with capture_errors(), acting_as(SYSTEM_ACTOR):
         return _run()
 
 

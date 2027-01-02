@@ -806,6 +806,10 @@ stop-never-confirmed = [
     "tests/integration/api/test_agent_api.py::test_a_stop_of_a_task_whose_process_never_started_completes",
 ]
 
+agent-landing-without-account = [
+    "tests/integration/api/test_agent_process.py::test_an_agents_script_lands_rows_and_sets_rejects_aside",
+]
+
 agent-silent-after-outage = [
     "tests/unit/test_agent_supervision.py::test_an_agent_goes_on_after_an_outage_longer_than_its_leases",
     "tests/unit/test_agent_supervision.py::test_the_next_renewal_comes_before_a_lease_that_was_renewed_late_runs_out",

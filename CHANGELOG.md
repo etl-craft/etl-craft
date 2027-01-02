@@ -6,6 +6,12 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Python scripts that land rows with `replace_landing` work on an agent again. In 0.9.0a17 each one
+  failed with `actor=None; expected an explicitly scoped account`, because the agent's task process
+  did not name the engine as the account behind the rows it writes.
+
 ## [0.9.0a17] - 2027-01-02
 
 ### Added
