@@ -42,7 +42,7 @@ def gated_waits(definition: Definition, pipeline_id: int) -> dict[int, str]:
         for p in definition.rows.get("CFG_TASK_PARAMETERS", ())
         if p["parameter_name"] == SOURCE_EVENT
         and int(str(p["task_id"])) in tasks
-        and tasks[int(str(p["task_id"]))]["handler"] == Handler.FILE_VALIDATION
+        and tasks[int(str(p["task_id"]))]["task_type"] == Handler.FILE_VALIDATION
     }
     return {task_id: str(t["task_code"]) for task_id, t in tasks.items() if t["task_code"] in named}
 

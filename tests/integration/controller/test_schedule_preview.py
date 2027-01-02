@@ -42,8 +42,8 @@ def configure(db, *, zone, expr, policy="SKIP", holiday=None):
         conn.execute(
             text(
                 "UPDATE CFG_PIPELINES SET RUN_SCHEDULE=:expr, SCHEDULE_TIMEZONE=:zone, "
-                "SCHEDULE_START_DATE='2026-03-06', CATCHUP='Y', MAX_CATCHUP_RUNS=20, "
-                "OVERLAP_POLICY='QUEUE', CALENDAR_ID=:calendar, NON_BUSINESS_DAY=:policy "
+                "SCHEDULE_START_DATE='2026-03-06', CATCHUP_FLAG='Y', MAX_CATCHUP_RUNS=20, "
+                "OVERLAP_POLICY='QUEUE', CALENDAR_ID=:calendar, NON_BUSINESS_DAY_POLICY=:policy "
                 "WHERE PIPELINE_ID=:id"
             ),
             {"expr": expr, "zone": zone, "calendar": calendar, "policy": policy, "id": pipeline},
@@ -76,7 +76,7 @@ def test_a_preview_lists_the_ticks_the_controller_records(engine_db, zone, expr,
         recorded = conn.execute(
             text(
                 "SELECT RUN_KEY AS run_key, RUN_DATE AS run_date, STATUS AS status "
-                "FROM AUD_PIPELINES_RUN_LOG WHERE TRIGGER_KIND='SCHEDULE' ORDER BY RUN_KEY"
+                "FROM AUD_PIPELINE_RUNS WHERE TRIGGER_TYPE='SCHEDULE' ORDER BY RUN_KEY"
             )
         ).all()
     actual = [
@@ -109,7 +109,7 @@ def test_a_paused_or_unscheduled_pipeline_says_so(engine_db):
     with acting_as(OWNER), engine_db.engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO AUD_PIPELINE_PAUSES (PIPELINE_ID, PAUSED_BY, REASON, ACTIVE_RUNS) "
+                "INSERT INTO AUD_PAUSES (PIPELINE_ID, PAUSED_BY, REASON, ACTIVE_RUNS) "
                 "SELECT PIPELINE_ID, 'owner', 'vendor outage', 'DRAIN' FROM CFG_PIPELINES "
                 "WHERE PIPELINE_CODE='PREVIEWED'"
             )

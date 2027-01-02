@@ -51,7 +51,9 @@ def server(empty_engine_db, tmp_path, monkeypatch, cli_logging):
             admin,
             ActionName.TOKEN_CREATE,
             tokens.TokenCreate(
-                name=f"ci-{role}", role=role, pool="default" if role == ApiRole.AGENT else None
+                name=f"ci-{role.lower()}",
+                role=role,
+                pool="default" if role == ApiRole.AGENT else None,
             ),
         ).token
         for role in ApiRole
@@ -188,7 +190,7 @@ def tokens_of(ctx, name):
     with ctx.engine.connect() as conn:
         return conn.execute(
             text(
-                "SELECT t.TOKEN_ID AS token_id, t.TOKEN_KIND AS kind, "
+                "SELECT t.TOKEN_ID AS token_id, t.TOKEN_TYPE AS kind, "
                 "t.REFRESH_TOKEN_ID AS refresh_id, t.REVOKED_AT AS revoked_at "
                 "FROM CFG_API_TOKENS t JOIN CFG_ACCOUNTS a ON a.ACCOUNT_ID=t.ACCOUNT_ID "
                 "WHERE a.ACCOUNT_NAME=:name ORDER BY t.TOKEN_ID"
@@ -202,7 +204,7 @@ def test_password_sign_in_keeps_only_tokens_locally_and_whoami_reads_the_server(
 ):
     url = server["url"]
     code, out, _ = sign_in(monkeypatch, capsys, url)
-    assert code == 0 and f"Signed in to {url} as alice (operator)" in out
+    assert code == 0 and f"Signed in to {url} as alice (OPERATOR)" in out
     stored = json.loads(credentials.credential_path().read_text())
     assert set(stored) == {url}
     assert set(stored[url]) == {"access", "refresh", "access_expires_at"}
@@ -214,7 +216,7 @@ def test_password_sign_in_keeps_only_tokens_locally_and_whoami_reads_the_server(
     assert {key: identity[key] for key in ("schema", "name", "role")} == {
         "schema": "etl-craft/identity/1",
         "name": "alice",
-        "role": "operator",
+        "role": "OPERATOR",
     }
     assert identity["account_kind"] == "USER" and identity["local_password"]
     assert identity["last_signin"] and identity["session_expires_at"]
@@ -270,19 +272,19 @@ def test_remote_reads_print_exactly_what_the_local_project_prints(server, monkey
         )
         conn.execute(
             text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET STATUS='SUCCESS', END_DATE=START_DATE "
+                "UPDATE AUD_PIPELINE_RUNS SET STATUS='SUCCESS', ENDED_AT=STARTED_AT "
                 "WHERE PIPELINE_RUN_ID=:id"
             ),
             {"id": server["run"]},
         )
         conn.execute(
             text(
-                "UPDATE AUD_TASK_RUN_LOG SET STATUS='SUCCESS', END_DATE=START_DATE "
+                "UPDATE AUD_TASK_RUNS SET STATUS='SUCCESS', ENDED_AT=STARTED_AT "
                 "WHERE PIPELINE_RUN_ID=:id"
             ),
             {"id": server["run"]},
         )
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["viewer"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["VIEWER"])
     selected = ("--pipeline-code", "P", "--run-id", str(server["run"]))
     reads = (
         ("pipelines",),
@@ -310,7 +312,7 @@ def test_remote_reads_print_exactly_what_the_local_project_prints(server, monkey
                 ].removeprefix(f"default · CUSTOM · {url}\n")
             else:
                 assert remote[2] == local[2]
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["admin"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["ADMIN"])
     for argv in (("token", "list"), ("account", "list")):
         local = run(capsys, *argv, "--format", "json")
         remote = run(capsys, "--api", url, *argv, "--format", "json")
@@ -319,22 +321,22 @@ def test_remote_reads_print_exactly_what_the_local_project_prints(server, monkey
 
 def test_remote_controls_follow_the_role_and_record_refusals(server, monkeypatch, capsys):
     url, ctx = server["url"], server["ctx"]
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["viewer"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["VIEWER"])
     code, _, err = run(capsys, "pause", "--pipeline-code", "P", "--reason", "x", "--api", url)
     assert code == ExitCode.PERMISSION_DENIED
     assert "pipeline 'P': action 'control' is in no role bound" in err and "CAN_RUN" in err
     assert "bind one of them" in err
     with ctx.engine.connect() as conn:
         refused = conn.execute(
-            text("SELECT ACTOR AS actor FROM AUD_ACTIONS WHERE OUTCOME='REFUSED'")
+            text("SELECT REQUESTED_BY AS actor FROM AUD_ACTIONS WHERE OUTCOME='REFUSED'")
         ).scalars()
         assert "ci-viewer" in list(refused)
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["operator"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["OPERATOR"])
     for verb in ("pause", "resume"):
         code, out, err = run(capsys, verb, "--pipeline-code", "P", "--reason", "r", "--api", url)
         assert code == 0 and out.startswith("P: "), err
     with ctx.engine.connect() as conn:
-        paused_by = conn.execute(text("SELECT PAUSED_BY AS actor FROM AUD_PIPELINE_PAUSES"))
+        paused_by = conn.execute(text("SELECT PAUSED_BY AS actor FROM AUD_PAUSES"))
         assert paused_by.scalar_one() == "ci-operator"
 
 
@@ -359,7 +361,7 @@ def test_remote_controls_reach_the_same_actions_with_the_selected_run(server, mo
 
     for name in (ActionName.MARK, ActionName.CONTROL, ActionName.RUN):
         monkeypatch.setitem(ACTIONS, name, replace(ACTIONS[name], call=record(name)))
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["operator"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["OPERATOR"])
     by_key = ("--run-key", "k1")
     for argv in (
         ("mark", "--pipeline-code", "P", "--task-code", "T", "--status", "SUCCESS", *by_key),
@@ -392,7 +394,7 @@ def test_remote_controls_reach_the_same_actions_with_the_selected_run(server, mo
 
 def test_host_only_actions_and_options_are_refused_against_a_server(server, monkeypatch, capsys):
     url = server["url"]
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["operator"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["OPERATOR"])
     for argv, expected in (
         (("migrate",), "`etl-craft migrate` there"),
         (("init-db",), "run it on the controller's host"),
@@ -409,7 +411,7 @@ def test_host_only_actions_and_options_are_refused_against_a_server(server, monk
 
 
 def test_only_https_is_accepted_except_on_this_machine(server, monkeypatch, capsys):
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["viewer"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["VIEWER"])
     code, _, err = run(capsys, "whoami", "--api", "http://example.com")
     assert code == ExitCode.USAGE and "plain HTTP is refused except to localhost" in err
     code, _, err = run(capsys, "whoami", "--api", "https://user:secret@example.com")
@@ -434,7 +436,7 @@ def test_attempt_logs_stream_from_the_server_within_the_role(server, monkeypatch
             text("UPDATE AUD_TASK_ATTEMPTS SET LOG_PATH=:path WHERE ATTEMPT_ID=:id"),
             {"path": str(path), "id": server["attempt"]},
         )
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["viewer"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["VIEWER"])
     attempt = str(server["attempt"])
     code, content, context = run(capsys, "logs", "--attempt-id", attempt, "--api", url)
     assert (code, content) == (0, "first\nsecond é\n")
@@ -444,8 +446,8 @@ def test_attempt_logs_stream_from_the_server_within_the_role(server, monkeypatch
             text(
                 "SELECT pr.RUN_LABEL AS run_label, tr.TASK_RUN_ID AS task_run_id, "
                 "tr.TASK_RUN_LABEL AS task_run_label FROM AUD_TASK_ATTEMPTS a "
-                "JOIN AUD_TASK_RUN_LOG tr ON tr.TASK_RUN_ID=a.TASK_RUN_ID "
-                "JOIN AUD_PIPELINES_RUN_LOG pr ON pr.PIPELINE_RUN_ID=tr.PIPELINE_RUN_ID "
+                "JOIN AUD_TASK_RUNS tr ON tr.TASK_RUN_ID=a.TASK_RUN_ID "
+                "JOIN AUD_PIPELINE_RUNS pr ON pr.PIPELINE_RUN_ID=tr.PIPELINE_RUN_ID "
                 "WHERE a.ATTEMPT_ID=:id"
             ),
             {"id": server["attempt"]},
@@ -474,8 +476,8 @@ def test_sso_sign_in_runs_the_device_flow_on_the_server(
     with Served(replace(system, actor=Actor("server", ActorKind.SERVICE))) as url:
         code, out, err = sign_in(monkeypatch, capsys, url, "unused", "y")
         assert code == 0, err
-        assert "enter ABCD-EFGH" in out and f"Signed in to {url} as sam (viewer)" in out
-        assert run(capsys, "whoami", "--api", url)[1] == "sam viewer\n"
+        assert "enter ABCD-EFGH" in out and f"Signed in to {url} as sam (VIEWER)" in out
+        assert run(capsys, "whoami", "--api", url)[1] == "sam VIEWER\n"
 
 
 @pytest.mark.parametrize("standalone", [False, True])
@@ -490,7 +492,7 @@ def test_remote_task_run_forwards_the_exact_selection(
         return OperationResult(status, "P: task done", 1, "P")
 
     monkeypatch.setitem(ACTIONS, ActionName.RUN, replace(ACTIONS[ActionName.RUN], call=execute))
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["operator"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["OPERATOR"])
     args = [
         "run",
         "--pipeline-code",
@@ -522,7 +524,7 @@ def test_remote_task_run_forwards_the_exact_selection(
 
 
 def test_remote_scoped_cli_uses_same_request_and_status_document(server, monkeypatch, capsys):
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["operator"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["OPERATOR"])
     url, run_id = server["url"], server["run"]
     code, out, err = run(
         capsys,
@@ -560,7 +562,7 @@ def test_remote_scoped_cli_uses_same_request_and_status_document(server, monkeyp
 def test_remote_cli_prepares_recovery_restart_and_selected_bulk(
     server, monkeypatch, capsys, tmp_path
 ):
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["operator"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["OPERATOR"])
     url, source = server["url"], server["run"]
     code, out, err = run(
         capsys,
@@ -659,7 +661,7 @@ def test_a_runner_holding_only_a_token_publishes_and_applies_a_bundle(
         "PIPELINE_CODE,PIPELINE_NAME,REFRESH_TYPE,ACTIVE_FLAG\nQ,Q,INCREMENTAL,Y\n"
     )
     (folder / "config" / "tasks.csv").write_text(  # the fixture's own task is not under test
-        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER,ACTIVE_FLAG\nP,T,ETL,PYTHON,N\n"
+        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,ACTIVE_FLAG\nP,T,PYTHON,N\n"
     )
     with Served(served) as url:
         api = ("--api", url, "--project", "default")
@@ -691,7 +693,7 @@ def _pipelines(ctx, code):
 def test_removed_hold_and_release_are_unknown_locally_and_remotely(
     server, monkeypatch, capsys, remote, verb
 ):
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["operator"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["OPERATOR"])
     args = [verb, "--pipeline-code", "P", "--reason", "maintenance"]
     if remote:
         args += ["--api", server["url"]]
@@ -707,7 +709,7 @@ def test_removed_hold_and_release_are_unknown_locally_and_remotely(
 def test_task_pause_cli_refuses_missing_outcome_or_pipeline_mode_before_writes(
     server, monkeypatch, capsys, remote, with_mode
 ):
-    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["operator"])
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", server["service"]["OPERATOR"])
     args = ["pause", "--pipeline-code", "P", "--task-code", "T", "--reason", "maintenance"]
     if with_mode:
         args += ["--active-runs", "DRAIN", "--outcome", "SKIPPED"]
@@ -722,10 +724,7 @@ def test_task_pause_cli_refuses_missing_outcome_or_pipeline_mode_before_writes(
         else "a task pause needs --outcome SUCCESS, SKIPPED or FAILED"
     ) in err
     with server["ctx"].engine.connect() as conn:
-        assert (
-            conn.execute(text("SELECT COUNT(*) AS count FROM AUD_PIPELINE_PAUSES")).scalar_one()
-            == 0
-        )
+        assert conn.execute(text("SELECT COUNT(*) AS count FROM AUD_PAUSES")).scalar_one() == 0
 
 
 def test_pending_event_wait_appears_in_status_api_and_cli(server, monkeypatch, capsys):
@@ -741,7 +740,7 @@ def test_pending_event_wait_appears_in_status_api_and_cli(server, monkeypatch, c
     now = datetime.now(UTC)
     with acting_as(SYSTEM_ACTOR):
         check_event(ctx.engine, ctx.config, run_id, task_id, now)
-    token = server["service"]["operator"]
+    token = server["service"]["OPERATOR"]
     status_url = (
         f"{server['url']}/api/v1/projects/default/status?pipeline_code=WAITING&run_id={run_id}"
     )

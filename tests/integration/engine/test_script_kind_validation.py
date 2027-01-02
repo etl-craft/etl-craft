@@ -103,7 +103,7 @@ def test_invalid_live_kind_keeps_the_last_passing_script_executable(reparse_proj
     assert outcome.status == RunStatus.SUCCESS, outcome.message
     with ctx.engine.connect() as conn:
         row = conn.execute(
-            text("SELECT STATUS AS status,INSERT_COUNT AS inserted FROM AUD_TASK_RUN_LOG")
+            text("SELECT STATUS AS status,INSERT_COUNT AS inserted FROM AUD_TASK_RUNS")
         ).one()
         assert row.status == RunStatus.SUCCESS and row.inserted == 1
         assert admitted(conn, pipeline)[1] == good.reparses[0].metadata_version

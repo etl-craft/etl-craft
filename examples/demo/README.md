@@ -166,7 +166,7 @@ etl-craft whoami --api http://localhost:8730 --project default
 An installed-package demo run, with the setup account named `demo-admin`, returned this stdout:
 
 ```text
-demo-admin admin
+demo-admin ADMIN
 ```
 
 The project context appeared on stderr:

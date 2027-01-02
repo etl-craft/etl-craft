@@ -91,7 +91,7 @@ compose exec -T controller python - deployment-smoke "$SMOKE_AGENT_ID" \
     < "$root/scripts/deployment/check-attempt.py"
 if [ "${1:-}" = "--k3d" ]; then
     second=$(compose exec -T ui etl-craft token create --name smoke-agent-two \
-        --role agent --pool default --format json)
+        --role AGENT --pool default --format json)
     read -r SECOND_AGENT_TOKEN SECOND_AGENT_ID < <(
         python -c 'import json,sys; d=json.load(sys.stdin); print(d["token"],d["metadata"]["token_id"])'             <<< "$second"
     )

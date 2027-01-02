@@ -41,8 +41,8 @@ def seed(engine):
         run = start_run(conn, pipeline)
         conn.execute(
             text(
-                "INSERT INTO AUD_GATE_WAITS (PIPELINE_RUN_ID, TASK_ID, FIRST_CHECK_AT, "
-                "NEXT_CHECK_AT, LOOKS, WAIT_UNTIL, WAIT_KIND) VALUES "
+                "INSERT INTO SYS_GATE_WAITS (PIPELINE_RUN_ID, TASK_ID, FIRST_CHECKED_AT, "
+                "NEXT_CHECK_AT, CHECK_COUNT, WAIT_UNTIL, WAIT_TYPE) VALUES "
                 "(:run, NULL, '2026-12-01 00:00:00+00:00', NULL, 30, "
                 "'2026-12-02 00:00:00+00:00', 'DEPENDENCY'), "
                 "(:run, :task, '2026-12-01 00:00:00+00:00', '2026-12-01 01:00:00+00:00', 30, "
@@ -54,7 +54,7 @@ def seed(engine):
             conn.execute(
                 text(
                     "INSERT INTO AUD_ERASURE_SUBJECTS (PROJECT_ID, TABLE_NAME, COLUMN_NAME, "
-                    "SUBJECT_KEY, KEY_HMAC, KEY_CHECK, ACTIVE_FLAG, REASON, CREATED_BY, "
+                    "SUBJECT_KEY, KEY_HMAC, PRIVACY_KEY_CHECK, ACTIVE_FLAG, REASON, CREATED_BY, "
                     "CREATED_AT, LIFTED_BY, LIFTED_AT, LIFT_REASON) VALUES (1, 'db.s.t', 'email', "
                     ":key, :hmac, :check, :flag, 'subject request', 'owner', "
                     "'2026-12-01 00:00:00+00:00', :by, :at, :why)"
@@ -106,7 +106,7 @@ def fresh(db, tmp_path):
 def ledger(engine):
     with engine.connect() as conn:
         rows = conn.execute(
-            text("SELECT VERSION AS version, CHECKSUM AS checksum FROM SCHEMA_MIGRATIONS")
+            text("SELECT VERSION AS version, CHECKSUM AS checksum FROM AUD_MIGRATIONS")
         ).all()
     return {row.version: row.checksum for row in rows}
 
@@ -160,48 +160,19 @@ def test_a_new_engine_db_records_only_the_schema_file_that_created_it(empty_engi
         assert apply_pending_migrations(db.engine) == []
 
 
-ALPHA_LEDGERS = {
-    "0.9.0a1 to 0.9.0a4": None,
-    "0.9.0a5 or a later alpha": "0002_gate_wait_looks_by_kind.sql",
-    "0.9.0a13 or a later alpha": "0006_clone_baseline_version.sql",
-    "a build after 0.9.0a13 or a later alpha": "0009_bundle_published_part.sql",
-}
-
-
-@pytest.mark.parametrize("found", ALPHA_LEDGERS)
-def test_an_alpha_engine_db_is_refused_unchanged_with_the_fresh_install_remedy(
-    empty_engine_db, found
-):
+def test_an_alpha_engine_db_is_refused_unchanged_with_the_fresh_install_remedy(empty_engine_db):
     db = empty_engine_db
     with acting_as(SYSTEM_ACTOR):
         init_db(db.engine)
-    alpha = ALPHA_LEDGERS[found]
-    with acting_as(SYSTEM_ACTOR), db.engine.begin() as conn:
-        if alpha is None:
-            conn.execute(
-                text("UPDATE SCHEMA_MIGRATIONS SET CHECKSUM=:checksum WHERE VERSION=:baseline"),
-                {
-                    "checksum": hashlib.sha256(migrations.BASELINE.encode()).hexdigest(),
-                    "baseline": migrations.BASELINE,
-                },
-            )
-        else:
-            conn.execute(
-                text(
-                    "INSERT INTO SCHEMA_MIGRATIONS (SOURCE, VERSION, CHECKSUM) "
-                    "VALUES ('ENGINE', :version, :checksum)"
-                ),
-                {"version": alpha, "checksum": "c" * 64},
-            )
+    with db.engine.begin() as conn:
+        conn.execute(text("ALTER TABLE AUD_MIGRATIONS RENAME TO SCHEMA_MIGRATIONS"))
     before = snapshot(db.engine), contents(db.engine)
 
     for check in (apply_pending_migrations, migrations.pending_migrations):
         with acting_as(SYSTEM_ACTOR), pytest.raises(MigrationError) as refused:
             check(db.engine)
         message = str(refused.value)
-        assert f"created by etl-craft {found}" in message
-        if alpha is not None:
-            assert f"engine/{alpha}" in message
+        assert "created by an etl-craft 0.9.0 alpha" in message
         assert "Nothing was changed" in message
         assert "`etl-craft init-db`" in message
         assert "alpha run history is not migrated" in message

@@ -71,9 +71,9 @@ def project(engine_db, tmp_path, monkeypatch):
 def add_rule(conn, pipeline, task, name, *, key="id", target="sales.orders", sql=None):
     return insert_row(
         conn,
-        "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME, PIPELINE_ID, TASK_ID, "
-        "BUSINESS_RULE_SQL, BUSINESS_RULE_TYPE, BUSINESS_RULE_KEY_COLUMN, TARGET_TABLE_ID, "
-        "SEQUENCE_NUMBER) VALUES (:name, :p, :t, :rule_sql, 'REJECT', :key, :target, 1)",
+        "INSERT INTO CFG_BUSINESS_RULES (RULE_NAME, PIPELINE_ID, TASK_ID, "
+        "RULE_SQL, RULE_TYPE, RULE_KEY_COLUMN, TARGET_TABLE_ID, "
+        "WAVE_NUMBER) VALUES (:name, :p, :t, :rule_sql, 'REJECT', :key, :target, 1)",
         "BUSINESS_RULE_ID",
         name=name,
         p=pipeline,
@@ -187,7 +187,7 @@ def email_channel(conn):
     """The project's EMAIL channel ``ops``, once."""
     conn.execute(
         text(
-            "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,RECIPIENTS) "
+            "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,CHANNEL_TYPE,RECIPIENTS) "
             "SELECT 1,'ops','EMAIL','ops@x.io' WHERE NOT EXISTS "
             "(SELECT 1 FROM CFG_ALERT_CHANNELS WHERE CHANNEL_NAME='ops')"
         )
@@ -205,6 +205,17 @@ def test_a_clean_project_has_no_findings(project):
     report = validate(engine, config)
     assert found(report) == []
     assert (report.pipelines, report.tasks, report.failed) == (1, 5, False)
+
+
+def test_a_table_listed_with_and_without_its_catalog_is_refused(project):
+    engine, config, _ = project
+    with engine.begin() as conn:
+        good_pipeline(conn)
+        ids = [add_table(conn, name) for name in ("sales.extra", "analytics.sales.extra")]
+    ((where, status, message),) = found(validate(engine, config))
+    assert (where, status) == ("source contract", Status.FAIL)
+    assert f"analytics.sales.extra (TABLE_ID {ids[0]}, {ids[1]})" in message
+    assert "delete the other" in message
 
 
 def test_task_definitions_are_checked_with_the_handlers_own_rules(project):
@@ -264,7 +275,7 @@ def test_task_definitions_are_checked_with_the_handlers_own_rules(project):
             "engine_columns",
             SQL_ACTION="APPEND_TABLE",
             TARGET_OBJECT="s.z",
-            SELECT_QUERY="SELECT id, PIPELINE_RUN_ID, row_id AS ROW_ID FROM s.y",
+            SELECT_QUERY="SELECT id, EC_PIPELINE_RUN_ID, row_id AS EC_ROW_ID FROM s.y",
         )
         add_task(conn, p, "two_args", "PYTHON", SCRIPT_FILE="python_scripts/two.py")
         add_task(conn, p, "syntax", "PYTHON", SCRIPT_FILE="python_scripts/broken.py")
@@ -282,7 +293,7 @@ def test_task_definitions_are_checked_with_the_handlers_own_rules(project):
             SELECT_QUERY="SELECT 1 AS a",
         )
         rules = add_task(conn, p, "rules", "BUSINESS_RULES")
-        add_rule(conn, p, rules, "on row id", key="ROW_ID", target="s.y")
+        add_rule(conn, p, rules, "on row id", key="EC_ROW_ID", target="s.y")
         add_rule(conn, p, rules, "two statements", target="s.y", sql="SELECT 1; SELECT 2")
         add_task(
             conn,
@@ -336,7 +347,8 @@ def test_task_definitions_are_checked_with_the_handlers_own_rules(project):
     assert "set SETUP_FOR" in only("orphan_setup")
     assert "EXTERNAL_LOCATION does not apply to DuckDB" in only("iceberg_path")
     assert only("engine_columns") == (
-        "the SELECT returns PIPELINE_RUN_ID, ROW_ID, which etl-craft writes itself; leave them "
+        "the SELECT returns EC_PIPELINE_RUN_ID, EC_ROW_ID, which etl-craft writes itself; leave "
+        "them "
         "out, or alias them"
     )
     assert only("two_args") == (
@@ -350,8 +362,7 @@ def test_task_definitions_are_checked_with_the_handlers_own_rules(project):
     assert "no active row in CFG_BUSINESS_RULES" in only("no_rules")
     rules_messages = [m for _, m in by_task["BAD.rules"]]
     assert any(
-        "BUSINESS_RULE_KEY_COLUMN is ROW_ID, but BAD.rebuild rebuilds s.y" in m
-        for m in rules_messages
+        "RULE_KEY_COLUMN is EC_ROW_ID, but BAD.rebuild rebuilds s.y" in m for m in rules_messages
     )
     assert any("must be one read-only SELECT" in m for m in rules_messages)
     assert only("alert").startswith("ALERT_CHANNEL='nowhere': missing or inactive")
@@ -479,7 +490,7 @@ def test_the_command(project, capsys):
     )
     assert main(["validate"]) == ExitCode.FAILURE
     assert capsys.readouterr().out.splitlines() == [
-        "[FAIL] OTHER.bad: SCRIPT_FILE is required for HANDLER=PYTHON, such as "
+        "[FAIL] OTHER.bad: SCRIPT_FILE is required for TASK_TYPE=PYTHON, such as "
         "python_scripts/load.py",
         "checked 2 pipeline(s) and 6 task(s): 1 failed, 0 warning(s)",
     ]
@@ -491,7 +502,7 @@ def test_the_command(project, capsys):
 @pytest.mark.parametrize(
     ("params", "message"),
     [
-        ({}, "ALERT_CHANNEL is required for HANDLER=ALERT"),
+        ({}, "ALERT_CHANNEL is required for TASK_TYPE=ALERT"),
         ({"ALERT_CHANNEL": "ops", "ALERT_ON": "FAILED"}, "ALERT_ON='FAILED': expected FAILURE"),
         ({"ALERT_CHANNEL": "ops", "ALERT_BODY": "$$when"}, r"unknown token\(s\) \$\$when"),
         ({"ALERT_CHANNEL": "hooks", "EMAIL_PIPELINES": "ALL"}, "EMAIL channels only"),
@@ -503,7 +514,7 @@ def test_alert_tasks_are_checked_against_their_channel(project, params, message)
         p = good_pipeline(conn, "WATCHED")
         conn.execute(
             text(
-                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,URL_SECRET,"
+                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,CHANNEL_TYPE,URL_SECRET,"
                 "SIGNING_SECRET) VALUES(1,'hooks','WEBHOOK','HOOK_URL','HOOK_KEY')"
             )
         )
@@ -645,10 +656,7 @@ def test_managed_sql_parse_failure_is_an_error_naming_the_line_column_and_remedy
     report = validate(engine, config)
 
     assert report.failed
-    assert any(
-        "could not verify BUSINESS_RULE_SQL output" in finding.message
-        for finding in report.findings
-    )
+    assert any("could not verify RULE_SQL output" in finding.message for finding in report.findings)
     warnings = {where: message for where, status, message in found(report) if status is Status.WARN}
     errors = {where: message for where, status, message in found(report) if status is Status.FAIL}
     assert errors["SALES.load"].startswith(
@@ -694,7 +702,7 @@ def test_validate_refuses_repeated_merge_columns_with_the_handler_message(projec
 @pytest.mark.parametrize(
     "key",
     [
-        "CATCHUP",
+        "CATCHUP_FLAG",
         "DEPENDS_ON_PAST",
         "EMAIL_ON_FAILURE",
         "RETRIES",
@@ -726,7 +734,7 @@ def test_unknown_pipeline_parameters_fail_with_allowed_keys_and_remedy(project, 
         (
             "SELECT amount FROM $$rows_in_scope",
             Status.FAIL,
-            "expected BUSINESS_RULE_KEY_COLUMN='id'",
+            "expected RULE_KEY_COLUMN='id'",
         ),
         ("VALUES (1)", Status.FAIL, "read-only SELECT"),
         (
@@ -819,7 +827,7 @@ def test_bounded_source_findings_are_shared_by_validate_refresh_and_config_apply
 
 
 @pytest.mark.parametrize("cte", [False, True])
-@pytest.mark.parametrize("column", ["UPDATE_DATE", "changed"])
+@pytest.mark.parametrize("column", ["EC_UPDATED_AT", "changed"])
 def test_known_coarse_timestamp_definitions_are_validation_findings(project, column, cte):
     from fixtures.metadata import add_source_column
 
@@ -846,7 +854,7 @@ def test_known_coarse_timestamp_definitions_are_validation_findings(project, col
             )
         add_task(conn, pipeline, "read", "SQL", **params)
         add_source_column(
-            conn, target if column == "UPDATE_DATE" else "raw.events", column, "TIMESTAMP(0)", 1
+            conn, target if column == "EC_UPDATED_AT" else "raw.events", column, "TIMESTAMP(0)", 1
         )
     report = validate(engine, config)
     assert any(

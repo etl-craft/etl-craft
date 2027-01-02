@@ -97,7 +97,7 @@ class AgentClient:
         if not self.token:
             raise UsageError(
                 "agent requires ETL_CRAFT_TOKEN; issue a distinct "
-                "`token create --role agent` credential"
+                "`token create --role AGENT` credential"
             )
 
     def call(

@@ -1,6 +1,7 @@
 """Warehouse dialects and connections without a warehouse: registry, SQL fragments, auth."""
 
 import re
+import warnings
 from dataclasses import replace
 from pathlib import Path
 
@@ -220,10 +221,10 @@ def test_unsafe_hash_types_are_refused(key, kind):
 
 
 def test_audit_column_types():
-    assert for_key("postgres").audit_column_type("CREATE_DATE") == "TIMESTAMP WITH TIME ZONE"
-    assert for_key("databricks").audit_column_type("UPDATE_DATE") == "TIMESTAMP"
-    assert for_key("snowflake_iceberg").audit_column_type("CREATE_DATE") == "TIMESTAMP_NTZ(6)"
-    assert for_key("snowflake_iceberg").audit_column_type("HASH_KEY") == "VARCHAR(32)"
+    assert for_key("postgres").audit_column_type("EC_CREATED_AT") == "TIMESTAMP WITH TIME ZONE"
+    assert for_key("databricks").audit_column_type("EC_UPDATED_AT") == "TIMESTAMP"
+    assert for_key("snowflake_iceberg").audit_column_type("EC_CREATED_AT") == "TIMESTAMP_NTZ(6)"
+    assert for_key("snowflake_iceberg").audit_column_type("EC_ROW_HASH") == "VARCHAR(32)"
 
 
 @pytest.mark.parametrize(
@@ -624,7 +625,7 @@ def test_dialect_names_and_defaults():
     assert postgres.cloning_storage_problem(CloningConfig()) is None
     databricks = for_key("databricks")
     assert databricks.create_table_clause() == "USING DELTA"
-    assert databricks.audit_column_type("HASH_KEY") == "VARCHAR(32)"
+    assert databricks.audit_column_type("EC_ROW_HASH") == "VARCHAR(32)"
 
 
 def test_databricks_sso_without_a_client_and_token_through_the_base(captured):
@@ -752,12 +753,12 @@ def test_a_trino_location_with_a_quote_is_refused():
 @pytest.mark.parametrize("kind", [d.spec.key for d in all_dialects() if d.spec.key != "generic"])
 def test_joined_updates_use_the_warehouse_write_strategy(kind):
     dialect = for_key(kind)
-    assignments = {"name": "COALESCE(s.name, t.name)", "UPDATED_BY": ":user"}
+    assignments = {"name": "COALESCE(s.name, t.name)", "EC_UPDATED_BY": ":user"}
     sql = dialect.update_from_stage(
         "db.s.people", "stage", ("id", "region"), assignments, "t.live = 'Y'"
     )
     match = "t.id = s.id AND t.region = s.region"
-    values = "name = COALESCE(s.name, t.name), UPDATED_BY = :user"
+    values = "name = COALESCE(s.name, t.name), EC_UPDATED_BY = :user"
     if kind.startswith("databricks") or kind == "trino_iceberg":
         assert sql == (
             f"MERGE INTO db.s.people t USING stage s ON {match} "
@@ -949,3 +950,11 @@ def test_missing_warehouse_driver_names_project_extra_and_remedy(extra, jdbc, mo
     message = str(caught.value)
     assert "missing_driver_project" in message
     assert f"{extra} warehouse" in message and f"Install etl-craft[{extra}]" in message
+
+
+def test_snowflake_connections_state_what_the_driver_warns_about():
+    from snowflake.connector._internal.logout_config_mapping import LogoutConfig
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        LogoutConfig.from_kwargs(dict(for_key("snowflake").session_connect_args))

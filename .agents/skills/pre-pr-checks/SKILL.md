@@ -124,7 +124,7 @@ and query-plan seed rows with typed parameters.
 ## 1b. Repeated races
 
 CI runs each test once; a race shows up on CI's slower runners long before a fast workstation
-sees it. When a change touches concurrent code (run creation, leases, locks, ROW_ID allocation,
+sees it. When a change touches concurrent code (run creation, leases, locks, EC_ROW_ID allocation,
 gates, Engine DB outages), run its tests 20 times:
 
 ```bash

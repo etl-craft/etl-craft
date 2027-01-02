@@ -39,7 +39,7 @@ in the project directory. A systemd timer works the same way.
 ## When a run needs a hand
 
 A run stopped during admission stays `QUEUED`; one stopped during execution stays
-`IN-PROGRESS`, and the next `run`
+`IN_PROGRESS`, and the next `run`
 resumes it without repeating finished tasks. To mark a task or a run, record a stand-in upstream
 run, cancel a run, run a task again or without its dependencies, or relax dependency gates in an
 environment where some upstreams never run, see [Stepping in](../guides/run-control.md).

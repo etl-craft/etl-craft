@@ -91,7 +91,7 @@ def refuse_off_schedule(ctx: OperationContext) -> None:
     if settings.schema_check_on_demand != YesNo.YES:
         raise PermissionDeniedError(
             f"project {ctx.project!r}: on-demand schema checks are off "
-            "(SCHEMA_CHECK_ON_DEMAND=N), so the warehouse is compared only on the project's "
+            "(SCHEMA_CHECK_ON_DEMAND_FLAG=N), so the warehouse is compared only on the project's "
             "schedule; an administrator can allow them with "
             "`etl-craft project set --schema-check-on-demand Y`"
         )

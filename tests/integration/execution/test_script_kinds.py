@@ -63,9 +63,7 @@ def test_utility_counts_are_nullable_and_stored_offsets_are_never_given(project,
             assert f"inserted {count}" in counts(summaries[0])
         assert fetch_task_offset(conn, project[3]) == StoredOffset("NUMBER", "42")
         writes = conn.execute(
-            text(
-                "SELECT ROWS_WRITTEN AS rows_written FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:run"
-            ),
+            text("SELECT ROWS_WRITTEN AS rows_written FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:run"),
             {"run": done.task_run_id},
         ).one()
         assert writes.rows_written == count
@@ -204,7 +202,7 @@ def test_utility_offset_reset_refused_by_cli_and_api(project, monkeypatch, capsy
         assert fetch_task_offset(conn, project[3]) == StoredOffset("NUMBER", "42")
         refusals = conn.execute(
             text(
-                "SELECT OUTCOME AS outcome,EXIT_CODE AS code,ACTOR AS actor "
+                "SELECT OUTCOME AS outcome,EXIT_CODE AS code,REQUESTED_BY AS actor "
                 "FROM AUD_ACTIONS WHERE COMMAND='mark' ORDER BY ACTION_ID"
             )
         ).all()
@@ -270,7 +268,7 @@ def test_standing_success_on_utility_has_unmeasured_counts_and_no_output(project
         row = conn.execute(
             text(
                 "SELECT SOURCE_COUNT AS source,INSERT_COUNT AS inserted,"
-                "ROWS_WRITTEN AS writes,ATTEMPT_COUNT AS attempts FROM AUD_TASK_RUN_LOG "
+                "ROWS_WRITTEN AS writes,ATTEMPT_COUNT AS attempts FROM AUD_TASK_RUNS "
                 "WHERE PIPELINE_RUN_ID=:run"
             ),
             {"run": run},

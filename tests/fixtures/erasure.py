@@ -64,7 +64,7 @@ def erasure_world(sql_world, monkeypatch):
         SELECT_QUERY=f"SELECT {w.typed(retained, 'VARCHAR(100)')} AS person, 1 AS n",
     )
     w.execute(
-        f"INSERT INTO {w.name('landing')} (person,n,row_id) VALUES (:key,2,2)",
+        f"INSERT INTO {w.name('landing')} (person,n,ec_row_id) VALUES (:key,2,2)",
         key="private-world-key",
     )
     w.run(

@@ -36,19 +36,18 @@ UPDATE CFG_PIPELINES SET START_CONDITION='SALES_DAILY.SUCCESS'
 WHERE PROJECT_ID=(SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT) AND PIPELINE_CODE='SALES_MART';
 
 -- publish runs once 2 of the 3 totals are built.
-INSERT INTO CFG_TASKS (PIPELINE_ID, TASK_CODE, TASK_TYPE, HANDLER, RUN_CONDITION)
-SELECT p.PIPELINE_ID, v.column2, v.column3, v.column4, v.column5
+INSERT INTO CFG_TASKS (PIPELINE_ID, TASK_CODE, TASK_TYPE, RUN_CONDITION)
+SELECT p.PIPELINE_ID, v.column2, v.column3, v.column4
 FROM (VALUES
-    ('SALES_MART', 'daily_totals', 'ETL', 'SQL', NULL),
-    ('SALES_MART', 'region_totals', 'ETL', 'SQL', NULL),
-    ('SALES_MART', 'customer_totals', 'ETL', 'SQL', 'SALES_DAILY.load_orders.HAS_DATA'),
+    ('SALES_MART', 'daily_totals', 'SQL', NULL),
+    ('SALES_MART', 'region_totals', 'SQL', NULL),
+    ('SALES_MART', 'customer_totals', 'SQL', 'SALES_DAILY.load_orders.HAS_DATA'),
     ('SALES_MART',
         'publish',
-        'ETL',
         'PYTHON',
         'AT_LEAST(2, daily_totals.SUCCESS, region_totals.SUCCESS, customer_totals.SUCCESS)'
         ),
-    ('SALES_MART', 'alert', 'ETL', 'ALERT', NULL)
+    ('SALES_MART', 'alert', 'ALERT', NULL)
 ) v
 LEFT JOIN CFG_PIPELINES p ON p.PROJECT_ID = (SELECT PROJECT_ID FROM ETL_CRAFT_PROJECT)
     AND p.PIPELINE_CODE = v.column1 AND p.ACTIVE_FLAG = 'Y';

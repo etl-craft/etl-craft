@@ -180,15 +180,15 @@ def test_a_viewer_sees_why_administration_actions_are_unavailable(scene):
         sign_in(page, url, "/ui/admin", name="alice")
         add = page.get_by_role("button", name="Add account")
         expect(add).to_be_disabled()
-        expect(add).to_have_accessible_description(re.compile("admin role is required"))
+        expect(add).to_have_accessible_description(re.compile("ADMIN role is required"))
         page.get_by_role("navigation", name="Administration sections").get_by_role(
             "link", name="Projects", exact=True
         ).click()
         add_project = page.get_by_role("button", name="Add project")
         expect(add_project).to_be_disabled()
-        expect(add_project).to_have_accessible_description(re.compile("admin role is required"))
+        expect(add_project).to_have_accessible_description(re.compile("ADMIN role is required"))
         add_project.hover()
-        expect(page.get_by_role("tooltip")).to_contain_text("admin role is required")
+        expect(page.get_by_role("tooltip")).to_contain_text("ADMIN role is required")
         expect(page.get_by_role("link", name="Admin", exact=True)).to_be_visible()
         browser.close()
 
@@ -511,7 +511,7 @@ def test_task_and_maintenance_actions_use_exact_server_reasons(scene, role):
             expect(control).to_be_disabled()
             expect(control).to_have_accessible_description(answer["reason"])
             if not has_role(role, ACTIONS[action].role):
-                assert str(ACTIONS[action].role) in answer["reason"]
+                assert f"action '{action}' is in no role" in answer["reason"]
             else:
                 assert answer["reason"] and "role is required" not in answer["reason"]
         page.goto(url + "/ui/projects/default/maintenance")

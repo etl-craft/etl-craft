@@ -15,7 +15,7 @@ The whole-pipeline runner passes its selected run to every task. Use
 The task does not run when:
 
 - it already ended `SUCCESS` or `SKIPPED` under this run: a retry never repeats finished work (exit `0`);
-- it is `IN-PROGRESS` under this run: it is never started twice (exit `22`, `INCOMPLETE`);
+- it is `IN_PROGRESS` under this run: it is never started twice (exit `22`, `INCOMPLETE`);
 - its dependencies are not met yet: nothing is recorded, so run it again once they are (exit `23`, `WAITING`).
 
 A task whose dependencies can never be met under this run, such as a `FAILURE` dependency on a task
@@ -72,7 +72,7 @@ timed-out or lost attempts when `RETRIES` permits another attempt. The task para
 defaults to 60 and `RETRY_BACKOFF` to 2.0. Delays grow after each failure and are capped at one
 hour. Set the delay to `0` for immediate retries.
 
-The next attempt is stored as `QUEUED` with `NOT_BEFORE`, so restarting the supervisor preserves
+The next attempt is stored as `QUEUED` with `RETRY_NOT_BEFORE`, so restarting the supervisor preserves
 its due time and attempt budget. Waiting occupies no pipeline agent slot. Failure and always
 dependencies wait for this retry to settle. Retry budgets count persisted attempts under one
 task-run identity since the run last started or was recovered; restarting a supervisor does not
@@ -100,10 +100,10 @@ its external and resource errors are transient. Scripts can raise `TransientErro
 A failure still needs budget under `RETRIES`; eligibility alone does not schedule another attempt.
 
 Each attempt captures its effective `RETRY_ON` before execution and records `FAILURE_CLASS`,
-`FAILURE_SOURCE`, `FAILURE_CODE` and derived `RETRYABLE` with its failure. `explain`,
+`FAILURE_SOURCE`, `FAILURE_CODE` and derived `RETRYABLE_FLAG` with its failure. `explain`,
 `status --json`, the API attempt/run documents and catalog run details show the stored evidence,
 such as `PERMANENT: UndefinedTable 42P01; RETRY_ON=TRANSIENT`. Later config edits do not rewrite
-that decision. Upgraded attempts retain their old `RETRYABLE`, class `UNKNOWN` and an unrecorded
+that decision. Upgraded attempts retain their old `RETRYABLE_FLAG`, class `UNKNOWN` and an unrecorded
 policy, because the old policy cannot be reconstructed.
 
 Cancelled attempts never retry. Lost leases and supervisor timeouts remain transient process
@@ -112,7 +112,7 @@ their side effects can be uncertain, so use retry-safe Python tasks. A process t
 without reporting its outcome is unknown.
 
 
-Running a `FAILED` task again is a new attempt on the same `AUD_TASK_RUN_LOG` row: `ATTEMPT_COUNT`
+Running a `FAILED` task again is a new attempt on the same `AUD_TASK_RUNS` row: `ATTEMPT_COUNT`
 goes up, and the previous attempt's counts, message and log are cleared from the summary.
 Each execution also has its own `AUD_TASK_ATTEMPTS` row. It moves through `QUEUED`, `CLAIMED`
 and `RUNNING`; its terminal outcome is immutable. The attempt and summary receive the outcome,
@@ -127,7 +127,7 @@ status and owner, and state found. Check the run's history before retrying the c
 When the explicitly selected run has already ended (`SKIPPED` included, except `CANCELLED`), the
 run is reopened for the task, recorded as a `REOPEN` in its history, and ended again from its tasks'
 statuses once the task ends: a forced task that fails leaves the run `FAILED`. If tasks of the run
-have never run, the run stays `IN-PROGRESS` and `run --pipeline-code <code>` resumes it.
+have never run, the run stays `IN_PROGRESS` and `run --pipeline-code <code>` resumes it.
 
 `--force` refuses a selected run that is `CANCELLED`. Start a new run with
 `etl-craft run --pipeline-code <code> --init-only`, then run the task.
@@ -186,10 +186,10 @@ The existing Engine DB identity separates deployments sharing one store prefix.
 
 `Logs.Tail_bytes` caps captured output in the task summary to 8192 UTF-8 bytes by default;
 reported `NAME = value` lines are additional. Zero keeps reported values only. Incomplete UTF-8
-characters at the boundary are omitted. Existing larger `TASK_LOG` values are preserved during
+characters at the boundary are omitted. Existing larger `LOG_SUMMARY` values are preserved during
 upgrade and stay in their existing audit rows until retention expires them.
 
-`AUD_TASK_RUN_LOG` keeps the outcome of the latest attempt:
+`AUD_TASK_RUNS` keeps the outcome of the latest attempt:
 
 | Column | Holds |
 |---|---|
@@ -199,7 +199,7 @@ upgrade and stay in their existing audit rows until retention expires them.
 | `ROWS_WRITTEN` | the rows the attempt inserted, updated or deleted; for an `SCD2_MERGE`, also the versions it closed; a `HAS_DATA` dependency is met when it is above 0 |
 | `REJECT_COUNT` | the rows set aside in `<target>__rejects`: by a load under `config/load_rules.csv` or a row lock, or by a rules task for its [`REJECT` rules](business-rules.md#rejected-rows) |
 | `DUPLICATE_COUNT` | rows removed by configured merge dedupe after load rejects |
-| `TASK_LOG` | the values the task reported, one `NAME = value` per line, then the end of its log file |
+| `LOG_SUMMARY` | the values the task reported, one `NAME = value` per line, then the end of its log file |
 
 A task whose process ends without reporting an outcome (it crashed, was killed, or ran out of
 time) is recorded `FAILED` with what happened, for example

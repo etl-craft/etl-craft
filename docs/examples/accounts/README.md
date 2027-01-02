@@ -5,10 +5,10 @@ an interactive terminal. Choose the first admin's name and password (12–1024 c
 then run `etl-craft login`. For an SSO-only admin, use `setup --oidc-subject SUBJECT`.
 
 ```bash
-etl-craft account add --name analyst --kind USER --role viewer
-etl-craft account add --name scheduler --kind SERVICE --role operator
-etl-craft token create --name scheduler --role operator --expires 90d
-etl-craft account set-role --name analyst --role operator
+etl-craft account add --name analyst --kind USER --role VIEWER
+etl-craft account add --name scheduler --kind SERVICE --role OPERATOR
+etl-craft token create --name scheduler --role OPERATOR --expires 90d
+etl-craft account set-role --name analyst --role OPERATOR
 etl-craft account reset-password --name analyst
 etl-craft account disable --name analyst
 etl-craft whoami
@@ -19,7 +19,7 @@ Password entry is interactive unless `account add --password-stdin` reads the te
 password from one piped line. For example, an administrator can run:
 
 ```bash
-secret-manager read etl/analyst-temporary-password | etl-craft account add --name analyst --kind USER --role viewer --password-stdin
+secret-manager read etl/analyst-temporary-password | etl-craft account add --name analyst --kind USER --role VIEWER --password-stdin
 ```
 
 Here `secret-manager read` stands for your own secret manager's read command. Passwords never
@@ -42,7 +42,7 @@ Only an administrator grants roles. See the [full role table](../../deploying/se
 for maintenance and documentation permissions. Local commands and HTTP routes call the shared
 services policy; no HTTP server is needed for local commands.
 
-ETL rows use the run writer `etl-craft` in `CREATED_BY` and `UPDATED_BY`, including runs
+ETL rows use the run writer `etl-craft` in `EC_CREATED_BY` and `EC_UPDATED_BY`, including runs
 started by a person. Action audit rows retain the signed-in account with kind `USER` or
 `SERVICE`; automatic engine actions use `SYSTEM`. Starting `etl-craft controller` requires an
 admin service token in `ETL_CRAFT_TOKEN`.
@@ -56,7 +56,7 @@ revoked:
 
 ```bash
 etl-craft login --api https://etl.example.com
-etl-craft whoami --api https://etl.example.com          # analyst operator
+etl-craft whoami --api https://etl.example.com          # analyst OPERATOR
 etl-craft run --pipeline-code SALES --reason "late file" --api https://etl.example.com
 etl-craft --api https://etl.example.com config export   # refused: export config files on the server
 etl-craft logout --api https://etl.example.com

@@ -11,7 +11,7 @@ one command**, **where**:
 
 | Part | Choices |
 | --- | --- |
-| Who | `--account A`, `--group G`, or `--audience viewer\|operator\|developer` (every account whose deployment role is at least that) |
+| Who | `--account A`, `--group G`, or `--audience VIEWER\|operator\|developer` (every account whose deployment role is at least that) |
 | What | `--role R` (a built-in `CAN_VIEW`, `CAN_UPLOAD`, `CAN_RUN`, `CAN_MANAGE`, or a custom role) or `--action "run"` (one action) |
 | Where | `--deployment` (every project), `--environment PROD` (every project of that environment type), or `--project P`, optionally narrowed with `--pipeline X` or `--tag T` |
 

@@ -197,7 +197,7 @@ def declared_stage(session: Session, action: ActionContext) -> Staged:
     if missing := sorted(known - returned):
         raise SqlGuardError(
             f"{label}: columns.csv declares {', '.join(missing)}, which the SELECT does not "
-            "return; return them (NULL if need be), or set their ACTIVE_FLAG to N"
+            "return; return them (NULL if need be), or set their EC_ACTIVE_FLAG to N"
         )
     if unknown := [key for key in action.task.merge_key if key.lower() not in known]:
         raise SqlGuardError(

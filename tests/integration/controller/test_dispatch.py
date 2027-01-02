@@ -66,7 +66,7 @@ def test_fast_branch_starts_its_downstream_before_the_slow_branch_finishes(
             == 0
         )
         server = p.start("controller")
-        p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=20)
+        p.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="SUCCESS", timeout=20)
         server.signal(signal.SIGTERM)
         assert server.wait() == 0, server.output
     else:
@@ -87,7 +87,7 @@ def test_one_hundred_waiting_tasks_create_no_worker_jobs_and_resume_the_same_bud
         upstream = add_pipeline(conn, "UP")
         up_task = add_task(conn, upstream, "produce")
         up_run = start_run(conn, upstream)
-        task_run(conn, up_task, up_run, status="IN-PROGRESS")
+        task_run(conn, up_task, up_run, status="IN_PROGRESS")
         pipeline = add_pipeline(conn, "DOWN")
         run_id = start_run(conn, pipeline)
         for number in range(100):
@@ -125,9 +125,9 @@ def test_one_hundred_waiting_tasks_create_no_worker_jobs_and_resume_the_same_bud
     with db.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT TASK_ID AS task_id, FIRST_CHECK_AT AS first_check_at, "
-                "NEXT_CHECK_AT AS next_check_at, WAIT_UNTIL AS wait_until, LOOKS AS looks "
-                "FROM AUD_GATE_WAITS ORDER BY TASK_ID"
+                "SELECT TASK_ID AS task_id, FIRST_CHECKED_AT AS first_check_at, "
+                "NEXT_CHECK_AT AS next_check_at, WAIT_UNTIL AS wait_until, CHECK_COUNT AS looks "
+                "FROM SYS_GATE_WAITS ORDER BY TASK_ID"
             )
         ).all()
         assert len(rows) == 100
@@ -146,8 +146,9 @@ def test_one_hundred_waiting_tasks_create_no_worker_jobs_and_resume_the_same_bud
     with db.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT FIRST_CHECK_AT AS first_check_at, WAIT_UNTIL AS wait_until, LOOKS AS looks "
-                "FROM AUD_GATE_WAITS WHERE TASK_ID=:id"
+                "SELECT FIRST_CHECKED_AT AS first_check_at, WAIT_UNTIL AS wait_until, "
+                "CHECK_COUNT AS looks "
+                "FROM SYS_GATE_WAITS WHERE TASK_ID=:id"
             ),
             {"id": rows[0].task_id},
         ).one()
@@ -172,7 +173,7 @@ def queue_behind_running_upstream(project):
         )
         queued = start_run(conn, project.pipeline_id)
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET STATUS='QUEUED' WHERE PIPELINE_RUN_ID=:id"),
+            text("UPDATE AUD_PIPELINE_RUNS SET STATUS='QUEUED' WHERE PIPELINE_RUN_ID=:id"),
             {"id": queued},
         )
     return queued
@@ -182,20 +183,22 @@ def test_pipeline_gate_wait_is_persisted_before_admission_and_resumes_after_rest
     p = cli_project
     queue_behind_running_upstream(p)
     server = p.start("controller")
-    p.wait_for("SELECT COUNT(*) FROM AUD_GATE_WAITS WHERE TASK_ID IS NULL", expected=1)
+    p.wait_for("SELECT COUNT(*) FROM SYS_GATE_WAITS WHERE TASK_ID IS NULL", expected=1)
     server.signal(signal.SIGTERM)
     assert server.wait() == 0, server.output
     with p.engine.connect() as conn:
         before = conn.execute(
-            text("SELECT FIRST_CHECK_AT, WAIT_UNTIL, LOOKS FROM AUD_GATE_WAITS")
+            text("SELECT FIRST_CHECKED_AT, WAIT_UNTIL, CHECK_COUNT FROM SYS_GATE_WAITS")
         ).one()
     server = p.start("controller")
-    p.wait_for("SELECT COUNT(*) FROM AUD_CONTROLLERS WHERE STOPPED_AT IS NULL", expected=1)
+    p.wait_for("SELECT COUNT(*) FROM SYS_CONTROLLERS WHERE STOPPED_AT IS NULL", expected=1)
     server.signal(signal.SIGTERM)
     assert server.wait() == 0, server.output
     with p.engine.connect() as conn:
         assert (
-            conn.execute(text("SELECT FIRST_CHECK_AT, WAIT_UNTIL, LOOKS FROM AUD_GATE_WAITS")).one()
+            conn.execute(
+                text("SELECT FIRST_CHECKED_AT, WAIT_UNTIL, CHECK_COUNT FROM SYS_GATE_WAITS")
+            ).one()
             == before
         )
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS")).scalar_one() == 0
@@ -237,7 +240,7 @@ def test_persisted_gate_looks_follow_the_average_and_stop_at_the_shared_budget(
         assert looks[:2] == [start + timedelta(seconds=210), start + timedelta(seconds=240)]
     with db.engine.connect() as conn:
         row = conn.execute(
-            text("SELECT LOOKS AS looks, NEXT_CHECK_AT AS next_check_at FROM AUD_GATE_WAITS")
+            text("SELECT CHECK_COUNT AS looks, NEXT_CHECK_AT AS next_check_at FROM SYS_GATE_WAITS")
         ).one()
     assert row.looks == expected_looks
     assert row.next_check_at is None
@@ -247,7 +250,7 @@ def test_cancelled_pipeline_admission_stops_waiting_without_starting_a_worker(cl
     p = cli_project
     run_id = queue_behind_running_upstream(p)
     server = p.start("controller")
-    p.wait_for("SELECT COUNT(*) FROM AUD_GATE_WAITS WHERE TASK_ID IS NULL", expected=1)
+    p.wait_for("SELECT COUNT(*) FROM SYS_GATE_WAITS WHERE TASK_ID IS NULL", expected=1)
     code, output = p.run(
         "abort",
         "--pipeline-code",
@@ -263,7 +266,7 @@ def test_cancelled_pipeline_admission_stops_waiting_without_starting_a_worker(cl
     with p.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"),
+                text("SELECT STATUS FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
                 {"id": run_id},
             ).scalar_one()
             == "CANCELLED"

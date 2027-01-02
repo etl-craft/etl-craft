@@ -120,7 +120,7 @@ def _plan(
             raise ResumeChoiceRequiredError(
                 f"{request.pipeline_code}: scheduled resume requires "
                 "--then run-now|catch-up|wait; "
-                f"missed ticks retained by CATCHUP/MAX_CATCHUP_RUNS: "
+                f"missed ticks retained by CATCHUP_FLAG/MAX_CATCHUP_RUNS: "
                 f"{', '.join(missed) or '(none)'}; "
                 f"catch-up would create {len(missed)} run(s); choose --then",
                 pipeline_code=request.pipeline_code,

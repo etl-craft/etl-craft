@@ -91,7 +91,7 @@ The response includes the regular run page and its lightweight `cells`. Pass `ex
 to include a selected run outside the page and its cells without changing the cursor.
 Open an individual task's history for attempts and rule details.
 
-Add `run_status` (repeat it for several states, for example `run_status=FAILED&run_status=IN-PROGRESS`)
+Add `run_status` (repeat it for several states, for example `run_status=FAILED&run_status=IN_PROGRESS`)
 to list only runs in those states; the cursor pages through matching runs only. A run named by
 `extra_run_id` is returned whatever its state.
 

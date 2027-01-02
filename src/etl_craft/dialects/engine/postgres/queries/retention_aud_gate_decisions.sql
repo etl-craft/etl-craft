@@ -1,20 +1,20 @@
 -- Keep the bounded candidate array as an initplan for indexed target lookups.
-DELETE FROM AUD_GATE_DECISIONS WHERE DECISION_ID = ANY(ARRAY(
+DELETE FROM AUD_GATE_DECISIONS WHERE GATE_DECISION_ID = ANY(ARRAY(
 SELECT
-  t.DECISION_ID AS row_id
+  t.GATE_DECISION_ID AS row_id
 FROM AUD_GATE_DECISIONS AS t
 WHERE
   (
     EXISTS(
       SELECT
         1
-      FROM AUD_PIPELINES_RUN_LOG AS r
+      FROM AUD_PIPELINE_RUNS AS r
       JOIN CFG_PIPELINES AS p
         ON p.PIPELINE_ID = r.PIPELINE_ID
       WHERE
         p.PROJECT_ID = :project_id
         AND r.STATUS IN ('SUCCESS', 'FAILED', 'SKIPPED', 'CANCELLED')
-        AND r.END_DATE < :cutoff
+        AND r.ENDED_AT < :cutoff
         AND r.PIPELINE_RUN_ID = t.PIPELINE_RUN_ID
       LIMIT 1
       OFFSET 0
@@ -22,6 +22,6 @@ WHERE
   )
   AND t.DECIDED_AT < :cutoff
 ORDER BY
-  t.DECISION_ID
+  t.GATE_DECISION_ID
 LIMIT 10000
 ))

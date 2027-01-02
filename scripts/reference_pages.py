@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import ast
+import csv
 import re
 from dataclasses import MISSING, Field, dataclass, field, fields, is_dataclass
 from enum import Enum
@@ -13,6 +14,7 @@ from importlib import import_module
 from importlib.machinery import SourceFileLoader
 from importlib.util import find_spec
 from inspect import getdoc, getsource
+from io import StringIO
 from pathlib import Path
 from pkgutil import walk_packages
 from textwrap import dedent
@@ -207,23 +209,94 @@ class Column:
     allowed: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Link:
+    """One foreign key: the columns of a table that name a row of ``parent``."""
+
+    columns: tuple[str, ...]
+    parent: str
+    parent_columns: tuple[str, ...]
+
+
 @dataclass
 class Table:
-    """One Engine DB table, the comment above it, and its columns."""
+    """One Engine DB table, the comment above it, its columns, keys and links."""
 
     name: str
     comment: str
     columns: list[Column] = field(default_factory=list)
+    primary: tuple[str, ...] = ()
     unique: list[str] = field(default_factory=list)
+    links: list[Link] = field(default_factory=list)
+
+    @property
+    def summary(self) -> str:
+        """Return the comment's first sentence."""
+        return re.split(r"(?<=\.)\s", self.comment, maxsplit=1)[0]
+
+    def parents(self, column: str) -> list[tuple[str, str]]:
+        """Return each table and column that ``column`` links to."""
+        return [
+            (link.parent, link.parent_columns[link.columns.index(column)])
+            for link in self.links
+            if column in link.columns
+        ]
 
 
 _CREATE = re.compile(r"CREATE TABLE (\w+) \((.*?)\n\);", re.DOTALL)
 _CHECK_IN = re.compile(r"CHECK \((\w+) IN \(([^)]*)\)\)")
 _UNIQUE_INDEX = re.compile(r"CREATE UNIQUE INDEX \w+\s+ON (\w+) \(([^)]*)\)(?:\s+WHERE ([^;]+))?;")
+_REFERENCES = re.compile(r"(?:FOREIGN KEY \(([^)]*)\) )?REFERENCES (\w+) ?\(([^)]*)\)")
+_ADDED_KEY = re.compile(r"ALTER TABLE (\w+) ADD\s+(FOREIGN KEY[^;]*);")
+_PRIMARY = re.compile(r"PRIMARY KEY \(([^)]*)\)")
+_NOT_A_COLUMN = {"CONSTRAINT", "CHECK", "PRIMARY", "FOREIGN", "UNIQUE"}
+
+
+def definitions(body: str) -> list[str]:
+    """Split a ``CREATE TABLE`` body into its column and constraint definitions, one line each."""
+    found, depth, quoted = [""], 0, False
+    for char in re.sub(r"--.*", "", body):
+        quoted ^= char == "'"
+        if not quoted:
+            depth += (char == "(") - (char == ")")
+            if char == "," and not depth:
+                found.append("")
+                continue
+        found[-1] += char
+    return [" ".join(definition.split()) for definition in found]
+
+
+def split_names(text: str) -> tuple[str, ...]:
+    """Return the names in a comma-separated list."""
+    return tuple(name.strip() for name in text.split(","))
+
+
+def read_link(definition: str) -> Link | None:
+    """Return the foreign key a column or constraint definition declares, if any."""
+    match = _REFERENCES.search(definition)
+    if match is None:
+        return None
+    columns = split_names(match[1]) if match[1] else (definition.split()[0],)
+    return Link(columns, match[2], split_names(match[3]))
+
+
+def read_column(definition: str) -> Column:
+    """Read one column definition."""
+    name, rest = definition.split(None, 1)
+    type_ = re.split(
+        r"\s+(NOT NULL|DEFAULT|REFERENCES|GENERATED|PRIMARY|CONSTRAINT|CHECK|UNIQUE)\b", rest
+    )[0]
+    default = re.search(r"DEFAULT (.+?)(?= REFERENCES| CONSTRAINT| CHECK| NOT NULL|$)", rest)
+    return Column(
+        name,
+        type_,
+        nullable="NOT NULL" not in rest and "PRIMARY KEY" not in rest,
+        default=default[1] if default else None,
+    )
 
 
 def schema_tables(schema: Path = SCHEMA) -> list[Table]:
-    """Read the tables of ``schema``: comments, columns, allowed values and unique keys."""
+    """Read the tables of ``schema``: comments, columns, allowed values, keys and links."""
     text = schema.read_text(encoding="utf-8")
     tables: list[Table] = []
     for match in _CREATE.finditer(text):
@@ -232,27 +305,15 @@ def schema_tables(schema: Path = SCHEMA) -> list[Table]:
         while before and before[-1].startswith("--"):
             comment.insert(0, before.pop()[2:].strip())
         table = Table(match.group(1), " ".join(comment))
-        for raw in match.group(2).split("\n"):
-            line = raw.strip().rstrip(",")
-            if not line or line.startswith("--"):
-                continue
-            if not re.match(r"^[A-Z_][A-Z_0-9]*\s", line):
-                continue
-            name, rest = line.split(None, 1)
-            if name in {"CONSTRAINT", "CHECK", "CASE", "OR", "AND", "PRIMARY", "FOREIGN", "UNIQUE"}:
-                continue
-            type_ = re.split(
-                r"\s+(NOT NULL|DEFAULT|REFERENCES|GENERATED|PRIMARY|CONSTRAINT|CHECK)", rest
-            )[0]
-            default = re.search(r"DEFAULT (.+?)(?:\s+REFERENCES|\s+CONSTRAINT|\s+CHECK|$)", rest)
-            table.columns.append(
-                Column(
-                    name,
-                    type_.strip(),
-                    nullable="NOT NULL" not in rest and "PRIMARY KEY" not in rest,
-                    default=default.group(1).strip() if default else None,
-                )
-            )
+        for definition in definitions(match.group(2)):
+            if definition.split()[0] not in _NOT_A_COLUMN:
+                table.columns.append(read_column(definition))
+                if "PRIMARY KEY" in definition:
+                    table.primary = (table.columns[-1].name,)
+            elif primary := _PRIMARY.search(definition):
+                table.primary = split_names(primary[1])
+            if link := read_link(definition):
+                table.links.append(link)
         for column, values in _CHECK_IN.findall(match.group(2)):
             for col in table.columns:
                 if col.name == column:
@@ -263,6 +324,9 @@ def schema_tables(schema: Path = SCHEMA) -> list[Table]:
         if table_name in by_name:
             table = by_name[table_name]
             table.columns = [value for value in table.columns if value.name != column]
+    for name, definition in _ADDED_KEY.findall(text):
+        if link := read_link(" ".join(definition.split())):
+            by_name[name].links.append(link)
     for name, columns, where in _UNIQUE_INDEX.findall(text):
         if name in by_name:
             key = ", ".join(c.strip() for c in columns.split(","))
@@ -270,35 +334,252 @@ def schema_tables(schema: Path = SCHEMA) -> list[Table]:
     return tables
 
 
+# Every table except the AUD_CFG_ history tables, in the area whose diagram draws it.
+SCHEMA_AREAS: dict[str, tuple[str, ...]] = {
+    "Projects, pipelines and tasks": (
+        "CFG_PROJECTS",
+        "CFG_POOLS",
+        "CFG_CALENDARS",
+        "CFG_CALENDAR_HOLIDAYS",
+        "CFG_PIPELINES",
+        "CFG_PIPELINE_DEPENDENCIES",
+        "CFG_TASKS",
+        "CFG_TASK_DEPENDENCIES",
+        "CFG_TASK_PARAMETERS",
+    ),
+    "Tables and rules": (
+        "CFG_TABLES",
+        "CFG_COLUMNS",
+        "CFG_LOAD_RULES",
+        "CFG_BUSINESS_RULES",
+        "AUD_LOAD_RULE_COUNTS",
+        "AUD_BUSINESS_RULE_RUNS",
+        "AUD_BUSINESS_RULE_FLAGS",
+    ),
+    "People and access": (
+        "CFG_ACCOUNTS",
+        "CFG_API_TOKENS",
+        "CFG_GROUPS",
+        "CFG_GROUP_MEMBERS",
+        "CFG_ROLES",
+        "CFG_ROLE_ACTIONS",
+        "CFG_ACCESS_GRANTS",
+        "AUD_ACTIONS",
+    ),
+    "Runs": (
+        "AUD_PIPELINE_RUNS",
+        "AUD_TASK_RUNS",
+        "AUD_TASK_ATTEMPTS",
+        "AUD_GATE_DECISIONS",
+        "AUD_CONSUMED_RUNS",
+        "AUD_RUN_PARAMETER_OVERRIDES",
+        "AUD_TASK_ITEMS",
+    ),
+    "Operator controls": (
+        "AUD_PAUSES",
+        "AUD_RUN_INTERVENTIONS",
+        "AUD_CONTROL_REQUESTS",
+        "AUD_ATTEMPT_END_CHECKS",
+    ),
+    "Events": (
+        "AUD_TASK_EVENTS",
+        "AUD_EVENT_FILES",
+        "AUD_EVENT_FILE_DECISIONS",
+        "AUD_EVENT_KEYS",
+    ),
+    "Alerts and announcements": (
+        "CFG_ALERT_CHANNELS",
+        "AUD_ALERT_DELIVERIES",
+        "AUD_ANNOUNCEMENTS",
+    ),
+    "Uploads, seeds and protected rows": (
+        "AUD_UPLOADS",
+        "AUD_SEED_LOADS",
+        "AUD_PROTECTION_EVENTS",
+        "AUD_ERASURE_SUBJECTS",
+    ),
+    "Versions, lineage and documentation": (
+        "AUD_PROJECT_BUNDLES",
+        "AUD_PIPELINE_REPARSES",
+        "AUD_MIGRATIONS",
+        "AUD_LINEAGE_VERSIONS",
+        "AUD_LINEAGE_VERSION_EDGES",
+        "SYS_LINEAGE_CACHE",
+        "AUD_TASK_DOCUMENTATION_VERSIONS",
+        "AUD_DOCS_PUBLICATIONS",
+    ),
+    "Controllers and agents": (
+        "SYS_CONTROLLERS",
+        "SYS_AGENTS",
+        "AUD_AGENT_COMMANDS",
+        "SYS_AGENT_REQUEST_RECEIPTS",
+        "SYS_CONNECTION_RESERVATIONS",
+        "SYS_ATTEMPT_LOG_CHUNKS",
+    ),
+    "Engine state": (
+        "SYS_TARGETS",
+        "SYS_RESOURCE_LOCKS",
+        "SYS_GATE_WAITS",
+        "SYS_SCHEDULE_CURSORS",
+        "SYS_TASK_OFFSETS",
+        "SYS_HELD_POSITIONS",
+        "SYS_TEAM_TABLES",
+        "SYS_ENGINE_IDENTITY",
+        "AUD_SCRATCH_LEFTOVERS",
+    ),
+    "Clean-up and copies": (
+        "SYS_LAST_PURGES",
+        "SYS_PENDING_ARCHIVES",
+        "SYS_PENDING_LOG_DELETIONS",
+        "SYS_CLONE_TABLES",
+        "SYS_CLONE_CHANGES",
+    ),
+}
+
+
+def schema_diagram(area: str, tables: list[Table]) -> list[str]:
+    """Draw the ``tables`` of ``area`` with their key columns and every link they have."""
+    # At full size, in a box that scrolls: shrunk to the page's width, a large area is unreadable.
+    settings = ["---", "config:", "  er:", "    useMaxWidth: false", "---"]
+    lines = [
+        f'<div class="schema-diagram" markdown role="region" tabindex="0" '
+        f'aria-label="Diagram: {area}">',
+        "",
+    ]
+    lines += ["```mermaid", *settings, "erDiagram"]
+    links = []
+    for table in tables:
+        linked = {column for link in table.links for column in link.columns}
+        lines.append(f"    {table.name} {{")
+        for column in table.columns:
+            keys = [
+                mark
+                for mark, names in (("PK", table.primary), ("FK", linked))
+                if column.name in names
+            ]
+            if keys:
+                type_ = re.sub(r"\W.*", "", column.type)
+                lines.append(f"        {type_} {column.name} {', '.join(keys)}")
+        lines.append("    }")
+        optional = {column.name for column in table.columns if column.nullable}
+        for link in table.links:
+            one = "|o" if optional & set(link.columns) else "||"
+            label = ", ".join(link.columns)
+            links.append(f'    {link.parent} {one}--o{{ {table.name} : "{label}"')
+    return [*lines, *links, "```", "", "</div>", ""]
+
+
+def schema_table_section(table: Table) -> list[str]:
+    """Describe one table: its comment, columns and unique keys."""
+    lines = [f"### `{table.name}`", "", table.comment, ""]
+    lines += [
+        "| Column | Type | Null | Default | Allowed values | Refers to |",
+        "|---|---|---|---|---|---|",
+    ]
+    for col in table.columns:
+        default = col.default.replace("|", r"\|") if col.default else None
+        parents = ", ".join(f"[`{name}`](#{name.lower()})" for name, _ in table.parents(col.name))
+        lines.append(
+            f"| `{col.name}` | `{col.type}` | {'yes' if col.nullable else 'no'} | "
+            f"{f'`{default}`' if default else ''} | "
+            f"{', '.join(f'`{v}`' for v in col.allowed)} | {parents} |"
+        )
+    if table.primary:
+        lines += ["", f"Primary key: `{', '.join(table.primary)}`."]
+    if table.unique:
+        lines += ["", "Unique: " + "; ".join(f"`{key}`" for key in table.unique) + "."]
+    return [*lines, ""]
+
+
 def schema_page() -> str:
-    """Return the Engine DB schema reference: every table and column, from the schema itself."""
+    """Return the Engine DB schema reference: diagrams, then every table and column."""
+    tables = {table.name: table for table in schema_tables()}
     lines = [
         "# Engine DB schema",
         "",
+        "<style>.schema-diagram { overflow-x: auto; } "
+        ".md-typeset table code { white-space: nowrap; } "
+        ".md-typeset table:not([class]) th { min-width: 0; }</style>",
+        "",
         "Every table and column of the Engine DB, generated from the PostgreSQL schema etl-craft "
         "creates; the SQLite schema has the same tables and columns, in the same order, with "
-        "SQLite's types. Your team writes pipeline metadata in the `CFG_` tables; "
-        "etl-craft manages API tokens, the `AUD_` "
-        "tables and `SCHEMA_MIGRATIONS`. See [Pipelines and tasks]"
-        "(../guides/pipelines-and-tasks.md) and [The Engine DB](../connectors/engine-db.md).",
+        "SQLite's types. [Download the list as a CSV file](engine-db-schema.csv): one row per "
+        "column, ready to open in Excel.",
+        "",
+        "Your team fills the `CFG_` tables through the config files and the admin commands; "
+        "etl-craft writes everything else. See [Pipelines and tasks]"
+        "(../guides/pipelines-and-tasks.md) and [The Engine DB](../connectors/engine-db.md). "
+        "The columns etl-craft adds to your warehouse tables are under [The columns the engine "
+        "adds](../guides/sql-tasks.md#the-columns-the-engine-adds).",
+        "",
+        "## How to read the names",
+        "",
+        "| Name | Means |",
+        "|---|---|",
+        "| `CFG_…` | what people set |",
+        "| `AUD_…` | what happened |",
+        "| `SYS_…` | what the engine needs to work |",
+        "| `AUD_CFG_…_HISTORY` | every version of each row of that `CFG_` table |",
+        "| `…_AT` | a moment in time |",
+        "| `…_DATE` | a day |",
+        "| `…_FLAG` | `Y` or `N` |",
+        "| `…_TYPE` | one of a fixed set of categories |",
+        "| `…_BY`, `…_BY_TYPE` | who did it, and what kind of account that was |",
+        "",
+        "In the diagrams, each table shows its key columns only: `PK` is its primary key and `FK` "
+        "a link to another table. A line goes from one row to the many rows that name it, and "
+        "carries the linking column. A table without columns is drawn in full in another area. "
+        "Scroll a wide diagram sideways.",
         "",
     ]
-    for table in schema_tables():
-        lines += [f"## `{table.name}`", ""]
-        if table.comment:
-            lines += [table.comment, ""]
-        lines += ["| Column | Type | Null | Default | Allowed values |", "|---|---|---|---|---|"]
-        for col in table.columns:
-            default = col.default.replace("|", r"\|") if col.default else None
-            lines.append(
-                f"| `{col.name}` | `{col.type}` | {'yes' if col.nullable else 'no'} | "
-                f"{f'`{default}`' if default else ''} | "
-                f"{', '.join(f'`{v}`' for v in col.allowed)} |"
-            )
-        if table.unique:
-            lines += ["", "Unique: " + "; ".join(f"`{key}`" for key in table.unique) + "."]
-        lines.append("")
+    for area, names in SCHEMA_AREAS.items():
+        lines += [f"## {area}", "", "| Table | What it holds |", "|---|---|"]
+        lines += [f"| [`{name}`](#{name.lower()}) | {tables[name].summary} |" for name in names]
+        lines += ["", *schema_diagram(area, [tables[name] for name in names])]
+    lines += ["## Every table", ""]
+    for table in tables.values():
+        lines += schema_table_section(table)
     return "\n".join(lines)
+
+
+def schema_csv() -> str:
+    """Return the same list as CSV: one row per column of every table."""
+    area_of = {name: area for area, names in SCHEMA_AREAS.items() for name in names}
+    out = StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(
+        [
+            "AREA",
+            "TABLE_NAME",
+            "WHAT_IT_HOLDS",
+            "POSITION",
+            "COLUMN_NAME",
+            "TYPE",
+            "PRIMARY_KEY_FLAG",
+            "NULLABLE_FLAG",
+            "DEFAULT_VALUE",
+            "ALLOWED_VALUES",
+            "REFERS_TO",
+        ]
+    )
+    for table in schema_tables():
+        for position, col in enumerate(table.columns, 1):
+            writer.writerow(
+                [
+                    area_of.get(table.name, "History of CFG_ tables"),
+                    table.name,
+                    table.summary,
+                    position,
+                    col.name,
+                    col.type,
+                    "Y" if col.name in table.primary else "N",
+                    "Y" if col.nullable else "N",
+                    col.default or "",
+                    ", ".join(col.allowed),
+                    ", ".join(map(".".join, table.parents(col.name))),
+                ]
+            )
+    return out.getvalue()
 
 
 def actions_page() -> str:

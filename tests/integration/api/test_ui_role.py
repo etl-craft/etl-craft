@@ -17,7 +17,6 @@ from etl_craft import __version__
 from etl_craft.config.loader import SECTIONS
 from etl_craft.core.actor import Actor, ActorKind
 from etl_craft.core.enums import ActionName, ApiRole, AuthMode
-from etl_craft.engine.migrations import ALPHA_BASELINE_CHECKSUM
 from etl_craft.services.operations import OperationContext
 from fixtures.actions import act
 
@@ -99,11 +98,9 @@ def test_two_ui_processes_share_sessions_runs_refresh_and_revocation(cli_project
     second.signal(signal.SIGTERM)
     assert second.wait() == 0, second.output
     with p.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) AS n FROM AUD_CONTROLLERS")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) AS n FROM SYS_CONTROLLERS")).scalar_one() == 0
         assert conn.execute(text("SELECT COUNT(*) AS n FROM AUD_TASK_ATTEMPTS")).scalar_one() == 0
-        assert (
-            conn.execute(text("SELECT COUNT(*) AS n FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
-        )
+        assert conn.execute(text("SELECT COUNT(*) AS n FROM AUD_PIPELINE_RUNS")).scalar_one() == 1
 
 
 def test_controller_no_ui_serves_only_health_and_private_value_free_metrics(
@@ -150,9 +147,7 @@ def test_controller_no_ui_serves_only_health_and_private_value_free_metrics(
         business_value,
     )
     assert code == 0, output
-    p.wait_for(
-        "SELECT STATUS FROM AUD_PIPELINES_RUN_LOG WHERE RUN_KEY='headless'", expected="SUCCESS"
-    )
+    p.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS WHERE RUN_KEY='headless'", expected="SUCCESS")
     response = httpx.get(url + "/metrics")
     assert response.status_code == 200
     assert "etl_craft_controller_leader 1" in response.text
@@ -182,10 +177,8 @@ def test_ui_refuses_sqlite_before_listening_or_creating_controller_state(cli_pro
     for part in ("Engine.Jdbc_url", "sqlite", "requires PostgreSQL", "etl-craft controller"):
         assert part in output
     with p.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) AS n FROM AUD_CONTROLLERS")).scalar_one() == 0
-        assert (
-            conn.execute(text("SELECT COUNT(*) AS n FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 0
-        )
+        assert conn.execute(text("SELECT COUNT(*) AS n FROM SYS_CONTROLLERS")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) AS n FROM AUD_PIPELINE_RUNS")).scalar_one() == 0
 
 
 @pytest.mark.parametrize("mismatch", ["missing", "future", "alpha"])
@@ -195,21 +188,18 @@ def test_controller_refuses_mismatched_package_schema_before_supervising(cli_pro
         if mismatch == "future":
             conn.execute(
                 text(
-                    "INSERT INTO SCHEMA_MIGRATIONS (SOURCE,VERSION,CHECKSUM) "
+                    "INSERT INTO AUD_MIGRATIONS (SOURCE,VERSION,CHECKSUM) "
                     "VALUES ('ENGINE','9999_future.sql',:checksum)"
                 ),
                 {"checksum": "0" * 64},
             )
         elif mismatch == "alpha":
-            conn.execute(
-                text("UPDATE SCHEMA_MIGRATIONS SET CHECKSUM=:checksum WHERE SOURCE='ENGINE'"),
-                {"checksum": ALPHA_BASELINE_CHECKSUM},
-            )
+            conn.execute(text("ALTER TABLE AUD_MIGRATIONS RENAME TO SCHEMA_MIGRATIONS"))
         else:
             conn.execute(
                 text(
-                    "DELETE FROM SCHEMA_MIGRATIONS WHERE SOURCE='ENGINE' AND VERSION="
-                    "(SELECT MAX(VERSION) FROM SCHEMA_MIGRATIONS WHERE SOURCE='ENGINE')"
+                    "DELETE FROM AUD_MIGRATIONS WHERE SOURCE='ENGINE' AND VERSION="
+                    "(SELECT MAX(VERSION) FROM AUD_MIGRATIONS WHERE SOURCE='ENGINE')"
                 )
             )
     code, output = p.run("controller", "--no-ui")
@@ -221,7 +211,7 @@ def test_controller_refuses_mismatched_package_schema_before_supervising(cli_pro
     else:
         assert "package version" in output and __version__ in output
     with p.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) AS n FROM AUD_CONTROLLERS")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) AS n FROM SYS_CONTROLLERS")).scalar_one() == 0
     if p.config.engine.auth_mode != "NONE":
         code, output = p.run("ui")
         assert code == 13, output
@@ -251,7 +241,7 @@ def test_ui_missing_extra_is_refused_and_plain_controller_keeps_health_only(
     with p.engine.connect() as conn:
         rows = conn.execute(text("SELECT COMMAND AS command FROM AUD_ACTIONS")).all()
         assert any(row.command == "ui" for row in rows)
-        assert conn.execute(text("SELECT COUNT(*) AS n FROM AUD_CONTROLLERS")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) AS n FROM SYS_CONTROLLERS")).scalar_one() == 0
 
 
 @pytest.mark.parametrize(
@@ -273,10 +263,7 @@ def test_ui_readiness_without_project_migration_files(cli_project, mismatch):
     _, url = start_listener(p, "ui")
     if mismatch:
         with p.engine.begin() as conn:
-            conn.execute(
-                text("UPDATE SCHEMA_MIGRATIONS SET CHECKSUM=:checksum WHERE SOURCE='ENGINE'"),
-                {"checksum": ALPHA_BASELINE_CHECKSUM},
-            )
+            conn.execute(text("ALTER TABLE AUD_MIGRATIONS RENAME TO SCHEMA_MIGRATIONS"))
     response = httpx.get(url + "/health", timeout=5)
     assert response.status_code == (503 if mismatch else 200), response.text
     if mismatch:
@@ -300,29 +287,11 @@ def test_ui_readiness_recovers_after_engine_db_disconnect_and_schema_repair(cli_
         assert "Engine DB" in response.text and "not ready" in response.text
     assert httpx.get(url + "/health", timeout=5).status_code == 200
     with p.engine.begin() as conn:
-        original = conn.execute(
-            text(
-                "SELECT CHECKSUM AS checksum FROM SCHEMA_MIGRATIONS "
-                "WHERE SOURCE='ENGINE' ORDER BY VERSION LIMIT 1"
-            )
-        ).scalar_one()
-        conn.execute(
-            text(
-                "UPDATE SCHEMA_MIGRATIONS SET CHECKSUM=:bad "
-                "WHERE SOURCE='ENGINE' AND CHECKSUM=:original"
-            ),
-            {"bad": ALPHA_BASELINE_CHECKSUM, "original": original},
-        )
+        conn.execute(text("ALTER TABLE AUD_MIGRATIONS RENAME TO SCHEMA_MIGRATIONS"))
     response = httpx.get(url + "/health")
     assert response.status_code == 503 and "package version" in response.text
     with p.engine.begin() as conn:
-        conn.execute(
-            text(
-                "UPDATE SCHEMA_MIGRATIONS SET CHECKSUM=:original "
-                "WHERE SOURCE='ENGINE' AND CHECKSUM=:bad"
-            ),
-            {"bad": ALPHA_BASELINE_CHECKSUM, "original": original},
-        )
+        conn.execute(text("ALTER TABLE SCHEMA_MIGRATIONS RENAME TO AUD_MIGRATIONS"))
     assert httpx.get(url + "/health").status_code == 200
     assert process.process.poll() is None
 
@@ -466,7 +435,7 @@ def test_ui_sigterm_withdraws_readiness_drains_work_and_bounds_open_stream(
         assert process.wait(timeout=5) == 0, process.output
         assert time.monotonic() - stopped_at < 4
     with p.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) AS n FROM AUD_CONTROLLERS")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) AS n FROM SYS_CONTROLLERS")).scalar_one() == 0
 
 
 @pytest.mark.parametrize(

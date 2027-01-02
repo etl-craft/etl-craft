@@ -33,9 +33,7 @@ def trigger_scene(metadata_project):
     return lambda **params: build_scene(metadata_project, **params)
 
 
-def build_scene(
-    metadata_project, *, task_type="ETL", handler=Handler.RUN_PIPELINE, other_task=False, **params
-):
+def build_scene(metadata_project, *, handler=Handler.RUN_PIPELINE, other_task=False, **params):
     project = metadata_project
     service_token(project.engine)
     with project.engine.begin() as conn:
@@ -47,10 +45,6 @@ def build_scene(
             "trigger",
             handler,
             **{"TRIGGER_PIPELINE_CODE": "CHILD", **params},
-        )
-        conn.execute(
-            text("UPDATE CFG_TASKS SET TASK_TYPE=:kind WHERE TASK_ID=:id"),
-            {"id": task, "kind": task_type},
         )
         for name, value in params.items():
             if value is None:
@@ -124,7 +118,7 @@ def test_wait_handoff_and_each_child_ending(trigger_scene, ending):
         child = conn.execute(
             text(
                 "SELECT STATUS AS status, STARTED_BY AS started_by, "
-                "TRIGGERED_BY_TASK_RUN_ID AS task_run_id FROM AUD_PIPELINES_RUN_LOG "
+                "TRIGGERED_BY_TASK_RUN_ID AS task_run_id FROM AUD_PIPELINE_RUNS "
                 "WHERE PIPELINE_RUN_ID=:id"
             ),
             {"id": result.pipeline_run_id},
@@ -137,7 +131,7 @@ def test_wait_handoff_and_each_child_ending(trigger_scene, ending):
     assert check_trigger_waits(project.engine, run, datetime.now(UTC)) == []
     with project.engine.connect() as conn:
         summary = conn.execute(
-            text("SELECT STATUS AS status FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
+            text("SELECT STATUS AS status FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"),
             {"id": request.task_run_id},
         ).one()
         assert summary.status == ending
@@ -184,23 +178,21 @@ def test_detach_ends_only_after_child_is_committed(trigger_scene):
     with project.engine.connect() as conn:
         assert (
             conn.execute(
-                text(
-                    "SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
-                ),
+                text("SELECT STATUS AS status FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
                 {"id": done.pipeline_run_id},
             ).scalar_one()
             == RunStatus.QUEUED
         )
         assert (
             conn.execute(
-                text("SELECT STATUS AS status FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
+                text("SELECT STATUS AS status FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"),
                 {"id": request.task_run_id},
             ).scalar_one()
             == RunStatus.SUCCESS
         )
         assert (
             conn.execute(
-                text("SELECT COUNT(*) AS n FROM AUD_GATE_WAITS WHERE PIPELINE_RUN_ID=:id"),
+                text("SELECT COUNT(*) AS n FROM SYS_GATE_WAITS WHERE PIPELINE_RUN_ID=:id"),
                 {"id": run},
             ).scalar_one()
             == 0
@@ -215,15 +207,13 @@ def test_timeout_leaves_child_running(trigger_scene):
     assert check_trigger_waits(project.engine, run, datetime.now(UTC) + timedelta(minutes=2)) == []
     with project.engine.connect() as conn:
         error = conn.execute(
-            text("SELECT ERROR_MESSAGE AS message FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
+            text("SELECT ERROR_MESSAGE AS message FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"),
             {"id": request.task_run_id},
         ).scalar_one()
         assert "child keeps running" in error and str(child.pipeline_run_id) in error
         assert (
             conn.execute(
-                text(
-                    "SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
-                ),
+                text("SELECT STATUS AS status FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
                 {"id": child.pipeline_run_id},
             ).scalar_one()
             == RunStatus.QUEUED
@@ -246,8 +236,7 @@ def test_explicit_rerun_retains_summary_and_creates_new_child(trigger_scene):
     with project.engine.connect() as conn:
         generation = conn.execute(
             text(
-                "SELECT TRIGGER_GENERATION AS generation FROM AUD_TASK_RUN_LOG "
-                "WHERE TASK_RUN_ID=:id"
+                "SELECT TRIGGER_GENERATION AS generation FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"
             ),
             {"id": first_request.task_run_id},
         ).scalar_one()
@@ -275,9 +264,7 @@ def test_mark_waiting_task_closes_wait_without_cancelling_child(trigger_scene):
     with project.engine.connect() as conn:
         assert (
             conn.execute(
-                text(
-                    "SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
-                ),
+                text("SELECT STATUS AS status FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
                 {"id": child.pipeline_run_id},
             ).scalar_one()
             == RunStatus.QUEUED
@@ -307,7 +294,7 @@ def test_parent_stop_only_cancels_wait_children(trigger_scene, mode, action):
     )
     with project.engine.connect() as conn:
         status = conn.execute(
-            text("SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"),
+            text("SELECT STATUS AS status FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
             {"id": child.pipeline_run_id},
         ).scalar_one()
         assert status == (RunStatus.CANCELLED if mode == "WAIT" else RunStatus.QUEUED)
@@ -317,7 +304,7 @@ def test_parent_stop_only_cancels_wait_children(trigger_scene, mode, action):
     settle_ended_parent_waits(project.engine, datetime.now(UTC))
     with project.engine.connect() as conn:
         summary = conn.execute(
-            text("SELECT STATUS AS status FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
+            text("SELECT STATUS AS status FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"),
             {"id": request.task_run_id},
         ).scalar_one()
         assert summary == (RunStatus.CANCELLED if mode == "WAIT" else RunStatus.SUCCESS)
@@ -342,8 +329,7 @@ def test_interrupted_admission_rolls_back_child_and_handoff(trigger_scene, monke
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) AS n FROM AUD_PIPELINES_RUN_LOG WHERE "
-                    "TRIGGERED_BY_TASK_RUN_ID=:id"
+                    "SELECT COUNT(*) AS n FROM AUD_PIPELINE_RUNS WHERE TRIGGERED_BY_TASK_RUN_ID=:id"
                 ),
                 {"id": request.task_run_id},
             ).scalar_one()
@@ -354,8 +340,7 @@ def test_interrupted_admission_rolls_back_child_and_handoff(trigger_scene, monke
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) AS n FROM AUD_PIPELINES_RUN_LOG WHERE "
-                    "TRIGGERED_BY_TASK_RUN_ID=:id"
+                    "SELECT COUNT(*) AS n FROM AUD_PIPELINE_RUNS WHERE TRIGGERED_BY_TASK_RUN_ID=:id"
                 ),
                 {"id": request.task_run_id},
             ).scalar_one()
@@ -422,7 +407,7 @@ def test_controller_runs_child_and_resumes_parent(trigger_scene, mode, resume):
                     rows = (
                         conn.execute(
                             text(
-                                "SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG ORDER BY "
+                                "SELECT STATUS AS status FROM AUD_PIPELINE_RUNS ORDER BY "
                                 "PIPELINE_RUN_ID"
                             )
                         )
@@ -613,8 +598,7 @@ def test_scheduler_retries_failed_child_without_admitting_another(trigger_scene)
     with project.engine.begin() as conn:
         parent = conn.execute(
             text(
-                "SELECT PIPELINE_ID AS pipeline_id FROM AUD_PIPELINES_RUN_LOG "
-                "WHERE PIPELINE_RUN_ID=:id"
+                "SELECT PIPELINE_ID AS pipeline_id FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"
             ),
             {"id": run},
         ).one()
@@ -662,9 +646,7 @@ def test_child_queues_behind_an_explicit_existing_run(trigger_scene):
     with project.engine.connect() as conn:
         assert (
             conn.execute(
-                text(
-                    "SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
-                ),
+                text("SELECT STATUS AS status FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
                 {"id": started.pipeline_run_id},
             ).scalar_one()
             == RunStatus.QUEUED
@@ -718,7 +700,7 @@ def test_marking_another_task_preserves_skipped_trigger_history(trigger_scene):
     with project.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT STATUS AS status FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
+                text("SELECT STATUS AS status FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"),
                 {"id": request.task_run_id},
             ).scalar_one()
             == RunStatus.SKIPPED
@@ -752,7 +734,7 @@ def test_wait_completion_consumes_only_admitted_dependency_snapshot(trigger_scen
     with project.engine.begin() as conn:
         assert (
             conn.execute(
-                text("SELECT COUNT(*) AS n FROM AUD_DEPENDENCY_CONSUMPTION WHERE TASK_ID=:id"),
+                text("SELECT COUNT(*) AS n FROM AUD_CONSUMED_RUNS WHERE TASK_ID=:id"),
                 {"id": task},
             ).scalar_one()
             == 0
@@ -766,7 +748,7 @@ def test_wait_completion_consumes_only_admitted_dependency_snapshot(trigger_scen
             text(
                 "SELECT CONSUMED_PIPELINE_RUN_ID AS upstream_run_id, "
                 "CONSUMED_TASK_RUN_ID AS task_run_id "
-                "FROM AUD_DEPENDENCY_CONSUMPTION WHERE TASK_ID=:id"
+                "FROM AUD_CONSUMED_RUNS WHERE TASK_ID=:id"
             ),
             {"id": task},
         ).all()
@@ -774,21 +756,6 @@ def test_wait_completion_consumes_only_admitted_dependency_snapshot(trigger_scen
         if consumed:
             assert consumed[0].upstream_run_id == upstream_id
             assert consumed[0].task_run_id == rows[feed]
-
-
-def test_trigger_task_requires_etl_type(trigger_scene):
-    from etl_craft.core.errors import MetadataError
-    from etl_craft.services.validate import validate
-
-    scene = trigger_scene(task_type="INGESTION")
-    project, ctx, _, _task, _ = scene
-    request = owned(scene)
-    assert any(
-        "TASK_TYPE" in finding.message and "ETL" in finding.message
-        for finding in validate(project.engine, project.config).findings
-    )
-    with pytest.raises(MetadataError, match="TASK_TYPE"):
-        invoke(ctx, ActionName.TRIGGER_PIPELINE, request)
 
 
 @pytest.mark.parametrize("ending", [RunStatus.FAILED, RunStatus.CANCELLED])
@@ -814,7 +781,7 @@ def test_child_failure_details_transfer_without_aggregating_counts(trigger_scene
             text(
                 "SELECT STATUS AS status, ERROR_MESSAGE AS message, "
                 "SOURCE_COUNT AS source_count, ROWS_WRITTEN AS rows_written "
-                "FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"
+                "FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"
             ),
             {"id": request.task_run_id},
         ).one()
@@ -842,8 +809,7 @@ def test_trigger_request_refuses_missing_or_other_handler_attempt(trigger_scene,
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) AS n FROM AUD_PIPELINES_RUN_LOG "
-                    "WHERE TRIGGER_KIND='PIPELINE_TASK'"
+                    "SELECT COUNT(*) AS n FROM AUD_PIPELINE_RUNS WHERE TRIGGER_TYPE='PIPELINE_TASK'"
                 )
             ).scalar_one()
             == 0
@@ -863,20 +829,18 @@ def test_resumed_wait_uses_child_ending_time_for_deadline(trigger_scene, late):
         transitions.finalize_pipeline_run(conn, child.pipeline_run_id, RunStatus.SUCCESS)
         ended = as_utc(
             conn.execute(
-                text(
-                    "SELECT END_DATE AS ended FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
-                ),
+                text("SELECT ENDED_AT AS ended FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
                 {"id": child.pipeline_run_id},
             ).scalar_one()
         )
         conn.execute(
-            text("UPDATE AUD_GATE_WAITS SET WAIT_UNTIL=:deadline WHERE PIPELINE_RUN_ID=:id"),
+            text("UPDATE SYS_GATE_WAITS SET WAIT_UNTIL=:deadline WHERE PIPELINE_RUN_ID=:id"),
             {"id": run, "deadline": ended + timedelta(seconds=-1 if late else 1)},
         )
     check_trigger_waits(project.engine, run, ended + timedelta(minutes=1))
     with project.engine.connect() as conn:
         status = conn.execute(
-            text("SELECT STATUS AS status FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
+            text("SELECT STATUS AS status FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"),
             {"id": request.task_run_id},
         ).scalar_one()
         assert status == (RunStatus.FAILED if late else RunStatus.SUCCESS)
@@ -925,9 +889,7 @@ def test_explicit_rerun_of_ended_parent_keeps_controller_wait_open(trigger_scene
     with project.engine.connect() as conn:
         assert (
             conn.execute(
-                text(
-                    "SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
-                ),
+                text("SELECT STATUS AS status FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
                 {"id": run},
             ).scalar_one()
             == RunStatus.IN_PROGRESS
@@ -946,7 +908,7 @@ def test_explicit_rerun_of_ended_parent_keeps_controller_wait_open(trigger_scene
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) AS n FROM AUD_PIPELINES_RUN_LOG "
+                    "SELECT COUNT(*) AS n FROM AUD_PIPELINE_RUNS "
                     "WHERE TRIGGERED_BY_TASK_RUN_ID IS NOT NULL"
                 )
             ).scalar_one()
@@ -979,8 +941,7 @@ def test_trigger_admission_refuses_unowned_or_expired_request_atomically(trigger
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) AS n FROM AUD_PIPELINES_RUN_LOG "
-                    "WHERE TRIGGER_KIND='PIPELINE_TASK'"
+                    "SELECT COUNT(*) AS n FROM AUD_PIPELINE_RUNS WHERE TRIGGER_TYPE='PIPELINE_TASK'"
                 )
             ).scalar_one()
             == 0
@@ -1015,14 +976,16 @@ def test_retained_claims_recheck_current_restrictions_before_each_child(trigger_
     group = act(ctx, ActionName.GROUP_ADD, name="team").groups[0]
     other = act(ctx, ActionName.GROUP_ADD, name="other").groups[0]
     with project.engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_ACCOUNTS SET ROLE='viewer' WHERE ACCOUNT_NAME='test-admin'"))
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET SSO_GROUP_IDS=:ids WHERE PIPELINE_RUN_ID=:id"),
+            text("UPDATE CFG_ACCOUNTS SET ACCOUNT_ROLE='VIEWER' WHERE ACCOUNT_NAME='test-admin'")
+        )
+        conn.execute(
+            text("UPDATE AUD_PIPELINE_RUNS SET SSO_GROUP_IDS=:ids WHERE PIPELINE_RUN_ID=:id"),
             {"ids": f"[{group.group_id},{other.group_id}]", "id": parent},
         )
         conn.execute(
             text(
-                "INSERT INTO CFG_ACCESS_BINDINGS "
+                "INSERT INTO CFG_ACCESS_GRANTS "
                 "(PROJECT_ID,GROUP_ID,PIPELINE_CODE,ROLE_NAME) "
                 "VALUES (1,:id, 'CHILD', 'CAN_RUN')"
             ),
@@ -1032,7 +995,7 @@ def test_retained_claims_recheck_current_restrictions_before_each_child(trigger_
             "other-group": "CFG_GROUPS",
             "account": "CFG_ACCOUNTS",
             "group": "CFG_GROUPS",
-            "grant": "CFG_ACCESS_BINDINGS",
+            "grant": "CFG_ACCESS_GRANTS",
         }[disabled]
         condition = f" WHERE GROUP_ID={other.group_id}" if disabled == "other-group" else ""
         conn.execute(text(f"UPDATE {target} SET ACTIVE_FLAG='N'{condition}"))
@@ -1041,7 +1004,7 @@ def test_retained_claims_recheck_current_restrictions_before_each_child(trigger_
     message = (
         r"project 'default' is missing or not permitted"
         if disabled in ("account", "grant")
-        else r"test-admin.*CHILD.*operator.*(permission|group grant)"
+        else r"test-admin.*CHILD.*OPERATOR.*(permission|group grant)"
     )
     with pytest.raises(expected, match=message):
         invoke(ctx, ActionName.TRIGGER_PIPELINE, request)
@@ -1049,8 +1012,7 @@ def test_retained_claims_recheck_current_restrictions_before_each_child(trigger_
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) AS n FROM AUD_PIPELINES_RUN_LOG "
-                    "WHERE TRIGGERED_BY_TASK_RUN_ID=:id"
+                    "SELECT COUNT(*) AS n FROM AUD_PIPELINE_RUNS WHERE TRIGGERED_BY_TASK_RUN_ID=:id"
                 ),
                 {"id": request.task_run_id},
             ).scalar_one()
@@ -1065,9 +1027,11 @@ def test_children_and_grandchildren_copy_the_admitted_group_ids(trigger_scene):
     project, ctx, child, _, parent = scene
     group = act(ctx, ActionName.GROUP_ADD, name="team").groups[0]
     with project.engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_ACCOUNTS SET ROLE='viewer' WHERE ACCOUNT_NAME='test-admin'"))
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET SSO_GROUP_IDS=:ids WHERE PIPELINE_RUN_ID=:id"),
+            text("UPDATE CFG_ACCOUNTS SET ACCOUNT_ROLE='VIEWER' WHERE ACCOUNT_NAME='test-admin'")
+        )
+        conn.execute(
+            text("UPDATE AUD_PIPELINE_RUNS SET SSO_GROUP_IDS=:ids WHERE PIPELINE_RUN_ID=:id"),
             {"ids": f"[{group.group_id}]", "id": parent},
         )
         grand = add_pipeline(conn, "GRANDCHILD")
@@ -1077,7 +1041,7 @@ def test_children_and_grandchildren_copy_the_admitted_group_ids(trigger_scene):
         for code in ("CHILD", "GRANDCHILD"):
             conn.execute(
                 text(
-                    "INSERT INTO CFG_ACCESS_BINDINGS "
+                    "INSERT INTO CFG_ACCESS_GRANTS "
                     "(PROJECT_ID,GROUP_ID,PIPELINE_CODE,ROLE_NAME) "
                     "VALUES (1,:id, :code, 'CAN_RUN')"
                 ),
@@ -1091,7 +1055,7 @@ def test_children_and_grandchildren_copy_the_admitted_group_ids(trigger_scene):
     with project.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT SSO_GROUP_IDS AS ids FROM AUD_PIPELINES_RUN_LOG "
+                "SELECT SSO_GROUP_IDS AS ids FROM AUD_PIPELINE_RUNS "
                 "WHERE PIPELINE_RUN_ID IN (:child, :grand)"
             ),
             {"child": first.pipeline_run_id, "grand": second.pipeline_run_id},
@@ -1110,14 +1074,16 @@ def test_queued_child_rechecks_permission_when_it_reaches_admission(trigger_scen
     group = act(ctx, ActionName.GROUP_ADD, name="team").groups[0]
     other = act(ctx, ActionName.GROUP_ADD, name="other").groups[0]
     with project.engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_ACCOUNTS SET ROLE='viewer' WHERE ACCOUNT_NAME='test-admin'"))
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET SSO_GROUP_IDS=:ids WHERE PIPELINE_RUN_ID=:id"),
+            text("UPDATE CFG_ACCOUNTS SET ACCOUNT_ROLE='VIEWER' WHERE ACCOUNT_NAME='test-admin'")
+        )
+        conn.execute(
+            text("UPDATE AUD_PIPELINE_RUNS SET SSO_GROUP_IDS=:ids WHERE PIPELINE_RUN_ID=:id"),
             {"ids": f"[{group.group_id},{other.group_id}]", "id": parent},
         )
         conn.execute(
             text(
-                "INSERT INTO CFG_ACCESS_BINDINGS "
+                "INSERT INTO CFG_ACCESS_GRANTS "
                 "(PROJECT_ID,GROUP_ID,PIPELINE_CODE,ROLE_NAME) "
                 "VALUES (1,:id, 'CHILD', 'CAN_RUN')"
             ),
@@ -1129,7 +1095,7 @@ def test_queued_child_rechecks_permission_when_it_reaches_admission(trigger_scen
             "other-group": "CFG_GROUPS",
             "account": "CFG_ACCOUNTS",
             "group": "CFG_GROUPS",
-            "grant": "CFG_ACCESS_BINDINGS",
+            "grant": "CFG_ACCESS_GRANTS",
         }[disabled]
         condition = f" WHERE GROUP_ID={other.group_id}" if disabled == "other-group" else ""
         conn.execute(text(f"UPDATE {target} SET ACTIVE_FLAG='N'{condition}"))
@@ -1149,7 +1115,7 @@ def test_queued_child_rechecks_permission_when_it_reaches_admission(trigger_scen
         if disabled in ("account", "grant"):
             assert "project 'default' is missing or not permitted" in reason
         else:
-            assert "test-admin" in reason and "CHILD" in reason and "operator" in reason
+            assert "test-admin" in reason and "CHILD" in reason and "OPERATOR" in reason
 
 
 def test_admitted_trigger_edge_cannot_close_a_new_child_cycle(trigger_scene):
@@ -1170,6 +1136,4 @@ def test_admitted_trigger_edge_cannot_close_a_new_child_cycle(trigger_scene):
     with pytest.raises(MetadataError, match=r"cycle.*acyclic.*remove"):
         invoke(ctx, ActionName.TRIGGER_PIPELINE, owned(scene))
     with project.engine.connect() as conn:
-        assert (
-            conn.execute(text("SELECT count(*) AS n FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
-        )
+        assert conn.execute(text("SELECT count(*) AS n FROM AUD_PIPELINE_RUNS")).scalar_one() == 1

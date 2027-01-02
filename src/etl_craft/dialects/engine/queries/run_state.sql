@@ -7,7 +7,7 @@ SELECT l.TASK_ID AS task_id, l.STATUS AS status, l.SOURCE_COUNT AS source_count,
        l.INSERT_COUNT AS insert_count, l.UPDATE_COUNT AS update_count,
        l.DELETE_COUNT AS delete_count, l.REJECT_COUNT AS reject_count,
        l.DUPLICATE_COUNT AS duplicate_count, l.ATTEMPT_COUNT AS attempt_count,
-       l.START_DATE AS start_date, l.END_DATE AS end_date,
+       l.STARTED_AT AS start_date, l.ENDED_AT AS end_date,
        (SELECT a.STATUS FROM AUD_TASK_ATTEMPTS a WHERE a.TASK_RUN_ID = l.TASK_RUN_ID
         ORDER BY a.ATTEMPT_ID DESC LIMIT 1) AS attempt_status,
        (SELECT CASE WHEN a.STATUS IN ('FAILED', 'LOST', 'TIMED_OUT')
@@ -26,7 +26,7 @@ SELECT l.TASK_ID AS task_id, l.STATUS AS status, l.SOURCE_COUNT AS source_count,
                                AND done.TASK_ID = q.TASK_ID AND done.ACTION = 'RERUN'
                                AND done.TO_STATUS IS NOT NULL
                                AND done.INTERVENTION_ID > q.INTERVENTION_ID)) AS rerun_pending
-FROM AUD_TASK_RUN_LOG l
-JOIN AUD_PIPELINES_RUN_LOG r ON r.PIPELINE_RUN_ID = l.PIPELINE_RUN_ID
+FROM AUD_TASK_RUNS l
+JOIN AUD_PIPELINE_RUNS r ON r.PIPELINE_RUN_ID = l.PIPELINE_RUN_ID
 JOIN CFG_TASKS t ON t.TASK_ID = l.TASK_ID
 WHERE l.PIPELINE_RUN_ID = :pipeline_run_id AND l.TASK_ID IN :task_ids

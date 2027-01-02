@@ -558,8 +558,8 @@ def test_an_ended_writer_holds_the_window_until_its_queries_are_confirmed_absent
     with engine.connect() as conn:
         checks = conn.execute(
             text(
-                "SELECT VERIFIED_CHECKS AS checks FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS "
-                "WHERE ATTEMPT_ID=:id AND KIND='QUERIES'"
+                "SELECT VERIFIED_CHECKS AS checks FROM AUD_ATTEMPT_END_CHECKS "
+                "WHERE ATTEMPT_ID=:id AND CHECKED_PART='QUERIES'"
             ),
             {"id": attempt},
         ).scalar_one()
@@ -589,8 +589,8 @@ def test_a_silent_warehouse_holds_no_reader_up_and_its_late_answer_counts(
     finally:
         answer.set()
     acknowledged = text(
-        "SELECT count(*) AS n FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS "
-        "WHERE ATTEMPT_ID=:id AND KIND='QUERIES'"
+        "SELECT count(*) AS n FROM AUD_ATTEMPT_END_CHECKS WHERE ATTEMPT_ID=:id AND "
+        "CHECKED_PART='QUERIES'"
     )
 
     def recorded():

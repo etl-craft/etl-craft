@@ -11,16 +11,18 @@ def check_scd_lifecycle(w, target, kind):
         "MERGE_COMPARE_COLUMNS": "name",
     }
     w.run(f"load_{target}", SELECT_QUERY=shape, **params)
-    before = w.rows(f"SELECT * FROM {w.name(target)} ORDER BY row_id")
+    before = w.rows(f"SELECT * FROM {w.name(target)} ORDER BY ec_row_id")
     unchanged = w.run(f"load_{target}", SELECT_QUERY=shape, **params)
     assert (unchanged.insert_count, unchanged.update_count) == (0, 0)
-    assert w.rows(f"SELECT * FROM {w.name(target)} ORDER BY row_id") == before
+    assert w.rows(f"SELECT * FROM {w.name(target)} ORDER BY ec_row_id") == before
 
     changed_shape = shape.replace("'Ann'", "'Anna'")
     w.run(f"load_{target}", SELECT_QUERY=changed_shape, **params)
-    history = w.rows(f"SELECT * FROM {w.name(target)} WHERE active_flag = 'N' ORDER BY row_id")
+    history = w.rows(
+        f"SELECT * FROM {w.name(target)} WHERE ec_active_flag = 'N' ORDER BY ec_row_id"
+    )
     creation = w.rows(
-        f"SELECT create_date, created_by FROM {w.name(target)} WHERE active_flag = 'Y'"
+        f"SELECT ec_created_at, ec_created_by FROM {w.name(target)} WHERE ec_active_flag = 'Y'"
     )
     deletion = {
         "SQL_ACTION": "DELETE_ROWS",
@@ -30,30 +32,34 @@ def check_scd_lifecycle(w, target, kind):
     }
     assert w.run(f"delete_{target}", **deletion).delete_count == 1
     assert w.rows(
-        f"SELECT active_flag, delete_flag FROM {w.name(target)} WHERE delete_flag = 'Y'"
+        f"SELECT ec_active_flag, ec_delete_flag FROM {w.name(target)} WHERE ec_delete_flag = 'Y'"
     ) == [("N", "Y")]
     assert (
-        w.rows(f"SELECT create_date, created_by FROM {w.name(target)} WHERE delete_flag = 'Y'")
+        w.rows(
+            f"SELECT ec_created_at, ec_created_by FROM {w.name(target)} WHERE ec_delete_flag = 'Y'"
+        )
         == creation
     )
     assert (
-        w.rows(f"SELECT * FROM {w.name(target)} WHERE delete_flag = 'N' ORDER BY row_id") == history
+        w.rows(f"SELECT * FROM {w.name(target)} WHERE ec_delete_flag = 'N' ORDER BY ec_row_id")
+        == history
     )
-    deleted = w.rows(f"SELECT * FROM {w.name(target)} ORDER BY row_id")
+    deleted = w.rows(f"SELECT * FROM {w.name(target)} ORDER BY ec_row_id")
     assert w.run(f"delete_{target}", **deletion).delete_count == 0
-    assert w.rows(f"SELECT * FROM {w.name(target)} ORDER BY row_id") == deleted
+    assert w.rows(f"SELECT * FROM {w.name(target)} ORDER BY ec_row_id") == deleted
 
     revived = w.run(f"load_{target}", SELECT_QUERY=changed_shape, **params)
     assert (revived.update_count, revived.insert_count) == (
         (1, 0) if kind == "SCD1_MERGE" else (0, 1)
     )
     assert w.rows(
-        f"SELECT name, active_flag, delete_flag FROM {w.name(target)} WHERE active_flag = 'Y'"
+        f"SELECT name, ec_active_flag, ec_delete_flag FROM {w.name(target)} WHERE ec_active_flag "
+        f"= 'Y'"
     ) == [("Anna", "Y", "N")]
     if kind == "SCD2_MERGE":
         assert (
-            w.rows(f"SELECT * FROM {w.name(target)} WHERE active_flag = 'N' ORDER BY row_id")
+            w.rows(f"SELECT * FROM {w.name(target)} WHERE ec_active_flag = 'N' ORDER BY ec_row_id")
             == deleted
         )
     else:
-        assert w.rows(f"SELECT create_date, created_by FROM {w.name(target)}") == creation
+        assert w.rows(f"SELECT ec_created_at, ec_created_by FROM {w.name(target)}") == creation

@@ -1,8 +1,8 @@
 # Pipeline trigger tasks
 
-A `RUN_PIPELINE` task starts a child pipeline through the controller. Give it `TASK_TYPE=ETL`
-and ordinary task dependencies to sequence children or fan them out. Run the controller while
-using trigger tasks, including when starting the parent with `etl-craft run` locally.
+A `RUN_PIPELINE` task starts a child pipeline through the controller. Use
+ordinary task dependencies to sequence children or fan them out. Run the controller while using
+trigger tasks, including when starting the parent with `etl-craft run` locally.
 
 | Task parameter | Value |
 | --- | --- |
@@ -11,7 +11,7 @@ using trigger tasks, including when starting the parent with `etl-craft run` loc
 | `TRIGGER_TIMEOUT_MINUTES` | `WAIT` only: `NONE` (default), or a finite positive duration; zero is refused |
 
 In `WAIT` mode the attempt creates the child and hands its wait to the controller atomically.
-The attempt ends `HANDED_OFF`, its agent slot becomes free, and the task remains `IN-PROGRESS`.
+The attempt ends `HANDED_OFF`, its agent slot becomes free, and the task remains `IN_PROGRESS`.
 The controller restores the wait after a restart. Child `SUCCESS` and `SKIPPED` become the same
 task outcome; child `FAILED` and `CANCELLED` also transfer unchanged, with child failure
 details. Child row counts are not aggregated into the trigger task. A timeout fails the task
@@ -31,8 +31,8 @@ again. A DRAIN pause of the parent does not stop a trigger already running: it a
 as usual.
 
 The child inherits the parent run's logical date and initiating actor. Its audit row records
-`TRIGGER_KIND=PIPELINE_TASK` and `TRIGGERED_BY_TASK_RUN_ID`. A run the controller started because the
-previous run ended in a status the pipeline's `AUTO_RESTART_CONDITION` names has `TRIGGER_KIND=RESTART`. The child's key is
+`TRIGGER_TYPE=PIPELINE_TASK` and `TRIGGERED_BY_TASK_RUN_ID`. A run the controller started because the
+previous run ended in a status the pipeline's `AUTO_RESTART_CONDITION` names has `TRIGGER_TYPE=RESTART`. The child's key is
 `trigger:<task_run_id>:<generation>`: an automatic retry retains that generation, and an
 explicit `run --task-code ... --rerun --reason ...` increments it while retaining the task
 summary's identity. A crash before the atomic admission commits leaves no partial child;
@@ -54,23 +54,23 @@ usually leave their `RUN_SCHEDULE` empty so the parent controls when they start.
 
 ## Configuration file example
 
-Create the parent and child in `CFG_PIPELINES.csv`, then add a parent task in `CFG_TASKS.csv`:
+Create the parent and child in `pipelines.csv`, then add a parent task in `tasks.csv`:
 
 ```csv
-TASK_CODE,TASK_TYPE,PIPELINE_ID,HANDLER,ACTIVE_FLAG
-launch_child,ETL,1,RUN_PIPELINE,Y
+PIPELINE_CODE,TASK_CODE,TASK_TYPE,ACTIVE_FLAG
+PARENT,launch_child,RUN_PIPELINE,Y
 ```
 
-For its assigned `TASK_ID` (here `10`), add `CFG_TASK_PARAMETERS.csv` rows:
+Add its rows in `task_parameters.csv`:
 
 ```csv
-TASK_ID,PARAMETER_NAME,PARAMETER_VALUE,ACTIVE_FLAG
-10,TRIGGER_PIPELINE_CODE,CHILD,Y
-10,TRIGGER_MODE,WAIT,Y
-10,TRIGGER_TIMEOUT_MINUTES,30,Y
+PIPELINE_CODE,TASK_CODE,PARAMETER_NAME,PARAMETER_VALUE,ACTIVE_FLAG
+PARENT,launch_child,TRIGGER_PIPELINE_CODE,CHILD,Y
+PARENT,launch_child,TRIGGER_MODE,WAIT,Y
+PARENT,launch_child,TRIGGER_TIMEOUT_MINUTES,30,Y
 ```
 
-Use the IDs assigned by your project's exported configuration. Apply through the ordinary
+Apply through the ordinary
 [configuration-file workflow](configuration-files.md), validate, then initialize the parent:
 
 ```bash

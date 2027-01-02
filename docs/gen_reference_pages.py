@@ -40,3 +40,7 @@ for page, (render, source) in PAGES.items():
     with mkdocs_gen_files.open(page, "w", encoding="utf-8") as handle:
         handle.write(render())
     mkdocs_gen_files.set_edit_path(page, source)
+
+# The byte order mark makes Excel read the file as UTF-8.
+with mkdocs_gen_files.open("reference/engine-db-schema.csv", "w", encoding="utf-8-sig") as handle:
+    handle.write(reference_pages.schema_csv())

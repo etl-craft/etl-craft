@@ -197,7 +197,7 @@ def test_the_cli_invites_by_email_without_asking_for_a_password(project, monkeyp
     service = act(ctx, ActionName.TOKEN_CREATE, name="automation", role=ApiRole.ADMIN)
     monkeypatch.setenv("ETL_CRAFT_TOKEN", service.token)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)  # a prompt would be refused
-    argv = ["account", "add", "--name", "ada", "--role", "viewer", "--email", "ada@example.com"]
+    argv = ["account", "add", "--name", "ada", "--role", "VIEWER", "--email", "ada@example.com"]
     assert main([*argv, "--no-password"]) == 0
     capsys.readouterr()
     found = row(ctx, "ada")
@@ -248,9 +248,9 @@ def test_a_name_longer_than_a_column_is_refused_at_registration(project):
 
 def test_account_controls_require_a_proven_admin(project):
     ctx = project
-    with pytest.raises(PermissionDeniedError, match="admin role is required"):
+    with pytest.raises(PermissionDeniedError, match="ADMIN role is required"):
         act(replace(ctx, role=None), ActionName.ACCOUNT_LIST)
-    with pytest.raises(PermissionDeniedError, match="admin role is required"):
+    with pytest.raises(PermissionDeniedError, match="ADMIN role is required"):
         act(replace(ctx, role=ApiRole.VIEWER), ActionName.ACCOUNT_DISABLE, name="owner")
     with pytest.raises(UsageError, match="active admin already exists"):
         act(
@@ -349,9 +349,9 @@ def test_account_cli_and_local_recovery(project, monkeypatch, capsys):
     monkeypatch.setenv("ETL_CRAFT_TOKEN", service.token)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr("getpass.getpass", lambda _: PASSWORD)
-    assert main(["account", "add", "--name", "alice", "--role", "viewer"]) == 0
+    assert main(["account", "add", "--name", "alice", "--role", "VIEWER"]) == 0
     capsys.readouterr()
-    assert main(["account", "set-role", "--name", "alice", "--role", "operator"]) == 0
+    assert main(["account", "set-role", "--name", "alice", "--role", "OPERATOR"]) == 0
     assert "alice" in capsys.readouterr().out
     assert main(["account", "reset-password", "--name", "alice"]) == 0
     assert main(["account", "disable", "--name", "alice"]) == 0
@@ -366,7 +366,7 @@ def test_account_cli_and_local_recovery(project, monkeypatch, capsys):
     assert tokens.authenticate(ctx, service.token) is not None
     # Recovery also supports installations whose administrators are already unavailable.
     with acting_as(SYSTEM_ACTOR), ctx.engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_ACCOUNTS SET ACTIVE_FLAG='N' WHERE ROLE='admin'"))
+        conn.execute(text("UPDATE CFG_ACCOUNTS SET ACTIVE_FLAG='N' WHERE ACCOUNT_ROLE='ADMIN'"))
     monkeypatch.delenv("ETL_CRAFT_TOKEN")
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     assert main(["setup"]) == 2
@@ -453,7 +453,7 @@ def test_cli_sso_against_the_local_tls_issuer(project, issuer, monkeypatch, caps
     assert main(["login"]) == 0
     assert "Signed in as alice" in capsys.readouterr().out
     assert main(["whoami"]) == 0
-    assert capsys.readouterr().out == "alice viewer\n"
+    assert capsys.readouterr().out == "alice VIEWER\n"
     with ctx.engine.connect() as conn:
         before = conn.execute(
             text("SELECT COUNT(*) AS count FROM AUD_ACTIONS WHERE COMMAND='login'")
@@ -495,7 +495,7 @@ def test_user_sessions_and_service_credentials_keep_their_boundaries(project):
         )
         recorded = conn.execute(
             text(
-                "SELECT ACTOR AS actor, ARGUMENTS AS arguments FROM AUD_ACTIONS "
+                "SELECT REQUESTED_BY AS actor, ARGUMENTS AS arguments FROM AUD_ACTIONS "
                 "WHERE COMMAND='login' ORDER BY ACTION_ID"
             )
         ).all()
@@ -509,11 +509,11 @@ def test_cli_token_administration_cannot_escalate_a_viewer(project, monkeypatch,
     ctx = project
     viewer = act(ctx, ActionName.TOKEN_CREATE, name="reader", role=ApiRole.VIEWER)
     monkeypatch.setenv("ETL_CRAFT_TOKEN", viewer.token)
-    assert main(["token", "create", "--name", "elevated", "--role", "admin"]) == 26
-    assert "admin role is required" in capsys.readouterr().err
+    assert main(["token", "create", "--name", "elevated", "--role", "ADMIN"]) == 26
+    assert "ADMIN role is required" in capsys.readouterr().err
     assert not any(a.name == "elevated" for a in act(ctx, ActionName.ACCOUNT_LIST).accounts)
     assert main(["token", "list"]) == 26
-    assert "admin role is required" in capsys.readouterr().err
+    assert "ADMIN role is required" in capsys.readouterr().err
 
 
 def test_a_refused_password_costs_one_check_whether_or_not_the_account_exists(project, monkeypatch):
@@ -651,7 +651,7 @@ def test_concurrent_wrong_passwords_serialize_lockout_and_proof_cost(project, mo
     with ctx.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT FAILED_SIGNINS AS failed, LOCKED_DATE AS locked FROM CFG_ACCOUNTS "
+                "SELECT FAILED_SIGNINS AS failed, LOCKED_AT AS locked FROM CFG_ACCOUNTS "
                 "WHERE ACCOUNT_NAME='alice'"
             )
         ).one()
@@ -695,7 +695,7 @@ def test_account_add_accepts_a_piped_password_without_auditing_it(project, monke
     service = act(ctx, ActionName.TOKEN_CREATE, name="automation", role=ApiRole.ADMIN)
     monkeypatch.setenv("ETL_CRAFT_TOKEN", service.token)
     monkeypatch.setattr(sys, "stdin", io.StringIO(PASSWORD + "\n"))
-    assert main(["account", "add", "--name", "piped", "--role", "viewer", "--password-stdin"]) == 0
+    assert main(["account", "add", "--name", "piped", "--role", "VIEWER", "--password-stdin"]) == 0
     assert (
         sessions.sign_in(ctx, sessions.SignIn(name="piped", password=PASSWORD)).metadata.name
         == "piped"
@@ -736,6 +736,6 @@ def test_account_add_without_terminal_names_the_password_stdin_remedy(project, m
     monkeypatch.setenv("ETL_CRAFT_TOKEN", service.token)
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     assert (
-        main(["account", "add", "--name", "unattended", "--role", "viewer"]) == UsageError.exit_code
+        main(["account", "add", "--name", "unattended", "--role", "VIEWER"]) == UsageError.exit_code
     )
     assert "pipe a temporary password with --password-stdin" in capsys.readouterr().err

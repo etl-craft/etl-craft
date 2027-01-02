@@ -44,9 +44,9 @@ def test_simultaneous_initializers_leave_one_active_run(engine_db):
     assert len(winners) == len(refused) == 1
     assert "another process started" in str(refused[0])
     with db.engine.connect() as conn:
-        statuses = conn.execute(text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG")).scalars().all()
-        assert statuses.count("IN-PROGRESS") == 1
-        assert all(status in {"IN-PROGRESS", "QUEUED"} for status in statuses)
+        statuses = conn.execute(text("SELECT STATUS FROM AUD_PIPELINE_RUNS")).scalars().all()
+        assert statuses.count("IN_PROGRESS") == 1
+        assert all(status in {"IN_PROGRESS", "QUEUED"} for status in statuses)
 
 
 def test_a_fault_between_run_creation_and_skipping_rolls_back(cli_project):
@@ -68,7 +68,7 @@ def test_a_fault_between_run_creation_and_skipping_rolls_back(cli_project):
     )
     assert code != 0, output
     downstream_status = (
-        "SELECT r.STATUS FROM AUD_PIPELINES_RUN_LOG r JOIN CFG_PIPELINES p "
+        "SELECT r.STATUS FROM AUD_PIPELINE_RUNS r JOIN CFG_PIPELINES p "
         "ON p.PIPELINE_ID=r.PIPELINE_ID WHERE p.PIPELINE_CODE='P'"
     )
     with project.engine.connect() as conn:
@@ -92,11 +92,11 @@ def test_initializer_accepts_its_exact_run_admitted_by_the_server(engine_db, mon
 
     monkeypatch.setattr(run_start, "check_gate_now", server_admits)
     outcome = init_pipeline_run(db.engine, db.config, "P")
-    assert outcome.status == "IN-PROGRESS"
+    assert outcome.status == "IN_PROGRESS"
     with db.engine.connect() as conn:
         assert conn.execute(
-            text("SELECT PIPELINE_RUN_ID, STATUS FROM AUD_PIPELINES_RUN_LOG")
-        ).one() == (outcome.pipeline_run_id, "IN-PROGRESS")
+            text("SELECT PIPELINE_RUN_ID, STATUS FROM AUD_PIPELINE_RUNS")
+        ).one() == (outcome.pipeline_run_id, "IN_PROGRESS")
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS")).scalar_one() == 0
 
 
@@ -118,8 +118,8 @@ def only_run(db):
     with db.engine.connect() as conn:
         return conn.execute(
             text(
-                "SELECT PIPELINE_RUN_ID AS run_id, STATUS AS status, OWNER_ID AS owner "
-                "FROM AUD_PIPELINES_RUN_LOG"
+                "SELECT PIPELINE_RUN_ID AS run_id, STATUS AS status, LEASE_OWNER_ID AS owner "
+                "FROM AUD_PIPELINE_RUNS"
             )
         ).one()
 
@@ -158,7 +158,7 @@ def test_a_run_supervised_elsewhere_names_its_supervisor_and_is_left_alone(engin
     before_admission(monkeypatch, started_elsewhere)
     with pytest.raises(RunStateError, match="is supervised by other-host:7"):
         run_pipeline(db.engine, db.config, "P")
-    assert only_run(db)[1:] == ("IN-PROGRESS", "other-host:7")
+    assert only_run(db)[1:] == ("IN_PROGRESS", "other-host:7")
 
 
 @pytest.mark.parametrize("start", [init_pipeline_run, run_pipeline])

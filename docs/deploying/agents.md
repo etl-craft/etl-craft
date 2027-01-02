@@ -15,7 +15,7 @@ while the controller restarts ([Leadership and recovery](controller.md#leadershi
 Issue a distinct credential for each agent, as an administrator:
 
 ```sh
-etl-craft token create --name host-a --role agent --pool default --api https://craft.example.com
+etl-craft token create --name host-a --role AGENT --pool default --api https://craft.example.com
 ```
 
 Keep the returned token secret. An agent credential cannot invoke a person's actions, and a
@@ -201,10 +201,10 @@ Each agent token is bound to one pool. Before rotating a token used across pools
 earlier successful registrations (the ARGUMENTS document includes each pool):
 
 ```sql
-SELECT ACTOR, STARTED_AT, ARGUMENTS
+SELECT REQUESTED_BY, STARTED_AT, ARGUMENTS
 FROM AUD_ACTIONS
 WHERE COMMAND = 'agent register' AND OUTCOME = 'SUCCESS'
-ORDER BY ACTOR, STARTED_AT;
+ORDER BY REQUESTED_BY, STARTED_AT;
 ```
 
 The last registered pool is retained; earlier pools do not retain authority. Use a distinct

@@ -304,7 +304,7 @@ def start_run(
         "start_run",
         "run",
         pipeline_run_id,
-        "IN-PROGRESS (unowned)",
+        "IN_PROGRESS (unowned)",
         None,
         {**actor_parameters(actor), "owner": owner, "lease": lease_expires_at},
     )
@@ -328,7 +328,7 @@ def finish_run(
         query,
         "run",
         pipeline_run_id,
-        "IN-PROGRESS; no live attempt",
+        "IN_PROGRESS; no live attempt",
         owner,
         {**actor_parameters(actor), "status": status, "sla_status": sla_status},
     )
@@ -723,7 +723,7 @@ def renew_run_lease(
         "renew_run_lease",
         "run",
         run_id,
-        "IN-PROGRESS; live lease",
+        "IN_PROGRESS; live lease",
         owner,
         {**actor_parameters(actor), "lease": lease_expires_at},
     )

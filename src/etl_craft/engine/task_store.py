@@ -202,7 +202,7 @@ class LocalTaskStore:
                 row["task_id"]
                 for row in self.definition.rows["CFG_TASKS"]
                 if row["pipeline_id"] == identity.pipeline_id
-                and row["handler"] == Handler.FILE_VALIDATION
+                and row["task_type"] == Handler.FILE_VALIDATION
                 and row["active_flag"] == YesNo.YES
             ]
             if self.definition is not None

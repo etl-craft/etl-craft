@@ -1,6 +1,6 @@
 # Python scripts
 
-A task with `HANDLER = 'PYTHON'` runs your team's Python code. Ingestion is one use: it reads
+A task with `TASK_TYPE = 'PYTHON'` runs your team's Python code. Ingestion is one use: it reads
 its source from where the last run left off and writes a warehouse table. The engine runs it,
 captures everything it prints and logs, records reported counts, and keeps ingestion offsets.
 
@@ -100,9 +100,9 @@ def run(task: ScriptTask) -> ScriptResult:
 |---|---|
 | `offset` | ingestion: where the last successful run left off, an `Offset` with its `value` and `datatype`, or `None` on the first run; utility: always `None` |
 | `input_params` | `INPUT_PARAMS` as a dictionary, empty when unset |
-| `pipeline_id` | the pipeline definition's id; stamp it on every row you write |
-| `pipeline_run_id` | the pipeline execution's id; stamp it on every row you write |
-| `task_run_id` | this task execution's id, shared by its retries; stamp it on every row you write |
+| `pipeline_id` | the pipeline definition's id; write it to every row's `ec_pipeline_id` |
+| `pipeline_run_id` | the pipeline execution's id; write it to every row's `ec_pipeline_run_id` |
+| `task_run_id` | this task execution's id, shared by its retries; write it to every row's `ec_task_run_id` |
 | `refresh_type` | the pipeline's `FULL` or `INCREMENTAL`; `FULL` in a run that is a [full refresh](run-control.md#full-refresh-once), where `offset` is also `None` and the offset you return is stored |
 | `force` | true when the task was run with `--force` |
 | `run_date` | the date the run runs as of: the day it started (UTC), the `--run-date` it was given, or the date of a backfill run |
@@ -152,7 +152,7 @@ accepted and named in the task log. A partition that really went away is removed
 `etl-craft mark --offset` (see [Stepping in](run-control.md#reset-a-python-scripts-offset)),
 never by leaving it out. [Reading from streams](streams.md) shows the whole pattern.
 
-The offset is stored in `AUD_TASK_OFFSET_TRACKER` if and only if the attempt is recorded
+The offset is stored in `SYS_TASK_OFFSETS` if and only if the attempt is recorded
 `SUCCESS`. The attempt outcome, task summary, new offset and admitted task-dependency consumption
 commit in one Engine DB transaction. A crash before that commit preserves the previous offset;
 a crash after it preserves the complete success. A failed attempt is retried from the same place,
@@ -211,8 +211,8 @@ For example:
 ```
 
 The engine adds its own lines around it: the offset and inputs the script started from, and what
-it returned. `AUD_TASK_RUN_LOG` records the row count as the source and insert counts, and
-`TASK_LOG` lists them with the new offset and the script's variables:
+it returned. `AUD_TASK_RUNS` records the row count as the source and insert counts, and
+`LOG_SUMMARY` lists them with the new offset and the script's variables:
 
 ```
 SOURCE_COUNT = 120
@@ -306,7 +306,7 @@ This example uses a generic API; replace the paths and fields with your tool's. 
 - **Keep secrets out.** Messages name the method, path and status, never the token or full URL.
   Check what your tool writes into its own job log before copying it.
 - **Report what the tool measured.** `rows_synced` becomes the task's row count and the job id
-  a task variable, both in `AUD_TASK_RUN_LOG`. Leave the count out when the tool does not report
+  a task variable, both in `AUD_TASK_RUNS`. Leave the count out when the tool does not report
   one: an unmeasured count stays NULL.
 
 ## Work items inside a task
@@ -384,8 +384,8 @@ the previous live batch intact. Scripts do not supply pipeline/task run identiti
 Outside fan-out, omit `item_key` to replace every row owned by this task. Inside the item
 function, pass its own key: `task.replace_landing(rows, item_key=key)`. A foreign key, an item
 key outside fan-out, or an omitted key inside fan-out is refused before a warehouse write.
-Other tasks' and items' rows are preserved. The helper supplies `landing_task_id`, `item_key`,
-`pipeline_id`, `pipeline_run_id`, `task_run_id` and generated row identities. Landing ownership
+Other tasks' and items' rows are preserved. The helper supplies `ec_landing_task_id`, `ec_item_key`,
+`ec_pipeline_id`, `ec_pipeline_run_id`, `ec_task_run_id` and generated row identities. Landing ownership
 uses the immutable task definition ID, so replacement also removes that task's previous runs.
 
 The live publication is one dialect-owned atomic unit. Scratch batches may commit separately;
@@ -402,8 +402,8 @@ text; `int`, `float`, and `Decimal` values are formatted without scientific nota
 `float` loads into `BIGINT`, whereas the text `'1e16'` fails as `BAD_NUMBER`); and `UploadReader`
 reads whole finite Excel numbers stored with an exponent (such as `9.1987654321E+11`) as `int`.
 Without rules, over-long text fails immediately naming the column, row, and length on every
-warehouse. Rejected rows go to `<landing table>__rejects`, scoped by `landing_task_id` (and
-`item_key` inside `fan_out`) so a repeated file in a later run replaces only its own rejects;
+warehouse. Rejected rows go to `<landing table>__rejects`, scoped by `ec_landing_task_id` (and
+`ec_item_key` inside `fan_out`) so a repeated file in a later run replaces only its own rejects;
 `ROW_LIMIT` (and `--param TASK.ROW_LIMIT`) applies per `replace_landing` call while
 `AUD_LOAD_RULE_COUNTS` and `REJECT_COUNT` sum across all `fan_out` items of the attempt. Set
 `SKIP_REJECTS_OVER_LIMIT=true` to write no rejects when a limit is exceeded.
@@ -498,7 +498,7 @@ See [declaring an ingestion mapping](../examples/python-lineage.md) for table-le
 
 These exact files run in `tests/integration/docs/test_python_contract_examples.py` against
 DuckDB. Install the `duckdb` extra. Both use an existing `main.orders` table with `id` (a unique
-integer key), `amount`, `pipeline_id`, `pipeline_run_id` and `task_run_id` integer columns.
+integer key), `amount`, `ec_pipeline_id`, `ec_pipeline_run_id` and `ec_task_run_id` integer columns.
 The ingestion input is a JSON array sorted by increasing, unique `id`, such as
 `[{"id": 1, "amount": 7}, {"id": 2, "amount": 9}]`, in `orders.json` beside the host connector.
 The producer must finish writing that file before the task starts.

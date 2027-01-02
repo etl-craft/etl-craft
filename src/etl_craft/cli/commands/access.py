@@ -41,7 +41,9 @@ def configure(parser: argparse.ArgumentParser) -> None:
         principal = sub.add_mutually_exclusive_group()
         principal.add_argument("--group")
         principal.add_argument("--account")
-        principal.add_argument("--audience", help="Every account with this deployment role.")
+        principal.add_argument(
+            "--audience", type=str.upper, help="Every account with this deployment role."
+        )
         target = sub.add_mutually_exclusive_group()
         target.add_argument("--pipeline")
         target.add_argument("--tag")

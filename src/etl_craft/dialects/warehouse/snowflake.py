@@ -294,6 +294,8 @@ class SnowflakeWarehouse(WarehouseDialect):
     session_connect_args: ClassVar[Mapping[str, Any]] = {
         "timezone": "UTC",
         "session_parameters": {"TIMESTAMP_OUTPUT_FORMAT": 'YYYY-MM-DD"T"HH24:MI:SS.FF6'},
+        # The driver's own default, stated because the driver warns on each connection without it.
+        "enable_server_session_keep_alive_auto_detection": True,
     }
 
     def replacement_ddl(

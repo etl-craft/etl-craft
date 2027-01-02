@@ -112,12 +112,12 @@ def test_cloud_typed_target_rehash_and_unchanged_merge(tmp_path, vendor, monkeyp
         w.setup(target, source, "SCD1_MERGE")
         assert w.run("merge", **params).insert_count == 1
         expected = hashlib.md5(b"V7:12.3400V26:2020-01-02T03:04:05.123456").hexdigest()
-        assert w.rows(f"SELECT HASH_KEY FROM {w.name(target)}") == [(expected,)]
-        w.execute(f"UPDATE {w.name(target)} SET HASH_KEY='legacy'")
+        assert w.rows(f"SELECT EC_ROW_HASH FROM {w.name(target)}") == [(expected,)]
+        w.execute(f"UPDATE {w.name(target)} SET EC_ROW_HASH='legacy'")
         with db.begin() as conn:
             clear_hash_version(conn, w.name(target))
         rehash(db, config, f"{w.schema}.{target}")
-        assert w.rows(f"SELECT HASH_KEY FROM {w.name(target)}") == [(expected,)]
+        assert w.rows(f"SELECT EC_ROW_HASH FROM {w.name(target)}") == [(expected,)]
         assert w.run("merge", **params).update_count == 0
     finally:
         with warehouse.begin() as conn:

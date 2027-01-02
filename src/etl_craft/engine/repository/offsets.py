@@ -1,4 +1,4 @@
-"""Committed task positions and bounded SQL ownership in ``AUD_TASK_OFFSET_TRACKER``."""
+"""Committed task positions and bounded SQL ownership in ``SYS_TASK_OFFSETS``."""
 
 from __future__ import annotations
 

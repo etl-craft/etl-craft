@@ -24,12 +24,13 @@ def prepare(world, table="retained"):
         MERGE_COMPARE_COLUMNS="val",
     )
     dialect = warehouse_dialect(world.config)
-    stamp = dialect.audit_column_type("CREATE_DATE")
+    stamp = dialect.audit_column_type("EC_CREATED_AT")
     string = dialect.string_type
     world.execute(
         f"CREATE TABLE {world.name(table + '__rejects')} (id {string}, business_date DATE, "
-        "PIPELINE_ID BIGINT, PIPELINE_RUN_ID BIGINT, TASK_RUN_ID BIGINT, "
-        f"CREATE_DATE {stamp}, CREATED_BY {string}, REJECT_REASON {string}, REJECT_COLUMN {string})"
+        "EC_PIPELINE_ID BIGINT, EC_PIPELINE_RUN_ID BIGINT, EC_TASK_RUN_ID BIGINT, "
+        f"EC_CREATED_AT {stamp}, EC_CREATED_BY {string}, EC_REJECT_REASON {string}, "
+        f"EC_REJECT_COLUMN {string})"
     )
     for key, pipeline, created, business in (
         ("old", world.pipeline_id, datetime(2000, 1, 1, tzinfo=UTC), "2026-01-01"),

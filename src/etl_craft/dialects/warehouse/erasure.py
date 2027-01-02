@@ -11,8 +11,9 @@ from etl_craft.core.enums import TableFormat
 from etl_craft.core.erasure import ErasureSelection
 from etl_craft.core.errors import HandlerError
 from etl_craft.dialects.business_rules import quote_output_key
-from etl_craft.dialects.warehouse.base import REJECT_COLUMNS, WarehouseDialect
+from etl_craft.dialects.warehouse.base import WarehouseDialect
 from etl_craft.dialects.warehouse.generic import GenericWarehouse
+from etl_craft.dialects.warehouse.rule_rejects import REJECT_COLUMNS
 
 
 def columns(warehouse: Engine, dialect: WarehouseDialect, table: str) -> tuple[str, ...]:
@@ -99,7 +100,7 @@ class ErasureDelete:
         )
         return (
             f" AND {self.predicate} AND NOT EXISTS (SELECT 1 FROM {self.target} other "
-            f"WHERE {match} AND other.ETL_PROTECTION IS NOT NULL "
+            f"WHERE {match} AND other.EC_PROTECTION IS NOT NULL "
             f"AND CASE WHEN {self.predicate} THEN 1 ELSE 0 END = 0)"
         )
 

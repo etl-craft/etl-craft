@@ -76,29 +76,27 @@ def test_catalog_bounds_history_and_separates_scheduled_backfill_and_repair(engi
             recent = (
                 conn.execute(
                     text("""SELECT PIPELINE_RUN_ID AS id
-                FROM AUD_PIPELINES_RUN_LOG ORDER BY PIPELINE_RUN_ID DESC LIMIT 3""")
+                FROM AUD_PIPELINE_RUNS ORDER BY PIPELINE_RUN_ID DESC LIMIT 3""")
                 )
                 .mappings()
                 .all()
             )
             conn.execute(
                 text(
-                    "UPDATE AUD_PIPELINES_RUN_LOG SET BACKFILL='Y', TRIGGER_KIND='BACKFILL' "
+                    "UPDATE AUD_PIPELINE_RUNS SET BACKFILL_FLAG='Y', TRIGGER_TYPE='BACKFILL' "
                     "WHERE PIPELINE_RUN_ID=:id"
                 ),
                 {"id": recent[0]["id"]},
             )
             conn.execute(
-                text(
-                    "UPDATE AUD_PIPELINES_RUN_LOG SET OUTPUT_REVISION=2 WHERE PIPELINE_RUN_ID=:id"
-                ),
+                text("UPDATE AUD_PIPELINE_RUNS SET OUTPUT_REVISION=2 WHERE PIPELINE_RUN_ID=:id"),
                 {"id": recent[1]["id"]},
             )
             conn.execute(
                 text(
                     "INSERT INTO AUD_RUN_INTERVENTIONS (PIPELINE_ID,PIPELINE_RUN_ID,ACTION,"
                     "FROM_STATUS,TO_STATUS,REASON,REQUESTED_BY) SELECT PIPELINE_ID,PIPELINE_RUN_ID,"
-                    "'REOPEN','FAILED','IN-PROGRESS','repair','owner' FROM AUD_PIPELINES_RUN_LOG "
+                    "'REOPEN','FAILED','IN_PROGRESS','repair','owner' FROM AUD_PIPELINE_RUNS "
                     "WHERE PIPELINE_RUN_ID=:id"
                 ),
                 {"id": recent[1]["id"]},
@@ -124,8 +122,8 @@ def test_catalog_bounds_history_and_separates_scheduled_backfill_and_repair(engi
     assert "<th>Repaired</th>" in page
     assert "<td>Repair</td>" not in page
     for table, index_name, columns in (
-        ("AUD_PIPELINES_RUN_LOG", "ix_catalog_pipeline_runs", ["pipeline_id", "pipeline_run_id"]),
-        ("AUD_TASK_RUN_LOG", "ix_catalog_task_runs", ["task_id", "task_run_id"]),
+        ("AUD_PIPELINE_RUNS", "ix_catalog_pipeline_runs", ["pipeline_id", "pipeline_run_id"]),
+        ("AUD_TASK_RUNS", "ix_catalog_task_runs", ["task_id", "task_run_id"]),
     ):
         stored_table = table.lower() if engine.dialect.name == "postgresql" else table
         assert any(
@@ -154,7 +152,7 @@ def test_catalog_keeps_only_consumption_and_interventions_touching_shown_runs(en
                 rows = (
                     conn.execute(
                         text(
-                            "SELECT PIPELINE_RUN_ID AS id FROM AUD_PIPELINES_RUN_LOG "
+                            "SELECT PIPELINE_RUN_ID AS id FROM AUD_PIPELINE_RUNS "
                             "WHERE PIPELINE_ID=:id ORDER BY PIPELINE_RUN_ID"
                         ),
                         {"id": pipeline},
@@ -168,7 +166,7 @@ def test_catalog_keeps_only_consumption_and_interventions_touching_shown_runs(en
             for run_id, consumed in ((old_down, old_up), (new_down, old_up), (old_down, new_up)):
                 conn.execute(
                     text(
-                        "INSERT INTO AUD_DEPENDENCY_CONSUMPTION "
+                        "INSERT INTO AUD_CONSUMED_RUNS "
                         "(PIPELINE_DEPENDENCY_ID, PIPELINE_ID, PIPELINE_RUN_ID, "
                         "DEPENDS_ON_PIPELINE_ID, CONSUMED_PIPELINE_RUN_ID) "
                         "VALUES (:dependency, :downstream, :run, :upstream, :consumed)"

@@ -75,8 +75,8 @@ def test_slow_sql_event_does_not_block_other_events_or_scheduler_shutdown(sql_wo
             with world.engine_db.connect() as conn:
                 wait = conn.execute(
                     text(
-                        "SELECT FIRST_CHECK_AT, WAIT_UNTIL FROM AUD_GATE_WAITS "
-                        "WHERE TASK_ID=:id AND WAIT_KIND='EVENT'"
+                        "SELECT FIRST_CHECKED_AT, WAIT_UNTIL FROM SYS_GATE_WAITS "
+                        "WHERE TASK_ID=:id AND WAIT_TYPE='EVENT'"
                     ),
                     {"id": sql_task},
                 ).one_or_none()
@@ -104,8 +104,8 @@ def test_slow_sql_event_does_not_block_other_events_or_scheduler_shutdown(sql_wo
     with world.engine_db.connect() as conn:
         restored = conn.execute(
             text(
-                "SELECT FIRST_CHECK_AT, WAIT_UNTIL FROM AUD_GATE_WAITS "
-                "WHERE TASK_ID=:id AND WAIT_KIND='EVENT'"
+                "SELECT FIRST_CHECKED_AT, WAIT_UNTIL FROM SYS_GATE_WAITS "
+                "WHERE TASK_ID=:id AND WAIT_TYPE='EVENT'"
             ),
             {"id": sql_task},
         ).one()

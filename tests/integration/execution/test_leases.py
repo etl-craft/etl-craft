@@ -102,10 +102,10 @@ def test_reconciliation_fences_dead_owner_and_retry(engine_db):
                 task_log="zombie",
             )
         result = runlog.fetch_task_run_result(conn, summary)
-        assert result.status == "IN-PROGRESS"
-        assert conn.execute(text("SELECT ROWS_WRITTEN FROM AUD_TASK_RUN_LOG")).scalar_one() is None
+        assert result.status == "IN_PROGRESS"
+        assert conn.execute(text("SELECT ROWS_WRITTEN FROM AUD_TASK_RUNS")).scalar_one() is None
         assert result.attempt_count == 2
-        assert conn.execute(text("SELECT TASK_LOG FROM AUD_TASK_RUN_LOG")).scalar_one() != "zombie"
+        assert conn.execute(text("SELECT LOG_SUMMARY FROM AUD_TASK_RUNS")).scalar_one() != "zombie"
 
 
 def test_foreign_owner_gets_two_lease_periods_of_grace(engine_db):
@@ -157,7 +157,9 @@ def test_run_supervisor_refuses_second_owner_and_releases_on_exit(engine_db):
             pytest.fail("second supervisor admitted")
     assert leases.run_owner(run) is None
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT OWNER_ID FROM AUD_PIPELINES_RUN_LOG")).scalar_one() is None
+        assert (
+            conn.execute(text("SELECT LEASE_OWNER_ID FROM AUD_PIPELINE_RUNS")).scalar_one() is None
+        )
 
 
 @pytest.mark.chaos
@@ -266,7 +268,7 @@ def test_parent_sigkill_reconciles_and_retries_real_child(cli_project):
     with project.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT ATTEMPT_ID, PID, PROCESS_START, OWNER_ID, TASK_RUN_ID "
+                "SELECT ATTEMPT_ID, PROCESS_ID, PROCESS_BIRTH, LEASE_OWNER_ID, TASK_RUN_ID "
                 "FROM AUD_TASK_ATTEMPTS"
             )
         ).one()
@@ -281,7 +283,7 @@ def test_parent_sigkill_reconciles_and_retries_real_child(cli_project):
     expire(project.engine, row[0])
     with project.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET LEASE_EXPIRES_AT=:expiry"),
+            text("UPDATE AUD_PIPELINE_RUNS SET LEASE_EXPIRES_AT=:expiry"),
             {"expiry": datetime.now(UTC) - timedelta(seconds=1)},
         )
     code, output = project.run("run", "--reason", "test requested run", "--pipeline-code", "P")
@@ -291,8 +293,8 @@ def test_parent_sigkill_reconciles_and_retries_real_child(cli_project):
         assert conn.execute(
             text("SELECT STATUS FROM AUD_TASK_ATTEMPTS ORDER BY ATTEMPT_NUMBER")
         ).scalars().all() == ["LOST", "SUCCESS"]
-        assert conn.execute(text("SELECT ROWS_WRITTEN FROM AUD_TASK_RUN_LOG")).scalar_one() == 7
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
+        assert conn.execute(text("SELECT ROWS_WRITTEN FROM AUD_TASK_RUNS")).scalar_one() == 7
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 1
     zombie = subprocess.run(
         [
             sys.executable,
@@ -314,7 +316,7 @@ def test_parent_sigkill_reconciles_and_retries_real_child(cli_project):
     )
     assert zombie.returncode == 20, zombie.stderr
     with project.engine.connect() as conn:
-        assert conn.execute(text("SELECT ROWS_WRITTEN FROM AUD_TASK_RUN_LOG")).scalar_one() == 7
+        assert conn.execute(text("SELECT ROWS_WRITTEN FROM AUD_TASK_RUNS")).scalar_one() == 7
 
 
 @pytest.mark.chaos
@@ -330,7 +332,7 @@ def test_child_sigkill_is_failed_by_live_parent(cli_project):
     parent = project.start("run", "--reason", "test requested run", "--pipeline-code", "P")
     project.wait_for("SELECT STATUS FROM AUD_TASK_ATTEMPTS", expected="RUNNING")
     with project.engine.connect() as conn:
-        pid = conn.execute(text("SELECT PID FROM AUD_TASK_ATTEMPTS")).scalar_one()
+        pid = conn.execute(text("SELECT PROCESS_ID FROM AUD_TASK_ATTEMPTS")).scalar_one()
     code, output = project.run("run", "--reason", "test requested run", "--pipeline-code", "P")
     assert code == 9, output
     assert "is supervised by" in output
@@ -356,9 +358,7 @@ def test_child_sigkill_is_failed_by_live_parent(cli_project):
     assert parent.wait() == 1, parent.output
     with project.engine.connect() as conn:
         assert conn.execute(text("SELECT STATUS FROM AUD_TASK_ATTEMPTS")).scalar_one() == "FAILED"
-        assert (
-            conn.execute(text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == "FAILED"
-        )
+        assert conn.execute(text("SELECT STATUS FROM AUD_PIPELINE_RUNS")).scalar_one() == "FAILED"
 
 
 @pytest.mark.chaos
@@ -404,13 +404,13 @@ def test_run_heartbeat_renews_its_exact_owner(engine_db, monkeypatch):
     with leases.supervise_run(engine, run):
         with engine.connect() as conn:
             before = conn.execute(
-                text("SELECT LEASE_EXPIRES_AT FROM AUD_PIPELINES_RUN_LOG")
+                text("SELECT LEASE_EXPIRES_AT FROM AUD_PIPELINE_RUNS")
             ).scalar_one()
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             with engine.connect() as conn:
                 after, owner = conn.execute(
-                    text("SELECT LEASE_EXPIRES_AT, OWNER_ID FROM AUD_PIPELINES_RUN_LOG")
+                    text("SELECT LEASE_EXPIRES_AT, LEASE_OWNER_ID FROM AUD_PIPELINE_RUNS")
                 ).one()
             if as_utc(after) > as_utc(before):
                 break

@@ -26,7 +26,7 @@ def pipeline_project_id(conn, pipeline_id):
 def add_pipeline(conn, code, *, refresh_type="FULL", sla_in_hours=None, project_id=None):
     return insert(
         conn,
-        "INSERT INTO CFG_PIPELINES (PIPELINE_CODE, PIPELINE_NAME, REFRESH_TYPE, SLA_IN_HOURS"
+        "INSERT INTO CFG_PIPELINES (PIPELINE_CODE, PIPELINE_NAME, REFRESH_TYPE, SLA_HOURS"
         + (", PROJECT_ID" if project_id is not None else "")
         + ") VALUES (:code, :code, :refresh, :sla"
         + (", :project" if project_id is not None else "")
@@ -42,8 +42,8 @@ def add_pipeline(conn, code, *, refresh_type="FULL", sla_in_hours=None, project_
 def add_task(conn, pipeline_id, code, handler="SQL", **params):
     task_id = insert(
         conn,
-        "INSERT INTO CFG_TASKS (TASK_CODE, TASK_TYPE, PIPELINE_ID, HANDLER) "
-        "VALUES (:code, 'ETL', :pipeline, :handler)",
+        "INSERT INTO CFG_TASKS (TASK_CODE, PIPELINE_ID, TASK_TYPE) "
+        "VALUES (:code, :pipeline, :handler)",
         "TASK_ID",
         code=code,
         pipeline=pipeline_id,
@@ -109,7 +109,7 @@ def add_dependency(
     derive_edges(conn, project_id)
     return conn.execute(
         text(
-            "SELECT TASK_DEPENDENCY_ID FROM CFG_TASK_DEPENDENCY "
+            "SELECT TASK_DEPENDENCY_ID FROM CFG_TASK_DEPENDENCIES "
             "WHERE TASK_ID=:task AND DEPENDS_ON_TASK_ID=:upstream"
         ),
         {"task": task_id, "upstream": depends_on},
@@ -141,7 +141,7 @@ def add_pipeline_dependency(conn, pipeline_id, depends_on, kind="SUCCESS"):
     derive_edges(conn, project_id)
     return conn.execute(
         text(
-            "SELECT PIPELINE_DEPENDENCY_ID FROM CFG_PIPELINE_DEPENDENCY "
+            "SELECT PIPELINE_DEPENDENCY_ID FROM CFG_PIPELINE_DEPENDENCIES "
             "WHERE PIPELINE_ID=:pipeline AND DEPENDS_ON_PIPELINE_ID=:upstream"
         ),
         {"pipeline": pipeline_id, "upstream": depends_on},
@@ -171,7 +171,7 @@ def finish_run(conn, pipeline_run_id, status="SUCCESS"):
 def task_run(conn, task_id, pipeline_run_id, status="SUCCESS", rows_written=None):
     """Bind ``task_id`` under the run and end it with ``status``; return its row id."""
     binding = transitions.find_or_create_task_run(conn, task_id, pipeline_run_id)
-    if status != "IN-PROGRESS":
+    if status != "IN_PROGRESS":
         transitions.finish_task_run(
             conn,
             binding.task_run_id,
@@ -187,7 +187,7 @@ def upstream_run(conn, pipeline_id, task_statuses, status="SUCCESS"):
     rows = {
         task_id: task_run(conn, task_id, run_id, *spec) for task_id, spec in task_statuses.items()
     }
-    if status != "IN-PROGRESS":
+    if status != "IN_PROGRESS":
         finish_run(conn, run_id, status)
     return run_id, rows
 
@@ -286,8 +286,8 @@ def hide_from_viewers(conn, *codes, project_id=1):
     """
     conn.execute(
         text(
-            "UPDATE CFG_ACCESS_BINDINGS SET ACTIVE_FLAG='N' WHERE PROJECT_ID=:p AND "
-            "GRANTEE_ROLE='viewer' AND PIPELINE_CODE IS NULL AND TAG IS NULL"
+            "UPDATE CFG_ACCESS_GRANTS SET ACTIVE_FLAG='N' WHERE PROJECT_ID=:p AND "
+            "ACCOUNT_ROLE='VIEWER' AND PIPELINE_CODE IS NULL AND TAG IS NULL"
         ),
         {"p": project_id},
     )
@@ -298,8 +298,8 @@ def hide_from_viewers(conn, *codes, project_id=1):
     for code in set(visible) - set(codes):
         conn.execute(
             text(
-                "INSERT INTO CFG_ACCESS_BINDINGS (PROJECT_ID,PIPELINE_CODE,GRANTEE_ROLE,ROLE_NAME) "
-                "VALUES (:p,:code,'viewer','CAN_VIEW')"
+                "INSERT INTO CFG_ACCESS_GRANTS (PROJECT_ID,PIPELINE_CODE,ACCOUNT_ROLE,ROLE_NAME) "
+                "VALUES (:p,:code,'VIEWER','CAN_VIEW')"
             ),
             {"p": project_id, "code": code},
         )

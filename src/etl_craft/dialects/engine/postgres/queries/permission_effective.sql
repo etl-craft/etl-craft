@@ -19,7 +19,7 @@ reaching AS (
 ), pipeline_levels AS (
  SELECT p.PIPELINE_ID AS pipeline_id,p.PIPELINE_CODE AS pipeline_code,pr.project_id AS project_id,
  pr.project_code AS project_code,
- CASE WHEN :role='admin' THEN 4 ELSE COALESCE(l.level,0) END AS level,
+ CASE WHEN :role='ADMIN' THEN 4 ELSE COALESCE(l.level,0) END AS level,
  COALESCE(l.sources,'[]'::jsonb) AS sources
  FROM CFG_PIPELINES p JOIN selected_projects pr ON pr.project_id=p.PROJECT_ID
  LEFT JOIN levels l ON l.pipeline_id=p.PIPELINE_ID

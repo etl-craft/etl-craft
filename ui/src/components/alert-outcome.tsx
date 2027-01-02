@@ -13,7 +13,7 @@ import type { AlertState, Explanation } from "@/lib/types";
 export const ALERT_OUTCOME: Record<AlertState["outcome"], { status: string; label: string }> = {
   SENT: { status: "SUCCESS", label: "Sent" },
   FAILED: { status: "FAILED", label: "Not delivered" },
-  SENDING: { status: "IN-PROGRESS", label: "Sending" },
+  SENDING: { status: "IN_PROGRESS", label: "Sending" },
   SKIPPED: { status: "SKIPPED", label: "Skipped" },
   WAITING: { status: "PENDING", label: "Waiting" },
 };

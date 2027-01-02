@@ -119,7 +119,7 @@ class ArchiveWriter:
         for record in conn.execute(
             read_rows(table, names, list(expected), batch.origin)
         ).mappings():
-            digest = str(record["_etl_archive_row_sha256"])
+            digest = str(record["ec_archive_row_sha256"])
             try:
                 actual = tuple(
                     encoded(c, record[c.name.lower()], warehouse=True) for c in part.columns
@@ -133,7 +133,7 @@ class ArchiveWriter:
                 digest in found
                 or digest not in expected
                 or actual != expected[digest]
-                or record["_etl_archive_schema_version"] != batch.version
+                or record["ec_archive_schema_version"] != batch.version
             ):
                 raise ArchiveError(
                     f"{table}: duplicate or changed archive row {digest}; expected "

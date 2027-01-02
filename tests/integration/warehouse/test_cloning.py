@@ -26,14 +26,14 @@ def cloning(world, scope=CloningScope.ALL):
     return replace(world.config, cloning=CloningConfig(enabled=True, scope=scope))
 
 
-def engine_tables(world, prefixes=("CFG_", "AUD_")):
+def engine_tables(world, prefixes=("CFG_", "AUD_", "SYS_")):
     with world.engine_db.connect() as conn:
         names = conn.execute(text("SELECT name FROM sqlite_master WHERE type = 'table'")).scalars()
         return sorted(
             n.upper()
             for n in names
             if n.upper().startswith(prefixes)
-            and n.upper() not in {"CFG_API_TOKENS", "AUD_CLONE_STATE", "AUD_CLONE_CHANGES"}
+            and n.upper() not in {"CFG_API_TOKENS", "SYS_CLONE_TABLES", "SYS_CLONE_CHANGES"}
         )
 
 
@@ -47,12 +47,13 @@ def test_every_table_is_mirrored_and_replaced_on_the_next_clone(sql_world):
         add_task(conn, world.pipeline_id, "load", SQL_ACTION="CREATE_TABLE")
         conn.execute(
             text(
-                "INSERT INTO CFG_ACCOUNTS (ACCOUNT_NAME, ACCOUNT_KIND, ROLE, PASSWORD_HASH) "
-                "VALUES ('person', 'USER', 'viewer', 'scrypt:private')"
+                "INSERT INTO CFG_ACCOUNTS (ACCOUNT_NAME, ACCOUNT_TYPE, ACCOUNT_ROLE, "
+                "PASSWORD_HASH) "
+                "VALUES ('person', 'USER', 'VIEWER', 'scrypt:private')"
             )
         )
         conn.execute(
-            text("UPDATE CFG_PIPELINES SET PIPELINE_PARAMETERS = :p, SLA_IN_HOURS = 1.5"),
+            text("UPDATE CFG_PIPELINES SET PIPELINE_PARAMETERS = :p, SLA_HOURS = 1.5"),
             {"p": json.dumps({"RETRIES": 2, "TAGS": ["sales"]})},
         )
     config = cloning(world)
@@ -66,12 +67,12 @@ def test_every_table_is_mirrored_and_replaced_on_the_next_clone(sql_world):
     assert {t.mirror for t in first} == {world.name(t.table) for t in first}
     assert {t.table: t.rows for t in first}["CFG_TASK_PARAMETERS"] == 1
     params, sla, created = world.rows(
-        f"SELECT PIPELINE_PARAMETERS, SLA_IN_HOURS, CREATE_DATE FROM {world.name('CFG_PIPELINES')}"
+        f"SELECT PIPELINE_PARAMETERS, SLA_HOURS, CREATED_AT FROM {world.name('CFG_PIPELINES')}"
     )[0]
     assert json.loads(params) == {"RETRIES": 2, "TAGS": ["sales"]}
     assert float(sla) == 1.5
     assert created is not None
-    assert count(world, "AUD_PIPELINES_RUN_LOG") == 1
+    assert count(world, "AUD_PIPELINE_RUNS") == 1
 
     with world.engine_db.begin() as conn:
         add_pipeline(conn, "Q")
@@ -100,22 +101,22 @@ def test_a_mirror_gains_new_columns_and_keeps_old_ones(sql_world):
     again = {t.table: t for t in clone(world.engine_db, cloning(world, CloningScope.CFG))}
     assert again["CFG_PIPELINES"].added == ()
     assert set(tables) == set(engine_tables(world, ("CFG_",)))
-    assert not any(name.startswith("aud_") for name in world.tables())
+    assert not any(name.startswith(("aud_", "sys_")) for name in world.tables())
 
 
 def test_only_the_named_tables_are_copied(sql_world):
     world = sql_world
-    named = ("AUD_PIPELINES_RUN_LOG", "CFG_PIPELINES")
+    named = ("AUD_PIPELINE_RUNS", "CFG_PIPELINES")
     config = replace(world.config, cloning=CloningConfig(True, CloningScope.ALL, tables=named))
     before = set(world.tables())
     assert [t.table for t in clone(world.engine_db, config)] == list(named)
-    assert set(world.tables()) - before == {"aud_pipelines_run_log", "cfg_pipelines"}
+    assert set(world.tables()) - before == {"aud_pipeline_runs", "cfg_pipelines"}
     # A longer list adds copies; the ones already there stay incremental.
-    wider = replace(config.cloning, tables=(*named, "AUD_TASK_RUN_LOG"))
+    wider = replace(config.cloning, tables=(*named, "AUD_TASK_RUNS"))
     again = {t.table: t.created for t in clone(world.engine_db, replace(config, cloning=wider))}
     assert again == {
-        "AUD_PIPELINES_RUN_LOG": False,
-        "AUD_TASK_RUN_LOG": True,
+        "AUD_PIPELINE_RUNS": False,
+        "AUD_TASK_RUNS": True,
         "CFG_PIPELINES": False,
     }
 
@@ -126,13 +127,13 @@ def test_the_declared_type_of_a_copied_timestamp_is_no_drift(sql_world):
     clone(world.engine_db, replace(world.config, cloning=named))
     dialect = warehouse_dialect(world.config)
     with world.warehouse.connect() as conn:
-        copied = dialect.full_column_types(conn, world.name("CFG_PIPELINES"))["create_date"]
+        copied = dialect.full_column_types(conn, world.name("CFG_PIPELINES"))["created_at"]
     declared = dialect.evolution_column_type("TIMESTAMP(6) WITH TIME ZONE")
     assert same_type(declared, copied, dialect.sqlglot_dialect)
 
 
 @warehouses("duckdb")
-@pytest.mark.parametrize("name", ["AUD_TASK_RUN_LOGS", "CFG_API_TOKENS", "AUD_CLONE_STATE"])
+@pytest.mark.parametrize("name", ["AUD_TASK_RUNSS", "CFG_API_TOKENS", "SYS_CLONE_TABLES"])
 def test_a_named_table_that_cloning_does_not_copy_is_refused(sql_world, name):
     named = CloningConfig(True, CloningScope.ALL, tables=("CFG_PIPELINES", name))
     message = f"names {name}, which cloning does not copy; .*craft-connector.yml"
@@ -148,7 +149,7 @@ def test_no_clone_runs_when_a_run_ends(sql_world):
         world.engine_db, config, "P", hooks=run_hooks(config, world.engine_db)
     )
     assert ended.status == "SUCCESS"
-    assert "aud_pipelines_run_log" not in world.tables()
+    assert "aud_pipeline_runs" not in world.tables()
 
 
 def test_a_failed_clone_names_the_table_and_leaves_the_run_as_it_ended(sql_world, caplog):
@@ -166,7 +167,7 @@ def test_a_failed_clone_names_the_table_and_leaves_the_run_as_it_ended(sql_world
     assert "the on_finalized hook failed" not in caplog.text
 
 
-def test_attempt_retryability_is_cloned_as_boolean(sql_world):
+def test_attempt_retryability_is_cloned_as_its_flag(sql_world):
     world = sql_world
     with world.engine_db.begin() as conn:
         task = add_task(conn, world.pipeline_id, "typed_attempt")
@@ -191,13 +192,13 @@ def test_attempt_retryability_is_cloned_as_boolean(sql_world):
             )
     clone(world.engine_db, cloning(world, CloningScope.AUD))
     assert world.rows(
-        f"SELECT attempt_number, retryable, duplicate_count FROM {world.name('AUD_TASK_ATTEMPTS')} "
-        "ORDER BY attempt_number"
-    ) == [(1, False, None), (2, True, 0)]
+        "SELECT attempt_number, retryable_flag, duplicate_count "
+        f"FROM {world.name('AUD_TASK_ATTEMPTS')} ORDER BY attempt_number"
+    ) == [(1, "N", None), (2, "Y", 0)]
 
     # The Data Metrics view reads the task summary, not the sum of its attempts.
     assert world.rows(
-        f"SELECT duplicate_count FROM {world.name('AUD_TASK_RUN_LOG')} WHERE task_run_id={summary}"
+        f"SELECT duplicate_count FROM {world.name('AUD_TASK_RUNS')} WHERE task_run_id={summary}"
     ) == [(0,)]
 
 
@@ -214,11 +215,11 @@ def test_team_configuration_is_not_read_or_mirrored(sql_world):
 
 def test_clone_refuses_to_truncate_an_archive_table(sql_world):
     world = sql_world
-    world.execute(f"CREATE TABLE {world.name('AUD_ACTIONS')} (_ETL_ARCHIVE_ENGINE_ID VARCHAR)")
+    world.execute(f"CREATE TABLE {world.name('AUD_ACTIONS')} (EC_ARCHIVE_ENGINE_ID VARCHAR)")
     world.execute(f"INSERT INTO {world.name('AUD_ACTIONS')} VALUES ('original')")
     with pytest.raises(CloningError, match="immutable archive table"):
         clone(world.engine_db, cloning(world, CloningScope.AUD))
-    assert world.rows(f"SELECT _ETL_ARCHIVE_ENGINE_ID FROM {world.name('AUD_ACTIONS')}") == [
+    assert world.rows(f"SELECT EC_ARCHIVE_ENGINE_ID FROM {world.name('AUD_ACTIONS')}") == [
         ("original",)
     ]
 
@@ -264,7 +265,7 @@ def test_clones_hide_team_named_sensitive_parameters_in_rows_history_and_snapsho
     snapshots = " ".join(
         str(value)
         for (value,) in world.rows(
-            f"SELECT METADATA_SNAPSHOT FROM {world.name('AUD_PIPELINES_RUN_LOG')}"
+            f"SELECT METADATA_SNAPSHOT FROM {world.name('AUD_PIPELINE_RUNS')}"
         )
     )
     assert "clone-hidden-token" not in snapshots and "inner-hidden-1" not in snapshots

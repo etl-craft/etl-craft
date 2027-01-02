@@ -103,7 +103,7 @@ def test_new_run_uses_the_last_good_bundle_after_files_change_and_a_restart(repa
         row = conn.execute(
             text(
                 "SELECT BUNDLE_ID AS bundle_id,METADATA_VERSION AS version "
-                "FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
+                "FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"
             ),
             {"id": run},
         ).one()
@@ -155,14 +155,14 @@ def test_never_passed_and_blocked_refreshes_refuse_with_findings_and_remedy(repa
     assert not act(ctx, ActionName.PIPELINE_REPARSE).failed
     with ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_PIPELINES SET BLOCK_ON_REPARSE_ERROR='Y' WHERE PIPELINE_ID=:id"),
+            text("UPDATE CFG_PIPELINES SET BLOCK_ON_REPARSE_ERROR_FLAG='Y' WHERE PIPELINE_ID=:id"),
             {"id": pipeline},
         )
     script.unlink()
     assert act(ctx, ActionName.PIPELINE_REPARSE).failed
     with (
         ctx.engine.connect() as conn,
-        pytest.raises(RunRefusedError, match="BLOCK_ON_REPARSE_ERROR=Y"),
+        pytest.raises(RunRefusedError, match="BLOCK_ON_REPARSE_ERROR_FLAG=Y"),
     ):
         admitted(conn, pipeline)
 
@@ -474,8 +474,7 @@ def test_sqlite_default_artifacts_survive_restart_and_execute_the_passing_bundle
     assert outcome.status == RunStatus.SUCCESS, outcome
     with ctx.engine.connect() as conn:
         assert (
-            conn.execute(text("SELECT ROWS_WRITTEN AS count FROM AUD_TASK_RUN_LOG")).scalar_one()
-            == 1
+            conn.execute(text("SELECT ROWS_WRITTEN AS count FROM AUD_TASK_RUNS")).scalar_one() == 1
         )
 
 
@@ -612,7 +611,7 @@ def test_concurrent_admission_pins_the_passing_refresh_once(reparse_project):
         rows = conn.execute(
             text(
                 "SELECT STATUS AS status,METADATA_VERSION AS version,BUNDLE_ID AS bundle_id "
-                "FROM AUD_PIPELINES_RUN_LOG"
+                "FROM AUD_PIPELINE_RUNS"
             )
         ).all()
         assert sum(row.status == RunStatus.IN_PROGRESS for row in rows) == 1
@@ -717,7 +716,7 @@ def test_manual_selection_uses_the_last_passing_refresh_before_creating_a_run(cl
     assert code != 0, output
     assert "NEW" in output
     with project.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 0
 
 
 def test_one_pipeline_re_parse_sees_an_upstream_writers_breaking_change_and_nothing_else(

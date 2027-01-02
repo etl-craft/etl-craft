@@ -5,13 +5,14 @@ import { DataTable } from "@/components/data-table";
 import { FormAction } from "@/components/form-action";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { unavailableAction, useActionAvailability } from "@/hooks";
+import { words } from "@/lib/labels";
 import type { Binding, RoleView } from "@/lib/types";
 import { done, ListState, useAdminList } from "./shared";
 
 const columns = createColumnHelper<Binding>();
-export const AUDIENCES = ["viewer", "operator", "developer"];
+export const AUDIENCES = ["VIEWER", "OPERATOR", "DEVELOPER"];
 export const ENVIRONMENTS = ["DEV", "SIT", "UAT", "PROD", "SANDBOX", "CUSTOM"];
-export const who = (b: Binding) => (b.group ? `group ${b.group}` : b.account ? `account ${b.account}` : `every ${b.audience}`);
+export const who = (b: Binding) => (b.group ? `group ${b.group}` : b.account ? `account ${b.account}` : `every ${words(b.audience ?? "").toLowerCase()}`);
 export const where = (b: Binding) =>
   b.pipeline ? `pipeline ${b.pipeline}` : b.tag ? `tag ${b.tag}` : b.scope === "DEPLOYMENT" ? "every project" : b.scope === "ENVIRONMENT" ? `every ${b.environment} project` : `project ${b.project}`;
 export const what = (b: Binding) => b.role ?? `command ${b.action}`;

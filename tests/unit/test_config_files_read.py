@@ -13,19 +13,19 @@ pytestmark = pytest.mark.unit
 
 GOOD = {
     "tables.csv": "CATALOG_NAME,SCHEMA_NAME,TABLE_NAME\n,sales,orders\n",
-    "pipelines.csv": "PIPELINE_CODE,PIPELINE_NAME,REFRESH_TYPE,SLA_IN_HOURS,"
+    "pipelines.csv": "PIPELINE_CODE,PIPELINE_NAME,REFRESH_TYPE,SLA_HOURS,"
     "PIPELINE_PARAMETERS,START_CONDITION\n"
     'SALES,Sales,FULL,1.5,"{""TAGS"": [""sales""]}",\n'
     "MART,Mart,FULL,,,SALES.SUCCESS\n",
-    "tasks.csv": "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER,RUN_CONDITION,"
+    "tasks.csv": "PIPELINE_CODE,TASK_CODE,TASK_TYPE,RUN_CONDITION,"
     "ACTIVE_FLAG\n"
-    "SALES,load,ETL,SQL,,Y\n"
-    "SALES,check,ETL,BUSINESS_RULES,load.SUCCESS,Y\n"
-    "MART,build,ETL,SQL,,N\n",
+    "SALES,load,SQL,,Y\n"
+    "SALES,check,BUSINESS_RULES,load.SUCCESS,Y\n"
+    "MART,build,SQL,,N\n",
     "task_parameters.csv": "PIPELINE_CODE,TASK_CODE,PARAMETER_NAME,PARAMETER_VALUE\n"
     'SALES,load,SELECT_QUERY,"SELECT id,\n       name FROM raw.orders"\n',
-    "business_rules.csv": "PIPELINE_CODE,TASK_CODE,BUSINESS_RULE_NAME,SEQUENCE_NUMBER,"
-    "BUSINESS_RULE_TYPE,BUSINESS_RULE_KEY_COLUMN,CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,BUSINESS_RULE_SQL\n"
+    "business_rules.csv": "PIPELINE_CODE,TASK_CODE,RULE_NAME,WAVE_NUMBER,"
+    "RULE_TYPE,RULE_KEY_COLUMN,TARGET_CATALOG_NAME,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME,RULE_SQL\n"
     "SALES,check,closed,1,REJECT,ROW_ID,,sales,orders,"
     "\"SELECT 1 FROM sales.customers c WHERE c.id = t.customer_id AND c.status = 'closed'\"\n",
 }
@@ -48,7 +48,7 @@ def test_good_files_read_with_types_defaults_and_quoted_cells(tmp_path):
     read = read_config_files(folder(tmp_path))
 
     sales = read.rows["pipelines.csv"][("SALES",)].values
-    assert (sales["SLA_IN_HOURS"], sales["PIPELINE_PARAMETERS"], sales["CATCHUP"]) == (
+    assert (sales["SLA_HOURS"], sales["PIPELINE_PARAMETERS"], sales["CATCHUP_FLAG"]) == (
         1.5,
         {"TAGS": ["sales"]},
         "N",
@@ -63,7 +63,7 @@ def test_good_files_read_with_types_defaults_and_quoted_cells(tmp_path):
     )
     assert len(read.revision) == 12
     assert read_config_files(tmp_path).revision == read.revision
-    (tmp_path / "tasks.csv").write_text(GOOD["tasks.csv"] + "SALES,extra,ETL,SQL,,Y\n", "utf-8")
+    (tmp_path / "tasks.csv").write_text(GOOD["tasks.csv"] + "SALES,extra,SQL,,Y\n", "utf-8")
     assert read_config_files(tmp_path).revision != read.revision
 
 
@@ -82,27 +82,54 @@ def test_a_missing_folder_and_a_missing_file_are_named(tmp_path):
 def test_every_header_problem_is_named(tmp_path):
     found = problems(
         tmp_path,
-        tasks="PIPELINE_CODE,HANDLER,OWNER,HANDLER\n",
+        tasks="PIPELINE_CODE,TASK_TYPE,OWNER,TASK_TYPE\n",
         pipelines="",
     )
     assert "pipelines.csv is empty: write its header row (PIPELINE_CODE," in found
     assert "tasks.csv line 1: unknown column 'OWNER'; its columns are PIPELINE_CODE," in found
-    assert "tasks.csv line 1: column HANDLER appears more than once" in found
+    assert "tasks.csv line 1: column TASK_TYPE appears more than once" in found
     assert "tasks.csv line 1: column TASK_CODE is missing; it needs a value in every row" in found
+
+
+@pytest.mark.parametrize(
+    ("file", "header", "expected"),
+    [
+        (
+            "tasks",
+            "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER",
+            "unknown column 'HANDLER'; its columns are PIPELINE_CODE, TASK_CODE, TASK_TYPE, "
+            "RUN_CONDITION, TARGET_CATALOG_NAME, TARGET_SCHEMA_NAME, TARGET_TABLE_NAME, "
+            "TARGET_ACTIVE_FLAG, ACTIVE_FLAG; HANDLER is now TASK_TYPE; delete the old TASK_TYPE "
+            "column (INGESTION or ETL), then rename HANDLER to TASK_TYPE",
+        ),
+        (
+            "pipelines",
+            "PIPELINE_CODE,SLA_IN_HOURS",
+            "SLA_IN_HOURS is now SLA_HOURS; rename the column",
+        ),
+        (
+            "business_rules",
+            "PIPELINE_CODE,TASK_CODE,BUSINESS_RULE_NAME",
+            "BUSINESS_RULE_NAME is now RULE_NAME; rename the column",
+        ),
+    ],
+)
+def test_an_earlier_column_name_names_the_new_one(tmp_path, file, header, expected):
+    assert expected in problems(tmp_path, **{file: header + "\n"})
 
 
 @pytest.mark.parametrize(
     ("row", "expected"),
     [
-        ("SALES,load,ETL", "line 2: 3 values for 6 columns; quote a value that holds a comma"),
-        ("SALES,2load,ETL,SQL,,Y", "column TASK_CODE: '2load' is not a code"),
-        ("SALES,load,BATCH,SQL,,Y", "column TASK_TYPE: 'BATCH' is not one of INGESTION, ETL"),
-        ("SALES,load,ETL,SQL,,y", "column ACTIVE_FLAG: 'y' is not one of Y, N"),
-        ("SALES,load,ETL,SQL,a.SUCESS,Y", "did you mean SUCCESS"),
-        ('SALES,load,ETL,SQL,"AT_LEAST(0, a.SUCCESS, b.SUCCESS)",Y', "count from 1 to"),
-        ("SALES,load,,SQL,,Y", "column TASK_TYPE: is empty; this column needs a value"),
-        ("SALES,load,ETL,SQL,a.STATUS,Y", "position"),
-        ("SALES,load,ETL,SQL,a.REJECTED > FAILED,Y", "expected a whole number"),
+        ("SALES,load,SQL", "line 2: 3 values for 5 columns; quote a value that holds a comma"),
+        ("SALES,2load,SQL,,Y", "column TASK_CODE: '2load' is not a code"),
+        ("SALES,load,ETL,,Y", "column TASK_TYPE: 'ETL' is not one of PYTHON, SQL"),
+        ("SALES,load,SQL,,y", "column ACTIVE_FLAG: 'y' is not one of Y, N"),
+        ("SALES,load,SQL,a.SUCESS,Y", "did you mean SUCCESS"),
+        ('SALES,load,SQL,"AT_LEAST(0, a.SUCCESS, b.SUCCESS)",Y', "count from 1 to"),
+        ("SALES,load,,,Y", "column TASK_TYPE: is empty; this column needs a value"),
+        ("SALES,load,SQL,a.STATUS,Y", "position"),
+        ("SALES,load,SQL,a.REJECTED > FAILED,Y", "expected a whole number"),
     ],
 )
 def test_a_bad_task_row_is_named_with_its_line_and_column(tmp_path, row, expected):
@@ -114,8 +141,8 @@ def test_a_bad_task_row_is_named_with_its_line_and_column(tmp_path, row, expecte
 @pytest.mark.parametrize(
     ("cells", "expected"),
     [
-        ("SALES,Sales,FULL,1.5x,", "column SLA_IN_HOURS: '1.5x' is not a number"),
-        ("SALES,Sales,FULL,inf,", "column SLA_IN_HOURS: 'inf' is not a finite number"),
+        ("SALES,Sales,FULL,1.5x,", "column SLA_HOURS: '1.5x' is not a number"),
+        ("SALES,Sales,FULL,inf,", "column SLA_HOURS: 'inf' is not a finite number"),
         ('SALES,Sales,FULL,,"[1, 2]"', "column PIPELINE_PARAMETERS: is not a JSON object"),
         ("SALES,Sales,FULL,,{tags", "column PIPELINE_PARAMETERS: is not JSON"),
     ],
@@ -219,8 +246,8 @@ def test_column_file_names_bad_definitions(tmp_path, rows, message):
 def test_partial_task_target_is_refused(tmp_path, components):
     message = problems(
         tmp_path,
-        tasks="PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER,TARGET_CATALOG_NAME,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME\n"
-        f"SALES,load,ETL,SQL,{components}\n",
+        tasks="PIPELINE_CODE,TASK_CODE,TASK_TYPE,TARGET_CATALOG_NAME,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME\n"
+        f"SALES,load,SQL,{components}\n",
     )
     assert "both TARGET_SCHEMA_NAME and TARGET_TABLE_NAME" in message
 

@@ -1,4 +1,4 @@
-"""Number materialized rows in their writer's ROW_ID range, and count what the writer wrote."""
+"""Number materialized rows in their writer's EC_ROW_ID range, and count what the writer wrote."""
 
 from dataclasses import replace
 
@@ -25,7 +25,7 @@ def task_run_counts(session: Session, task: SqlTask, result: HandlerResult) -> H
     params = {"task_run_id": session.task_run_id}
     step = "count the rows this task run wrote"
     if task.action == SqlAction.DELETE_ROWS and not task.hard_delete:
-        sql = f"SELECT COUNT(*) FROM {session.relation} WHERE TASK_RUN_ID = :task_run_id"
+        sql = f"SELECT COUNT(*) FROM {session.relation} WHERE EC_TASK_RUN_ID = :task_run_id"
         deleted = int(session.run(sql, params, step=step).scalar_one())
         return replace(result, delete_count=deleted, rows_written=deleted)
     if task.action not in (SqlAction.SCD1_MERGE, SqlAction.SCD2_MERGE):
@@ -65,5 +65,5 @@ def numbered_merge_source(session: Session, stage: str, key_match: str) -> str:
     base = staged_base(session, chosen, f"WHERE {fresh}")
     return (
         f"(SELECT s.*, CASE WHEN {fresh} THEN {row_number(base, f'PARTITION BY {fresh} ')} "
-        f"END AS ROW_ID FROM {chosen} s)"
+        f"END AS EC_ROW_ID FROM {chosen} s)"
     )

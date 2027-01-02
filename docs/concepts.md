@@ -4,9 +4,9 @@ These are the identities, capacity limits and project boundaries used by the CLI
 
 ## Runs
 
-A run is one execution of a pipeline, recorded in `AUD_PIPELINES_RUN_LOG`. Tasks belong to
+A run is one execution of a pipeline, recorded in `AUD_PIPELINE_RUNS`. Tasks belong to
 that run; their caller supplies its identity. Commands select `--run-id`, `--run-key`, or the
-single non-terminal whole-pipeline run (`QUEUED` or `IN-PROGRESS`). Nothing selects a run by
+single non-terminal whole-pipeline run (`QUEUED` or `IN_PROGRESS`). Nothing selects a run by
 recency. Ended runs and resuming manual task selections require an explicit identity.
 See [Running a pipeline](guides/running-pipelines.md).
 
@@ -33,7 +33,7 @@ See [Running a pipeline](guides/running-pipelines.md).
 An output revision identifies a run's published output for cross-pipeline consumption.
 Repairing a run publishes one new revision only when it ends `SUCCESS`, not after each repaired
 task. A dependency accepts a newer revision of the same consumed run as fresh only when
-`CONSUME_REPAIRS=Y`; `N` requires a new run instead. Admission records the consumption decision
+`CONSUME_REPAIRS_FLAG=Y`; `N` requires a new run instead. Admission records the consumption decision
 so completion does not judge freshness again.
 See [Dependencies and run conditions](guides/dependencies.md).
 

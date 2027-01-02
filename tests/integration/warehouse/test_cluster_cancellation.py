@@ -130,8 +130,8 @@ def test_operator_cancel_confirms_long_query_ended(
                     else:
                         row = conn.execute(
                             text(
-                                "SELECT a.ATTEMPT_ID AS attempt_id, a.OWNER_ID AS owner_id "
-                                "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG t "
+                                "SELECT a.ATTEMPT_ID AS attempt_id, a.LEASE_OWNER_ID AS owner_id "
+                                "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS t "
                                 "ON t.TASK_RUN_ID=a.TASK_RUN_ID WHERE t.TASK_ID=:task "
                                 "AND t.PIPELINE_RUN_ID=:run"
                             ),
@@ -190,7 +190,7 @@ def test_operator_cancel_confirms_long_query_ended(
             with world.engine_db.connect() as conn:
                 task_row = conn.execute(
                     text(
-                        "SELECT STATUS AS status FROM AUD_TASK_RUN_LOG "
+                        "SELECT STATUS AS status FROM AUD_TASK_RUNS "
                         "WHERE TASK_ID=:task AND PIPELINE_RUN_ID=:run"
                     ),
                     {"task": task, "run": world.pipeline_run_id},

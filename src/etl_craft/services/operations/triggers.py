@@ -142,7 +142,7 @@ def _trigger_row(conn: Connection, task_run_id: int) -> Row[tuple[object, ...]]:
     if row is None or found != Handler.RUN_PIPELINE:
         raise UsageError(
             f"trigger task_run_id={task_run_id}: found {found!r}; "
-            "expected an existing RUN_PIPELINE ETL task run; dispatch that task's owned attempt"
+            "expected an existing RUN_PIPELINE task run; dispatch that task's owned attempt"
         )
     return row
 
@@ -152,7 +152,7 @@ def trigger_context_handler(row: Row[tuple[object, ...]] | None) -> object:
     if row is None:
         return None
     return Definition.read(row.metadata_snapshot).row("CFG_TASKS", "task_id", row.task_id)[
-        "handler"
+        "task_type"
     ]
 
 

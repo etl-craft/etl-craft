@@ -1,6 +1,6 @@
 # Alerts
 
-An alert is a task with `HANDLER = 'ALERT'` that names a project **channel**. There are two
+An alert is a task with `TASK_TYPE = 'ALERT'` that names a project **channel**. There are two
 kinds, and the task's `RUN_CONDITION` decides which one it is:
 
 - An **end alert** has no `RUN_CONDITION`. It names the **events** it reports in `ALERT_ON`.
@@ -33,7 +33,7 @@ A condition alert reports on specific tasks, with the condition grammar every ta
 | `NOT load.HAS_DATA` | the load found nothing to load |
 
 A failure is read only once it is final, so a task that fails and then succeeds on a retry sends
-nothing. Each delivery is recorded in `AUD_ALERT_EVENT_DELIVERIES` with trigger `CONDITION` and the
+nothing. Each delivery is recorded in `AUD_ALERT_DELIVERIES` with trigger `CONDITION` and the
 run as its source, once per run: a retried alert task does not send again after a send was
 accepted. The built-in body names the condition and the values that made it true, such as
 `condition [load.FAILED] is met: load.FAILED=true`; `$$condition` gives the same text to
@@ -97,7 +97,7 @@ The events an end alert reports:
 | `FAILURE` | a run ends `FAILED` |
 | `SUCCESS` | a run ends `SUCCESS` and every non-alert task succeeded cleanly: no error message, one attempt, and the run within its SLA |
 | `COMPLETED_WITH_ERRORS` | a run ends `SUCCESS`, but a task was skipped, needed a retry or succeeded with an error message, or the run missed its SLA |
-| `SLA_BREACH` | a run of a pipeline with `SLA_IN_HOURS` passes its SLA, at that moment if still running; only where `Orchestration.Enforce_sla` is `true`, so each environment decides whether a missed SLA alerts |
+| `SLA_BREACH` | a run of a pipeline with `SLA_HOURS` passes its SLA, at that moment if still running; only where `Orchestration.Enforce_sla` is `true`, so each environment decides whether a missed SLA alerts |
 | `LOST` | an attempt is reconciled as `LOST` |
 | `GATE_WAIT_OVER_<minutes>` | a run has waited at a gate for longer than that many minutes |
 
@@ -140,7 +140,7 @@ SLA deadline: 2026-11-30 08:30 UTC (BREACHED)
 
 The `Failed` line names the source run's latest failed, timed-out or lost attempt, its failure
 class, its error class and the error code the database driver reported, where each was
-recorded. The `SLA deadline` line is the run's start plus the pipeline's `SLA_IN_HOURS`. The
+recorded. The `SLA deadline` line is the run's start plus the pipeline's `SLA_HOURS`. The
 handoff never carries row data, SQL text or parameter values; the error message is masked as
 every log line is.
 
@@ -162,7 +162,7 @@ fail at once. An email attempt that the relay refuses retries; a refusal of only
 is logged with each refused address and counts as sent. Configure a task timeout that covers the
 full schedule.
 
-`AUD_ALERT_EVENT_DELIVERIES` appends the admission, each attempt's start and its outcome: event and run
+`AUD_ALERT_DELIVERIES` appends the admission, each attempt's start and its outcome: event and run
 identities, channel, attempt number, status, HTTP code or a controlled error class, actor and UTC
 time. It holds no endpoint values, keys, response bodies or raw network errors. The pipeline
 Overview and **Administration → Projects** show the newest hundred visible records, and the API's
@@ -262,7 +262,7 @@ time.
 | `pipeline` | `id` and `code` |
 | `environment` | `type`, `name` and `label`, such as `PRODUCTION` |
 | `failure` | the latest failed attempt's `task`, `attempt_id`, `attempt_number`, `status`, `failure_class`, `error_class` and `code`; `null` when no attempt failed |
-| `sla` | `hours`, `deadline` (ISO 8601, UTC) and `status` (`MET`, `BREACHED` or `null` while running); `null` without `SLA_IN_HOURS` |
+| `sla` | `hours`, `deadline` (ISO 8601, UTC) and `status` (`MET`, `BREACHED` or `null` while running); `null` without `SLA_HOURS` |
 | `links` | `run`, the source run's page; `audit`, its pipeline's audit log; `deliveries`, its pipeline's alert deliveries |
 
 Links are paths on the etl-craft server, such as `/ui/projects/default/runs/SALES/42`: join them

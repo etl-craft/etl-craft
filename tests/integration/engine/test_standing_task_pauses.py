@@ -42,7 +42,7 @@ def test_task_pause_replacement_is_explicit_and_keeps_both_versions(paused_task)
     with ctx.engine.connect() as conn:
         versions = conn.execute(
             text(
-                "SELECT OUTCOME AS outcome,RESUMED_AT AS resumed FROM AUD_PIPELINE_PAUSES "
+                "SELECT OUTCOME AS outcome,RESUMED_AT AS resumed FROM AUD_PAUSES "
                 "ORDER BY PIPELINE_PAUSE_ID"
             )
         ).all()
@@ -95,7 +95,7 @@ def test_standing_pause_outcome_creates_no_attempt_or_data(cli_project, outcome)
         task = conn.execute(
             text(
                 "SELECT STATUS AS status,ROWS_WRITTEN AS rows_written,ERROR_MESSAGE AS message "
-                "FROM AUD_TASK_RUN_LOG"
+                "FROM AUD_TASK_RUNS"
             )
         ).one()
         assert task.status == outcome
@@ -149,7 +149,8 @@ def scheduled_pause(paused_task, monkeypatch):
     with ctx.engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE CFG_PIPELINES SET RUN_SCHEDULE='@daily',CATCHUP='Y',MAX_CATCHUP_RUNS=2,"
+                "UPDATE CFG_PIPELINES SET RUN_SCHEDULE='@daily',CATCHUP_FLAG='Y',"
+                "MAX_CATCHUP_RUNS=2,"
                 "SCHEDULE_START_DATE='2026-11-01'"
             )
         )
@@ -173,18 +174,12 @@ def test_scheduled_resume_creates_only_the_chosen_runs(scheduled_pause, choice, 
     result = invoke(ctx, ActionName.CONTROL, replace(request, then=choice))
     assert "runs created=" in result.message
     with ctx.engine.connect() as conn:
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
-            == expected
-        )
-        reason = conn.execute(text("SELECT RESUME_REASON FROM AUD_PIPELINE_PAUSES")).scalar_one()
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == expected
+        reason = conn.execute(text("SELECT RESUME_REASON FROM AUD_PAUSES")).scalar_one()
         assert f"then={choice}" in reason and "runs created=" in reason
     Schedules().refresh(ctx, datetime(2026, 11, 4, 12, tzinfo=UTC))
     with ctx.engine.connect() as conn:
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
-            == expected
-        )
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == expected
 
 
 def test_scheduled_resume_requires_choice_and_keeps_pause_when_refused(scheduled_pause):
@@ -194,7 +189,7 @@ def test_scheduled_resume_requires_choice_and_keeps_pause_when_refused(scheduled
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT COUNT(*) FROM AUD_PIPELINE_PAUSES WHERE RESUMED_AT IS NULL")
+                text("SELECT COUNT(*) FROM AUD_PAUSES WHERE RESUMED_AT IS NULL")
             ).scalar_one()
             == 1
         )
@@ -223,7 +218,7 @@ def test_pause_expiry_releases_held_runs_without_rewriting_history(paused_task):
             is not None
         )
         assert standing_pauses.at_task(conn, pipeline, run, task, expires) is None
-        assert conn.execute(text("SELECT RESUMED_AT FROM AUD_PIPELINE_PAUSES")).scalar_one() is None
+        assert conn.execute(text("SELECT RESUMED_AT FROM AUD_PAUSES")).scalar_one() is None
 
 
 def test_pause_and_run_concurrently_capture_one_consistent_version(paused_task):
@@ -328,7 +323,7 @@ def test_standing_pause_api_uses_grants_and_refuses_cross_project(paused_task):
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT COUNT(*) FROM AUD_PIPELINE_PAUSES WHERE PIPELINE_ID=:id"),
+                text("SELECT COUNT(*) FROM AUD_PAUSES WHERE PIPELINE_ID=:id"),
                 {"id": hidden_pipeline},
             ).scalar_one()
             == 0
@@ -367,7 +362,7 @@ def test_preexisting_run_applies_outcome_to_unstarted_task_without_executing_it(
     parent = project.start("run", "--reason", "test requested run", "--pipeline-code", "P")
     try:
         project.wait_for(
-            "SELECT r.STATUS FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID "
+            "SELECT r.STATUS FROM AUD_TASK_RUNS r JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID "
             "WHERE t.TASK_CODE='other'",
             expected="SUCCESS",
         )
@@ -429,7 +424,7 @@ def test_supplied_success_has_no_data_and_no_fresh_cross_pipeline_output(cli_pro
     import duckdb
 
     with duckdb.connect(str(project.config.project_dir / "warehouse.duckdb")) as warehouse:
-        assert warehouse.execute(
+        assert warehouse.sql(
             "SELECT COUNT(*) AS count FROM information_schema.tables "
             "WHERE table_name='standing_proof'"
         ).to_arrow_table().to_pylist() == [{"count": 0}]
@@ -476,7 +471,7 @@ def test_explicit_dependency_overrides_never_resume_a_standing_pause(cli_project
     with project.engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS")).scalar_one() == 0
         assert (
-            conn.execute(text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
+            conn.execute(text("SELECT STATUS FROM AUD_PIPELINE_RUNS")).scalar_one()
             == RunStatus.IN_PROGRESS
         )
 
@@ -501,7 +496,7 @@ def test_real_repair_after_supplied_success_publishes_a_fresh_revision(cli_proje
     )
     assert project.run("run", "--reason", "test requested run", "--pipeline-code", "P")[0] == 0
     with project.engine.connect() as conn:
-        run = conn.execute(text("SELECT PIPELINE_RUN_ID FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
+        run = conn.execute(text("SELECT PIPELINE_RUN_ID FROM AUD_PIPELINE_RUNS")).scalar_one()
     assert (
         project.run(
             "resume", "--pipeline-code", "P", "--task-code", "load", "--reason", "repair now"
@@ -589,7 +584,7 @@ def test_standing_outcomes_drive_dependencies_without_retrying_the_paused_task(
         rows = conn.execute(
             text(
                 "SELECT TASK_ID AS task_id,STATUS AS status,ATTEMPT_COUNT AS attempts "
-                "FROM AUD_TASK_RUN_LOG"
+                "FROM AUD_TASK_RUNS"
             )
         ).all()
     statuses = {row.task_id: row for row in rows}
@@ -621,14 +616,14 @@ def test_replacement_never_exposes_an_unpaused_window(paused_task):
     ):
         assert (
             conn.execute(
-                text("SELECT PIPELINE_PAUSE_ID FROM AUD_PIPELINE_PAUSES WHERE RESUMED_AT IS NULL")
+                text("SELECT PIPELINE_PAUSE_ID FROM AUD_PAUSES WHERE RESUMED_AT IS NULL")
             ).scalar_one()
             == 1
         )
     with read_snapshot(ctx.engine) as conn:
         assert (
             conn.execute(
-                text("SELECT PIPELINE_PAUSE_ID FROM AUD_PIPELINE_PAUSES WHERE RESUMED_AT IS NULL")
+                text("SELECT PIPELINE_PAUSE_ID FROM AUD_PAUSES WHERE RESUMED_AT IS NULL")
             ).scalar_one()
             == 2
         )
@@ -652,11 +647,11 @@ def test_non_tty_scheduled_resume_requires_then_without_closing_pause(cli_projec
     with project.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT COUNT(*) FROM AUD_PIPELINE_PAUSES WHERE RESUMED_AT IS NULL")
+                text("SELECT COUNT(*) FROM AUD_PAUSES WHERE RESUMED_AT IS NULL")
             ).scalar_one()
             == 1
         )
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 0
 
 
 def test_queued_run_keeps_its_pause_version_when_later_admitted(paused_task):
@@ -722,8 +717,8 @@ def test_resume_catchup_preserves_skip_overlap_policy(scheduled_pause):
     with ctx.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT PIPELINE_RUN_ID AS id,STATUS AS status,TRIGGER_KIND AS kind "
-                "FROM AUD_PIPELINES_RUN_LOG"
+                "SELECT PIPELINE_RUN_ID AS id,STATUS AS status,TRIGGER_TYPE AS kind "
+                "FROM AUD_PIPELINE_RUNS"
             )
         ).all()
     assert next(row.status for row in rows if row.id == active) == RunStatus.IN_PROGRESS
@@ -737,9 +732,7 @@ def test_resume_catchup_uses_the_persisted_project_timezone(scheduled_pause):
         conn.execute(text("UPDATE CFG_PROJECTS SET TIMEZONE='America/New_York'"))
     invoke(ctx, ActionName.CONTROL, replace(request, then="catch-up"))
     with ctx.engine.connect() as conn:
-        keys = (
-            conn.execute(text("SELECT RUN_KEY AS key FROM AUD_PIPELINES_RUN_LOG")).scalars().all()
-        )
+        keys = conn.execute(text("SELECT RUN_KEY AS key FROM AUD_PIPELINE_RUNS")).scalars().all()
     assert len(keys) == 2
     assert all(datetime.fromisoformat(key.removeprefix("schedule:")).hour == 5 for key in keys)
 
@@ -799,7 +792,7 @@ def test_standing_watermark_outcomes_leave_the_whole_window_for_real_execution(
     }
     with p.engine.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='SQL' WHERE TASK_ID=:id"), {"id": p.task_id}
+            text("UPDATE CFG_TASKS SET TASK_TYPE='SQL' WHERE TASK_ID=:id"), {"id": p.task_id}
         )
         conn.execute(text("DELETE FROM CFG_TASK_PARAMETERS WHERE TASK_ID=:id"), {"id": p.task_id})
         set_task_target(conn, p.task_id, "main.dm")
@@ -819,9 +812,9 @@ def test_standing_watermark_outcomes_leave_the_whole_window_for_real_execution(
             conn.execute(text("CREATE SEQUENCE dm_ids"))
             conn.execute(
                 text(
-                    "CREATE TABLE dm (changed TIMESTAMP, PIPELINE_RUN_ID BIGINT, "
-                    "PIPELINE_ID BIGINT, TASK_RUN_ID BIGINT, CREATE_DATE TIMESTAMP, "
-                    "ROW_ID BIGINT DEFAULT nextval('dm_ids') PRIMARY KEY)"
+                    "CREATE TABLE dm (changed TIMESTAMP, EC_PIPELINE_RUN_ID BIGINT, "
+                    "EC_PIPELINE_ID BIGINT, EC_TASK_RUN_ID BIGINT, EC_CREATED_AT TIMESTAMP, "
+                    "EC_ROW_ID BIGINT DEFAULT nextval('dm_ids') PRIMARY KEY)"
                 )
             )
         warehouse.dispose()
@@ -848,7 +841,7 @@ def test_standing_watermark_outcomes_leave_the_whole_window_for_real_execution(
                 == 0
             )
             summary = conn.execute(
-                text("SELECT WATERMARK_FROM AS low,WATERMARK_TO AS high FROM AUD_TASK_RUN_LOG")
+                text("SELECT WATERMARK_FROM AS low,WATERMARK_TO AS high FROM AUD_TASK_RUNS")
             ).one()
             assert summary.low is None and summary.high is None
         code, output = p.run(

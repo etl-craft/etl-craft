@@ -23,7 +23,7 @@ def landing_script(w, target="landing"):
     )
     with w.engine_db.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='PYTHON' WHERE TASK_ID=:id"),
+            text("UPDATE CFG_TASKS SET TASK_TYPE='PYTHON' WHERE TASK_ID=:id"),
             {"id": w.tasks["loader"]},
         )
     return script_task(context, task_store(context, w.engine_db), None, {}), context
@@ -199,7 +199,7 @@ def kill_inflight(w, project, marker):
                 with w.engine_db.connect() as conn:
                     row = conn.execute(
                         text(
-                            "SELECT ATTEMPT_ID AS attempt_id,OWNER_ID AS owner "
+                            "SELECT ATTEMPT_ID AS attempt_id,LEASE_OWNER_ID AS owner "
                             "FROM AUD_TASK_ATTEMPTS ORDER BY ATTEMPT_ID DESC LIMIT 1"
                         )
                     ).one()

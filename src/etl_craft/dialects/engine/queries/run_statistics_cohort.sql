@@ -1,11 +1,11 @@
 WITH ranked AS (
     SELECT r.TASK_ID AS task_id, r.TASK_RUN_ID AS task_run_id,
            ROW_NUMBER() OVER (
-               PARTITION BY r.TASK_ID ORDER BY r.END_DATE DESC NULLS LAST, r.TASK_RUN_ID DESC
+               PARTITION BY r.TASK_ID ORDER BY r.ENDED_AT DESC NULLS LAST, r.TASK_RUN_ID DESC
            ) AS sample
-    FROM AUD_TASK_RUN_LOG r
+    FROM AUD_TASK_RUNS r
     JOIN CFG_TASKS t ON t.TASK_ID = r.TASK_ID
-    JOIN AUD_PIPELINES_RUN_LOG p ON p.PIPELINE_ID = t.PIPELINE_ID
+    JOIN AUD_PIPELINE_RUNS p ON p.PIPELINE_ID = t.PIPELINE_ID
     WHERE p.PIPELINE_RUN_ID = :run_id AND r.STATUS = :status
 )
 SELECT ranked.task_id AS task_id, a.STARTED_AT AS started_at, a.ENDED_AT AS ended_at

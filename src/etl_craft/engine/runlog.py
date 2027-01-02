@@ -24,7 +24,7 @@ from etl_craft.engine.queries import statement
 
 
 def fetch_active_pipeline_run_id(conn: Connection, pipeline_id: int) -> int | None:
-    """Return the ``IN-PROGRESS`` run of ``pipeline_id``, or ``None``."""
+    """Return the ``IN_PROGRESS`` run of ``pipeline_id``, or ``None``."""
     run_id = conn.execute(
         statement(conn, "active_pipeline_run"), {"pipeline_id": pipeline_id}
     ).scalar_one_or_none()
@@ -173,7 +173,7 @@ class TaskRunResult:
 
 
 def fetch_task_run_result(conn: Connection, task_run_id: int) -> TaskRunResult:
-    """Return the current status of ``task_run_id``; a crashed task is still ``IN-PROGRESS``."""
+    """Return the current status of ``task_run_id``; a crashed task is still ``IN_PROGRESS``."""
     row = conn.execute(statement(conn, "task_run_result"), {"task_run_id": task_run_id}).one()
     return TaskRunResult(row.status, row.error_message, row.attempt_count)
 
@@ -272,7 +272,7 @@ def fetch_task_run_facts(conn: Connection, task_run_id: int) -> TaskRunState:
 
 @dataclass(frozen=True)
 class SlaResult:
-    """How a finished run measured against its pipeline's ``SLA_IN_HOURS``."""
+    """How a finished run measured against its pipeline's ``SLA_HOURS``."""
 
     status: SlaStatus
     sla_hours: float

@@ -109,8 +109,9 @@ def test_scratch_leftover_recorded_and_dropped_on_next_attempt(sql_world, monkey
     with w.engine_db.connect() as conn:
         left = conn.execute(
             text(
-                "SELECT SCRATCH_OBJECT AS scratch_object, EVENT_KIND AS event_kind, "
-                "ERROR_MESSAGE AS error_message FROM AUD_SCRATCH_LEFTOVERS ORDER BY EVENT_ID"
+                "SELECT SCRATCH_OBJECT AS scratch_object, EVENT_TYPE AS event_kind, "
+                "ERROR_MESSAGE AS error_message FROM AUD_SCRATCH_LEFTOVERS ORDER BY "
+                "SCRATCH_LEFTOVER_ID"
             )
         ).all()
     assert len(left) >= 1
@@ -134,8 +135,8 @@ def test_scratch_leftover_recorded_and_dropped_on_next_attempt(sql_world, monkey
     with w.engine_db.connect() as conn:
         events = conn.execute(
             text(
-                "SELECT SCRATCH_OBJECT AS scratch_object, EVENT_KIND AS event_kind "
-                "FROM AUD_SCRATCH_LEFTOVERS ORDER BY EVENT_ID"
+                "SELECT SCRATCH_OBJECT AS scratch_object, EVENT_TYPE AS event_kind "
+                "FROM AUD_SCRATCH_LEFTOVERS ORDER BY SCRATCH_LEFTOVER_ID"
             )
         ).all()
     dropped = {row.scratch_object for row in events if row.event_kind == ScratchEventKind.DROPPED}

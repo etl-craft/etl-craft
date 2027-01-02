@@ -7,7 +7,7 @@ SELECT d.TASK_DEPENDENCY_ID AS task_dependency_id, d.TASK_ID AS task_id,
        up.PIPELINE_CODE AS depends_on_pipeline_code,
            project.PROJECT_CODE AS depends_on_project_code,
        u.ACTIVE_FLAG AS depends_on_active_flag
-FROM CFG_TASK_DEPENDENCY d
+FROM CFG_TASK_DEPENDENCIES d
 JOIN CFG_TASKS t ON t.TASK_ID = d.TASK_ID
 JOIN CFG_TASKS u ON u.TASK_ID = d.DEPENDS_ON_TASK_ID
 JOIN CFG_PIPELINES up ON up.PIPELINE_ID = u.PIPELINE_ID

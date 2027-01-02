@@ -38,7 +38,7 @@ The task is set to `SUCCESS`, `FAILED` or `SKIPPED` under the selected run, and 
 `ERROR_MESSAGE` says who marked it and why. A task that is running is refused: cancel the run
 first, or wait.
 
-A task left `IN-PROGRESS` after its supervisor dies is recovered when its lease expires.
+A task left `IN_PROGRESS` after its supervisor dies is recovered when its lease expires.
 Whole-pipeline supervisors and task supervisors hold 60-second leases, renewed every 15 seconds.
 A second whole-pipeline command refuses while the run remains owned. Every `run` reconciles
 expired leases before admission, or you can request reconciliation directly:
@@ -66,7 +66,7 @@ etl-craft mark --pipeline-code SALES_DAILY --task-code load_orders --status FAIL
     --reason "the host restarted at 03:10"
 ```
 
-If an explicitly selected run has ended, it is reopened (`IN-PROGRESS` again), and the tasks the engine skipped
+If an explicitly selected run has ended, it is reopened (`IN_PROGRESS` again), and the tasks the engine skipped
 without running are reset, so running the pipeline again resumes it from there:
 
 ```bash
@@ -223,7 +223,7 @@ A pipeline pause blocks new runs and chooses what happens to runs admitted befor
 - **DRAIN** (the default): running attempts finish with their own outcome, and a running
   trigger task still admits its child. Already-admitted gate and event waits can finish.
   The pause blocks new attempts, retries, force dispatch and restart claims. A run with
-  tasks still waiting to start stays `IN-PROGRESS` without reserving an agent slot. When all
+  tasks still waiting to start stays `IN_PROGRESS` without reserving an agent slot. When all
   its tasks are final, the run commits its outcome while the pipeline remains paused.
 - **FINISH**: admitted runs dispatch and complete normally; new runs remain blocked.
 
@@ -234,7 +234,7 @@ A repeated pause requires `--replace`, which closes and opens the pause version 
 FINISH to DRAIN takes effect at the next dispatch boundary; DRAIN to FINISH releases waiting work.
 An explicit dispatch request refused by DRAIN raises `DrainRefusedError` (exit 35).
 
-`AUD_PIPELINE_PAUSES` retains the mode, versions, actor, reason and resume decision. To stop
+`AUD_PAUSES` retains the mode, versions, actor, reason and resume decision. To stop
 dispatch for maintenance, pause the pipeline with DRAIN.
 
 HTTP clients use `POST /api/v1/projects/{project}/controls` with `pipeline_code`, `action`
@@ -336,7 +336,7 @@ with the request in `AUD_ACTIONS`.
 The target is emptied only after the task's SELECT has been staged successfully, and in the same
 statement sequence as the load, so a failed SELECT deletes nothing and a retry converges. A task
 refuses, before deleting anything, when its target was not among the confirmed ones, when it has
-human-protected rows (`ETL_PROTECTION`), or when another task of the pipeline also writes the
+human-protected rows (`EC_PROTECTION`), or when another task of the pipeline also writes the
 same target (that request is refused before it asks). A run that was a full refresh cannot be
 restarted, because the restart would be an ordinary run that no longer asks; recover the same
 run, or repeat the command.
@@ -404,7 +404,7 @@ warns whenever gates are not enforced.
 under the runs, and the [catalog](catalog.md) lists those on each pipeline's last run.
 `AUD_RUN_INTERVENTIONS` holds marks, reruns and dependency overrides below. Historical `CANCEL`
 rows remain readable. New scoped controls, including cancellation, live in `AUD_CONTROL_REQUESTS`;
-append-only `AUD_ATTEMPT_ACKNOWLEDGEMENTS` records each physical process/query ending independently
+append-only `AUD_ATTEMPT_END_CHECKS` records each physical process/query ending independently
 of the immutable attempt outcome:
 
 | Column | Holds |
@@ -637,7 +637,7 @@ load: standing pause 12: actor=operator, outcome=SKIPPED, expiry=until resume, r
 Scheduled pipeline resume requires `--then run-now|catch-up|wait`:
 
 - `run-now` queues one immediate run.
-- `catch-up` queues missed ticks retained by CATCHUP and MAX_CATCHUP_RUNS.
+- `catch-up` queues missed ticks retained by CATCHUP_FLAG and MAX_CATCHUP_RUNS.
 - `wait` creates nothing until the next scheduled tick.
 
 An interactive CLI shows the retained ticks and asks for a choice. The API and non-interactive

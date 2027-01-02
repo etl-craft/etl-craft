@@ -35,7 +35,9 @@ def upstream(project, *, task_edge=False, pipeline_edge=True, repairs="Y"):
                 conn, project.pipeline_id, project.task_id, task, upstream_pipeline=pipeline
             )
         conn.execute(
-            text("UPDATE CFG_PIPELINES SET CONSUME_REPAIRS=:repairs WHERE PIPELINE_ID=:pipeline"),
+            text(
+                "UPDATE CFG_PIPELINES SET CONSUME_REPAIRS_FLAG=:repairs WHERE PIPELINE_ID=:pipeline"
+            ),
             {"repairs": repairs, "pipeline": project.pipeline_id},
         )
     code, output = project.run(
@@ -81,17 +83,12 @@ def test_pipeline_consumes_the_admitted_revision_after_upstream_reopens(cli_proj
         ) == (run, 1)
         assert tuple(
             conn.execute(
-                text(
-                    "SELECT CONSUMED_PIPELINE_RUN_ID, CONSUMED_REVISION "
-                    "FROM AUD_DEPENDENCY_CONSUMPTION"
-                )
+                text("SELECT CONSUMED_PIPELINE_RUN_ID, CONSUMED_REVISION FROM AUD_CONSUMED_RUNS")
             ).one()
         ) == (run, 1)
         assert (
             conn.execute(
-                text(
-                    "SELECT OUTPUT_REVISION FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:run"
-                ),
+                text("SELECT OUTPUT_REVISION FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:run"),
                 {"run": run},
             ).scalar_one()
             == 2
@@ -127,9 +124,7 @@ def test_task_consumes_its_claim_snapshot_after_upstream_repairs(cli_project):
         ) == (task_run, 1)
         assert tuple(
             conn.execute(
-                text(
-                    "SELECT CONSUMED_TASK_RUN_ID, CONSUMED_REVISION FROM AUD_DEPENDENCY_CONSUMPTION"
-                )
+                text("SELECT CONSUMED_TASK_RUN_ID, CONSUMED_REVISION FROM AUD_CONSUMED_RUNS")
             ).one()
         ) == (task_run, 1)
         decision = conn.execute(
@@ -165,7 +160,7 @@ def test_repaired_upstream_is_new_only_when_the_dependency_consumes_repairs(
         statuses = (
             conn.execute(
                 text(
-                    "SELECT STATUS FROM AUD_PIPELINES_RUN_LOG "
+                    "SELECT STATUS FROM AUD_PIPELINE_RUNS "
                     "WHERE PIPELINE_ID=:pipeline ORDER BY PIPELINE_RUN_ID"
                 ),
                 {"pipeline": project.pipeline_id},
@@ -176,10 +171,7 @@ def test_repaired_upstream_is_new_only_when_the_dependency_consumes_repairs(
         assert statuses == ["SUCCESS", "SUCCESS" if repairs == "Y" else "SKIPPED"]
         revisions = (
             conn.execute(
-                text(
-                    "SELECT CONSUMED_REVISION FROM AUD_DEPENDENCY_CONSUMPTION "
-                    "ORDER BY CONSUMPTION_ID"
-                )
+                text("SELECT CONSUMED_REVISION FROM AUD_CONSUMED_RUNS ORDER BY CONSUMED_RUN_ID")
             )
             .scalars()
             .all()
@@ -188,7 +180,7 @@ def test_repaired_upstream_is_new_only_when_the_dependency_consumes_repairs(
         decisions = conn.execute(
             text(
                 "SELECT SELECTED_REVISION, RESULT FROM AUD_GATE_DECISIONS "
-                "WHERE CONDITION_TEXT IS NULL ORDER BY DECISION_ID"
+                "WHERE CONDITION_TEXT IS NULL ORDER BY GATE_DECISION_ID"
             )
         ).all()
         assert [tuple(row) for row in decisions] == [
@@ -205,8 +197,8 @@ def test_failed_repair_keeps_revision_until_successful_publication(cli_project):
         assert tuple(
             conn.execute(
                 text(
-                    "SELECT OUTPUT_REVISION, REPAIR_PENDING "
-                    "FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:run"
+                    "SELECT OUTPUT_REVISION, REPAIR_PENDING_FLAG "
+                    "FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:run"
                 ),
                 {"run": run},
             ).one()
@@ -216,8 +208,8 @@ def test_failed_repair_keeps_revision_until_successful_publication(cli_project):
         assert tuple(
             conn.execute(
                 text(
-                    "SELECT OUTPUT_REVISION, REPAIR_PENDING "
-                    "FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:run"
+                    "SELECT OUTPUT_REVISION, REPAIR_PENDING_FLAG "
+                    "FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:run"
                 ),
                 {"run": run},
             ).one()
@@ -243,7 +235,7 @@ def test_pipeline_decisions_roll_back_with_admission(cli_project):
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_GATE_DECISIONS")).scalar_one() == 0
         assert (
             conn.execute(
-                text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:pipeline"),
+                text("SELECT STATUS FROM AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:pipeline"),
                 {"pipeline": project.pipeline_id},
             ).scalar_one()
             == "QUEUED"
@@ -271,7 +263,7 @@ def test_attempt_decisions_roll_back_with_claim(cli_project, monkeypatch):
             assert conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar_one() == 0
         assert (
             conn.execute(
-                text("SELECT COUNT(*) FROM AUD_TASK_RUN_LOG WHERE TASK_ID=:task"),
+                text("SELECT COUNT(*) FROM AUD_TASK_RUNS WHERE TASK_ID=:task"),
                 {"task": project.task_id},
             ).scalar_one()
             == 0
@@ -301,9 +293,7 @@ def test_bypassed_pipeline_decisions_never_consume_an_upstream(cli_project, poli
             ["UP.SUCCESS"] if policy == "WARN" else []
         )
         assert len(rows) == (2 if policy == "WARN" else 1)
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_DEPENDENCY_CONSUMPTION")).scalar_one() == 0
-        )
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_CONSUMED_RUNS")).scalar_one() == 0
 
 
 def test_consumption_from_decisions_is_idempotent(cli_project):
@@ -313,15 +303,13 @@ def test_consumption_from_decisions_is_idempotent(cli_project):
     assert code == 0, output
     with project.engine.begin() as conn:
         run = conn.execute(
-            text("SELECT PIPELINE_RUN_ID FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:pipeline"),
+            text("SELECT PIPELINE_RUN_ID FROM AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:pipeline"),
             {"pipeline": project.pipeline_id},
         ).scalar_one()
         for _ in range(2):
             trackers.consume_pipeline_decisions(conn, run)
             trackers.consume_task_decisions(conn, project.task_id, run)
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_DEPENDENCY_CONSUMPTION")).scalar_one() == 2
-        )
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_CONSUMED_RUNS")).scalar_one() == 2
 
 
 @pytest.mark.parametrize("point", ["pipeline.before_consumption", "pipeline.after_consumption"])
@@ -332,7 +320,7 @@ def test_run_ending_and_consumption_roll_back_together(cli_project, point, crash
     upstream(project)
     with project.engine.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_PIPELINES SET SLA_IN_HOURS=1 WHERE PIPELINE_ID=:id"),
+            text("UPDATE CFG_PIPELINES SET SLA_HOURS=1 WHERE PIPELINE_ID=:id"),
             {"id": project.pipeline_id},
         )
     code, output = project.run("pipelines", "re-parse", "--pipeline", "P")
@@ -349,18 +337,15 @@ def test_run_ending_and_consumption_roll_back_together(cli_project, point, crash
     with project.engine.begin() as conn:
         row = conn.execute(
             text(
-                "SELECT STATUS, END_DATE, SLA_STATUS FROM AUD_PIPELINES_RUN_LOG "
-                "WHERE PIPELINE_ID=:id"
+                "SELECT STATUS, ENDED_AT, SLA_STATUS FROM AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:id"
             ),
             {"id": project.pipeline_id},
         ).one()
-        assert tuple(row) == ("IN-PROGRESS", None, None)
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_DEPENDENCY_CONSUMPTION")).scalar_one() == 0
-        )
+        assert tuple(row) == ("IN_PROGRESS", None, None)
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_CONSUMED_RUNS")).scalar_one() == 0
         # The dead controller's lease is expired before the next command reconciles it.
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET LEASE_EXPIRES_AT=:past WHERE PIPELINE_ID=:id"),
+            text("UPDATE AUD_PIPELINE_RUNS SET LEASE_EXPIRES_AT=:past WHERE PIPELINE_ID=:id"),
             {"id": project.pipeline_id, "past": "2000-01-01 00:00:00"},
         )
     code, output = project.run("run", "--reason", "test requested run", "--pipeline-code", "P")
@@ -368,13 +353,11 @@ def test_run_ending_and_consumption_roll_back_together(cli_project, point, crash
     with project.engine.connect() as conn:
         assert tuple(
             conn.execute(
-                text("SELECT STATUS, SLA_STATUS FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:id"),
+                text("SELECT STATUS, SLA_STATUS FROM AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:id"),
                 {"id": project.pipeline_id},
             ).one()
         ) == ("SUCCESS", "MET")
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_DEPENDENCY_CONSUMPTION")).scalar_one() == 1
-        )
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_CONSUMED_RUNS")).scalar_one() == 1
 
 
 @pytest.mark.parametrize(
@@ -425,9 +408,7 @@ def test_attempt_success_offset_and_consumption_roll_back_together(cli_project, 
     with project.engine.connect() as conn:
         assert fetch_task_offset(conn, project.task_id) == StoredOffset("NUMBER", "3")
         assert conn.execute(text("SELECT STATUS FROM AUD_TASK_ATTEMPTS")).scalar_one() == "FAILED"
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_DEPENDENCY_CONSUMPTION")).scalar_one() == 0
-        )
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_CONSUMED_RUNS")).scalar_one() == 0
     code, output = project.run(
         "run", "--reason", "test requested run", "--pipeline-code", "P", "--task-code", "load"
     )
@@ -440,9 +421,7 @@ def test_attempt_success_offset_and_consumption_roll_back_together(cli_project, 
             .first()
             == "SUCCESS"
         )
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_DEPENDENCY_CONSUMPTION")).scalar_one() == 1
-        )
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_CONSUMED_RUNS")).scalar_one() == 1
 
 
 @pytest.mark.chaos
@@ -475,9 +454,7 @@ def test_a_child_crashing_after_commit_keeps_the_complete_success(cli_project):
     with project.engine.connect() as conn:
         assert fetch_task_offset(conn, project.task_id) == StoredOffset("NUMBER", "9")
         assert conn.execute(text("SELECT STATUS FROM AUD_TASK_ATTEMPTS")).scalar_one() == "SUCCESS"
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_DEPENDENCY_CONSUMPTION")).scalar_one() == 1
-        )
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_CONSUMED_RUNS")).scalar_one() == 1
 
 
 def test_finalized_hook_observes_committed_consumption(cli_project):
@@ -494,8 +471,8 @@ def test_finalized_hook_observes_committed_consumption(cli_project):
                 tuple(
                     conn.execute(
                         text(
-                            "SELECT STATUS, (SELECT COUNT(*) FROM AUD_DEPENDENCY_CONSUMPTION) "
-                            "FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:run"
+                            "SELECT STATUS, (SELECT COUNT(*) FROM AUD_CONSUMED_RUNS) "
+                            "FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:run"
                         ),
                         {"run": outcome.pipeline_run_id},
                     ).one()

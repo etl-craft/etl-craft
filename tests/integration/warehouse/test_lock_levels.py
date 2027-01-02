@@ -173,7 +173,7 @@ def test_a_declared_not_null_column_the_target_lacks_is_a_plain_null_problem(sql
     with sql_world.engine_db.begin() as conn:
         column = add_source_column(conn, sql_world.name("people"), "region", "VARCHAR(10)", 90)
         conn.execute(
-            text("UPDATE CFG_COLUMNS SET IS_NULLABLE='N' WHERE COLUMN_ID=:id"), {"id": column}
+            text("UPDATE CFG_COLUMNS SET NULLABLE_FLAG='N' WHERE COLUMN_ID=:id"), {"id": column}
         )
     rule = LoadRule(None, LoadProblem.NULL_VALUE, LoadAction.FAIL)
     select = s.row(1, "a", 2) + ", CAST(NULL AS VARCHAR(10)) AS region"

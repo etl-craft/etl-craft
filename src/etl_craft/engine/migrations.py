@@ -1,7 +1,7 @@
 """``migrate``: bringing an existing Engine DB up to date.
 
 Two ordered streams of ``*.sql`` files: the packaged ``ENGINE`` stream, which always runs
-first, and the team's optional ``PROJECT`` stream. ``SCHEMA_MIGRATIONS`` records each applied
+first, and the team's optional ``PROJECT`` stream. ``AUD_MIGRATIONS`` records each applied
 file by stream, filename and SHA-256. Files are applied in filename order within their stream,
 each in its own transaction together with its ledger row, so a failure rolls both back and
 stops before any later file. Before anything runs, every applied file must still be present and
@@ -50,23 +50,8 @@ MIGRATIONS_DIR_ENV_VAR = "ETL_CRAFT_MIGRATIONS_DIR"
 ENGINE = "ENGINE"
 PROJECT = "PROJECT"
 BASELINE = "baseline-0.9.0"
-ALPHA_BASELINE_CHECKSUM = sha256_hex(BASELINE.encode())
-"""The baseline checksum 0.9.0a1 to 0.9.0a4 recorded: the label's own SHA-256."""
-ALPHA_MIGRATIONS = {
-    "0001_erasure_write_action.sql": "0.9.0a5",
-    "0002_gate_wait_looks_by_kind.sql": "0.9.0a5",
-    "0003_alert_event_deliveries.sql": "0.9.0a7",
-    "0004_agent_request_receipts.sql": "0.9.0a7",
-    "0005_commit_positions.sql": "0.9.0a8",
-    "0006_clone_baseline_version.sql": "0.9.0a13",
-    "0007_rule_runs_in_progress_index.sql": "a build after 0.9.0a13",
-    "0008_scratch_leftovers.sql": "a build after 0.9.0a13",
-    "0009_bundle_published_part.sql": "a build after 0.9.0a13",
-}
-"""Alpha migration files folded into the 0.9.0 baseline, by the first build that recorded them.
-
-Matched by exact filename: migrations after 0.9.0 are numbered from ``0001`` again.
-"""
+ALPHA_LEDGER = "SCHEMA_MIGRATIONS"
+"""What every 0.9.0 alpha called the migrations table."""
 
 
 @dataclass(frozen=True)
@@ -169,14 +154,28 @@ def migration_streams(
 
 
 def _load_ledger(conn: Connection, query: str) -> dict[tuple[str, str], str]:
+    _refuse_alpha(conn)
     try:
         rows = conn.execute(statement(conn, query)).all()
     except SQLAlchemyError as error:
         raise MigrationError(
-            f"could not read SCHEMA_MIGRATIONS — is this an Engine DB? Run `etl-craft init-db` "
+            f"could not read AUD_MIGRATIONS — is this an Engine DB? Run `etl-craft init-db` "
             f"on an empty database first. ({error})"
         ) from error
     return {(str(row.source), str(row.version)): str(row.checksum) for row in rows}
+
+
+def _refuse_alpha(conn: Connection) -> None:
+    """Refuse an Engine DB whose migrations table still has its alpha name."""
+    dialect = for_engine(conn)
+    if dialect.has_table(conn, ALPHA_LEDGER) and not dialect.has_table(conn, "AUD_MIGRATIONS"):
+        raise MigrationError(
+            f"this Engine DB was created by an etl-craft 0.9.0 alpha (its migrations table is "
+            f"{ALPHA_LEDGER}); Engine DBs from 0.9.0 alphas are not supported: expected "
+            f"AUD_MIGRATIONS. Nothing was changed. Create a new, empty Engine DB with "
+            f"`etl-craft init-db` (or `setup`) and deploy the project to it again; alpha run "
+            f"history is not migrated"
+        )
 
 
 def verify_ledger(ledger: dict[tuple[str, str], str], streams: list[Stream]) -> None:
@@ -406,38 +405,14 @@ def mark_packaged_migrations_applied(conn: Connection) -> list[str]:
 
 
 def require_baseline(ledger: dict[tuple[str, str], str]) -> None:
-    """Refuse a ledger without the 0.9.0 baseline entry, or one an alpha recorded."""
+    """Refuse a ledger without the 0.9.0 baseline entry."""
     if (ENGINE, BASELINE) not in ledger:
         raise MigrationError(
-            f"SCHEMA_MIGRATIONS has no {BASELINE} entry; expected the entry `init-db` records "
+            f"AUD_MIGRATIONS has no {BASELINE} entry; expected the entry `init-db` records "
             "for every Engine DB from 0.9.0 on (an Engine DB created by an etl-craft "
             "development build before 0.9.0 has none); recreate it with `etl-craft init-db` "
             "(or `setup`) and apply the project's config files again"
         )
-    found = _alpha_found(ledger)
-    if found is not None:
-        raise MigrationError(
-            f"this Engine DB was created by etl-craft {found}; Engine DBs from 0.9.0 alphas are "
-            f"not supported: expected a SCHEMA_MIGRATIONS ledger that starts at the 0.9.0 "
-            f"baseline. Nothing was changed. Create a new, empty Engine DB with "
-            f"`etl-craft init-db` (or `setup`) and deploy the project to it again; alpha run "
-            f"history is not migrated"
-        )
-
-
-def _alpha_found(ledger: dict[tuple[str, str], str]) -> str | None:
-    """Name the alpha build a ledger shows, or ``None`` for a 0.9.0 ledger."""
-    if ledger[(ENGINE, BASELINE)] == ALPHA_BASELINE_CHECKSUM:
-        return f"0.9.0a1 to 0.9.0a4 (SCHEMA_MIGRATIONS {BASELINE} has the alpha checksum)"
-    folded = sorted(
-        version for source, version in ledger if source == ENGINE and version in ALPHA_MIGRATIONS
-    )
-    if not folded:
-        return None
-    return (
-        f"{ALPHA_MIGRATIONS[folded[-1]]} or a later alpha (SCHEMA_MIGRATIONS records "
-        f"engine/{folded[-1]})"
-    )
 
 
 def _check_package_collisions(conn: Connection, pending: list[MigrationFile]) -> None:

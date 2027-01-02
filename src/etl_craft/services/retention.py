@@ -136,7 +136,7 @@ def retire_logs(
         while True:
             with engine.begin() as conn:
                 removed = conn.execute(statement(conn, "retention_expired_chunks")).rowcount
-            counts["AUD_ATTEMPT_LOG_CHUNKS"] = counts.get("AUD_ATTEMPT_LOG_CHUNKS", 0) + removed
+            counts["SYS_ATTEMPT_LOG_CHUNKS"] = counts.get("SYS_ATTEMPT_LOG_CHUNKS", 0) + removed
             if not removed:
                 break
         counts["files"] = cleanup_files(engine, config)

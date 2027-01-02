@@ -245,28 +245,36 @@ def test_columns_the_engine_adds_to_a_written_table_trace_for_its_readers(engine
             SQL_ACTION="CREATE_TABLE",
             TARGET_OBJECT="mart.people",
             SELECT_QUERY=(
-                "SELECT id, row_id, pipeline_run_id, active_flag, update_date FROM ods.people"
+                "SELECT id, ec_row_id, ec_pipeline_run_id, ec_active_flag, ec_updated_at FROM "
+                "ods.people"
             ),
         )
         add_source_column(conn, "raw.people", "id", "INT", 1)
         add_source_column(conn, "raw.people", "name", "VARCHAR", 2)
     results = {result.task: result for result in collect(engine_db.engine, engine_db.config)}
     assert results["P.c_report"].error is None, results["P.c_report"].error
-    assert {edge.target_column for edge in results["P.c_report"].edges} >= {"row_id", "active_flag"}
+    assert {edge.target_column for edge in results["P.c_report"].edges} >= {
+        "ec_row_id",
+        "ec_active_flag",
+    }
 
 
 def test_a_declared_engine_column_keeps_its_declared_type(engine_db):
     from etl_craft.handlers.lineage_columns import with_named_engine_columns
     from etl_craft.handlers.lineage_memo import parse_facts
 
-    used = {"ods.people": {"id": "INT", "row_id": "BIGINT"}}
-    owned = {"ods.people": ("PIPELINE_RUN_ID", "ROW_ID")}
+    used = {"ods.people": {"id": "INT", "ec_row_id": "BIGINT"}}
+    owned = {"ods.people": ("EC_PIPELINE_RUN_ID", "EC_ROW_ID")}
     found = with_named_engine_columns(
         used,
         owned,
-        parse_facts("SELECT id, row_id, pipeline_run_id FROM ods.people", None, None)[1],
+        parse_facts("SELECT id, ec_row_id, ec_pipeline_run_id FROM ods.people", None, None)[1],
     )
-    assert found["ods.people"] == {"pipeline_run_id": "UNKNOWN", "id": "INT", "row_id": "BIGINT"}
+    assert found["ods.people"] == {
+        "ec_pipeline_run_id": "UNKNOWN",
+        "id": "INT",
+        "ec_row_id": "BIGINT",
+    }
 
 
 def test_an_unchanged_rebuild_neither_parses_nor_traces_and_a_changed_select_does(

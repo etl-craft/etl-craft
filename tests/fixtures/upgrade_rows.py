@@ -32,23 +32,22 @@ COMMON = {
     "SELECTED_PIPELINE_RUN_ID": 702,
     "SELECTED_TASK_RUN_ID": 802,
     "ACTIVE_FLAG": "N",
-    "CONSUME_REPAIRS": "N",
-    "BACKFILL": "Y",
-    "REPAIR_PENDING": "Y",
-    "CATCHUP": "Y",
+    "CONSUME_REPAIRS_FLAG": "N",
+    "BACKFILL_FLAG": "Y",
+    "REPAIR_PENDING_FLAG": "Y",
+    "CATCHUP_FLAG": "Y",
     "MAX_CATCHUP_RUNS": 7,
     "OVERLAP_POLICY": "QUEUE",
     "PIPELINE_CODE": "LEGACY",
     "TASK_CODE": "extract",
-    "TASK_TYPE": "INGESTION",
-    "HANDLER": "PYTHON",
+    "TASK_TYPE": "PYTHON",
     "REFRESH_TYPE": "INCREMENTAL",
     "RUN_CONDITION": "extract.SUCCESS",
     "RUN_SCHEDULE": "15 6 * * *",
     "SCHEDULE_TIMEZONE": "Asia/Kolkata",
     "SLA_STATUS": "BREACHED",
     "STATUS": "FAILED",
-    "TRIGGER_KIND": "BACKFILL",
+    "TRIGGER_TYPE": "BACKFILL",
     "RUN_KEY": "kept-run",
     "ATTEMPT_COUNT": 2,
     "ATTEMPT_NUMBER": 1,
@@ -57,51 +56,49 @@ COMMON = {
     "UPDATE_COUNT": 3,
     "DELETE_COUNT": 5,
     "ROWS_WRITTEN": 15,
-    "TASK_LOG": "legacy output\n" * 6000,
+    "LOG_SUMMARY": "legacy output\n" * 6000,
     "OUTPUT_REVISION": 7,
     "CONSUMED_REVISION": 7,
     "SELECTED_REVISION": 7,
     "START_CONDITION": "upstream.HAS_DATA",
     "OFFSET_TYPE": "TEXT",
     "OFFSET_VALUE": "kept offset",
-    "BUSINESS_RULE_TYPE": "REPORT",
-    "BUSINESS_RULE_KEY_COLUMN": "id",
-    "BUSINESS_RULE_SQL": "SELECT id FROM legacy.raw.target",
+    "RULE_TYPE": "REPORT",
+    "RULE_KEY_COLUMN": "id",
+    "RULE_SQL": "SELECT id FROM legacy.raw.target",
     "TARGET_OBJECT": "legacy.raw.target",
     "SOURCE_OBJECT": "legacy.raw.source",
-    "TARGET_TABLE": "legacy.raw.target",
     "TARGET_COLUMN": "id",
     "SOURCE_COLUMN": "id",
     "SOURCE_SQL_HASH": "a" * 64,
     "DOCUMENTATION_HASH": "b" * 64,
-    "CONFIG_SHA256": "c" * 64,
     "TOKEN_SHA256": "d" * 64,
     "HASH_VERSION": 2,
     "RESULT": "BYPASSED",
     "ACTION": "MARK",
     "FROM_STATUS": "FAILED",
     "TO_STATUS": "SUCCESS",
-    "ACTOR_KIND": "HUMAN",
-    "REQUESTED_BY_KIND": "HUMAN",
-    "STARTED_BY_KIND": "HUMAN",
-    "ENDED_BY_KIND": "HUMAN",
-    "STOPPED_BY_KIND": "HUMAN",
-    "PAUSED_BY_KIND": "HUMAN",
-    "RESUMED_BY_KIND": "HUMAN",
+    "CHANGED_BY_TYPE": "HUMAN",
+    "REQUESTED_BY_TYPE": "HUMAN",
+    "STARTED_BY_TYPE": "HUMAN",
+    "ENDED_BY_TYPE": "HUMAN",
+    "STOPPED_BY_TYPE": "HUMAN",
+    "PAUSED_BY_TYPE": "HUMAN",
+    "RESUMED_BY_TYPE": "HUMAN",
     "COMMAND": "run",
     "OUTCOME": "REFUSED",
     "PUBLISHED_URL": "https://docs.example.test/kept",
     "TRANSFORMATION": "id",
-    "ROLE": "operator",
+    "ACCOUNT_ROLE": "OPERATOR",
     "PARAMETER_NAME": "SCRIPT_NAME",
     "PARAMETER_VALUE": "legacy.py",
     "PIPELINE_PARAMETERS": json.dumps({"TAGS": ["legacy"]}),
     "ARGUMENTS": json.dumps({"retained": 17}),
-    "VERSION": 7,
-    "RETRYABLE": False,
+    "VERSION_NUMBER": 7,
+    "RETRYABLE_FLAG": "N",
     "RUN_DATE": "2001-02-03",
     "SCHEDULE_START_DATE": "2000-01-01",
-    "END_DATE": END,
+    "ENDED_AT": END,
     "LAST_CONSUMED_END_DATE": END,
     "EXPIRES_AT": END,
 }
@@ -124,26 +121,26 @@ ROWS = {
             "PARAMETER_VALUE": "SELECT 17 AS kept",
         },
     ],
-    "CFG_PIPELINE_DEPENDENCY": [{"PIPELINE_DEPENDENCY_ID": 401}],
-    "CFG_TASK_DEPENDENCY": [{"TASK_DEPENDENCY_ID": 501, "DEPENDS_ON_PIPELINE_ID": 101}],
+    "CFG_PIPELINE_DEPENDENCIES": [{"PIPELINE_DEPENDENCY_ID": 401}],
+    "CFG_TASK_DEPENDENCIES": [{"TASK_DEPENDENCY_ID": 501, "DEPENDS_ON_PIPELINE_ID": 101}],
     "CFG_BUSINESS_RULES": [{"BUSINESS_RULE_ID": 601}],
-    "AUD_PIPELINES_RUN_LOG": [
+    "AUD_PIPELINE_RUNS": [
         {"PIPELINE_RUN_ID": 701},
         {"PIPELINE_RUN_ID": 702, "PIPELINE_ID": 102, "RUN_KEY": "kept-upstream"},
     ],
-    "AUD_TASK_RUN_LOG": [{"TASK_RUN_ID": 801}, {"TASK_RUN_ID": 802, "TASK_ID": 202}],
-    "AUD_TASK_OFFSET_TRACKER": [{}],
+    "AUD_TASK_RUNS": [{"TASK_RUN_ID": 801}, {"TASK_RUN_ID": 802, "TASK_ID": 202}],
+    "SYS_TASK_OFFSETS": [{}],
     "AUD_RUN_INTERVENTIONS": [{"INTERVENTION_ID": 901}],
-    "AUD_PIPELINE_PAUSES": [{"PIPELINE_PAUSE_ID": 1001}],
-    "AUD_BUSINESS_RULES_RUN_LOG": [{"BUSINESS_RULE_RUN_ID": 1101}],
-    "AUD_BUSINESS_RULES_RESULTS": [{"BUSINESS_RULE_RESULT_ID": 1201, "STATUS": "REPORT"}],
-    "AUD_COLUMN_LINEAGE": [{"COLUMN_LINEAGE_ID": 1301}],
-    "AUD_DOCS_PUBLICATION": [{"DOCS_PUBLICATION_ID": 1401}],
-    "AUD_TASK_DOCUMENTATION": [{"TASK_DOCUMENTATION_ID": 1501}],
-    "AUD_TARGET_HASH_VERSION": [{}],
+    "AUD_PAUSES": [{"PIPELINE_PAUSE_ID": 1001}],
+    "AUD_BUSINESS_RULE_RUNS": [{"BUSINESS_RULE_RUN_ID": 1101}],
+    "AUD_BUSINESS_RULE_FLAGS": [{"BUSINESS_RULE_FLAG_ID": 1201, "STATUS": "REPORT"}],
+    "SYS_LINEAGE_CACHE": [{"COLUMN_LINEAGE_ID": 1301}],
+    "AUD_DOCS_PUBLICATIONS": [{"DOCS_PUBLICATION_ID": 1401}],
+    "AUD_TASK_DOCUMENTATION_VERSIONS": [{"TASK_DOCUMENTATION_ID": 1501}],
+    "SYS_TARGETS": [{}],
     "AUD_OVERSEERS": [{"OVERSEER_ID": 1601, "VERSION": "0.9.0a1"}],
-    "AUD_GATE_WAITS": [{}],
-    "AUD_TASK_EVENTS": [{"EVIDENCE": "{}"}],
+    "SYS_GATE_WAITS": [{}],
+    "AUD_TASK_EVENTS": [{"EVENT_DETAILS": "{}"}],
     "AUD_EVENT_FILES": [{"FILE_PATH": "/kept/file.csv"}],
     "AUD_EVENT_KEYS": [{"EVENT_KEY": "kept-signal"}],
     "AUD_TASK_ITEMS": [
@@ -155,16 +152,16 @@ ROWS = {
         }
     ],
     "AUD_TASK_ATTEMPTS": [
-        {"ATTEMPT_ID": 1701, "RETRYABLE": False},
-        {"ATTEMPT_ID": 1702, "ATTEMPT_NUMBER": 2, "RETRYABLE": True},
+        {"ATTEMPT_ID": 1701, "RETRYABLE_FLAG": "N"},
+        {"ATTEMPT_ID": 1702, "ATTEMPT_NUMBER": 2, "RETRYABLE_FLAG": "Y"},
     ],
     "AUD_GATE_DECISIONS": [
-        {"DECISION_ID": 1801, "TASK_DEPENDENCY_ID": None},
-        {"DECISION_ID": 1802, "PIPELINE_DEPENDENCY_ID": None},
+        {"GATE_DECISION_ID": 1801, "TASK_DEPENDENCY_ID": None},
+        {"GATE_DECISION_ID": 1802, "PIPELINE_DEPENDENCY_ID": None},
     ],
-    "AUD_DEPENDENCY_CONSUMPTION": [
-        {"CONSUMPTION_ID": 1901, "TASK_DEPENDENCY_ID": None},
-        {"CONSUMPTION_ID": 1902, "PIPELINE_DEPENDENCY_ID": None},
+    "AUD_CONSUMED_RUNS": [
+        {"CONSUMED_RUN_ID": 1901, "TASK_DEPENDENCY_ID": None},
+        {"CONSUMED_RUN_ID": 1902, "PIPELINE_DEPENDENCY_ID": None},
     ],
     "AUD_ACTIONS": [{"ACTION_ID": 2001}],
     "CFG_API_TOKENS": [{"TOKEN_ID": 2101}],
@@ -230,9 +227,9 @@ def _insert(conn, table, columns, row):
 def seed(engine, directory):
     inspector = inspect(engine)
     tables = {name.upper(): name for name in inspector.get_table_names()}
-    assert set(tables) <= set(ROWS) | {"AUD_METADATA_CHANGES", "SCHEMA_MIGRATIONS"}, set(
-        tables
-    ) - set(ROWS)
+    assert set(tables) <= set(ROWS) | {"AUD_METADATA_CHANGES", "AUD_MIGRATIONS"}, set(tables) - set(
+        ROWS
+    )
     for table in tables.values():
         inspector.get_columns(table)
         inspector.get_pk_constraint(table)
@@ -243,7 +240,7 @@ def seed(engine, directory):
     with engine.begin() as conn, historical_rows(conn, tables.values()):
         conn.execute(
             text(
-                "INSERT INTO SCHEMA_MIGRATIONS (SOURCE,VERSION,CHECKSUM,APPLIED_AT) "
+                "INSERT INTO AUD_MIGRATIONS (SOURCE,VERSION,CHECKSUM,APPLIED_AT) "
                 "VALUES ('PROJECT','0001_legacy_project.sql',:checksum,:stamp)"
             ),
             {"checksum": hashlib.sha256(sql.encode()).hexdigest(), "stamp": STAMP},
@@ -257,8 +254,8 @@ def seed(engine, directory):
                 _insert(conn, table, columns, row)
         if "AUD_METADATA_CHANGES" in tables:
             _history(conn, tables, inspector)
-        if "SCHEMA_MIGRATIONS" in tables:
-            conn.execute(text("UPDATE SCHEMA_MIGRATIONS SET APPLIED_AT=:stamp"), {"stamp": STAMP})
+        if "AUD_MIGRATIONS" in tables:
+            conn.execute(text("UPDATE AUD_MIGRATIONS SET APPLIED_AT=:stamp"), {"stamp": STAMP})
     kept = []
     with engine.connect() as conn:
         for table in tables.values():
@@ -277,7 +274,7 @@ def seed(engine, directory):
                         "only default values",
                     )
             keys = inspector.get_pk_constraint(table)["constrained_columns"]
-            if table.upper() == "AUD_GATE_WAITS":
+            if table.upper() == "SYS_GATE_WAITS":
                 keys = ["PIPELINE_RUN_ID", "TASK_ID"]
             assert keys, (table, "declare its natural identity")
             kept.append((table.upper(), tuple(name.upper() for name in keys), rows))
@@ -339,18 +336,18 @@ def _expression(table, column):
     if table == "AUD_OVERSEERS" and column == "OVERSEER_ID":
         return "t.CONTROLLER_ID"
     if table == "CFG_API_TOKENS" and column == "CREATED_AT":
-        return "t.CREATE_DATE"
-    if table == "CFG_API_TOKENS" and column == "ROLE":
-        return "(SELECT a.ROLE FROM CFG_ACCOUNTS a WHERE a.ACCOUNT_ID=t.ACCOUNT_ID)"
+        return "t.CREATED_AT"
+    if table == "CFG_API_TOKENS" and column == "ACCOUNT_ROLE":
+        return "(SELECT a.ACCOUNT_ROLE FROM CFG_ACCOUNTS a WHERE a.ACCOUNT_ID=t.ACCOUNT_ID)"
     if table == "CFG_BUSINESS_RULES" and column == "TARGET_TABLE":
         return (
             "(SELECT a.CATALOG_NAME||'.'||a.SCHEMA_NAME||'.'||a.TABLE_NAME "
             "FROM CFG_TABLES a WHERE a.TABLE_ID=t.TARGET_TABLE_ID)"
         )
     objects = {
-        "AUD_COLUMN_LINEAGE": {"SOURCE_OBJECT": "SOURCE", "TARGET_OBJECT": "TARGET"},
-        "AUD_BUSINESS_RULES_RESULTS": {"TARGET_TABLE": "TARGET"},
-        "AUD_TARGET_HASH_VERSION": {"TARGET_OBJECT": "TARGET"},
+        "SYS_LINEAGE_CACHE": {"SOURCE_OBJECT": "SOURCE", "TARGET_OBJECT": "TARGET"},
+        "AUD_BUSINESS_RULE_FLAGS": {"TARGET_TABLE": "TARGET"},
+        "SYS_TARGETS": {"TARGET_OBJECT": "TARGET"},
     }
     if column in objects.get(table, {}):
         prefix = objects[table][column]
@@ -372,16 +369,16 @@ def _assert_fields(actual, expected, location):
 def assert_retained(engine, kept, upgrade_window):
     with engine.connect() as conn:
         for table, keys, rows in sorted(kept, key=lambda item: item[0] != "AUD_TASK_ATTEMPTS"):
-            if table == "AUD_COLUMN_LINEAGE":
+            if table == "SYS_LINEAGE_CACHE":
                 # 0031 deliberately discards derived cache; history starts at recomputation.
                 assert (
-                    conn.execute(text("SELECT COUNT(*) FROM AUD_COLUMN_LINEAGE")).scalar_one() == 0
+                    conn.execute(text("SELECT COUNT(*) FROM SYS_LINEAGE_CACHE")).scalar_one() == 0
                 )
                 continue
             if table.endswith("_DEPENDENCY_TRACKER"):
                 _tracker(conn, table, rows)
                 continue
-            destination = "AUD_CONTROLLERS" if table == "AUD_OVERSEERS" else table
+            destination = "SYS_CONTROLLERS" if table == "AUD_OVERSEERS" else table
             for row in rows:
                 original = {name.upper(): value for name, value in row.items()}
                 # 0047 renames script parameters and makes script paths relative to the project.
@@ -398,9 +395,9 @@ def assert_retained(engine, kept, upgrade_window):
                         "SOURCE_SQL": ("SELECT_QUERY", value),
                     }[name]
                 if table == "CFG_BUSINESS_RULES":
-                    original["BUSINESS_RULE_SQL"] = (
+                    original["RULE_SQL"] = (
                         'SELECT t."id" FROM $$rows_in_scope t WHERE EXISTS (\n'
-                        + original["BUSINESS_RULE_SQL"]
+                        + original["RULE_SQL"]
                         + "\n)"
                     )
                 columns = ", ".join(
@@ -423,11 +420,11 @@ def assert_retained(engine, kept, upgrade_window):
                     assert actual["updated_by"] == SYSTEM_ACTOR.name
                     assert (
                         _normal(upgrade_window[0])
-                        <= _normal(actual["updated_date"])
+                        <= _normal(actual["updated_at"])
                         <= _normal(upgrade_window[1])
                     )
                     original["UPDATED_BY"] = SYSTEM_ACTOR.name
-                    original["UPDATED_DATE"] = actual["updated_date"]
+                    original["UPDATED_AT"] = actual["updated_at"]
                 _assert_fields(
                     dict(actual),
                     {name.lower(): value for name, value in original.items()},
@@ -446,7 +443,7 @@ def _tracker(conn, table, rows):
         "LAST_CONSUMED_PIPELINE_RUN_ID": "t.CONSUMED_PIPELINE_RUN_ID",
         "LAST_CONSUMED_TASK_RUN_ID": "t.CONSUMED_TASK_RUN_ID",
         "LAST_UPDATED_TIMESTAMP": "t.CONSUMED_AT",
-        "LAST_CONSUMED_END_DATE": "r.END_DATE",
+        "LAST_CONSUMED_END_DATE": "r.ENDED_AT",
         "DEPENDS_ON_TASK_ID": "s.TASK_ID",
     }
     key = "TASK_DEPENDENCY_ID" if task else "PIPELINE_DEPENDENCY_ID"
@@ -454,12 +451,12 @@ def _tracker(conn, table, rows):
         columns = ", ".join(
             f"{moved.get(name.upper(), 't.' + name.upper())} AS {name.lower()}" for name in row
         )
-        join = " JOIN AUD_TASK_RUN_LOG s ON s.TASK_RUN_ID=t.CONSUMED_TASK_RUN_ID" if task else ""
+        join = " JOIN AUD_TASK_RUNS s ON s.TASK_RUN_ID=t.CONSUMED_TASK_RUN_ID" if task else ""
         actual = (
             conn.execute(
                 text(
-                    f"SELECT {columns} FROM AUD_DEPENDENCY_CONSUMPTION t "
-                    "JOIN AUD_PIPELINES_RUN_LOG r "
+                    f"SELECT {columns} FROM AUD_CONSUMED_RUNS t "
+                    "JOIN AUD_PIPELINE_RUNS r "
                     f"ON r.PIPELINE_RUN_ID=t.CONSUMED_PIPELINE_RUN_ID{join} WHERE t.{key}=:id"
                 ),
                 {"id": next(value for name, value in row.items() if name.upper() == key)},

@@ -16,10 +16,10 @@ from dataclasses import replace
 from sqlalchemy.engine import Engine
 
 from etl_craft.config import ConnectorConfig
+from etl_craft.core.enums import SlotKind
 from etl_craft.execution.attempt_types import ChildOptions, TaskOutcome
 from etl_craft.execution.placement import local_capacity
 from etl_craft.execution.pools import (
-    SLOT_KINDS,
     AttemptSpec,
     Capacity,
     ExecutionHandle,
@@ -47,9 +47,9 @@ class LocalPool:
         self.engine, self.config = engine, config
         self.child = child or ChildOptions()
         measured = local_capacity(config)
-        self.slots = {
-            "python": measured.sizing.python_slots.value,
-            "warehouse": measured.sizing.warehouse_slots.value,
+        self.slots: dict[str, int] = {
+            SlotKind.PYTHON: measured.sizing.python_slots.value,
+            SlotKind.WAREHOUSE: measured.sizing.warehouse_slots.value,
         }
         self.total = min(measured.sizing.task_slots.value, sum(self.slots.values()))
         # A sized server may have no task slots: capacity stays zero and runs stay queued.
@@ -66,7 +66,9 @@ class LocalPool:
                 spec.slot_kind for spec, future, _ in self._attempts.values() if not future.done()
             )
         left = self.total - sum(busy.values())
-        free = {kind: max(0, min(self.slots[kind] - busy[kind], left)) for kind in SLOT_KINDS}
+        free: dict[str, int] = {
+            kind: max(0, min(self.slots[kind] - busy[kind], left)) for kind in SlotKind
+        }
         return Capacity(slots=dict(self.slots), free=free)
 
     def submit(self, spec: AttemptSpec) -> ExecutionHandle:

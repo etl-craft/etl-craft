@@ -86,12 +86,12 @@ Python loading scripts read `task.uploads`, retaining every row's `UPLOAD_ID`. M
 must SELECT that column explicitly; `$$upload_ids` expands to bound ids of this run's accepted
 files. Set `MERGE_DEDUPE_ORDER=UPLOAD_ID ASC` on stewardship merges. The engine binds the account
 for each staged row's upload, refuses missing or foreign ids before mutation, and stamps
-`CREATED_BY`/`UPDATED_BY` from that mapping: both on a row it inserts, and only `UPDATED_BY` on a
+`EC_CREATED_BY`/`EC_UPDATED_BY` from that mapping: both on a row it inserts, and only `EC_UPDATED_BY` on a
 row it changes, closes or deletes, so a row keeps its creator. Landing rows carry `UPLOAD_ID` (and `LOCK_LEVEL` when used) as ordinary declared columns.
 `task.replace_landing` adds no actor columns. Carry `UPLOAD_ID` explicitly through PRS,
 CDC and PRE_ODS to each merge. Every upload-bound APPEND_TABLE, OVERWRITE_TABLE and SCD
 merge requires UPLOAD_ID in both the SELECT and target, and refuses missing or foreign ids
-before mutation. Unprotected APPEND/OVERWRITE staging tables may omit CREATED_BY/UPDATED_BY;
+before mutation. Unprotected APPEND/OVERWRITE staging tables may omit EC_CREATED_BY/EC_UPDATED_BY;
 any actor columns they declare are stamped from the upload mapping. Protected targets and
 SCD merge targets still require the full audit columns. The next merge binds each account
 from UPLOAD_ID even when intervening stages have no actor columns. Later uploads win for overlapping keys.
@@ -125,9 +125,9 @@ It is counted as rejected on the run's Statistics tab, and never counts towards 
 `ROW_LIMIT`:
 
 ```sql
-SELECT customer_id, name, reject_reason, create_date
+SELECT customer_id, name, ec_reject_reason, ec_created_at
 FROM sales.customers__rejects
-WHERE reject_reason LIKE 'ROW_LOCKED%'
+WHERE ec_reject_reason LIKE 'ROW_LOCKED%'
 ```
 
 A source row equal to the locked one changes nothing and is not rejected. After an unlock, the next
@@ -196,7 +196,7 @@ stewards and the feed share, and an `SCD2_MERGE` that reads the SCD1 table.
 
 An `SCD2_MERGE` can take uploads directly, with the same locks, but `PRESERVE_TARGET` and
 `BLANK_COLUMNS` do not work there: every uploaded row must be complete. Each version records its
-writer in `CREATED_BY`, the writer that closed it in `UPDATED_BY`, and the upload it came from in
+writer in `EC_CREATED_BY`, the writer that closed it in `EC_UPDATED_BY`, and the upload it came from in
 `UPLOAD_ID`.
 
 ## Storage, retention and recovery

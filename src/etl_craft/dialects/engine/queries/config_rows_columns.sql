@@ -8,7 +8,7 @@ SELECT c.COLUMN_ID AS row_id,
     c.COLUMN_NAME AS column_name,
     c.DATA_TYPE AS data_type,
     c.COLUMN_POSITION AS column_position,
-    c.IS_NULLABLE AS is_nullable,
+    c.NULLABLE_FLAG AS nullable_flag,
     c.DOCUMENTATION AS documentation
 FROM CFG_COLUMNS c
 JOIN CFG_TABLES t

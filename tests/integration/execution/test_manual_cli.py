@@ -67,7 +67,7 @@ def test_standalone_cli_runs_only_selected_sql_and_preserves_exact_key(
         tasks = (
             conn.execute(
                 text(
-                    "SELECT t.TASK_CODE AS task_code FROM AUD_TASK_RUN_LOG r "
+                    "SELECT t.TASK_CODE AS task_code FROM AUD_TASK_RUNS r "
                     "JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID WHERE r.PIPELINE_RUN_ID=:run_id"
                 ),
                 {"run_id": selected.pipeline_run_id},

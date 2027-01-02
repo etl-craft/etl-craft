@@ -106,7 +106,7 @@ def test_backfill_does_not_advance_the_sql_watermark(sql_world):
     with w.engine_db.connect() as conn:
         assert fetch_task_offset(conn, context.task_id) is None
         row = conn.execute(
-            text("SELECT WATERMARK_FROM, WATERMARK_TO FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
+            text("SELECT WATERMARK_FROM, WATERMARK_TO FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"),
             {"id": context.task_run_id},
         ).one()
         assert tuple(row) == ("0", "1")
@@ -202,7 +202,9 @@ def test_a_coarse_update_date_is_refused_before_writing(sql_world, action):
     w = sql_world
     writer = "SCD2_MERGE" if action == "DELETE_ROWS" else action
     w.setup("coarse_stamps", "SELECT CAST(1 AS BIGINT) AS id", writer)
-    w.execute(f"ALTER TABLE {w.name('coarse_stamps')} ALTER COLUMN UPDATE_DATE TYPE TIMESTAMPTZ(0)")
+    w.execute(
+        f"ALTER TABLE {w.name('coarse_stamps')} ALTER COLUMN EC_UPDATED_AT TYPE TIMESTAMPTZ(0)"
+    )
     params = {
         "SQL_ACTION": action,
         "TARGET_OBJECT": "coarse_stamps",
@@ -213,7 +215,7 @@ def test_a_coarse_update_date_is_refused_before_writing(sql_world, action):
     if action in {"SCD1_MERGE", "SCD2_MERGE"}:
         params["MERGE_COMPARE_COLUMNS"] = "id"
     with pytest.raises(
-        SqlGuardError, match=r"coarse_stamps.UPDATE_DATE.*precision 0.*6.*migration"
+        SqlGuardError, match=r"coarse_stamps.EC_UPDATED_AT.*precision 0.*6.*migration"
     ):
         w.run("coarse_write", **params)
     with w.warehouse.connect() as conn:
@@ -275,5 +277,5 @@ def test_trino_later_run_rereads_rows_in_a_released_window(sql_world):
     assert second_range.watermark_to >= first_range.watermark_to
     assert world.rows(
         f"SELECT COUNT(*) FROM {world.name('released_range')} "
-        f"WHERE task_run_id={second.task_run_id}"
+        f"WHERE ec_task_run_id={second.task_run_id}"
     ) == [(1,)]

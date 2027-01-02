@@ -173,7 +173,7 @@ def run_kpis(runs: Sequence[RunSummary | TaskRunSummary]) -> RunKpis:
     """Return the KPIs of ``runs``: successes, failures, SLA misses, durations and rows.
 
     A run counts as finished once it is ``SUCCESS``, ``FAILED`` or ``CANCELLED``; ``SKIPPED``
-    runs did no work and ``IN-PROGRESS`` ones have not ended, so neither counts either way.
+    runs did no work and ``IN_PROGRESS`` ones have not ended, so neither counts either way.
     """
     finished = [
         r

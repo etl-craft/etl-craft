@@ -202,7 +202,7 @@ request asks for `openid email profile`). A sign-in refreshes the account's firs
 and, only when the issuer marks it verified, its email.
 
 To invite someone before their provider subject is known, create the account with only an email
-(`etl-craft account add --name ada --role viewer --email ada@example.com --no-password`; without
+(`etl-craft account add --name ada --role VIEWER --email ada@example.com --no-password`; without
 `--no-password` the command asks for a password, and an account with a password is never bound) and set
 `Auth.Oidc_bind_by_email: true`. The first SSO sign-in whose verified email matches exactly one
 active account with no password and no subject binds that subject to the account; the bind is
@@ -308,8 +308,7 @@ automation, and `SYSTEM` for the engine. Execution source remains in the run tri
 record the server service account. Finalization, reconciliation, gate skips, automatic retries
 and local task children explicitly act as `etl-craft` (`SYSTEM`).
 
-Each run retains its warehouse writer in `AUD_PIPELINES_RUN_LOG.WRITER`. ETL writes use
-`etl-craft` in `CREATED_BY` and `UPDATED_BY`, even when a person starts the run. The warehouse
+ETL writes use `etl-craft` in `EC_CREATED_BY` and `EC_UPDATED_BY`, even when a person starts the run. The warehouse
 login remains a connection credential.
 
 Python callers must explicitly scope library writes with `core.actor.acting_as`;
@@ -330,7 +329,7 @@ Use service accounts for long manual chains.
 ## Audit hardening
 
 Agent tokens are bound to one pool: create them with
-`etl-craft token create --name worker --role agent --pool default`. Registration and claims
+`etl-craft token create --name worker --role AGENT --pool default`. Registration and claims
 refuse another pool. Service and agent tokens default to 365 days; `--expires 36500d` is the
 maximum. Existing tokens retain their expiry, shown as `never` when unset. Token lists show
 last use; this timestamp updates at most hourly and a failed telemetry write cannot refuse a

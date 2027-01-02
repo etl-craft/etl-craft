@@ -71,7 +71,7 @@ def test_landing_contract_uses_its_admitted_project(engine_db):
             {
                 "task_id": 91,
                 "pipeline_id": 87,
-                "handler": "PYTHON",
+                "task_type": "PYTHON",
                 "target_active_flag": "Y",
                 "target_table_id": 93,
             }
@@ -83,7 +83,7 @@ def test_landing_contract_uses_its_admitted_project(engine_db):
                 "catalog_name": None,
                 "schema_name": "lnd",
                 "table_name": "admitted",
-                "object_kind": None,
+                "object_type": None,
                 "active_flag": "Y",
             }
         ],
@@ -93,7 +93,7 @@ def test_landing_contract_uses_its_admitted_project(engine_db):
                 "column_name": "id",
                 "data_type": "BIGINT",
                 "column_position": 1,
-                "is_nullable": "Y",
+                "nullable_flag": "Y",
                 "documentation": None,
                 "active_flag": "Y",
             }

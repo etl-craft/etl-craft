@@ -33,7 +33,7 @@ def alerts(engine_db, monkeypatch):
         )
         channel = conn.execute(
             text(
-                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,URL_SECRET,"
+                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,CHANNEL_TYPE,URL_SECRET,"
                 "SIGNING_SECRET,DEFAULT_ALERT_ON) VALUES(1,'ops','WEBHOOK',"
                 "'ALERT_URL','ALERT_KEY','FAILURE|SLA_BREACH|LOST|GATE_WAIT_OVER_5') "
                 "RETURNING CHANNEL_ID"
@@ -65,9 +65,9 @@ def test_failure_commits_an_alert_delivery_on_its_run(alerts):
             text(
                 "SELECT d.PIPELINE_RUN_ID AS run, d.SOURCE_RUN_ID AS source, "
                 "d.ENDING_SNAPSHOT AS snapshot, t.TASK_ID AS task, r.STATUS AS status "
-                "FROM AUD_ALERT_EVENT_DELIVERIES d "
-                "JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=d.TASK_RUN_ID "
-                "JOIN AUD_PIPELINES_RUN_LOG r ON r.PIPELINE_RUN_ID=d.PIPELINE_RUN_ID "
+                "FROM AUD_ALERT_DELIVERIES d "
+                "JOIN AUD_TASK_RUNS t ON t.TASK_RUN_ID=d.TASK_RUN_ID "
+                "JOIN AUD_PIPELINE_RUNS r ON r.PIPELINE_RUN_ID=d.PIPELINE_RUN_ID "
                 "WHERE d.STATUS='ADMITTED'"
             )
         ).one()
@@ -75,7 +75,7 @@ def test_failure_commits_an_alert_delivery_on_its_run(alerts):
         assert row.task == task
         assert row.snapshot is not None
         assert row.status == RunStatus.FAILED
-        assert conn.execute(text("SELECT count(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
+        assert conn.execute(text("SELECT count(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 1
 
 
 def test_sla_lost_and_gate_events_each_admit_once_while_source_is_running(alerts, monkeypatch):
@@ -95,8 +95,8 @@ def test_sla_lost_and_gate_events_each_admit_once_while_source_is_running(alerts
         transitions.lose_attempt(conn, attempt, SYSTEM_ACTOR, owner="gone")
         conn.execute(
             text(
-                "INSERT INTO AUD_GATE_WAITS(PIPELINE_RUN_ID,FIRST_CHECK_AT,NEXT_CHECK_AT,"
-                "LOOKS,WAIT_UNTIL,WAIT_KIND) VALUES(:run,:start,:now,1,:end,'DEPENDENCY')"
+                "INSERT INTO SYS_GATE_WAITS(PIPELINE_RUN_ID,FIRST_CHECKED_AT,NEXT_CHECK_AT,"
+                "CHECK_COUNT,WAIT_UNTIL,WAIT_TYPE) VALUES(:run,:start,:now,1,:end,'DEPENDENCY')"
             ),
             {
                 "run": source,
@@ -113,7 +113,7 @@ def test_sla_lost_and_gate_events_each_admit_once_while_source_is_running(alerts
             rows = conn.execute(
                 text(
                     "SELECT TRIGGER AS trigger, ENDING_SNAPSHOT AS snapshot "
-                    "FROM AUD_ALERT_EVENT_DELIVERIES"
+                    "FROM AUD_ALERT_DELIVERIES"
                 )
             ).all()
             assert {row.trigger for row in rows} == {"SLA_BREACH", "LOST", "GATE_WAIT_OVER_5"}
@@ -156,7 +156,7 @@ def test_delivery_signs_exact_bytes_and_never_records_secrets(alerts, monkeypatc
     assert headers["X-ETL-Craft-Signature"] == "v1=" + expected
     assert json.loads(body)["run"]["id"] == source
     with ctx.engine.connect() as conn:
-        facts = str(conn.execute(text("SELECT * FROM AUD_ALERT_EVENT_DELIVERIES")).all())
+        facts = str(conn.execute(text("SELECT * FROM AUD_ALERT_DELIVERIES")).all())
     for value in (url, "private-signing-key-" + "x" * 32):
         assert value not in facts and value not in caplog.text
 
@@ -202,7 +202,7 @@ def test_a_webhook_alert_hands_off_the_failure_without_data_sql_or_parameter_val
     ctx, pipeline, source, task, _channel, data = alerts
     with ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_PIPELINES SET SLA_IN_HOURS=2 WHERE PIPELINE_ID=:p"), {"p": pipeline}
+            text("UPDATE CFG_PIPELINES SET SLA_HOURS=2 WHERE PIPELINE_ID=:p"), {"p": pipeline}
         )
         summary = transitions.find_or_create_task_run(conn, data, source).task_run_id
         attempt = transitions.queue_attempt(conn, summary, SYSTEM_ACTOR)
@@ -276,7 +276,7 @@ def test_failed_delivery_uses_fixed_backoff_and_records_terminal_failure(alerts,
         rows = conn.execute(
             text(
                 "SELECT STATUS AS status,ATTEMPT_NUMBER AS number "
-                "FROM AUD_ALERT_EVENT_DELIVERIES ORDER BY DELIVERY_ID"
+                "FROM AUD_ALERT_DELIVERIES ORDER BY DELIVERY_ID"
             )
         ).all()
     assert [r.number for r in rows if r.status == "STARTED"] == [1, 2, 3, 4]
@@ -301,7 +301,7 @@ def test_slack_delivery_uses_plain_text_shape(alerts, monkeypatch):
     from etl_craft.services.operations import alert_delivery
 
     with alerts[0].engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_ALERT_CHANNELS SET KIND='SLACK'"))
+        conn.execute(text("UPDATE CFG_ALERT_CHANNELS SET CHANNEL_TYPE='SLACK'"))
     ctx, source, task = failed_source(alerts)
     with acting_as(SYSTEM_ACTOR):
         context = task_for(ctx, source, task)
@@ -330,7 +330,7 @@ def test_sla_breach_is_admitted_only_where_enforce_sla_is_on(alerts):
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT TRIGGER FROM AUD_ALERT_EVENT_DELIVERIES WHERE PIPELINE_RUN_ID=:r"),
+                text("SELECT TRIGGER FROM AUD_ALERT_DELIVERIES WHERE PIPELINE_RUN_ID=:r"),
                 {"r": run},
             ).scalar_one()
             == "SLA_BREACH"
@@ -351,7 +351,7 @@ def test_a_new_or_changed_subscription_never_replays_history(alerts):
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT SOURCE_RUN_ID FROM AUD_ALERT_EVENT_DELIVERIES WHERE STATUS='ADMITTED'")
+                text("SELECT SOURCE_RUN_ID FROM AUD_ALERT_DELIVERIES WHERE STATUS='ADMITTED'")
             ).scalar_one()
             == later
         )
@@ -386,7 +386,7 @@ def test_a_successful_run_is_reported_as_success_or_completed_with_errors(
             binding = transitions.find_or_create_task_run(conn, task_id, source)
             conn.execute(
                 text(
-                    "UPDATE AUD_TASK_RUN_LOG SET STATUS=:s,ATTEMPT_COUNT=:a,END_DATE=START_DATE "
+                    "UPDATE AUD_TASK_RUNS SET STATUS=:s,ATTEMPT_COUNT=:a,ENDED_AT=STARTED_AT "
                     "WHERE TASK_RUN_ID=:id"
                 ),
                 {"s": status, "a": attempts, "id": binding.task_run_id},
@@ -394,14 +394,14 @@ def test_a_successful_run_is_reported_as_success_or_completed_with_errors(
         # The alert task's own no-op run in the source never makes it unclean.
         binding = transitions.find_or_create_task_run(conn, task, source)
         conn.execute(
-            text("UPDATE AUD_TASK_RUN_LOG SET STATUS='SKIPPED' WHERE TASK_RUN_ID=:id"),
+            text("UPDATE AUD_TASK_RUNS SET STATUS='SKIPPED' WHERE TASK_RUN_ID=:id"),
             {"id": binding.task_run_id},
         )
         transitions.finalize_pipeline_run(conn, source, RunStatus.SUCCESS)
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT TRIGGER FROM AUD_ALERT_EVENT_DELIVERIES WHERE PIPELINE_RUN_ID=:r"),
+                text("SELECT TRIGGER FROM AUD_ALERT_DELIVERIES WHERE PIPELINE_RUN_ID=:r"),
                 {"r": source},
             ).scalar_one()
             == event
@@ -472,8 +472,8 @@ def test_alert_history_and_actor_guards_are_immutable_and_project_scoped(alerts)
         assert history(conn, 2, ("ALERT_SOURCE",)) == ()
         assert history(conn, 1, ("OTHER",)) == ()
     for sql in (
-        "UPDATE AUD_ALERT_EVENT_DELIVERIES SET EVENT_ID='changed'",
-        "DELETE FROM AUD_ALERT_EVENT_DELIVERIES",
+        "UPDATE AUD_ALERT_DELIVERIES SET ALERT_ID='changed'",
+        "DELETE FROM AUD_ALERT_DELIVERIES",
     ):
         with (
             pytest.raises(DBAPIError, match=r"append-only|written only"),
@@ -542,7 +542,7 @@ def test_end_alert_executes_over_tls_inside_its_paused_source(
         with ctx.engine.connect() as conn:
             tasks = (
                 conn.execute(
-                    text("SELECT TASK_ID AS task FROM AUD_TASK_RUN_LOG WHERE PIPELINE_RUN_ID=:run"),
+                    text("SELECT TASK_ID AS task FROM AUD_TASK_RUNS WHERE PIPELINE_RUN_ID=:run"),
                     {"run": source},
                 )
                 .scalars()
@@ -551,7 +551,7 @@ def test_end_alert_executes_over_tls_inside_its_paused_source(
             assert tasks == [task]
             assert (
                 conn.execute(
-                    text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:source"),
+                    text("SELECT STATUS FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:source"),
                     {"source": source},
                 ).scalar_one()
                 == RunStatus.FAILED
@@ -566,7 +566,7 @@ class RecordingPool:
         from collections import Counter
 
         self.submitted = []
-        self.free = Counter(warehouse=1, python=1)
+        self.free = Counter(WAREHOUSE=1, PYTHON=1)
 
     def capacity(self):
         from types import SimpleNamespace
@@ -587,7 +587,7 @@ def deliveries(conn):
     return conn.execute(
         text(
             "SELECT PIPELINE_RUN_ID AS run, TRIGGER AS trigger, STATUS AS status, "
-            "ERROR_CLASS AS error_class FROM AUD_ALERT_EVENT_DELIVERIES ORDER BY DELIVERY_ID"
+            "ERROR_CLASS AS error_class FROM AUD_ALERT_DELIVERIES ORDER BY DELIVERY_ID"
         )
     ).all()
 
@@ -631,7 +631,7 @@ def test_an_alert_of_an_aborted_run_fails_and_the_next_alert_goes_out(alerts, tm
         ]
         ended = conn.execute(
             text(
-                "SELECT STATUS AS status, ERROR_MESSAGE AS error FROM AUD_TASK_RUN_LOG "
+                "SELECT STATUS AS status, ERROR_MESSAGE AS error FROM AUD_TASK_RUNS "
                 "WHERE PIPELINE_RUN_ID=:run"
             ),
             {"run": source},
@@ -720,7 +720,7 @@ def test_an_alert_that_an_agent_took_meanwhile_has_an_hour_again(alerts, tmp_pat
         queue.advance(ctx, RecordingPool())
         with ctx.engine.begin() as conn:
             task_run = conn.execute(
-                text("SELECT TASK_RUN_ID AS id FROM AUD_ALERT_EVENT_DELIVERIES")
+                text("SELECT TASK_RUN_ID AS id FROM AUD_ALERT_DELIVERIES")
             ).scalar_one()
             attempt = transitions.queue_attempt(conn, task_run, SYSTEM_ACTOR)
             transitions.claim_attempt(
@@ -860,20 +860,15 @@ def test_retention_keeps_an_unsent_delivery_and_prunes_it_after_sending(alerts, 
     try:
         with acting_as(SYSTEM_ACTOR), selected_project(ctx.project_id), ctx.engine.begin() as conn:
             assert (
-                conn.execute(
-                    statement(conn, "retention_aud_alert_event_deliveries"), params
-                ).rowcount
+                conn.execute(statement(conn, "retention_aud_alert_deliveries"), params).rowcount
                 == 0
             )
         monkeypatch.setattr(alert_delivery, "post", lambda *_: (204, None))
         with acting_as(SYSTEM_ACTOR):
             assert alert_delivery.deliver(ctx, task_for(ctx, source, task)).variables["ALERT_SENT"]
         with acting_as(SYSTEM_ACTOR), selected_project(ctx.project_id), ctx.engine.begin() as conn:
-            conn.execute(statement(conn, "retention_aud_alert_event_deliveries"), params)
-            assert (
-                conn.execute(text("SELECT COUNT(*) FROM AUD_ALERT_EVENT_DELIVERIES")).scalar_one()
-                == 0
-            )
+            conn.execute(statement(conn, "retention_aud_alert_deliveries"), params)
+            assert conn.execute(text("SELECT COUNT(*) FROM AUD_ALERT_DELIVERIES")).scalar_one() == 0
     finally:
         purpose.reset(token)
 
@@ -939,7 +934,7 @@ def test_a_condition_alert_sends_once_inside_its_own_run(alerts, monkeypatch):
         rows = conn.execute(
             text(
                 "SELECT PIPELINE_RUN_ID AS run, SOURCE_RUN_ID AS source, CHANNEL_ID AS channel, "
-                "TRIGGER AS trigger, STATUS AS status FROM AUD_ALERT_EVENT_DELIVERIES"
+                "TRIGGER AS trigger, STATUS AS status FROM AUD_ALERT_DELIVERIES"
             )
         ).all()
     assert {(r.run, r.source, r.channel, r.trigger) for r in rows} == {

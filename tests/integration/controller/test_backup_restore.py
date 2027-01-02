@@ -96,9 +96,7 @@ def test_dump_restore_recovers_exact_interrupted_run(cli_project, restored_datab
             {"at": expired},
         )
         conn.execute(
-            text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET LEASE_EXPIRES_AT=:at WHERE STATUS='IN-PROGRESS'"
-            ),
+            text("UPDATE AUD_PIPELINE_RUNS SET LEASE_EXPIRES_AT=:at WHERE STATUS='IN_PROGRESS'"),
             {"at": expired},
         )
     source, target = p.engine.url.database, restored_database.engine.url.database
@@ -138,14 +136,14 @@ def test_dump_restore_recovers_exact_interrupted_run(cli_project, restored_datab
         code, output = p.run(command, *arguments)
         assert code == 0, output
     replacement = p.start("controller", "--no-ui")
-    p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS", timeout=20)
+    p.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="SUCCESS", timeout=20)
     replacement.signal(signal.SIGTERM)
     assert replacement.wait() == 0, replacement.output
     with p.engine.connect() as conn:
         attempts = conn.execute(
             text(
                 "SELECT a.STATUS AS status,a.TASK_RUN_ID AS task_run_id,a.ROWS_WRITTEN AS rows "
-                "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG t USING (TASK_RUN_ID) "
+                "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS t USING (TASK_RUN_ID) "
                 "JOIN CFG_TASKS c USING (TASK_ID) WHERE c.TASK_CODE='load' "
                 "ORDER BY ATTEMPT_NUMBER"
             )
@@ -153,6 +151,6 @@ def test_dump_restore_recovers_exact_interrupted_run(cli_project, restored_datab
         assert [row.status for row in attempts] == ["LOST", "SUCCESS"]
         assert len({row.task_run_id for row in attempts}) == 1
         assert next(row.rows for row in attempts if row.status == "SUCCESS") == 1
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 1
     assert (p.config.project_dir / "backup-output").read_text() == "one row\n"
     assert (p.config.project_dir / "backup-prepared").read_text() == "committed\n"

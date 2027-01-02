@@ -18,7 +18,7 @@ privileges. If the warehouse login is the Engine login, its existing grants incl
 reads; a separate warehouse login needs an administrator to grant read access first. See
 [Engine DB roles](../deploying/engine-db.md) and
 [least privilege](../deploying/security.md#least-privilege). Never give an export task owner or
-superuser privileges, disable guards, or write source `CFG_`/`AUD_` tables.
+superuser privileges, disable guards, or write source `CFG_`/`AUD_`/`SYS_` tables.
 
 With a different warehouse/database, [cloning](../deploying/cloning.md) provides warehouse
 mirrors. Enable the required scope (`ALL` for config and audit) and read the explicitly named
@@ -40,12 +40,12 @@ using SQLAlchemy `text` and execute these SELECTs inside `task.warehouse()`:
 ```sql
 SELECT p.PIPELINE_CODE AS pipeline_code, r.PIPELINE_RUN_ID AS pipeline_run_id,
        r.RUN_KEY AS run_key, r.STATUS AS status, r.OUTPUT_REVISION AS output_revision,
-       r.START_DATE AS start_date, r.END_DATE AS end_date
-FROM etl_craft.AUD_PIPELINES_RUN_LOG r
+       r.STARTED_AT AS started_at, r.ENDED_AT AS ended_at
+FROM etl_craft.AUD_PIPELINE_RUNS r
 JOIN etl_craft.CFG_PIPELINES p ON p.PIPELINE_ID = r.PIPELINE_ID
 WHERE p.PROJECT_ID = :project_id;
 
-SELECT ACTION_ID AS action_id, STARTED_AT AS started_at, ACTOR AS actor,
+SELECT ACTION_ID AS action_id, STARTED_AT AS started_at, REQUESTED_BY AS requested_by,
        COMMAND AS command, OUTCOME AS outcome, PIPELINE_RUN_ID AS pipeline_run_id
 FROM etl_craft.AUD_ACTIONS
 WHERE PROJECT_ID = :project_id;
@@ -54,7 +54,7 @@ SELECT p.PIPELINE_CODE AS pipeline_code, t.TASK_CODE AS task_code,
        l.TARGET_SCHEMA_NAME AS target_schema, l.TARGET_TABLE_NAME AS target_table,
        l.TARGET_COLUMN AS target_column, l.SOURCE_SCHEMA_NAME AS source_schema,
        l.SOURCE_TABLE_NAME AS source_table, l.SOURCE_COLUMN AS source_column
-FROM etl_craft.AUD_COLUMN_LINEAGE l
+FROM etl_craft.SYS_LINEAGE_CACHE l
 JOIN etl_craft.CFG_TASKS t ON t.TASK_ID = l.TASK_ID
 JOIN etl_craft.CFG_PIPELINES p ON p.PIPELINE_ID = t.PIPELINE_ID
 WHERE p.PROJECT_ID = :project_id;

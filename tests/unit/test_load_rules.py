@@ -106,7 +106,7 @@ def test_parse_date_format_valid_epoch_and_unknown_elements():
 def test_validate_time_zone_accepts_iana_and_refuses_unknown():
     assert validate_time_zone("Asia/Kolkata", "P.T") == "Asia/Kolkata"
     assert validate_time_zone("UTC", "P.T") == "UTC"
-    with pytest.raises(MetadataError, match="TIME_ZONE='Mars/Olympus'"):
+    with pytest.raises(MetadataError, match="TIMEZONE='Mars/Olympus'"):
         validate_time_zone("Mars/Olympus", "P.T")
 
 

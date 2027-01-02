@@ -15,6 +15,7 @@ from etl_craft.config.model import CloningConfig
 from etl_craft.config.resolve import Resolver
 from etl_craft.core.enums import CloningScope, enum_value
 from etl_craft.core.errors import ConfigurationError
+from etl_craft.core.text import ENGINE_PREFIXES
 
 CLONING_KEYS = frozenset(
     {"Enabled", "Scope", "External_volume", "Base_location", "Every_minutes", "Lock_wait_seconds"}
@@ -28,14 +29,14 @@ def _scope(profiled: Profiled, path: Path) -> tuple[CloningScope, tuple[str, ...
         return CloningScope.CFG, ()
     items = written if isinstance(written, list) else str(written).split(",")
     tables = sorted({str(item).strip().upper() for item in items})
-    if tables and all(table.startswith(("CFG_", "AUD_")) for table in tables):
+    if tables and all(table.startswith(("CFG_", *ENGINE_PREFIXES)) for table in tables):
         return CloningScope.ALL, tuple(tables)
     return enum_value(
         CloningScope,
         str(written),
         ConfigurationError(
-            f"{path}: Cloning.Scope must be one of {', '.join(CloningScope)}, or a list of CFG_ "
-            f"and AUD_ table names, got {written!r}{profiled.hint('Scope')}"
+            f"{path}: Cloning.Scope must be one of {', '.join(CloningScope)}, or a list of CFG_, "
+            f"AUD_ and SYS_ table names, got {written!r}{profiled.hint('Scope')}"
         ),
     ), ()
 

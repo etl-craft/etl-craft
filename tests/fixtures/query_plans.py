@@ -167,7 +167,7 @@ VALUES = {
     "requested_by_kind": "SYSTEM",
     "ended_by_kind": "SYSTEM",
     "status": "SUCCESS",
-    "role": "operator",
+    "role": "OPERATOR",
     "grantee_role": ApiRole.VIEWER,
     "permission": Permission.CAN_VIEW,
     "action_name": "run",
@@ -270,7 +270,7 @@ def bindings(sql, name=""):
             "before": 1000000000,
             "pipeline_ids": [1, 2],
             "status_filter": 1,
-            "statuses": ["FAILED", "IN-PROGRESS"],
+            "statuses": ["FAILED", "IN_PROGRESS"],
         },
         "history_cells": {"run_ids": [10, 20]},
         "run_times": {"run_ids": [10, 20]},
@@ -444,13 +444,13 @@ FULL_READS = {
         "config_rows_business_rules",
         "cfg_pipelines",
     ): "Enumerates all configuration rows for plan, apply and export.",
-    ("agent_host_lock", "aud_agents"): REGISTRY,
-    ("agent_list", "aud_agents"): REGISTRY,
-    ("connection_budget_agents", "aud_agents"): REGISTRY,
-    ("agent_usage", "aud_agents"): REGISTRY,
-    ("placement_agents", "aud_agents"): REGISTRY,
-    ("reconcile_attempts", "aud_agents"): REGISTRY,
-    ("transition_expire_agents", "aud_agents"): REGISTRY,
+    ("agent_host_lock", "sys_agents"): REGISTRY,
+    ("agent_list", "sys_agents"): REGISTRY,
+    ("connection_budget_agents", "sys_agents"): REGISTRY,
+    ("agent_usage", "sys_agents"): REGISTRY,
+    ("placement_agents", "sys_agents"): REGISTRY,
+    ("reconcile_attempts", "sys_agents"): REGISTRY,
+    ("transition_expire_agents", "sys_agents"): REGISTRY,
     ("active_pipeline_codes", "cfg_pipelines"): "Enumerates every active pipeline definition.",
     (
         "active_pipeline_parameters",
@@ -530,26 +530,26 @@ FULL_READS = {
     ): "Checks the restart condition of every active pipeline.",
     ("permission_pipelines", "cfg_pipelines"): "Lists all pipelines for permission evaluation.",
     ("sql_tasks", "cfg_pipelines"): "Validates SQL tasks across all active pipelines.",
-    ("catalog_lineage_cache", "aud_column_lineage"): "Loads the complete current lineage cache.",
+    ("catalog_lineage_cache", "sys_lineage_cache"): "Loads the complete current lineage cache.",
 }
 
 FULL_READS.update(
     {
         (
             "team_tables",
-            "aud_team_tables",
+            "sys_team_tables",
         ): "Lists every claimed team table once for doctor's unowned-table check.",
         (
             "monitor_schedule_keys",
-            "aud_schedule_cursors",
+            "sys_schedule_cursors",
         ): "Reads each schedule's cursor: one row per pipeline, not growing with runs.",
         (
             "clone_forget_changes",
-            "aud_clone_state",
+            "sys_clone_tables",
         ): "Finds abandoned mirrors once a day: one row per mirror, not growing with runs.",
         (
             "clone_forget_changes",
-            "aud_clone_changes",
+            "sys_clone_changes",
         ): "Deletes everything recorded for abandoned mirrors, once a day.",
     }
 )
@@ -558,12 +558,12 @@ FULL_READS.update(
 FULL_READS.update(
     {
         (
-            "retention_aud_gate_waits_count",
-            "aud_gate_waits",
+            "retention_sys_gate_waits_count",
+            "sys_gate_waits",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
-            "retention_aud_dependency_consumption_count",
-            "aud_dependency_consumption",
+            "retention_aud_consumed_runs_count",
+            "aud_consumed_runs",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
             "retention_aud_gate_decisions_count",
@@ -574,8 +574,8 @@ FULL_READS.update(
             "aud_run_interventions",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
-            "retention_aud_pipeline_pauses_count",
-            "aud_pipeline_pauses",
+            "retention_aud_pauses_count",
+            "aud_pauses",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
             "retention_aud_actions_count",
@@ -590,24 +590,24 @@ FULL_READS.update(
             "aud_task_items",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
-            "retention_aud_held_positions_count",
-            "aud_held_positions",
+            "retention_sys_held_positions_count",
+            "sys_held_positions",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
             "retention_aud_scratch_leftovers_count",
             "aud_scratch_leftovers",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
-            "retention_aud_business_rules_results_count",
-            "aud_business_rules_results",
+            "retention_aud_business_rule_flags_count",
+            "aud_business_rule_flags",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
-            "retention_aud_business_rules_run_log_count",
-            "aud_business_rules_run_log",
+            "retention_aud_business_rule_runs_count",
+            "aud_business_rule_runs",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
-            "retention_aud_attempt_acknowledgements_count",
-            "aud_attempt_acknowledgements",
+            "retention_aud_attempt_end_checks_count",
+            "aud_attempt_end_checks",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
             "retention_aud_task_attempts_count",
@@ -618,12 +618,12 @@ FULL_READS.update(
             "aud_load_rule_counts",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
-            "retention_aud_task_run_log_count",
-            "aud_task_run_log",
+            "retention_aud_task_runs_count",
+            "aud_task_runs",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
-            "retention_aud_pipelines_run_log_count",
-            "aud_pipelines_run_log",
+            "retention_aud_pipeline_runs_count",
+            "aud_pipeline_runs",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
             "retention_aud_cfg_business_rules_history_count",
@@ -638,12 +638,12 @@ FULL_READS.update(
             "aud_cfg_pipelines_history",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
-            "retention_aud_cfg_pipeline_dependency_history_count",
-            "aud_cfg_pipeline_dependency_history",
+            "retention_aud_cfg_pipeline_dependencies_history_count",
+            "aud_cfg_pipeline_dependencies_history",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
-            "retention_aud_cfg_access_bindings_history_count",
-            "aud_cfg_access_bindings_history",
+            "retention_aud_cfg_access_grants_history_count",
+            "aud_cfg_access_grants_history",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
             "retention_aud_cfg_projects_history_count",
@@ -658,8 +658,8 @@ FULL_READS.update(
             "aud_cfg_tasks_history",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
-            "retention_aud_cfg_task_dependency_history_count",
-            "aud_cfg_task_dependency_history",
+            "retention_aud_cfg_task_dependencies_history_count",
+            "aud_cfg_task_dependencies_history",
         ): "Counts all eligible rows for the explicit retention snapshot.",
         (
             "retention_aud_cfg_task_parameters_history_count",
@@ -675,20 +675,20 @@ FULL_READS.update(
         ): "Counts all eligible attempt logs for explicit retention.",
         (
             "retention_tick",
-            "aud_retention_ticks",
+            "sys_last_purges",
         ): "One daily completion cursor per project, independent of run volume.",
     }
 )
 
 FULL_READS.update(
     {
-        ("api_attempt", "aud_engine_identity"): "One deployment identity.",
-        ("operation_attempts", "aud_engine_identity"): "One deployment identity.",
+        ("api_attempt", "sys_engine_identity"): "One deployment identity.",
+        ("operation_attempts", "sys_engine_identity"): "One deployment identity.",
         (
             "archive_origin",
-            "aud_engine_identity",
+            "sys_engine_identity",
         ): "One deployment identity, independent of history volume.",
-        ("archive_pending", "aud_retention_archives"): "At most one pending snapshot per project.",
-        ("archive_finish", "aud_retention_archives"): "At most one pending snapshot per project.",
+        ("archive_pending", "sys_pending_archives"): "At most one pending snapshot per project.",
+        ("archive_finish", "sys_pending_archives"): "At most one pending snapshot per project.",
     }
 )

@@ -152,7 +152,7 @@ def collect(
             sum(
                 value
                 for name, labels, value in current
-                if name == "etl_craft_runs" and labels["status"] == "IN-PROGRESS"
+                if name == "etl_craft_runs" and labels["status"] == "IN_PROGRESS"
             )
         )
         current_ticks = buckets(last, "etl_craft_controller_tick_duration_seconds")

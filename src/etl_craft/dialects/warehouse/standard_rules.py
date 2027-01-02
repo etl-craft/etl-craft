@@ -39,7 +39,7 @@ def rule_problems(rules: Iterable[LoadRule]) -> list[str]:
                 "standard SQL cannot test whether a value changes; write ACTION=LOAD, or round "
                 "the value yourself"
             )
-        for setting, value in (("DATE_FORMAT", rule.date_format), ("TIME_ZONE", rule.time_zone)):
+        for setting, value in (("DATE_FORMAT", rule.date_format), ("TIMEZONE", rule.time_zone)):
             if value is not None:
                 found.append(
                     f"{where}, {setting}={value}: a generic warehouse reads dates only as the "

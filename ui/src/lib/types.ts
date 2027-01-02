@@ -1,8 +1,8 @@
-export type RunStatus = "IN-PROGRESS" | "SUCCESS" | "FAILED" | "SKIPPED" | "LOST" | "STOPPED" | "ABORTED" | string;
+export type RunStatus = "IN_PROGRESS" | "SUCCESS" | "FAILED" | "SKIPPED" | "LOST" | "STOPPED" | "ABORTED" | string;
 
 export interface Identity {
   name: string;
-  role: "admin" | "operator" | "viewer" | string;
+  role: "ADMIN" | "OPERATOR" | "VIEWER" | string;
   must_change_password: boolean;
   local_password: boolean;
   last_signin: string | null;
@@ -123,7 +123,6 @@ export interface StepView {
   parameters?: Record<string, string>;
   task_code: string;
   task_run_id: number | null;
-  task_type: string;
   handler: string;
   run_condition: string | null;
   status?: RunStatus;

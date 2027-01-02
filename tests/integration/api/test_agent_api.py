@@ -93,7 +93,7 @@ def claim(scene, handler="SQL", **params):
         headers=headers,
         json={
             "version": __version__,
-            "free_kinds": ["python" if handler == "PYTHON" else "warehouse"],
+            "free_kinds": ["PYTHON" if handler == "PYTHON" else "WAREHOUSE"],
         },
     )
     assert answer.status_code == 200, answer.text
@@ -124,14 +124,14 @@ def test_controller_metrics_follow_agent_slots_children_and_stale_heartbeats(age
             "agent_slots",
             pool="default",
             agent=str(owner),
-            slot_kind="warehouse",
+            slot_kind="WAREHOUSE",
             status="used",
         )
         == 1
     )
     with db.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_AGENTS SET HEARTBEAT_AT=:now WHERE AGENT_ID=:id"),
+            text("UPDATE SYS_AGENTS SET HEARTBEAT_AT=:now WHERE AGENT_ID=:id"),
             {"now": now - timedelta(seconds=40), "id": owner},
         )
     body = scrape(ctx, now=now).body
@@ -143,7 +143,7 @@ def test_controller_metrics_follow_agent_slots_children_and_stale_heartbeats(age
             "agent_slots",
             pool="default",
             agent=str(owner),
-            slot_kind="warehouse",
+            slot_kind="WAREHOUSE",
             status="free",
         )
         == 0
@@ -183,7 +183,7 @@ def test_a_queued_attempt_is_claimed_by_its_token_identity(agent_scene):
     with db.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT OWNER_ID AS owner_id, STATUS AS status, RESERVED_CPU AS cpu, "
+                "SELECT LEASE_OWNER_ID AS owner_id, STATUS AS status, RESERVED_CPU AS cpu, "
                 "RESERVED_MEMORY_MB AS memory FROM AUD_TASK_ATTEMPTS "
                 "WHERE ATTEMPT_ID=:id"
             ),
@@ -201,7 +201,7 @@ def test_lost_claim_response_replays_one_attempt_and_rejects_changed_request(age
     attempt = queue(db)
     credential = "A" * 43
     request = {
-        "free_kinds": ["warehouse"],
+        "free_kinds": ["WAREHOUSE"],
         "request_key": "claim-once",
         "proposed_credential": credential,
     }
@@ -211,7 +211,7 @@ def test_lost_claim_response_replays_one_attempt_and_rejects_changed_request(age
         assert reply.status_code == 200, reply.text
         assert reply.json()["data"]["task"]["attempt_id"] == attempt
         assert reply.json()["data"]["credential"] == credential
-    refused = post(agent_scene, "claim", **(request | {"free_kinds": ["python"]}))
+    refused = post(agent_scene, "claim", **(request | {"free_kinds": ["PYTHON"]}))
     assert refused.json()["exit_code"] == ExitCode.AGENT_RECEIPT_CONFLICT
     assert "claim-once" in refused.text
     assert "digest" in refused.text
@@ -219,7 +219,7 @@ def test_lost_claim_response_replays_one_attempt_and_rejects_changed_request(age
         receipt = conn.execute(
             text(
                 "SELECT ATTEMPT_ID AS attempt_id, CREDENTIAL_SHA256 AS digest, RESULT AS result "
-                "FROM AUD_AGENT_REQUEST_RECEIPTS WHERE REQUEST_KEY='claim-once'"
+                "FROM SYS_AGENT_REQUEST_RECEIPTS WHERE REQUEST_KEY='claim-once'"
             )
         ).one()
         assert receipt.attempt_id == attempt
@@ -245,7 +245,7 @@ def test_log_chunks_are_ordered_shared_and_idempotent(agent_scene):
         rows = conn.execute(
             text(
                 "SELECT CONTENT AS content, BYTE_LENGTH AS byte_length "
-                "FROM AUD_ATTEMPT_LOG_CHUNKS WHERE ATTEMPT_ID=:id"
+                "FROM SYS_ATTEMPT_LOG_CHUNKS WHERE ATTEMPT_ID=:id"
             ),
             {"id": attempt},
         ).all()
@@ -272,7 +272,7 @@ def test_an_expired_owner_cannot_append_a_chunk(agent_scene):
     assert response.status_code == 409
     with db.engine.connect() as conn:
         assert (
-            conn.execute(text("SELECT COUNT(*) AS count FROM AUD_ATTEMPT_LOG_CHUNKS")).scalar_one()
+            conn.execute(text("SELECT COUNT(*) AS count FROM SYS_ATTEMPT_LOG_CHUNKS")).scalar_one()
             == 0
         )
 
@@ -302,7 +302,7 @@ def test_agent_and_local_sql_loads_number_rows_from_the_same_task_run(agent_scen
     claimed = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["warehouse"]},
+        json={"version": __version__, "free_kinds": ["WAREHOUSE"]},
     )
     assert claimed.status_code == 200, claimed.text
     lease = claimed.json()["data"]
@@ -331,12 +331,12 @@ def test_agent_and_local_sql_loads_number_rows_from_the_same_task_run(agent_scen
             for target in ("remote_rows", "local_rows"):
                 conn.execute(
                     text(
-                        f"CREATE TABLE main.{target} (id BIGINT, ROW_ID BIGINT, "
-                        "PIPELINE_RUN_ID BIGINT, "
-                        "CREATE_DATE TIMESTAMP, TASK_RUN_ID BIGINT, PIPELINE_ID BIGINT)"
+                        f"CREATE TABLE main.{target} (id BIGINT, EC_ROW_ID BIGINT, "
+                        "EC_PIPELINE_RUN_ID BIGINT, "
+                        "EC_CREATED_AT TIMESTAMP, EC_TASK_RUN_ID BIGINT, EC_PIPELINE_ID BIGINT)"
                     )
                 )
-                conn.execute(text(f"INSERT INTO main.{target} (id, ROW_ID) VALUES (0, 30)"))
+                conn.execute(text(f"INSERT INTO main.{target} (id, EC_ROW_ID) VALUES (0, 30)"))
         floor = remote.task_run_id * 2**32
         for expected in ([floor + 1, floor + 2], [floor + 1, floor + 2]):
             assert sql.run(remote, store).insert_count == 2
@@ -344,7 +344,9 @@ def test_agent_and_local_sql_loads_number_rows_from_the_same_task_run(agent_scen
             with warehouse.begin() as conn:
                 for target in ("remote_rows", "local_rows"):
                     result = conn.execute(
-                        text(f"SELECT ROW_ID FROM main.{target} WHERE id <> 0 ORDER BY ROW_ID")
+                        text(
+                            f"SELECT EC_ROW_ID FROM main.{target} WHERE id <> 0 ORDER BY EC_ROW_ID"
+                        )
                     )
                     assert list(result.scalars()) == expected
                     conn.execute(text(f"DELETE FROM main.{target}"))
@@ -401,7 +403,7 @@ def test_duplicate_upload_after_an_api_copy_restarts_is_still_idempotent(agent_s
         )
         assert reply.status_code == 200, reply.text
     with db.engine.connect() as conn:
-        rows = conn.execute(text("SELECT CONTENT AS content FROM AUD_ATTEMPT_LOG_CHUNKS")).all()
+        rows = conn.execute(text("SELECT CONTENT AS content FROM SYS_ATTEMPT_LOG_CHUNKS")).all()
     assert [r.content for r in rows] == ["shared text\n"]
 
 
@@ -424,7 +426,7 @@ def test_expired_agent_cannot_refresh_capacity_without_registering_again(agent_s
     db, _, _, _, agent_id, _ = agent_scene
     with db.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_AGENTS SET HEARTBEAT_AT=:past WHERE AGENT_ID=:id"),
+            text("UPDATE SYS_AGENTS SET HEARTBEAT_AT=:past WHERE AGENT_ID=:id"),
             {"past": datetime.now(UTC) - timedelta(seconds=31), "id": agent_id},
         )
     response = post(agent_scene, "renew", attempts=[], resources=encode(resources()))
@@ -513,7 +515,7 @@ def test_two_agents_racing_on_an_overlapping_scope_reserve_it_only_once(agent_sc
         for task in tasks:
             summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
             attempts.append(transitions.queue_attempt(conn, summary, SYSTEM_ACTOR))
-    request = AgentClaim(version=__version__, free_kinds=("warehouse",))
+    request = AgentClaim(version=__version__, free_kinds=("WAREHOUSE",))
     results = two_at_once(
         lambda: agent_claims.claim_once(first, request, first.credential_token_id),
         lambda: agent_claims.claim_once(second, request, second.credential_token_id),
@@ -533,7 +535,7 @@ def test_two_agents_racing_on_an_overlapping_scope_reserve_it_only_once(agent_sc
     assert len(claimed) == 1 and claimed[0] in attempts
     answer = client.get("/api/v1/agents", headers=agent_scene[3])
     assert answer.status_code == 200, answer.text
-    assert all(a["free"]["warehouse"] == 0 for a in answer.json()["agents"])
+    assert all(a["free"]["WAREHOUSE"] == 0 for a in answer.json()["agents"])
 
 
 def test_a_stale_lock_passes_to_an_agent_only_after_it_confirms_the_holder(agent_scene):
@@ -550,7 +552,7 @@ def test_a_stale_lock_passes_to_an_agent_only_after_it_confirms_the_holder(agent
     claimed = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["warehouse"]},
+        json={"version": __version__, "free_kinds": ["WAREHOUSE"]},
     )
     assert claimed.json()["data"]["task"]["attempt_id"] == attempt
     key = locks.target("s.fenced", active_catalog(config)).key
@@ -558,7 +560,7 @@ def test_a_stale_lock_passes_to_an_agent_only_after_it_confirms_the_holder(agent
     with db.engine.begin() as conn:
         assert resource_locks.acquire(conn, key, "target", old).budget is not None
         conn.execute(
-            text("UPDATE AUD_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
+            text("UPDATE SYS_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
             {"past": datetime.now(UTC) - timedelta(seconds=1)},
         )
     lock = {
@@ -578,7 +580,7 @@ def test_a_stale_lock_passes_to_an_agent_only_after_it_confirms_the_holder(agent
     assert second.status_code == 200, second.text
     assert second.json()["data"]["acquired"] is True
     with db.engine.connect() as conn:
-        holder = conn.execute(text("SELECT HOLDER_ID AS holder_id FROM AUD_RESOURCE_LOCKS"))
+        holder = conn.execute(text("SELECT HOLDER_ID AS holder_id FROM SYS_RESOURCE_LOCKS"))
         assert holder.scalar_one() == attempt_holder(
             attempt, sha256_hex(headers["Authorization"].removeprefix("Bearer ").encode())
         )
@@ -596,7 +598,7 @@ def test_a_waiting_claim_rechecks_its_credential_before_admitting_work(agent_sce
         return client.post(
             "/api/v1/agent/claim",
             headers=headers,
-            json={"version": __version__, "free_kinds": ["warehouse"]},
+            json={"version": __version__, "free_kinds": ["WAREHOUSE"]},
         )
 
     def no_work_yet(*args, **kwargs):
@@ -640,7 +642,7 @@ def test_claim_clears_the_previous_queued_reason(agent_scene):
     answer = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["warehouse"]},
+        json={"version": __version__, "free_kinds": ["WAREHOUSE"]},
     )
     assert answer.status_code == 200, answer.text
     assert answer.json()["data"]["task"]["attempt_id"] == attempt
@@ -774,8 +776,7 @@ def test_cancellation_acknowledgement_requires_a_live_pinned_attempt(agent_scene
         ).scalar_one()
         observations = conn.execute(
             text(
-                "SELECT COUNT(*) AS observations FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS "
-                "WHERE ATTEMPT_ID=:id"
+                "SELECT COUNT(*) AS observations FROM AUD_ATTEMPT_END_CHECKS WHERE ATTEMPT_ID=:id"
             ),
             {"id": attempt},
         ).scalar_one()
@@ -983,8 +984,8 @@ def test_pipeline_limit_holds_with_a_thousand_ready_attempts(agent_scene, bound)
         )
         conn.execute(
             text(
-                "INSERT INTO CFG_TASKS (PIPELINE_ID,TASK_CODE,TASK_TYPE,HANDLER) "
-                "SELECT :id, 'T'||CAST(n AS varchar), 'ETL', 'SQL' "
+                "INSERT INTO CFG_TASKS (PIPELINE_ID,TASK_CODE,TASK_TYPE) "
+                "SELECT :id, 'T'||CAST(n AS varchar), 'SQL' "
                 "FROM generate_series(1,1000) AS n"
             ),
             {"id": pipeline},
@@ -992,8 +993,8 @@ def test_pipeline_limit_holds_with_a_thousand_ready_attempts(agent_scene, bound)
         run = transitions.create_run(conn, pipeline, SYSTEM_ACTOR)
         conn.execute(
             text(
-                "INSERT INTO AUD_TASK_RUN_LOG (PIPELINE_RUN_ID,TASK_ID,STATUS) "
-                "SELECT :run,TASK_ID,'IN-PROGRESS' FROM CFG_TASKS WHERE PIPELINE_ID=:id"
+                "INSERT INTO AUD_TASK_RUNS (PIPELINE_RUN_ID,TASK_ID,STATUS) "
+                "SELECT :run,TASK_ID,'IN_PROGRESS' FROM CFG_TASKS WHERE PIPELINE_ID=:id"
             ),
             {"run": run, "id": pipeline},
         )
@@ -1002,7 +1003,7 @@ def test_pipeline_limit_holds_with_a_thousand_ready_attempts(agent_scene, bound)
                 "INSERT INTO AUD_TASK_ATTEMPTS "
                 "(TASK_RUN_ID,ATTEMPT_NUMBER,STATUS,QUEUED_AT) "
                 "SELECT TASK_RUN_ID,1,'QUEUED',clock_timestamp() "
-                "FROM AUD_TASK_RUN_LOG WHERE PIPELINE_RUN_ID=:run"
+                "FROM AUD_TASK_RUNS WHERE PIPELINE_RUN_ID=:run"
             ),
             {"run": run},
         )
@@ -1252,7 +1253,7 @@ def test_slot_ceiling_reason_names_free_and_advertised_slots(agent_scene):
             text("SELECT ERROR_MESSAGE AS reason FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:id"),
             {"id": attempt},
         ).scalar_one()
-    assert "warehouse slots 0 free of 0" in reason
+    assert "WAREHOUSE slots 0 free of 0" in reason
     assert "adjust task requests or agent slots" in reason
 
 
@@ -1498,8 +1499,8 @@ def test_agent_ending_keeps_reported_values_and_only_the_configured_output_tail(
     with db.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT a.TASK_LOG AS attempt_log, t.TASK_LOG AS summary_log, a.LOG_PATH AS "
-                "log_path FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG t ON "
+                "SELECT a.LOG_SUMMARY AS attempt_log, t.LOG_SUMMARY AS summary_log, a.LOG_PATH AS "
+                "log_path FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS t ON "
                 "t.TASK_RUN_ID=a.TASK_RUN_ID WHERE a.ATTEMPT_ID=:id"
             ),
             {"id": attempt},
@@ -1555,14 +1556,14 @@ def test_agent_credential_cannot_read_a_human_log_endpoint_or_supply_a_path(agen
     attempt = claim(agent_scene)
     response = client.get(f"/api/v1/projects/default/attempts/{attempt}/log", headers=agent)
     assert response.status_code == 403
-    assert "role=agent" in response.text
+    assert "role=AGENT" in response.text
     refused = post(
         agent_scene, "log", attempt_id=attempt, sequence=0, content="bytes", log_path="../../secret"
     )
     assert refused.status_code == 400
     with db.engine.connect() as conn:
         assert (
-            conn.execute(text("SELECT COUNT(*) AS n FROM AUD_ATTEMPT_LOG_CHUNKS")).scalar_one() == 0
+            conn.execute(text("SELECT COUNT(*) AS n FROM SYS_ATTEMPT_LOG_CHUNKS")).scalar_one() == 0
         )
         assert (
             conn.execute(
@@ -1623,7 +1624,7 @@ def test_agent_control_handoff_publishes_an_empty_log_after_the_child_settles(ag
     with db.engine.begin() as conn:
         child = conn.execute(
             text(
-                "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG "
+                "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINE_RUNS "
                 "WHERE TRIGGERED_BY_TASK_RUN_ID=:summary"
             ),
             {"summary": summary},
@@ -1660,9 +1661,9 @@ def test_rule_publication_requires_its_own_live_rule_lock(agent_scene):
             rules.append(
                 insert(
                     conn,
-                    "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME,PIPELINE_ID,TASK_ID,"
-                    "BUSINESS_RULE_SQL,BUSINESS_RULE_TYPE,BUSINESS_RULE_KEY_COLUMN,TARGET_TABLE_ID,"
-                    "SEQUENCE_NUMBER) VALUES "
+                    "INSERT INTO CFG_BUSINESS_RULES (RULE_NAME,PIPELINE_ID,TASK_ID,"
+                    "RULE_SQL,RULE_TYPE,RULE_KEY_COLUMN,TARGET_TABLE_ID,"
+                    "WAVE_NUMBER) VALUES "
                     "('check',:pipeline,:task,:rule_sql,'REPORT','id',:target,1)",
                     "BUSINESS_RULE_ID",
                     pipeline=pipeline,
@@ -1677,7 +1678,7 @@ def test_rule_publication_requires_its_own_live_rule_lock(agent_scene):
     claim_reply = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["warehouse"]},
+        json={"version": __version__, "free_kinds": ["WAREHOUSE"]},
     )
     assert claim_reply.json()["data"]["task"]["attempt_id"] == attempt
     own, foreign = rules
@@ -1716,9 +1717,7 @@ def test_rule_publication_requires_its_own_live_rule_lock(agent_scene):
     )
     assert refused.status_code == 409 and "no live rule lock" in refused.text
     with db.engine.connect() as conn:
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_BUSINESS_RULES_RESULTS")).scalar_one() == 0
-        )
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_BUSINESS_RULE_FLAGS")).scalar_one() == 0
     assert (
         post(agent_scene, "report", attempt_id=attempt, operation="LOCK", lock_key=key).status_code
         == 200
@@ -1730,8 +1729,8 @@ def test_rule_publication_requires_its_own_live_rule_lock(agent_scene):
     with db.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT BUSINESS_RULE_ID AS rule, BUSINESS_RULE_KEY AS key, ACTIVE_FLAG AS active "
-                "FROM AUD_BUSINESS_RULES_RESULTS"
+                "SELECT BUSINESS_RULE_ID AS rule, FLAGGED_KEY AS key, ACTIVE_FLAG AS active "
+                "FROM AUD_BUSINESS_RULE_FLAGS"
             )
         ).one()
     assert row.rule == own and row.key == "11" and row.active == "Y"
@@ -1751,9 +1750,9 @@ def test_a_rules_task_may_lock_only_the_tables_it_copies_rejects_for(
         task = add_task(conn, pipeline, "T", "BUSINESS_RULES")
         insert(
             conn,
-            "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME,PIPELINE_ID,TASK_ID,"
-            "BUSINESS_RULE_SQL,BUSINESS_RULE_TYPE,BUSINESS_RULE_KEY_COLUMN,TARGET_TABLE_ID,"
-            "SEQUENCE_NUMBER) VALUES "
+            "INSERT INTO CFG_BUSINESS_RULES (RULE_NAME,PIPELINE_ID,TASK_ID,"
+            "RULE_SQL,RULE_TYPE,RULE_KEY_COLUMN,TARGET_TABLE_ID,"
+            "WAVE_NUMBER) VALUES "
             "('check',:pipeline,:task,'SELECT id FROM $$rows_in_scope',:type,'id',:target,1)",
             "BUSINESS_RULE_ID",
             pipeline=pipeline,
@@ -1767,7 +1766,7 @@ def test_a_rules_task_may_lock_only_the_tables_it_copies_rejects_for(
     claim = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["warehouse"]},
+        json={"version": __version__, "free_kinds": ["WAREHOUSE"]},
     )
     assert claim.json()["data"]["task"]["attempt_id"] == attempt
     catalog = active_catalog(config)
@@ -1798,7 +1797,7 @@ def test_an_agent_is_told_from_which_run_its_task_reads(agent_scene):
     claimed = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["warehouse"]},
+        json={"version": __version__, "free_kinds": ["WAREHOUSE"]},
     )
     assert claimed.json()["data"]["task"]["attempt_id"] == attempt
     state = post(agent_scene, "report", attempt_id=attempt, operation="STATE")
@@ -1817,7 +1816,7 @@ def test_running_agent_refuses_api_upgrade_before_mutating_ownership(
     monkeypatch.setattr(agents, "__version__", "99.0.0")
     fields = {
         "register": {"pool": "default", "resources": encode(resources())},
-        "claim": {"free_kinds": ["warehouse"]},
+        "claim": {"free_kinds": ["WAREHOUSE"]},
         "renew": {"attempts": [], "resources": encode(resources())},
     }[route]
     response = client.post(
@@ -1837,7 +1836,7 @@ def test_running_agent_refuses_api_upgrade_before_mutating_ownership(
     with db.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT STATUS AS status,OWNER_ID AS owner FROM AUD_TASK_ATTEMPTS "
+                "SELECT STATUS AS status,LEASE_OWNER_ID AS owner FROM AUD_TASK_ATTEMPTS "
                 "WHERE ATTEMPT_ID=:id"
             ),
             {"id": attempt},
@@ -1902,7 +1901,7 @@ def test_project_revocation_refuses_agent_dispatch(agent_scene):
         run = transitions.create_run(conn, pipeline, identity)
         summary = transitions.find_or_create_task_run(conn, task, run).task_run_id
         attempt = transitions.queue_attempt(conn, summary, identity)
-        agent_id = conn.execute(text("SELECT AGENT_ID AS agent_id FROM AUD_AGENTS")).scalar_one()
+        agent_id = conn.execute(text("SELECT AGENT_ID AS agent_id FROM SYS_AGENTS")).scalar_one()
     for role in (ApiRole.VIEWER, ApiRole.OPERATOR):
         act(admin, ActionName.ACCESS_REVOKE, project="default", audience=role, reason="Withdraw")
     agent_ctx = replace(admin, actor=Actor("agent-a", ActorKind.SERVICE), role=ApiRole.AGENT)
@@ -1915,7 +1914,7 @@ def test_project_revocation_refuses_agent_dispatch(agent_scene):
     with db.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT STATUS AS status,ERROR_MESSAGE AS message,TASK_LOG AS task_log "
+                "SELECT STATUS AS status,ERROR_MESSAGE AS message,LOG_SUMMARY AS task_log "
                 "FROM AUD_TASK_ATTEMPTS "
                 "WHERE ATTEMPT_ID=:id"
             ),
@@ -1933,7 +1932,7 @@ def test_attempt_credentials_are_fenced(agent_scene, ending):
     reply = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["python"]},
+        json={"version": __version__, "free_kinds": ["PYTHON"]},
     )
     assert reply.status_code == 200, reply.text
     credential = reply.json()["data"]["credential"]
@@ -1959,7 +1958,7 @@ def test_attempt_credentials_are_fenced(agent_scene, ending):
         client.post(
             "/api/v1/agent/claim",
             headers=scoped,
-            json={"version": __version__, "free_kinds": ["python"]},
+            json={"version": __version__, "free_kinds": ["PYTHON"]},
         ).status_code
         == 403
     )
@@ -2019,7 +2018,7 @@ def test_attempt_renewal_at_lease_boundary_is_refused(agent_scene, monkeypatch):
     claim = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["python"]},
+        json={"version": __version__, "free_kinds": ["PYTHON"]},
     )
     credential = claim.json()["data"]["credential"]
     original = agents.fence
@@ -2062,15 +2061,15 @@ def test_agent_start_returns_the_exact_recorded_microsecond_clock(agent_scene):
     with db.engine.begin() as conn:
         task = conn.execute(
             text(
-                "SELECT t.TASK_ID AS task_id FROM AUD_TASK_RUN_LOG t JOIN AUD_TASK_ATTEMPTS a "
+                "SELECT t.TASK_ID AS task_id FROM AUD_TASK_RUNS t JOIN AUD_TASK_ATTEMPTS a "
                 "ON a.TASK_RUN_ID=t.TASK_RUN_ID WHERE a.ATTEMPT_ID=:id"
             ),
             {"id": attempt},
         ).scalar_one()
         conn.execute(
             text(
-                "INSERT INTO AUD_TASK_OFFSET_TRACKER "
-                "(TASK_ID,OFFSET_TYPE,OFFSET_VALUE,LAST_UPDATED_TIMESTAMP) "
+                "INSERT INTO SYS_TASK_OFFSETS "
+                "(TASK_ID,OFFSET_TYPE,OFFSET_VALUE,OFFSET_SAVED_AT) "
                 "VALUES (:task,'NUMBER','1',:future)"
             ),
             {"task": task, "future": datetime.now(UTC) + timedelta(days=1)},
@@ -2108,14 +2107,14 @@ def test_upload_content_is_fenced_to_its_attempt_and_run(agent_scene, refusal):
     db, client, pool, user, _, config = agent_scene
     attempt = queue(db, "PYTHON" if refusal == "refused-downstream" else "FILE_VALIDATION")
     response = client.post(
-        "/api/v1/agent/claim", headers=pool, json={"version": __version__, "free_kinds": ["python"]}
+        "/api/v1/agent/claim", headers=pool, json={"version": __version__, "free_kinds": ["PYTHON"]}
     )
     assert response.status_code == 200, response.text
     credential = response.json()["data"]["credential"]
     headers = {"Authorization": f"Bearer {credential}"}
     with db.engine.begin() as conn:
         run = conn.execute(
-            text("SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG")
+            text("SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINE_RUNS")
         ).scalar_one()
         pipeline = conn.execute(
             text("SELECT PIPELINE_ID AS pipeline_id FROM CFG_PIPELINES")
@@ -2126,7 +2125,8 @@ def test_upload_content_is_fenced_to_its_attempt_and_run(agent_scene, refusal):
             upload_run = transitions.create_run(conn, other, SYSTEM_ACTOR)
         upload_id = conn.execute(
             text(
-                "INSERT INTO AUD_ACTIONS (ACTOR,ACTOR_KIND,HOST,COMMAND,ARGUMENTS,OUTCOME) "
+                "INSERT INTO AUD_ACTIONS (REQUESTED_BY,REQUESTED_BY_TYPE,HOST,COMMAND,ARGUMENTS,"
+                "OUTCOME) "
                 "VALUES ('person','USER','test','upload','{\"pipeline_code\":\"P\"}','SUCCESS') "
                 "RETURNING ACTION_ID AS action_id"
             )
@@ -2134,7 +2134,7 @@ def test_upload_content_is_fenced_to_its_attempt_and_run(agent_scene, refusal):
         conn.execute(
             text(
                 "INSERT INTO AUD_UPLOADS "
-                "(UPLOAD_ID,PIPELINE_ID,ACCOUNT,FILE_NAME,STORED_NAME,SHA256,SIZE_BYTES,"
+                "(UPLOAD_ID,PIPELINE_ID,UPLOADED_BY,FILE_NAME,STORED_NAME,SHA256,SIZE_BYTES,"
                 "PIPELINE_RUN_ID,STATUS,UPLOADED_AT) VALUES "
                 "(:upload,:pipeline,'person','data.csv',:stored_name,"
                 ":sha,8,:run,:status,:now)"
@@ -2263,8 +2263,8 @@ def test_keyed_erasure_resumes_after_uncertain_commit(agent_scene, monkeypatch):
 
         result = conn.execute(
             text(
-                "SELECT RESULT AS result FROM AUD_AGENT_REQUEST_RECEIPTS "
-                "WHERE REQUEST_KEY='erasure-once' AND COMPLETED"
+                "SELECT RESULT AS result FROM SYS_AGENT_REQUEST_RECEIPTS "
+                "WHERE REQUEST_KEY='erasure-once' AND COMPLETED_FLAG='Y'"
             )
         ).scalar_one()
     assert json.loads(result)["retried"] is True
@@ -2359,7 +2359,7 @@ def test_twelve_registered_writers_need_no_separate_erasure_report(agent_scene):
                 text(
                     "INSERT INTO AUD_ERASURE_SUBJECTS "
                     "(PROJECT_ID,TABLE_NAME,COLUMN_NAME,SUBJECT_KEY,KEY_HMAC,REASON,"
-                    "CREATED_BY,CREATED_AT,KEY_CHECK) VALUES "
+                    "CREATED_BY,CREATED_AT,PRIVACY_KEY_CHECK) VALUES "
                     "(1,:target,'person','private-wave-key',:digest,'request','owner',:now,:check)"
                 ),
                 {
@@ -2396,7 +2396,7 @@ def test_twelve_registered_writers_need_no_separate_erasure_report(agent_scene):
         response = client.post(
             "/api/v1/agent/claim",
             headers=headers,
-            json={"version": __version__, "free_kinds": ["warehouse"]},
+            json={"version": __version__, "free_kinds": ["WAREHOUSE"]},
         )
         assert response.status_code == 200, response.text
         lease = response.json()["data"]
@@ -2490,7 +2490,7 @@ def test_host_erasure_reads_only_the_attempts_project_register(agent_scene, monk
                 text(
                     "INSERT INTO AUD_ERASURE_SUBJECTS "
                     "(PROJECT_ID,TABLE_NAME,COLUMN_NAME,SUBJECT_KEY,KEY_HMAC,REASON,"
-                    "CREATED_BY,CREATED_AT,KEY_CHECK) VALUES "
+                    "CREATED_BY,CREATED_AT,PRIVACY_KEY_CHECK) VALUES "
                     "(:project,'warehouse.ds.people','person',:key,:digest,'request','owner',:now,:check)"
                 ),
                 {
@@ -2510,7 +2510,7 @@ def test_host_erasure_reads_only_the_attempts_project_register(agent_scene, monk
     claimed = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["python"]},
+        json={"version": __version__, "free_kinds": ["PYTHON"]},
     )
     assert claimed.status_code == 200, claimed.text
     assert claimed.json()["data"]["task"]["attempt_id"] == attempt
@@ -2570,7 +2570,7 @@ def protected_claim(scene, project_id=None, *, validation=None):
     reply = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["warehouse"]},
+        json={"version": __version__, "free_kinds": ["WAREHOUSE"]},
     )
     assert reply.status_code == 200, reply.text
     credential = reply.json()["data"]["credential"]
@@ -2754,7 +2754,7 @@ def test_protection_reports_derive_project_from_the_admitted_run(agent_scene):
                 text(
                     "SELECT PROJECT_ID AS project_id,CREATED_BY AS created_by,"
                     "REQUEST_ID AS request_id,"
-                    "STATUS AS status FROM AUD_PROTECTION_EVENTS ORDER BY EVENT_ID"
+                    "STATUS AS status FROM AUD_PROTECTION_EVENTS ORDER BY PROTECTION_EVENT_ID"
                 )
             )
             .mappings()
@@ -2795,9 +2795,9 @@ def test_agent_upload_event_uses_only_its_verified_receipt_and_uploader(agent_sc
             conn.execute(
                 text(
                     "SELECT t.PIPELINE_RUN_ID AS run_id,p.PIPELINE_ID AS pipeline_id "
-                    "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG t "
+                    "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS t "
                     "ON t.TASK_RUN_ID=a.TASK_RUN_ID "
-                    "JOIN AUD_PIPELINES_RUN_LOG p ON p.PIPELINE_RUN_ID=t.PIPELINE_RUN_ID "
+                    "JOIN AUD_PIPELINE_RUNS p ON p.PIPELINE_RUN_ID=t.PIPELINE_RUN_ID "
                     "WHERE a.ATTEMPT_ID=:attempt"
                 ),
                 {"attempt": attempt},
@@ -2811,7 +2811,7 @@ def test_agent_upload_event_uses_only_its_verified_receipt_and_uploader(agent_sc
             run = transitions.create_run(conn, pipeline, SYSTEM_ACTOR)
         upload = conn.execute(
             text(
-                "INSERT INTO AUD_UPLOADS (PIPELINE_ID,ACCOUNT,FILE_NAME,STORED_NAME,SHA256,"
+                "INSERT INTO AUD_UPLOADS (PIPELINE_ID,UPLOADED_BY,FILE_NAME,STORED_NAME,SHA256,"
                 "SIZE_BYTES,PIPELINE_RUN_ID,STATUS,UPLOADED_AT) "
                 "VALUES (:pipeline,'person','data.csv','data.csv',:hash,1,:run,:status,:now) "
                 "RETURNING UPLOAD_ID AS upload_id"
@@ -3063,7 +3063,7 @@ def test_project_two_agent_setup_and_merge_keep_contracts_isolated(agent_scene, 
         response = client.post(
             "/api/v1/agent/claim",
             headers=headers,
-            json={"version": __version__, "free_kinds": ["warehouse"]},
+            json={"version": __version__, "free_kinds": ["WAREHOUSE"]},
         )
         assert response.status_code == 200, response.text
         claim = response.json()["data"]
@@ -3102,7 +3102,9 @@ def test_project_two_agent_setup_and_merge_keep_contracts_isolated(agent_scene, 
     try:
         with warehouse.connect() as conn:
             row = conn.execute(
-                text("SELECT id AS id, name AS name, pipeline_id AS pipeline_id FROM main.people")
+                text(
+                    "SELECT id AS id, name AS name, ec_pipeline_id AS pipeline_id FROM main.people"
+                )
             ).one()
             assert row.id == 1 and row.name == "Ann" and row.pipeline_id == pipeline
     finally:
@@ -3113,15 +3115,13 @@ def test_project_two_agent_setup_and_merge_keep_contracts_isolated(agent_scene, 
         with selected_project(1):
             assert fetch_hash_version(conn, "w.main.people") == 1
         rows = conn.execute(
-            text(
-                "SELECT PROJECT_ID AS project_id FROM AUD_TARGET_HASH_VERSION WHERE HASH_VERSION=2"
-            )
+            text("SELECT PROJECT_ID AS project_id FROM SYS_TARGETS WHERE HASH_VERSION=2")
         ).all()
         assert rows and all(row.project_id == project for row in rows)
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) AS n FROM AUD_TASK_RUN_LOG l "
+                    "SELECT COUNT(*) AS n FROM AUD_TASK_RUNS l "
                     "JOIN CFG_TASKS t ON t.TASK_ID=l.TASK_ID "
                     "JOIN CFG_PIPELINES p ON p.PIPELINE_ID=t.PIPELINE_ID "
                     "WHERE l.PIPELINE_RUN_ID=:run AND p.PROJECT_ID<>:project"
@@ -3163,8 +3163,9 @@ def test_every_observed_agent_ending_records_only_verified_evidence(
         rows = (
             conn.execute(
                 text(
-                    "SELECT KIND AS kind,EVIDENCE_KIND AS evidence_kind,ACTOR AS actor "
-                    "FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS WHERE ATTEMPT_ID=:id"
+                    "SELECT CHECKED_PART AS kind,CONFIRMATION_TYPE AS evidence_kind,CONFIRMED_BY "
+                    "AS actor "
+                    "FROM AUD_ATTEMPT_END_CHECKS WHERE ATTEMPT_ID=:id"
                 ),
                 {"id": attempt},
             )
@@ -3239,7 +3240,7 @@ def test_agent_ending_refuses_a_foreign_process_identity(agent_scene):
         )
         assert (
             conn.execute(
-                text("SELECT COUNT(*) AS n FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS WHERE ATTEMPT_ID=:id"),
+                text("SELECT COUNT(*) AS n FROM AUD_ATTEMPT_END_CHECKS WHERE ATTEMPT_ID=:id"),
                 {"id": attempt},
             ).scalar_one()
             == 0
@@ -3297,7 +3298,7 @@ def test_start_response_loss_ends_the_claim_and_keeps_observed_identity(
     with db.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT STATUS AS status,PID AS pid,PROCESS_START AS birth, "
+                "SELECT STATUS AS status,PROCESS_ID AS pid,PROCESS_BIRTH AS birth, "
                 "ERROR_MESSAGE AS message, FAILURE_CLASS AS failure_class FROM AUD_TASK_ATTEMPTS "
                 "WHERE ATTEMPT_ID=:id"
             ),
@@ -3305,7 +3306,9 @@ def test_start_response_loss_ends_the_claim_and_keeps_observed_identity(
         ).one()
         kinds = (
             conn.execute(
-                text("SELECT KIND AS kind FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS WHERE ATTEMPT_ID=:id"),
+                text(
+                    "SELECT CHECKED_PART AS kind FROM AUD_ATTEMPT_END_CHECKS WHERE ATTEMPT_ID=:id"
+                ),
                 {"id": attempt},
             )
             .scalars()
@@ -3341,7 +3344,7 @@ def test_an_agent_reads_and_decides_only_the_files_its_named_wait_admitted(agent
         wait_run = transitions.find_or_create_task_run(conn, wait, run).task_run_id
         transitions.finish_task_run(conn, wait_run, status="SUCCESS")
         conn.execute(
-            text("INSERT INTO AUD_TASK_EVENTS (TASK_RUN_ID, EVIDENCE) VALUES (:r, '{}')"),
+            text("INSERT INTO AUD_TASK_EVENTS (TASK_RUN_ID, EVENT_DETAILS) VALUES (:r, '{}')"),
             {"r": wait_run},
         )
         conn.execute(
@@ -3353,7 +3356,7 @@ def test_an_agent_reads_and_decides_only_the_files_its_named_wait_admitted(agent
     claimed = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["python", "warehouse"]},
+        json={"version": __version__, "free_kinds": ["PYTHON", "WAREHOUSE"]},
     )
     assert claimed.status_code == 200 and claimed.json()["data"]["task"]["attempt_id"] == attempt
 
@@ -3384,7 +3387,7 @@ def test_an_agent_reads_and_decides_only_the_files_its_named_wait_admitted(agent
         rows = conn.execute(
             text(
                 "SELECT STATUS AS status, REASON AS reason FROM AUD_EVENT_FILE_DECISIONS "
-                "ORDER BY DECISION_ID"
+                "ORDER BY EVENT_FILE_DECISION_ID"
             )
         ).all()
     assert [(r.status, r.reason) for r in rows] == [("ACCEPTED", None), ("REFUSED", "header wrong")]
@@ -3422,7 +3425,7 @@ def test_agent_claim_replays_recorded_run_inputs_after_config_changes(agent_scen
     response = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["python"]},
+        json={"version": __version__, "free_kinds": ["PYTHON"]},
     )
     assert response.status_code == 200, response.text
     metadata = response.json()["data"]["task"]
@@ -3448,7 +3451,7 @@ def test_agent_alert_delivery_uses_scoped_attempt_and_server_credentials(agent_s
         )
         conn.execute(
             text(
-                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,URL_SECRET,"
+                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,CHANNEL_TYPE,URL_SECRET,"
                 "SIGNING_SECRET,DEFAULT_ALERT_ON) VALUES"
                 "(1,'ops','WEBHOOK','ALERT_URL','ALERT_KEY','FAILURE')"
             )
@@ -3461,7 +3464,7 @@ def test_agent_alert_delivery_uses_scoped_attempt_and_server_credentials(agent_s
     claimed = client.post(
         "/api/v1/agent/claim",
         headers=headers,
-        json={"version": __version__, "free_kinds": ["warehouse"]},
+        json={"version": __version__, "free_kinds": ["WAREHOUSE"]},
     )
     assert claimed.status_code == 200, claimed.text
     data = claimed.json()["data"]
@@ -3498,7 +3501,7 @@ def test_agent_claim_observes_pauses_created_after_queueing_without_taking_a_slo
     with db.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT STATUS AS status,OWNER_ID AS owner FROM AUD_TASK_ATTEMPTS "
+                "SELECT STATUS AS status,LEASE_OWNER_ID AS owner FROM AUD_TASK_ATTEMPTS "
                 "WHERE ATTEMPT_ID=:id"
             ),
             {"id": attempt},
@@ -3507,7 +3510,7 @@ def test_agent_claim_observes_pauses_created_after_queueing_without_taking_a_slo
         assert row.status == (AttemptStatus.CANCELLED if scope == "task" else AttemptStatus.QUEUED)
         if scope == "task":
             assert (
-                conn.execute(text("SELECT STATUS AS status FROM AUD_TASK_RUN_LOG")).scalar_one()
+                conn.execute(text("SELECT STATUS AS status FROM AUD_TASK_RUNS")).scalar_one()
                 == "SKIPPED"
             )
             assert (
@@ -3545,7 +3548,7 @@ def test_agents_name_running_attempts_only_for_readers_who_see_their_pipeline(ag
     ctx = OperationContext(db.engine, config, SYSTEM_ACTOR, role=ApiRole.ADMIN)
     viewer = invoke(ctx, ActionName.TOKEN_CREATE, TokenCreate(name="reader", role=ApiRole.VIEWER))
     with db.engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_ACCESS_BINDINGS SET ACTIVE_FLAG='N'"))
+        conn.execute(text("UPDATE CFG_ACCESS_GRANTS SET ACTIVE_FLAG='N'"))
     [hidden] = running({"Authorization": f"Bearer {viewer.token}"})
     assert hidden["attempt_id"] == attempt
     assert {
@@ -3605,11 +3608,11 @@ def test_a_handed_off_trigger_whose_agent_died_is_recovered_after_attested_recon
     # kill -9 of the agent: no END report, and its registration is gone.
     with db.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_AGENTS SET STATUS='GONE' WHERE AGENT_ID=:id"), {"id": agent_id}
+            text("UPDATE SYS_AGENTS SET STATUS='GONE' WHERE AGENT_ID=:id"), {"id": agent_id}
         )
         child = conn.execute(
             text(
-                "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG "
+                "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINE_RUNS "
                 "WHERE TRIGGERED_BY_TASK_RUN_ID=:summary"
             ),
             {"summary": summary},
@@ -3676,8 +3679,9 @@ def test_a_handed_off_trigger_whose_agent_died_is_recovered_after_attested_recon
     with db.engine.begin() as conn:
         rows = conn.execute(
             text(
-                "SELECT a.STATUS AS status, e.KIND AS kind, e.EVIDENCE_KIND AS evidence, "
-                "e.REASON AS reason FROM AUD_TASK_ATTEMPTS a JOIN AUD_ATTEMPT_ACKNOWLEDGEMENTS e "
+                "SELECT a.STATUS AS status, e.CHECKED_PART AS kind, e.CONFIRMATION_TYPE AS "
+                "evidence, "
+                "e.REASON AS reason FROM AUD_TASK_ATTEMPTS a JOIN AUD_ATTEMPT_END_CHECKS e "
                 "ON e.ATTEMPT_ID=a.ATTEMPT_ID WHERE a.ATTEMPT_ID=:id"
             ),
             {"id": attempt_id},
@@ -3727,7 +3731,7 @@ def test_a_drain_finishes_an_in_flight_trigger_and_a_paused_child_fails_it_at_on
         children = (
             conn.execute(
                 text(
-                    "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG "
+                    "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINE_RUNS "
                     "WHERE TRIGGERED_BY_TASK_RUN_ID=:summary"
                 ),
                 {"summary": summary},
@@ -3802,8 +3806,8 @@ def test_trigger_owner_can_report_physical_exit_after_admitting_child(agent_scen
         acknowledgements = (
             conn.execute(
                 text(
-                    "SELECT KIND AS kind FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS "
-                    "WHERE ATTEMPT_ID=:attempt_id"
+                    "SELECT CHECKED_PART AS kind FROM AUD_ATTEMPT_END_CHECKS WHERE "
+                    "ATTEMPT_ID=:attempt_id"
                 ),
                 {"attempt_id": attempt_id},
             )
@@ -3816,7 +3820,7 @@ def test_trigger_owner_can_report_physical_exit_after_admitting_child(agent_scen
     with db.engine.begin() as conn:
         child = conn.execute(
             text(
-                "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG "
+                "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINE_RUNS "
                 "WHERE TRIGGERED_BY_TASK_RUN_ID=:summary"
             ),
             {"summary": summary},
@@ -3855,7 +3859,9 @@ def claimed_trigger(agent_scene):
                 {"id": attempt_id},
             ).scalar_one()
             evidence = conn.execute(
-                text("SELECT KIND AS kind FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS WHERE ATTEMPT_ID=:id"),
+                text(
+                    "SELECT CHECKED_PART AS kind FROM AUD_ATTEMPT_END_CHECKS WHERE ATTEMPT_ID=:id"
+                ),
                 {"id": attempt_id},
             ).scalars()
             return status, set(evidence)
@@ -3953,7 +3959,7 @@ def test_a_trigger_start_sent_twice_admits_one_child(agent_scene):
     with db.engine.connect() as conn:
         children = conn.execute(
             text(
-                "SELECT COUNT(*) AS children FROM AUD_PIPELINES_RUN_LOG "
+                "SELECT COUNT(*) AS children FROM AUD_PIPELINE_RUNS "
                 "WHERE TRIGGERED_BY_TASK_RUN_ID=:summary"
             ),
             {"summary": summary},
@@ -4006,7 +4012,8 @@ def test_a_fenced_process_exit_is_recorded_once_its_claim_is_lost(agent_scene):
             return set(
                 conn.execute(
                     text(
-                        "SELECT KIND AS kind FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS WHERE ATTEMPT_ID=:id"
+                        "SELECT CHECKED_PART AS kind FROM AUD_ATTEMPT_END_CHECKS WHERE "
+                        "ATTEMPT_ID=:id"
                     ),
                     {"id": attempt},
                 ).scalars()
@@ -4113,8 +4120,8 @@ def test_agent_child_and_end_report_record_load_rule_counts_once_and_validate(
             wconn.execute(
                 text(
                     "CREATE TABLE main.agent_lr ("
-                    "id BIGINT, d DATE, ROW_ID BIGINT, PIPELINE_RUN_ID BIGINT, "
-                    "PIPELINE_ID BIGINT, TASK_RUN_ID BIGINT, UPDATE_DATE TIMESTAMP)"
+                    "id BIGINT, d DATE, EC_ROW_ID BIGINT, EC_PIPELINE_RUN_ID BIGINT, "
+                    "EC_PIPELINE_ID BIGINT, EC_TASK_RUN_ID BIGINT, EC_UPDATED_AT TIMESTAMP)"
                 )
             )
     finally:
@@ -4165,7 +4172,7 @@ def test_agent_child_and_end_report_record_load_rule_counts_once_and_validate(
         claimed = client.post(
             "/api/v1/agent/claim",
             headers=headers,
-            json={"version": __version__, "free_kinds": ["warehouse"]},
+            json={"version": __version__, "free_kinds": ["WAREHOUSE"]},
         )
         assert claimed.status_code == 200, claimed.text
         lease = claimed.json()["data"]

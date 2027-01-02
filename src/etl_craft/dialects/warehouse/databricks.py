@@ -347,7 +347,7 @@ class DatabricksWarehouse(WarehouseDialect):
 
     def audit_column_type(self, column: str) -> str:
         """Use Databricks' TIMESTAMP, which is always UTC, for audit instants."""
-        if column in {"CREATE_DATE", "UPDATE_DATE"}:
+        if column in {"EC_CREATED_AT", "EC_UPDATED_AT"}:
             return "TIMESTAMP"
         return super().audit_column_type(column)
 

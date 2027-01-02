@@ -113,7 +113,7 @@ def test_unsupported_snapshot_policy_fails_before_any_rows_are_removed(sql_world
     with world.engine_db.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO AUD_ACTIONS (STARTED_AT,ENDED_AT,ACTOR,ACTOR_KIND,"
+                "INSERT INTO AUD_ACTIONS (STARTED_AT,ENDED_AT,REQUESTED_BY,REQUESTED_BY_TYPE,"
                 "HOST,COMMAND,ARGUMENTS,"
                 "OUTCOME,PROJECT_ID) VALUES (:old,:old,'test','SYSTEM','test',"
                 "'keep_on_refusal','{}',"

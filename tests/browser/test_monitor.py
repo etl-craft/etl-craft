@@ -35,7 +35,7 @@ def monitored(site):
         running = start_run(conn, add_pipeline(conn, "CUSTOMERS"))
         slow = start_run(conn, add_pipeline(conn, "LEDGER", sla_in_hours=1))
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE=:at WHERE PIPELINE_RUN_ID=:id"),
+            text("UPDATE AUD_PIPELINE_RUNS SET STARTED_AT=:at WHERE PIPELINE_RUN_ID=:id"),
             {"at": now - timedelta(hours=2), "id": slow},
         )
         nightly = add_pipeline(conn, "NIGHTLY", project_id=sales)

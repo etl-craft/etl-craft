@@ -44,7 +44,7 @@ def scene(engine_db):
         failed = sales_run(conn, sales, load, RunStatus.FAILED, Counts())
         old = sales_run(conn, sales, load, RunStatus.SUCCESS, Counts(100, 100, 0, 0))
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE=:at WHERE PIPELINE_RUN_ID=:r"),
+            text("UPDATE AUD_PIPELINE_RUNS SET STARTED_AT=:at WHERE PIPELINE_RUN_ID=:r"),
             {"at": datetime.now(UTC) - timedelta(days=30), "r": old},
         )
     return ctx, {"orders": orders_run, "loaded": loaded, "failed": failed, "old": old}
@@ -55,9 +55,9 @@ def audited_runs(engine, start):
         return conn.execute(
             text(
                 "SELECT p.PIPELINE_CODE AS code, r.PIPELINE_RUN_ID AS id, r.STATUS AS status, "
-                "r.START_DATE AS started, r.END_DATE AS ended, r.SLA_STATUS AS sla "
-                "FROM AUD_PIPELINES_RUN_LOG r JOIN CFG_PIPELINES p ON p.PIPELINE_ID=r.PIPELINE_ID "
-                "WHERE r.START_DATE >= :start"
+                "r.STARTED_AT AS started, r.ENDED_AT AS ended, r.SLA_STATUS AS sla "
+                "FROM AUD_PIPELINE_RUNS r JOIN CFG_PIPELINES p ON p.PIPELINE_ID=r.PIPELINE_ID "
+                "WHERE r.STARTED_AT >= :start"
             ),
             {"start": start},
         ).all()
@@ -69,7 +69,7 @@ def audited_attempts(engine, run_ids):
             text(
                 "SELECT t.PIPELINE_RUN_ID AS id, a.STARTED_AT AS started, a.ENDED_AT AS ended "
                 "FROM AUD_TASK_ATTEMPTS a "
-                "JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID = a.TASK_RUN_ID "
+                "JOIN AUD_TASK_RUNS t ON t.TASK_RUN_ID = a.TASK_RUN_ID "
                 "WHERE a.STARTED_AT IS NOT NULL"
             )
         ).all()
@@ -249,7 +249,7 @@ def test_rules_panel_counts_rule_runs_and_lists_table_rule_observations(scene, e
         ids = conn.execute(
             text(
                 "SELECT t.TASK_RUN_ID AS run, k.PIPELINE_ID AS pipeline_id, k.TASK_ID AS task_id "
-                "FROM AUD_TASK_RUN_LOG t JOIN CFG_TASKS k ON k.TASK_ID=t.TASK_ID "
+                "FROM AUD_TASK_RUNS t JOIN CFG_TASKS k ON k.TASK_ID=t.TASK_ID "
                 "WHERE t.PIPELINE_RUN_ID=:r"
             ),
             {"r": runs["loaded"]},
@@ -257,9 +257,9 @@ def test_rules_panel_counts_rule_runs_and_lists_table_rule_observations(scene, e
         task_run = ids.run
         rule = insert(
             conn,
-            "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME, PIPELINE_ID, TASK_ID, "
-            "BUSINESS_RULE_SQL, BUSINESS_RULE_TYPE, TARGET_TABLE_ID, SEQUENCE_NUMBER, "
-            "BUSINESS_RULE_LEVEL) VALUES ('ROW_COUNT', :p, :t, "
+            "INSERT INTO CFG_BUSINESS_RULES (RULE_NAME, PIPELINE_ID, TASK_ID, "
+            "RULE_SQL, RULE_TYPE, TARGET_TABLE_ID, WAVE_NUMBER, "
+            "RULE_LEVEL) VALUES ('ROW_COUNT', :p, :t, "
             "'SELECT 1 AS PASSED', 'REPORT', :target, 1, 'TABLE')",
             "BUSINESS_RULE_ID",
             p=ids.pipeline_id,

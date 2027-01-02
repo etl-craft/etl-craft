@@ -46,7 +46,7 @@ def _run(args: argparse.Namespace, out: Output) -> int:
         terminal = out.stdout.isatty()
         out.rows(
             [
-                ("AT", "ACTOR", "KIND", "COMMAND", "OUTCOME", "RUN_ID", "ARGUMENTS"),
+                ("AT", "REQUESTED_BY", "TYPE", "COMMAND", "OUTCOME", "RUN_ID", "ARGUMENTS"),
                 *(
                     (
                         row.at,
@@ -67,8 +67,8 @@ def _run(args: argparse.Namespace, out: Output) -> int:
             [
                 (
                     "AT",
-                    "ACTOR",
-                    "KIND",
+                    "CHANGED_BY",
+                    "TYPE",
                     "TABLE",
                     "ROW",
                     "OPERATION",

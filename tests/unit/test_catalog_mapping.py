@@ -15,7 +15,7 @@ pytestmark = pytest.mark.unit
 
 def task(handler="SQL", **params):
     return TaskAsset(
-        TaskRow(1, "P", "load", "ETL", handler, "first.SUCCESS OR second.SUCCESS", None),
+        TaskRow(1, "P", "load", handler, "first.SUCCESS OR second.SUCCESS", None),
         params,
         None,
         None,

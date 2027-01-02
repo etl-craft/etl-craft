@@ -32,7 +32,7 @@ def _setup_declared(w, target: str, columns: list[tuple[str, str, str]], writer:
             add_source_column(conn, qualified, col_name, data_type, position)
             conn.execute(
                 text(
-                    "UPDATE CFG_COLUMNS SET IS_NULLABLE = :n "
+                    "UPDATE CFG_COLUMNS SET NULLABLE_FLAG = :n "
                     "WHERE lower(COLUMN_NAME) = lower(:c) AND TABLE_ID = ("
                     "  SELECT TABLE_ID FROM CFG_TABLES "
                     "  WHERE lower(SCHEMA_NAME) = lower(:s) AND lower(TABLE_NAME) = lower(:t)"
@@ -165,7 +165,7 @@ def _check_stored_key_normalization(w, target: str) -> None:
     assert w.rows(f"SELECT id, label FROM {w.name(target)}") == [(99, "unique")]
     with w.warehouse.connect() as conn:
         rej = conn.execute(
-            text(f"SELECT id, REJECT_REASON FROM {w.name(target + '__rejects')}")
+            text(f"SELECT id, EC_REJECT_REASON FROM {w.name(target + '__rejects')}")
         ).all()
     assert sorted(str(r[0]) for r in rej) == ["0044", "44"]
     assert all("DUPLICATE_KEY" in str(r[1]) for r in rej)

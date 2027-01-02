@@ -7,15 +7,15 @@ SELECT r.BUSINESS_RULE_ID AS row_id,
     r.TARGET_TABLE_ID AS table_id,
     p.PIPELINE_CODE AS pipeline_code,
     t.TASK_CODE AS task_code,
-    r.BUSINESS_RULE_NAME AS business_rule_name,
-    r.SEQUENCE_NUMBER AS sequence_number,
-    r.BUSINESS_RULE_TYPE AS business_rule_type,
-    r.BUSINESS_RULE_LEVEL AS business_rule_level,
-    r.BUSINESS_RULE_KEY_COLUMN AS business_rule_key_column,
-    o.CATALOG_NAME AS catalog_name,
-    o.SCHEMA_NAME AS schema_name,
-    o.TABLE_NAME AS table_name,
-    r.BUSINESS_RULE_SQL AS business_rule_sql
+    r.RULE_NAME AS rule_name,
+    r.WAVE_NUMBER AS wave_number,
+    r.RULE_TYPE AS rule_type,
+    r.RULE_LEVEL AS rule_level,
+    r.RULE_KEY_COLUMN AS rule_key_column,
+    o.CATALOG_NAME AS target_catalog_name,
+    o.SCHEMA_NAME AS target_schema_name,
+    o.TABLE_NAME AS target_table_name,
+    r.RULE_SQL AS rule_sql
 FROM CFG_BUSINESS_RULES r
 JOIN CFG_TASKS t
 ON t.TASK_ID = r.TASK_ID

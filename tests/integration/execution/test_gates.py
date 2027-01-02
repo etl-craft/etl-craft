@@ -56,8 +56,8 @@ def consumed_task_runs(engine, edge_id):
         rows = conn.execute(
             text(
                 "SELECT PIPELINE_RUN_ID AS run_id, CONSUMED_TASK_RUN_ID AS consumed "
-                "FROM AUD_DEPENDENCY_CONSUMPTION WHERE TASK_DEPENDENCY_ID = :id "
-                "ORDER BY CONSUMPTION_ID"
+                "FROM AUD_CONSUMED_RUNS WHERE TASK_DEPENDENCY_ID = :id "
+                "ORDER BY CONSUMED_RUN_ID"
             ),
             {"id": edge_id},
         )
@@ -129,7 +129,7 @@ def test_a_running_upstream_is_waited_for(world):
     depend(engine, ids, "SUCCESS")
     with engine.begin() as conn:
         run_id = start_run(conn, ids["up"])
-        row = task_run(conn, ids["publish"], run_id, "IN-PROGRESS")
+        row = task_run(conn, ids["publish"], run_id, "IN_PROGRESS")
     waits = []
 
     def upstream_finishes(seconds):
@@ -137,7 +137,7 @@ def test_a_running_upstream_is_waited_for(world):
         with engine.begin() as conn:
             conn.execute(
                 text(
-                    "UPDATE AUD_TASK_RUN_LOG SET STATUS = 'SUCCESS', END_DATE = START_DATE "
+                    "UPDATE AUD_TASK_RUNS SET STATUS = 'SUCCESS', ENDED_AT = STARTED_AT "
                     "WHERE TASK_RUN_ID = :id"
                 ),
                 {"id": row},
@@ -154,7 +154,7 @@ def test_a_gate_told_not_to_wait_judges_a_running_upstream_at_once(world):
     depend(engine, ids, "SUCCESS")
     with engine.begin() as conn:
         run_id = start_run(conn, ids["up"])
-        task_run(conn, ids["publish"], run_id, "IN-PROGRESS")
+        task_run(conn, ids["publish"], run_id, "IN_PROGRESS")
     waits = []
     gate = TrackedGate(Clock(sleep=waits.append), wait_seconds=0)
     check = gate.check(engine, ids["load"])
@@ -197,7 +197,7 @@ def test_a_pipeline_gate_and_what_its_successful_run_consumes(world):
         ):
             conn.execute(
                 text(
-                    "UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE = :started, END_DATE = :ended, "
+                    "UPDATE AUD_PIPELINE_RUNS SET STARTED_AT = :started, ENDED_AT = :ended, "
                     "STATUS = CASE WHEN :done = 1 THEN 'SUCCESS' ELSE STATUS END "
                     "WHERE PIPELINE_RUN_ID = :id"
                 ),
@@ -208,7 +208,7 @@ def test_a_pipeline_gate_and_what_its_successful_run_consumes(world):
         consumed = conn.execute(
             text(
                 "SELECT PIPELINE_RUN_ID AS run_id, CONSUMED_PIPELINE_RUN_ID AS consumed "
-                "FROM AUD_DEPENDENCY_CONSUMPTION WHERE PIPELINE_DEPENDENCY_ID = :id"
+                "FROM AUD_CONSUMED_RUNS WHERE PIPELINE_DEPENDENCY_ID = :id"
             ),
             {"id": edge},
         ).one()
@@ -224,7 +224,7 @@ def backfill_run(conn, pipeline_id, task_statuses, status="SUCCESS"):
     run_id = start_run(conn, pipeline_id, backfill=True)
     for task_id, task_status in task_statuses.items():
         task_run(conn, task_id, run_id, task_status, rows_written=1)
-    if status != "IN-PROGRESS":
+    if status != "IN_PROGRESS":
         finish_run(conn, run_id, status)
     return run_id
 
@@ -263,7 +263,7 @@ def test_a_running_backfill_run_is_never_waited_for(world):
     with engine.begin() as conn:
         add_pipeline_dependency(conn, ids["down"], ids["up"], "SUCCESS")
         upstream_run(conn, ids["up"], {ids["publish"]: ("SUCCESS",)})
-        backfill_run(conn, ids["up"], {ids["publish"]: "IN-PROGRESS"}, status="IN-PROGRESS")
+        backfill_run(conn, ids["up"], {ids["publish"]: "IN_PROGRESS"}, status="IN_PROGRESS")
     clock = Clock(sleep=never_sleep)
     assert check_pipeline_dependencies(engine, ids["down"], clock).satisfied
     check = TrackedGate(clock).check(engine, ids["load"])

@@ -1,9 +1,9 @@
 SELECT t.TASK_ID AS task_id,
-    t.HANDLER AS handler,
-    previous.SLOT_KIND AS previous_kind,
+    t.TASK_TYPE AS handler,
+    previous.SLOT_TYPE AS previous_kind,
     previous.FORCE_FLAG AS force_flag,
     previous.RERUN_FLAG AS rerun_flag
-FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID
+FROM AUD_TASK_RUNS r JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID
 LEFT JOIN AUD_TASK_ATTEMPTS previous ON previous.ATTEMPT_ID=(
     SELECT p.ATTEMPT_ID FROM AUD_TASK_ATTEMPTS p
     WHERE p.TASK_RUN_ID=r.TASK_RUN_ID AND p.ATTEMPT_ID<>:attempt_id

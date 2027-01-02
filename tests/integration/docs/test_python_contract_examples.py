@@ -49,7 +49,7 @@ def test_python_contract_examples(tmp_path):
         conn.execute(
             text(
                 "CREATE TABLE main.orders (id INTEGER PRIMARY KEY, amount INTEGER, "
-                "pipeline_id BIGINT, pipeline_run_id BIGINT, task_run_id BIGINT)"
+                "ec_pipeline_id BIGINT, ec_pipeline_run_id BIGINT, ec_task_run_id BIGINT)"
             )
         )
     (tmp_path / "orders.json").write_text(
@@ -79,7 +79,7 @@ def test_python_contract_examples(tmp_path):
     with task.warehouse() as engine, engine.connect() as conn:
         rows = conn.execute(text("SELECT * FROM main.orders ORDER BY id")).mappings().all()
     assert all(
-        (row["pipeline_id"], row["pipeline_run_id"], row["task_run_id"]) == (1, 2, 3)
+        (row["ec_pipeline_id"], row["ec_pipeline_run_id"], row["ec_task_run_id"]) == (1, 2, 3)
         for row in rows
     )
 

@@ -33,17 +33,17 @@ def test_a_fault_after_binding_records_failure_and_allows_retry(cli_project, poi
         fault=point,
     )
     assert code != 0, output
-    project.wait_for("SELECT STATUS FROM AUD_TASK_RUN_LOG", expected="FAILED")
+    project.wait_for("SELECT STATUS FROM AUD_TASK_RUNS", expected="FAILED")
     with project.engine.connect() as conn:
-        error = conn.execute(text("SELECT ERROR_MESSAGE FROM AUD_TASK_RUN_LOG")).scalar_one()
+        error = conn.execute(text("SELECT ERROR_MESSAGE FROM AUD_TASK_RUNS")).scalar_one()
         assert point in error
     code, output = project.run(
         "run", "--reason", "test requested run", "--pipeline-code", "P", "--task-code", "load"
     )
     assert code == 0, output
-    project.wait_for("SELECT STATUS FROM AUD_TASK_RUN_LOG", expected="SUCCESS")
+    project.wait_for("SELECT STATUS FROM AUD_TASK_RUNS", expected="SUCCESS")
     with project.engine.connect() as conn:
-        assert conn.execute(text("SELECT ATTEMPT_COUNT FROM AUD_TASK_RUN_LOG")).scalar_one() == 2
+        assert conn.execute(text("SELECT ATTEMPT_COUNT FROM AUD_TASK_RUNS")).scalar_one() == 2
 
 
 def test_a_timeout_parse_fault_leaves_no_bound_attempt(cli_project):
@@ -66,7 +66,7 @@ def test_a_timeout_parse_fault_leaves_no_bound_attempt(cli_project):
     )
     assert code != 0, output
     with project.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_TASK_RUN_LOG")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_TASK_RUNS")).scalar_one() == 0
 
 
 @pytest.mark.parametrize("mode", ["", ":kill"])
@@ -82,8 +82,8 @@ def test_a_child_failure_after_recording_success_keeps_the_recorded_outcome(cli_
         fault="child.after_outcome" + mode,
     )
     assert code == 0, output
-    project.wait_for("SELECT STATUS FROM AUD_TASK_RUN_LOG", expected="SUCCESS")
-    project.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="SUCCESS")
+    project.wait_for("SELECT STATUS FROM AUD_TASK_RUNS", expected="SUCCESS")
+    project.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="SUCCESS")
 
 
 def test_a_hard_exit_after_binding_does_not_fabricate_cancellation_acknowledgement(cli_project):
@@ -105,19 +105,19 @@ def test_a_hard_exit_after_binding_does_not_fabricate_cancellation_acknowledgeme
         fault="runner.after_bind:kill",
     )
     assert code == 137
-    project.wait_for("SELECT STATUS FROM AUD_TASK_RUN_LOG", expected="IN-PROGRESS")
+    project.wait_for("SELECT STATUS FROM AUD_TASK_RUNS", expected="IN_PROGRESS")
     code, output = project.run(
         "abort", "--pipeline-code", "P", "--reason", "lost CLI", "--format", "json"
     )
     assert code == 0, output
     request = json.loads(output)
     assert request["status"] == "REQUESTED" and request["completed_at"] is None
-    assert request["run_status"] == "IN-PROGRESS"
+    assert request["run_status"] == "IN_PROGRESS"
     assert len(request["attempts"]) == 1
     attempt = request["attempts"][0]
     assert attempt["status"] == "CLAIMED" and attempt["pid"] is None
     assert attempt["process_ended_at"] is None and attempt["queries_ended_at"] is None
-    project.wait_for("SELECT STATUS FROM AUD_TASK_RUN_LOG", expected="IN-PROGRESS")
+    project.wait_for("SELECT STATUS FROM AUD_TASK_RUNS", expected="IN_PROGRESS")
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="process-tree inspection requires Linux")
@@ -152,7 +152,7 @@ def test_signal_stops_the_real_cli_child_and_grandchild(cli_project, sig):
         assert len(children) >= 2, parent.output
         parent.signal(sig)
         assert parent.wait() != 0, parent.output
-        project.wait_for("SELECT STATUS FROM AUD_TASK_RUN_LOG", expected="FAILED")
+        project.wait_for("SELECT STATUS FROM AUD_TASK_RUNS", expected="FAILED")
 
         def alive(pid):
             try:
@@ -200,8 +200,8 @@ def test_local_attempt_keeps_full_file_and_configured_tail(cli_project):
         row = conn.execute(
             text(
                 "SELECT a.ATTEMPT_ID AS attempt_id, a.LOG_PATH AS log_path, "
-                "t.TASK_LOG AS task_log FROM AUD_TASK_ATTEMPTS a "
-                "JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=a.TASK_RUN_ID"
+                "t.LOG_SUMMARY AS task_log FROM AUD_TASK_ATTEMPTS a "
+                "JOIN AUD_TASK_RUNS t ON t.TASK_RUN_ID=a.TASK_RUN_ID"
             )
         ).one()
     assert len(row.task_log.split("\n\n")[-1].encode()) <= 11

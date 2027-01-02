@@ -99,7 +99,7 @@ def run_and_recover(project, *, timeout=30):
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) AS retained FROM AUD_CONNECTION_RESERVATIONS "
+                    "SELECT COUNT(*) AS retained FROM SYS_CONNECTION_RESERVATIONS "
                     "WHERE STOPPED_AT IS NULL"
                 )
             ).scalar_one()

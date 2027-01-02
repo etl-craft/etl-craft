@@ -1,4 +1,4 @@
-"""Parse, validate, and translate ``CFG_LOAD_RULES.DATE_FORMAT`` and ``TIME_ZONE``."""
+"""Parse, validate, and translate ``CFG_LOAD_RULES.DATE_FORMAT`` and ``TIMEZONE``."""
 
 from __future__ import annotations
 
@@ -306,19 +306,19 @@ def parse_date_format(raw: str, where: str) -> ParsedDateFormat:
 
 
 def validate_time_zone(raw: str, where: str) -> str:
-    """Validate an IANA ``TIME_ZONE`` name such as ``UTC`` or ``Asia/Kolkata``."""
+    """Validate an IANA ``TIMEZONE`` name such as ``UTC`` or ``Asia/Kolkata``."""
     cleaned = raw.strip()
     if not cleaned:
         raise MetadataError(
-            f"{where}: TIME_ZONE={raw!r}; expected an IANA time zone name such as 'UTC' or "
-            "'Asia/Kolkata'; set a valid TIME_ZONE or leave it empty"
+            f"{where}: TIMEZONE={raw!r}; expected an IANA time zone name such as 'UTC' or "
+            "'Asia/Kolkata'; set a valid TIMEZONE or leave it empty"
         )
     try:
         ZoneInfo(cleaned)
     except (ZoneInfoNotFoundError, KeyError, ValueError) as error:
         raise MetadataError(
-            f"{where}: TIME_ZONE={raw!r} is not a known IANA time zone; "
+            f"{where}: TIMEZONE={raw!r} is not a known IANA time zone; "
             "expected a zone such as 'UTC', 'America/New_York', or 'Asia/Kolkata'; "
-            "correct TIME_ZONE in load_rules.csv"
+            "correct TIMEZONE in load_rules.csv"
         ) from error
     return cleaned

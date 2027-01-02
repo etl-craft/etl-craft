@@ -13,7 +13,7 @@ from etl_craft.dialects.warehouse.base import WarehouseDialect
 from etl_craft.dialects.warehouse.metadata import declared_type
 from etl_craft.dialects.warehouse.row_ids import row_number
 
-TAGS = {"landing_task_id": "BIGINT", "item_key": "VARCHAR(512)"}
+TAGS = {"ec_landing_task_id": "BIGINT", "ec_item_key": "VARCHAR(512)"}
 RESERVED = GENERATED_COLUMNS
 
 
@@ -84,31 +84,33 @@ def publish_statements(
         "pipeline_run_id": write.pipeline_run_id,
         "task_run_id": write.task_run_id,
     }
-    scope = "landing_task_id=:landing_owner"
+    scope = "ec_landing_task_id=:landing_owner"
     if write.item_key is not None:
-        scope += " AND item_key=:landing_item"
+        scope += " AND ec_item_key=:landing_item"
     inserts = dict(kinds)
-    inserts.update(pipeline_id="BIGINT", pipeline_run_id="BIGINT", task_run_id="BIGINT", **TAGS)
+    inserts.update(
+        ec_pipeline_id="BIGINT", ec_pipeline_run_id="BIGINT", ec_task_run_id="BIGINT", **TAGS
+    )
     expressions = {name: "n." + name for name in kinds}
     expressions.update(
-        pipeline_id=":pipeline_id",
-        pipeline_run_id=":pipeline_run_id",
-        task_run_id=":task_run_id",
-        landing_task_id=":landing_owner",
-        item_key=":landing_item",
+        ec_pipeline_id=":pipeline_id",
+        ec_pipeline_run_id=":pipeline_run_id",
+        ec_task_run_id=":task_run_id",
+        ec_landing_task_id=":landing_owner",
+        ec_item_key=":landing_item",
     )
-    for stamp in ("create_date", "update_date"):
+    for stamp in ("ec_created_at", "ec_updated_at"):
         if stamp in actual:
             inserts[stamp] = actual[stamp]
             expressions[stamp] = ":now" if dialect.standard_sql else "CURRENT_TIMESTAMP"
-    inserts["row_id"] = "BIGINT"
+    inserts["ec_row_id"] = "BIGINT"
     if dialect.standard_sql:
         # Plain UTC and a literal base: the standard has no untyped bind value in a sum.
         parameters["now"] = datetime.now(UTC).replace(tzinfo=None)
-        expressions["row_id"] = f"{int(base)} + ROW_NUMBER() OVER ()"
+        expressions["ec_row_id"] = f"{int(base)} + ROW_NUMBER() OVER ()"
     else:
         parameters["landing_base"] = int(base)
-        expressions["row_id"] = row_number(":landing_base")
+        expressions["ec_row_id"] = row_number(":landing_base")
     deleting = ", ".join(f"CAST(NULL AS {kind}) AS {name}" for name, kind in inserts.items())
     creating = ", ".join(f"{expressions[name]} AS {name}" for name in inserts)
     names = ", ".join(inserts)
@@ -118,13 +120,13 @@ def publish_statements(
             f"INSERT INTO {target} ({names}) SELECT {creating} FROM {stage} n",
         ), parameters
     source = (
-        f"(SELECT row_id AS landing_match, {deleting} FROM {target} WHERE {scope} "
+        f"(SELECT ec_row_id AS landing_match, {deleting} FROM {target} WHERE {scope} "
         f"UNION ALL SELECT CAST(NULL AS BIGINT) AS landing_match, {creating} FROM {stage} n)"
     )
     names = ", ".join(inserts)
     values = ", ".join("s." + name for name in inserts)
     sql = (
-        f"MERGE INTO {target} t USING {source} s ON t.row_id=s.landing_match "
+        f"MERGE INTO {target} t USING {source} s ON t.ec_row_id=s.landing_match "
         f"WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT ({names}) VALUES ({values})"
     )
     return (sql,), parameters

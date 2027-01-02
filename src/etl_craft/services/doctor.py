@@ -202,7 +202,7 @@ def _connection_budget(config: ConnectorConfig, engine: Engine) -> list[Check]:
         limit = for_engine(engine).max_connections(conn)
         if limit is None:
             return []
-        if for_engine(conn).has_table(conn, "AUD_CONNECTION_RESERVATIONS"):
+        if for_engine(conn).has_table(conn, "SYS_CONNECTION_RESERVATIONS"):
             live = reservations(conn, datetime.now(UTC))
             agents = conn.execute(statement(conn, "connection_budget_agents")).scalar_one()
         else:
@@ -391,7 +391,7 @@ def _warehouse_retention(config: ConnectorConfig, engine: Engine) -> list[Check]
         ).all()
     checks = []
     for table in tables:
-        if table.object_kind == "VIEW":
+        if table.object_type == "VIEW":
             continue
         name = f"{table.schema_name}.{table.table_name}"
         if table.reject_retention_days is None:
@@ -551,7 +551,7 @@ def _project_checks(engine: Engine, config: ConnectorConfig) -> list[Check]:
     return checks
 
 
-QUEUE_TABLE = "AUD_RESOURCE_LOCKS"
+QUEUE_TABLE = "SYS_RESOURCE_LOCKS"
 """The Engine DB table holding the single-writer warehouse queue."""
 
 

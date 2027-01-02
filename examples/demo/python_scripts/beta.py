@@ -39,7 +39,8 @@ def run(task: ScriptTask) -> ScriptResult:
                 f"CREATE TABLE IF NOT EXISTS {table} (support_identifier BIGINT, "
                 "agent VARCHAR(100), regarding VARCHAR(100), event_time TIMESTAMP, "
                 "status VARCHAR(100), handle_time BIGINT, "
-                "score BIGINT, pipeline_run_id BIGINT, pipeline_id BIGINT, task_run_id BIGINT)"
+                "score BIGINT, ec_pipeline_run_id BIGINT, ec_pipeline_id BIGINT, "
+                "ec_task_run_id BIGINT)"
             )
         )
         for event in events:

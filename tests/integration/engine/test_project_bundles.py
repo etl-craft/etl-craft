@@ -19,7 +19,7 @@ def test_admission_records_an_immutable_definition(engine_db):
         stored = conn.execute(
             text(
                 "SELECT METADATA_SNAPSHOT AS snapshot,METADATA_VERSION AS "
-                "version FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"
+                "version FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"
             ),
             {"id": run},
         ).one()
@@ -62,8 +62,7 @@ def test_publication_pins_bytes_and_admission_refuses_an_empty_store(engine_db, 
         with pytest.raises(ConfigurationError, match="etl-craft deploy"):
             transitions.create_run(conn, pipeline, SYSTEM_ACTOR)
         assert (
-            conn.execute(text("SELECT count(*) AS count FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
-            == 0
+            conn.execute(text("SELECT count(*) AS count FROM AUD_PIPELINE_RUNS")).scalar_one() == 0
         )
     from etl_craft.core.enums import ApiRole
 
@@ -124,7 +123,7 @@ def test_a_restart_reads_the_same_graph_and_pins_cannot_be_edited(engine_db):
         run = start_run(conn, pipeline)
         conn.execute(text("UPDATE CFG_TASKS SET ACTIVE_FLAG='N' WHERE TASK_ID=:id"), {"id": second})
         conn.execute(
-            text("UPDATE CFG_TASK_DEPENDENCY SET ACTIVE_FLAG='N' WHERE PIPELINE_ID=:id"),
+            text("UPDATE CFG_TASK_DEPENDENCIES SET ACTIVE_FLAG='N' WHERE PIPELINE_ID=:id"),
             {"id": pipeline},
         )
         add_task(conn, pipeline, "C", "PYTHON")
@@ -134,10 +133,7 @@ def test_a_restart_reads_the_same_graph_and_pins_cannot_be_edited(engine_db):
         assert len(graph.same_pipeline_edges) == 1
     with pytest.raises(DBAPIError, match="immutable"), engine_db.engine.begin() as conn:
         conn.execute(
-            text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET METADATA_VERSION='other' WHERE "
-                "PIPELINE_RUN_ID=:id"
-            ),
+            text("UPDATE AUD_PIPELINE_RUNS SET METADATA_VERSION='other' WHERE PIPELINE_RUN_ID=:id"),
             {"id": run},
         )
     with engine_db.engine.begin() as conn:
@@ -158,7 +154,7 @@ def test_admitted_target_keeps_live_cross_pipeline_protection(engine_db):
         run = start_run(conn, pipeline)
         snapshot = conn.execute(
             text(
-                "SELECT METADATA_SNAPSHOT AS snapshot FROM AUD_PIPELINES_RUN_LOG "
+                "SELECT METADATA_SNAPSHOT AS snapshot FROM AUD_PIPELINE_RUNS "
                 "WHERE PIPELINE_RUN_ID=:id"
             ),
             {"id": run},
@@ -196,9 +192,9 @@ def test_rule_reporting_uses_admitted_rules_after_they_are_disabled(engine_db):
         target = add_table(conn, "warehouse.main.original")
         rule = conn.execute(
             text(
-                "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME,PIPELINE_ID,TASK_ID,"
-                "BUSINESS_RULE_SQL,BUSINESS_RULE_TYPE,BUSINESS_RULE_KEY_COLUMN,TARGET_TABLE_ID,"
-                "SEQUENCE_NUMBER) VALUES ('check',:pipeline,:task,'SELECT 7 AS id','REPORT',"
+                "INSERT INTO CFG_BUSINESS_RULES (RULE_NAME,PIPELINE_ID,TASK_ID,"
+                "RULE_SQL,RULE_TYPE,RULE_KEY_COLUMN,TARGET_TABLE_ID,"
+                "WAVE_NUMBER) VALUES ('check',:pipeline,:task,'SELECT 7 AS id','REPORT',"
                 "'id',:target,1) RETURNING BUSINESS_RULE_ID AS id"
             ),
             {"pipeline": pipeline, "task": task, "target": target},
@@ -209,7 +205,7 @@ def test_rule_reporting_uses_admitted_rules_after_they_are_disabled(engine_db):
         snapshot = Definition.read(
             conn.execute(
                 text(
-                    "SELECT METADATA_SNAPSHOT AS snapshot FROM AUD_PIPELINES_RUN_LOG "
+                    "SELECT METADATA_SNAPSHOT AS snapshot FROM AUD_PIPELINE_RUNS "
                     "WHERE PIPELINE_RUN_ID=:id"
                 ),
                 {"id": run},
@@ -238,7 +234,7 @@ def test_rule_reporting_uses_admitted_rules_after_they_are_disabled(engine_db):
             text(
                 "SELECT TARGET_CATALOG_NAME AS catalog, "
                 "TARGET_SCHEMA_NAME AS schema_name, TARGET_TABLE_NAME AS name "
-                "FROM AUD_BUSINESS_RULES_RESULTS"
+                "FROM AUD_BUSINESS_RULE_FLAGS"
             )
         ).one()
     assert dict(result._mapping) == {
@@ -276,12 +272,12 @@ def test_a_handler_edit_cannot_change_retry_kind_or_bypass_resource_claims(engin
                 conn, first, AttemptStatus.FAILED, current_actor(), owner="first"
             )
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='EVENT_WAIT' WHERE TASK_ID=:id"), {"id": task}
+            text("UPDATE CFG_TASKS SET TASK_TYPE='EVENT_WAIT' WHERE TASK_ID=:id"), {"id": task}
         )
         with for_run(conn, run):
             retry = transitions.queue_attempt(conn, binding.task_run_id, current_actor())
         kind = conn.execute(
-            text("SELECT SLOT_KIND AS kind FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:id"),
+            text("SELECT SLOT_TYPE AS kind FROM AUD_TASK_ATTEMPTS WHERE ATTEMPT_ID=:id"),
             {"id": retry},
         ).scalar_one()
         assert kind == SlotKind.PYTHON

@@ -25,7 +25,8 @@ def test_catalog_queries_do_not_scan_growing_tables(postgres_database):
         seed_query_plans(conn)
         inspector = inspect(conn)
         tables = inspector.get_table_names()
-        growing = {name for name in tables if name.startswith("aud_") or name.endswith("_history")}
+        growing = {name for name in tables if name.startswith(("aud_", "sys_"))}
+        growing.remove("aud_migrations")  # one row per released migration file
         growing.add("cfg_pipelines")
         populated = set(
             conn.execute(

@@ -100,7 +100,7 @@ def test_explicit_flags_preserve_identity_and_omitted_values(populated, tmp_path
         "refresh_type",
         "max_parallel_tasks",
         "description",
-        "catchup",
+        "catchup_flag",
     ):
         assert updated[field] == before[field]
     assert updated["priority"] == 7
@@ -124,8 +124,8 @@ def test_task_can_reference_pipeline_only_in_engine_db(populated, tmp_path):
     write(
         folder,
         "tasks.csv",
-        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER",
-        [("STORED", "load", "ETL", "PYTHON")],
+        "PIPELINE_CODE,TASK_CODE,TASK_TYPE",
+        [("STORED", "load", "PYTHON")],
     )
     write(
         folder,
@@ -153,8 +153,8 @@ def test_missing_or_retired_references_name_file_line_and_key(populated, tmp_pat
     write(
         folder,
         "tasks.csv",
-        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER",
-        [("MISSING", "load", "ETL", "PYTHON")],
+        "PIPELINE_CODE,TASK_CODE,TASK_TYPE",
+        [("MISSING", "load", "PYTHON")],
     )
     before = snapshot(project)
     with pytest.raises(MetadataFileError) as caught:
@@ -184,7 +184,7 @@ def test_new_inactive_key_fails_without_writes(populated, tmp_path):
     with populated.engine.connect() as conn:
         requests = conn.execute(
             text(
-                "SELECT ACTOR AS actor, OUTCOME AS outcome FROM AUD_ACTIONS "
+                "SELECT REQUESTED_BY AS actor, OUTCOME AS outcome FROM AUD_ACTIONS "
                 "WHERE COMMAND=:command ORDER BY ACTION_ID"
             ),
             {"command": ActionName.DEPLOY},

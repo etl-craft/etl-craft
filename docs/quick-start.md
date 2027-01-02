@@ -84,9 +84,9 @@ HELLO,Hello etl-craft,Counts customers by country.,FULL,Y
 ```
 
 ```text title="config/tasks.csv"
-PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER,RUN_CONDITION,TARGET_CATALOG_NAME,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME,ACTIVE_FLAG
-HELLO,count_customers,ETL,SQL,,warehouse,main,customers_by_country,Y
-HELLO,top_countries,ETL,SQL,count_customers.SUCCESS,warehouse,main,top_countries,Y
+PIPELINE_CODE,TASK_CODE,TASK_TYPE,RUN_CONDITION,TARGET_CATALOG_NAME,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME,ACTIVE_FLAG
+HELLO,count_customers,SQL,,warehouse,main,customers_by_country,Y
+HELLO,top_countries,SQL,count_customers.SUCCESS,warehouse,main,top_countries,Y
 ```
 
 ```text title="config/task_parameters.csv"
@@ -100,7 +100,7 @@ HELLO,top_countries,SELECT_QUERY,SELECT country FROM main.customers_by_country W
 Every table a task writes or a seed loads is registered in `tables.csv`:
 
 ```text title="config/tables.csv"
-CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,OBJECT_KIND,ACTIVE_FLAG
+CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,OBJECT_TYPE,ACTIVE_FLAG
 warehouse,main,customers,TABLE,Y
 warehouse,main,customers_by_country,TABLE,Y
 warehouse,main,top_countries,VIEW,Y
@@ -178,8 +178,8 @@ The controller schedules and supervises pipelines and serves the UI. It runs as 
 account, so create one and its token, then start it:
 
 ```bash
-etl-craft account add --name controller --kind SERVICE --role admin
-export ETL_CRAFT_TOKEN=$(etl-craft token create --name controller --role admin --expires 30d)
+etl-craft account add --name controller --kind SERVICE --role ADMIN
+export ETL_CRAFT_TOKEN=$(etl-craft token create --name controller --role ADMIN --expires 30d)
 etl-craft controller
 ```
 

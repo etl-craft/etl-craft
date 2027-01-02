@@ -50,7 +50,7 @@ def test_only_reject_row_rules_copy_their_rows_once_per_broken_rule(world):
     ]
     task = w.task("rules")
     stamps = w.rows(
-        "SELECT DISTINCT pipeline_id, pipeline_run_id, task_run_id, reject_column "
+        "SELECT DISTINCT ec_pipeline_id, ec_pipeline_run_id, ec_task_run_id, ec_reject_column "
         f"FROM {w.name('orders__rejects')}"
     )
     assert stamps == [(task.pipeline_id, task.pipeline_run_id, task.task_run_id, None)]
@@ -115,7 +115,7 @@ def test_a_rule_never_succeeds_without_its_copies(world, monkeypatch):
         ):
             run_rules(w)
     with w.engine_db.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_BUSINESS_RULES_RESULTS")).scalar() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_BUSINESS_RULE_FLAGS")).scalar() == 0
     assert run_rules(w).reject_count == 2
 
 

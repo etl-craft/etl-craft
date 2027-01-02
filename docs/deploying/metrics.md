@@ -15,7 +15,7 @@ agents remain API clients and open no HTTP port.
 ## Series
 
 All names below include the `etl_craft_` prefix. Public scrapes aggregate across projects and
-never expose project labels. `agent` is the registered agent ID, and `slot_kind` uses the existing `python` and `warehouse` values.
+never expose project labels. `agent` is the registered agent ID, and `slot_kind` uses the existing `PYTHON` and `WAREHOUSE` values.
 These are the only identity dimensions; individual pipelines, runs, tasks and attempts are
 never labels. `query` is the catalog query name or `unknown`, never SQL or bind values.
 
@@ -24,7 +24,7 @@ never labels. `query` is the catalog query name or `unknown`, never SQL or bind 
 | `controller_tick_duration_seconds` | histogram | No labels: supervision work per tick, including failed ticks and excluding the notification/poll wait |
 | `controller_leader` | gauge | 1 while this process holds leadership, otherwise 0 |
 | `controller_heartbeat_age_seconds` | gauge | Seconds since the leader committed its heartbeat |
-| `runs` | gauge | `status`: current QUEUED and IN-PROGRESS logical runs |
+| `runs` | gauge | `status`: current QUEUED and IN_PROGRESS logical runs |
 | `attempts` | gauge | `status`: QUEUED, CLAIMED and RUNNING attempts |
 | `queue_depth` | gauge | `pool`, `slot_kind`: queued attempt count |
 | `queue_oldest_age_seconds` | gauge | Same labels: seconds since the oldest queued attempt was recorded |
@@ -90,5 +90,5 @@ The example contains no schedules, actions or automatic run repairs.
 
 Pipeline Insights reports duplicates removed by merge dedupe. Its totals use task summaries
 so retry attempts are not added together. Warehouse audit mirrors expose `DUPLICATE_COUNT`
-on `AUD_TASK_RUN_LOG` and `AUD_TASK_ATTEMPTS`. For a Data Metrics view, project the
-merge task’s `AUD_TASK_RUN_LOG.DUPLICATE_COUNT` and retain NULL when dedupe was not measured.
+on `AUD_TASK_RUNS` and `AUD_TASK_ATTEMPTS`. For a Data Metrics view, project the
+merge task’s `AUD_TASK_RUNS.DUPLICATE_COUNT` and retain NULL when dedupe was not measured.

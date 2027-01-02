@@ -67,7 +67,7 @@ def run(task):
         with w.engine_db.connect() as conn:
             assert fetch_task_offset(conn, project.task_id) == before
             run = conn.execute(
-                text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINES_RUN_LOG")
+                text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINE_RUNS")
             ).scalar_one()
         expire_leases(w.engine_db)
         code, output = run_writer(
@@ -94,9 +94,9 @@ def run(task):
             rows = conn.execute(
                 text(
                     "SELECT i.ITEM_KEY AS key,i.STATUS AS status,i.OFFSET_POSITION AS position "
-                    "FROM AUD_TASK_ITEMS i JOIN AUD_TASK_RUN_LOG t "
+                    "FROM AUD_TASK_ITEMS i JOIN AUD_TASK_RUNS t "
                     "ON t.TASK_RUN_ID=i.TASK_RUN_ID WHERE t.PIPELINE_RUN_ID=:run "
-                    "ORDER BY i.ITEM_RECORD_ID"
+                    "ORDER BY i.TASK_ITEM_ID"
                 ),
                 {"run": run},
             ).all()

@@ -73,7 +73,6 @@ EXPECTED = {
     },
     enums.CapacitySource: {"MEASURED", "DECLARED"},
     enums.TriggerMode: {"WAIT", "DETACH"},
-    enums.TaskType: {"INGESTION", "ETL"},
     enums.FailureClass: {"TRANSIENT", "PERMANENT", "UNKNOWN"},
     enums.RetryOn: {"NONE", "TRANSIENT", "TRANSIENT_AND_UNKNOWN", "ANY"},
     enums.CatalogRunKind: {"SCHEDULED", "BACKFILL", "REPAIR", "OTHER"},
@@ -95,7 +94,7 @@ EXPECTED = {
     enums.NonBusinessDay: {"SKIP", "NEXT_BUSINESS_DAY"},
     enums.AutoRestartCondition: {"NONE", "SCHEDULE", "SUCCESS", "SKIPPED", "FAILURE", "ALWAYS"},
     enums.YesNo: {"Y", "N"},
-    enums.RunStatus: {"QUEUED", "IN-PROGRESS", "SUCCESS", "FAILED", "SKIPPED", "CANCELLED"},
+    enums.RunStatus: {"QUEUED", "IN_PROGRESS", "SUCCESS", "FAILED", "SKIPPED", "CANCELLED"},
     enums.AttemptStatus: {
         "QUEUED",
         "CLAIMED",
@@ -143,7 +142,7 @@ EXPECTED = {
     enums.TokenKind: {"SERVICE", "ACCESS", "REFRESH", "AGENT", "ATTEMPT"},
     enums.AccountKind: {"USER", "SERVICE"},
     enums.ActionOutcome: {"REQUESTED", "REFUSED", "SUCCESS", "FAILURE"},
-    enums.ApiRole: {"viewer", "operator", "developer", "admin", "agent"},
+    enums.ApiRole: {"VIEWER", "OPERATOR", "DEVELOPER", "ADMIN", "AGENT"},
     enums.SlaStatus: {"MET", "BREACHED"},
     enums.RefreshType: {"FULL", "INCREMENTAL"},
     enums.AlertTrigger: {
@@ -204,7 +203,7 @@ EXPECTED = {
     enums.AgentCommand: {"DRAIN", "RESUME", "STOP"},
     enums.ObjectStoreAuth: {"KEYS", "DEFAULT"},
     enums.ObjectUrlStyle: {"PATH", "VIRTUAL"},
-    enums.SlotKind: {"python", "warehouse"},
+    enums.SlotKind: {"PYTHON", "WAREHOUSE"},
     enums.DatabricksQueryStatus: {
         "QUEUED",
         "STARTED",
@@ -265,9 +264,9 @@ def test_every_enum_in_the_module_is_checked():
 
 
 def test_members_compare_equal_to_the_raw_strings():
-    assert RunStatus.IN_PROGRESS == "IN-PROGRESS"
-    assert RunStatus("IN-PROGRESS") is RunStatus.IN_PROGRESS
-    assert f"{RunStatus.IN_PROGRESS}" == "IN-PROGRESS"
+    assert RunStatus.IN_PROGRESS == "IN_PROGRESS"
+    assert RunStatus("IN_PROGRESS") is RunStatus.IN_PROGRESS
+    assert f"{RunStatus.IN_PROGRESS}" == "IN_PROGRESS"
     assert "SKIPPED" in enums.SETTLED_STATUSES
 
 

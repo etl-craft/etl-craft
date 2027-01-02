@@ -56,7 +56,8 @@ def test_invalid_task_run_id_is_refused_before_replacing_a_batch(sql_world):
     dialect = warehouse_dialect(w.config)
     create_target_without_task_run_id(w, "invalid_load")
     w.execute(
-        f"{dialect.alter_table_keyword()} {w.name('invalid_load')} ADD COLUMN TASK_RUN_ID VARCHAR"
+        f"{dialect.alter_table_keyword()} {w.name('invalid_load')} ADD COLUMN EC_TASK_RUN_ID "
+        f"VARCHAR"
     )
     w.task(
         "bad_load",
@@ -100,14 +101,16 @@ def test_every_sql_writer_records_pipeline_and_task_run_identities(sql_world, ac
     sql.run(first, w.engine_db)
     first_ids = (first.pipeline_id, first.pipeline_run_id, first.task_run_id)
     assert w.rows(
-        f"SELECT pipeline_id, pipeline_run_id, task_run_id FROM {w.name('identities')}"
+        f"SELECT ec_pipeline_id, ec_pipeline_run_id, ec_task_run_id FROM {w.name('identities')}"
     ) == [first_ids]
     w.new_run()
     params["SELECT_QUERY"] = source.replace("'a'", "'b'")
     second = w.task("second_writer", **params)
     sql.run(second, w.engine_db)
     second_ids = (second.pipeline_id, second.pipeline_run_id, second.task_run_id)
-    found = w.rows(f"SELECT pipeline_id, pipeline_run_id, task_run_id FROM {w.name('identities')}")
+    found = w.rows(
+        f"SELECT ec_pipeline_id, ec_pipeline_run_id, ec_task_run_id FROM {w.name('identities')}"
+    )
     expected = (
         [first_ids, second_ids]
         if action == "APPEND_TABLE"
@@ -125,8 +128,9 @@ def test_every_sql_writer_records_pipeline_and_task_run_identities(sql_world, ac
         sql.run(deleted, w.engine_db)
         assert set(
             w.rows(
-                f"SELECT pipeline_id, pipeline_run_id, task_run_id FROM {w.name('identities')} "
-                "WHERE delete_flag = 'Y'"
+                f"SELECT ec_pipeline_id, ec_pipeline_run_id, ec_task_run_id FROM "
+                f"{w.name('identities')} "
+                "WHERE ec_delete_flag = 'Y'"
             )
         ) == {(deleted.pipeline_id, deleted.pipeline_run_id, deleted.task_run_id)}
 
@@ -178,8 +182,8 @@ def test_adoption_needs_one_sql_writer_and_refuses_engine_assigned_columns(sql_w
     with pytest.raises(HandlerError, match=r"no write action; expected exactly one"):
         adopt(w, "unwritten")
     w.task("load", SQL_ACTION="APPEND_TABLE", TARGET_OBJECT="unwritten", SELECT_QUERY="SELECT 1")
-    with pytest.raises(HandlerError, match=r"returns TASK_RUN_ID.*engine assigns"):
-        adopt(w, "unwritten", select=f"SELECT id, 1 AS TASK_RUN_ID FROM {w.name('unwritten')}")
+    with pytest.raises(HandlerError, match=r"returns EC_TASK_RUN_ID.*engine assigns"):
+        adopt(w, "unwritten", select=f"SELECT id, 1 AS EC_TASK_RUN_ID FROM {w.name('unwritten')}")
     assert w.columns("unwritten") == ["id"]
 
 
@@ -191,7 +195,7 @@ def test_adoption_refuses_python_script_targets(sql_world):
     context = w.task("ingest", TARGET_OBJECT="scripted")
     with w.engine_db.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER = 'PYTHON' WHERE TASK_ID = :t"),
+            text("UPDATE CFG_TASKS SET TASK_TYPE = 'PYTHON' WHERE TASK_ID = :t"),
             {"t": context.task_id},
         )
     with pytest.raises(HandlerError, match=r"SQL actions only.*its own table"):
@@ -233,7 +237,7 @@ def test_adopt_command_plans_adopts_and_records_requests(sql_world, capsys, monk
     args = ["adopt-target", "--config", str(path), "--target", f"{w.schema}.cli_load"]
     assert main([*args, "--dry-run"]) == 0
     assert "would adopt for APPEND_TABLE; original would be dropped" in capsys.readouterr().out
-    assert "task_run_id" not in w.columns("cli_load")
+    assert "ec_task_run_id" not in w.columns("cli_load")
     assert main(args) == 0
     assert "adopted 1 row(s) for APPEND_TABLE; original dropped" in capsys.readouterr().out
     assert main(args) == 0

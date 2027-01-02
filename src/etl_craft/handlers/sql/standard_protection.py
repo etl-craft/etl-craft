@@ -1,7 +1,7 @@
 """Row protection on a generic warehouse, whose SQL has no common hash function.
 
 Only rows that people or uploads wrote have a protection state there; every other row's
-ETL_PROTECTION is NULL. The rows with one are read, compared and fingerprinted in Python, so the
+EC_PROTECTION is NULL. The rows with one are read, compared and fingerprinted in Python, so the
 cost follows the number of edited rows, not the size of the load. Their decisions change the work
 table, and the ordinary merge then writes it. Values stay in the database: a kept one is copied
 there, so no driver can round it.
@@ -44,13 +44,13 @@ Blanks = Mapping[str, frozenset[str]]
 """The columns that each BLANK_COLUMNS value clears."""
 
 _STATE = (
-    "ROW_ID",
-    "ACTIVE_FLAG",
-    "DELETE_FLAG",
-    "UPDATE_DATE",
-    "ETL_PROTECTION",
-    "ETL_ROW_FINGERPRINT",
-    "ETL_PROTECTION_REQUEST_ID",
+    "EC_ROW_ID",
+    "EC_ACTIVE_FLAG",
+    "EC_DELETE_FLAG",
+    "EC_UPDATED_AT",
+    "EC_PROTECTION",
+    "EC_ROW_FINGERPRINT",
+    "EC_PROTECTION_REQUEST_ID",
 )
 
 
@@ -79,7 +79,7 @@ class StandardGuard(ProtectionGuard):
         """Start protecting a target whose keys tell its current rows apart."""
         relation, keys = self.session.relation, ", ".join(self.task.merge_key)
         nulls = " OR ".join(f"{key} IS NULL" for key in self.keys)
-        active = " WHERE ACTIVE_FLAG = 'Y'" if self._versioned else ""
+        active = " WHERE EC_ACTIVE_FLAG = 'Y'" if self._versioned else ""
         invalid = self.session.count(
             f"SELECT COUNT(*) FROM {relation} WHERE {nulls}", step="NULL business keys"
         ) + self.session.count(
@@ -98,7 +98,7 @@ class StandardGuard(ProtectionGuard):
 
     def load(self, stage: str | None = None) -> None:
         """Read the protected rows, and those ``stage`` names, and check nobody else wrote them."""
-        wanted = "t.ETL_PROTECTION IS NOT NULL"
+        wanted = "t.EC_PROTECTION IS NOT NULL"
         if stage is not None:
             match = key_match(self.keys, "s", "t")
             wanted += f" OR EXISTS (SELECT 1 FROM {stage} s WHERE {match})"
@@ -110,17 +110,17 @@ class StandardGuard(ProtectionGuard):
         versions: dict[str, list[dict[str, Any]]] = {}
         for mapping in found.mappings():
             row = {str(name).lower(): value for name, value in mapping.items()}
-            state = row["etl_protection"]
-            if state is not None and row["etl_row_fingerprint"] != self._fingerprint(row, state):
+            state = row["ec_protection"]
+            if state is not None and row["ec_row_fingerprint"] != self._fingerprint(row, state):
                 raise drift_error(self.session.target)
             versions.setdefault(self._key(row), []).append(row)
         for key, rows in versions.items():
             self._remember(key, max(rows, key=_currency))
 
     def _remember(self, key: str, row: dict[str, Any]) -> None:
-        state = RowProtection.load(row["etl_protection"], self.contract, self.session.target)
+        state = RowProtection.load(row["ec_protection"], self.contract, self.session.target)
         self.rows[key] = row
-        self.stamps[key] = row["etl_protection_request_id"]
+        self.stamps[key] = row["ec_protection_request_id"]
         self.know(key, state, {name: value_hash([row[name]]) for name in self.business})
 
     def _key(self, row: Mapping[str, object]) -> str:
@@ -149,7 +149,7 @@ class StandardGuard(ProtectionGuard):
     def _protected(self, stage: str) -> str:
         return (
             f"EXISTS (SELECT 1 FROM {self.session.relation} t WHERE "
-            f"{key_match(self.keys, 't', 's')} AND t.ETL_PROTECTION IS NOT NULL)"
+            f"{key_match(self.keys, 't', 's')} AND t.EC_PROTECTION IS NOT NULL)"
         )
 
     def apply(self, stage: str, blanks: Blanks, stamp: Mapping[str, object]) -> None:
@@ -178,7 +178,7 @@ class StandardGuard(ProtectionGuard):
                 for name in self._locked_cells(key, values):
                     values[name] = self.rows[key][name]
                     kept.setdefault(name, []).append(
-                        {**self._bound_key(row), "etl_row_id": self.rows[key]["row_id"]}
+                        {**self._bound_key(row), "etl_row_id": self.rows[key]["ec_row_id"]}
                     )
             found = self._compared(key, values, row, every=uploaded)
             if found["mutating"] or uploaded:
@@ -189,7 +189,7 @@ class StandardGuard(ProtectionGuard):
         for name, cells in kept.items():
             self.session.run_each(
                 f"UPDATE {stage} SET {name} = (SELECT t.{name} FROM {self.session.relation} t "
-                f"WHERE t.ROW_ID = :etl_row_id) WHERE {self._is_key}",
+                f"WHERE t.EC_ROW_ID = :etl_row_id) WHERE {self._is_key}",
                 cells,
                 step=f"keep the locked values of {name}",
             )
@@ -240,8 +240,8 @@ class StandardGuard(ProtectionGuard):
         compared = {name.lower() for name in self.task.merge_compare_columns}
         mutating = (
             current is None
-            or current["delete_flag"] == "Y"
-            or (self._versioned and current["active_flag"] != "Y")
+            or current["ec_delete_flag"] == "Y"
+            or (self._versioned and current["ec_active_flag"] != "Y")
             or any(every or name in compared for name in self._differing(key, values))
         )
         cells = {f"cell_{i}": value_hash([values[n]]) for i, n in enumerate(self.business)}
@@ -306,17 +306,17 @@ class StandardGuard(ProtectionGuard):
         """Store the states beside the values the merge wrote, in its transaction."""
         if not self._written:
             return
-        active = " AND ACTIVE_FLAG = 'Y'" if self._versioned else ""
+        active = " AND EC_ACTIVE_FLAG = 'Y'" if self._versioned else ""
         relation = self.session.relation
         self.session.run_each(
-            f"UPDATE {relation} SET ETL_PROTECTION = :etl_state, ETL_ROW_FINGERPRINT = "
-            f":etl_print, ETL_PROTECTION_REQUEST_ID = :etl_request WHERE {self._is_key}{active}",
+            f"UPDATE {relation} SET EC_PROTECTION = :etl_state, EC_ROW_FINGERPRINT = "
+            f":etl_print, EC_PROTECTION_REQUEST_ID = :etl_request WHERE {self._is_key}{active}",
             self._written,
             step="store who wrote and locked each value",
         )
         stored = int(
             self.session.run(
-                f"SELECT COUNT(*) FROM {relation} WHERE ETL_PROTECTION_REQUEST_ID = :etl_request",
+                f"SELECT COUNT(*) FROM {relation} WHERE EC_PROTECTION_REQUEST_ID = :etl_request",
                 {"etl_request": self.request_id},
                 step="check the stored states",
             ).scalar_one()
@@ -341,7 +341,7 @@ class StandardGuard(ProtectionGuard):
                 held.append(self._bound_key(row))
                 continue
             current = self.rows[key]
-            if hard or (current["active_flag"] == "Y" and current["delete_flag"] == "N"):
+            if hard or (current["ec_active_flag"] == "Y" and current["ec_delete_flag"] == "N"):
                 kind = ProtectionKind.HARD_DELETE if hard else ProtectionKind.SOFT_DELETE
                 nothing = (None,) * len(self.key_columns)
                 events.append(ProtectionEvent(kind, key, self.key_columns, nothing))
@@ -355,13 +355,13 @@ class StandardGuard(ProtectionGuard):
 
 def _currency(row: Mapping[str, Any]) -> tuple[object, ...]:
     """Order a key's versions as ``ProtectionSql.current`` does; the largest is the current one."""
-    written = row["update_date"]
+    written = row["ec_updated_at"]
     return (
-        row["active_flag"] == "Y",
-        row["delete_flag"] == "Y",
+        row["ec_active_flag"] == "Y",
+        row["ec_delete_flag"] == "Y",
         written is not None,
         written,
-        row["row_id"],
+        row["ec_row_id"],
     )
 
 
@@ -375,8 +375,8 @@ def guard_for(session: Session, task: SqlTask) -> StandardGuard | None:
         refuse_replacement(session)
     if task.action == SqlAction.DELETE_ROWS:
         state = session.run(
-            f"SELECT ETL_PROTECTION AS protection FROM {session.relation} "
-            "WHERE ETL_PROTECTION IS NOT NULL",
+            f"SELECT EC_PROTECTION AS protection FROM {session.relation} "
+            "WHERE EC_PROTECTION IS NOT NULL",
             step="read protected writer contract",
         ).first()
         assert state is not None

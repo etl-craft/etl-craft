@@ -29,10 +29,10 @@ def check_append_retries(w, target):
         )
         assert (result.source_count, result.insert_count) == (2, 2)
         assert sorted(w.rows(f"SELECT id FROM {w.name(target)}")) == [(1,), (2,), (10,)]
-    loads = w.rows(f"SELECT task_run_id FROM {w.name(target)}")
+    loads = w.rows(f"SELECT ec_task_run_id FROM {w.name(target)}")
     assert all(row[0] is not None for row in loads)
     assert len({row[0] for row in loads}) == 2
-    keys = w.rows(f"SELECT row_id FROM {w.name(target)}")
+    keys = w.rows(f"SELECT ec_row_id FROM {w.name(target)}")
     assert len(set(keys)) == 3
     w.new_run()
     w.run("retry_append", SELECT_QUERY="SELECT CAST(3 AS BIGINT) AS id", **params)
@@ -40,7 +40,7 @@ def check_append_retries(w, target):
 
 
 def create_target_without_task_run_id(w, target, loads=0):
-    """Build an append shape without TASK_RUN_ID, retaining each warehouse's ROW_ID strategy.
+    """Build an append shape without EC_TASK_RUN_ID, retaining each warehouse's EC_ROW_ID strategy.
 
     ``loads`` rows of ``id`` 1 stand for appends whose task run is unknown.
     """
@@ -61,14 +61,14 @@ def create_target_without_task_run_id(w, target, loads=0):
         )
         try:
             stage = build_stage(session, "SELECT CAST(1 AS BIGINT) AS id WHERE 1 = 0")
-            create_target_shape(session, stage, ("CREATE_DATE",))
+            create_target_shape(session, stage, ("EC_CREATED_AT",))
             if loads:
                 rows = " UNION ALL ".join(["SELECT CAST(1 AS BIGINT) AS id"] * loads)
                 history = build_stage(session, rows)
-                row_id_columns = ", ROW_ID"
+                row_id_columns = ", EC_ROW_ID"
                 row_id_values = ", CAST(ROW_NUMBER() OVER (ORDER BY NULL) AS BIGINT)"
                 session.run(
-                    f"INSERT INTO {session.target} (id, PIPELINE_RUN_ID, CREATE_DATE"
+                    f"INSERT INTO {session.target} (id, EC_PIPELINE_RUN_ID, EC_CREATED_AT"
                     f"{row_id_columns}) SELECT id, 0, :now{row_id_values} FROM {history}",
                     {"now": datetime.now(UTC)},
                     step="seed earlier appends",
@@ -100,7 +100,7 @@ def check_identity_inputs(w, target):
     sql.run(context, w.engine_db)
     assert w.rows(
         f"SELECT source_pipeline_id, source_pipeline_run_id, source_task_run_id, "
-        f"pipeline_id, pipeline_run_id, task_run_id FROM {w.name(target)}"
+        f"ec_pipeline_id, ec_pipeline_run_id, ec_task_run_id FROM {w.name(target)}"
     ) == [expected + expected]
 
 
@@ -132,18 +132,21 @@ def check_append_adoption(w, target):
         "TARGET_OBJECT": target,
         "SELECT_QUERY": "SELECT CAST(3 AS BIGINT) AS id",
     }
-    with pytest.raises(SqlGuardError, match=r"no TASK_RUN_ID column.*adopt-target --target"):
+    with pytest.raises(SqlGuardError, match=r"no EC_TASK_RUN_ID column.*adopt-target --target"):
         w.run("adopted_append", **params)
     planned = adopt(w, target, dry_run=True)
     assert planned.adopted and planned.dry_run and planned.kept is None
     assert any(sql.startswith("INSERT INTO") for sql in planned.sql)
-    assert "task_run_id" not in w.columns(target)
+    assert "ec_task_run_id" not in w.columns(target)
     done = adopt(w, target)
     assert (done.adopted, done.rows, done.kept, done.action) == (True, 2, None, "APPEND_TABLE")
-    assert {"task_run_id", "pipeline_id", "create_date", "row_id"} <= set(w.columns(target))
+    assert {"ec_task_run_id", "ec_pipeline_id", "ec_created_at", "ec_row_id"} <= set(
+        w.columns(target)
+    )
     assert not [t for t in w.tables() if t.endswith("_pre_adopt")]
     assert w.rows(
-        f"SELECT id FROM {w.name(target)} WHERE task_run_id IS NULL AND create_date IS NOT NULL "
+        f"SELECT id FROM {w.name(target)} WHERE ec_task_run_id IS NULL AND ec_created_at IS NOT "
+        f"NULL "
         "ORDER BY id"
     ) == [(1,), (2,)]
     assert not adopt(w, target).adopted
@@ -168,22 +171,28 @@ def check_merge_adoption(w, target):
     }
     w.task("adopted_merge", **params)
     mapping = (
-        f"SELECT id, name, gone AS DELETE_FLAG, "
-        f"CASE WHEN gone = 'Y' THEN 'N' ELSE 'Y' END AS ACTIVE_FLAG FROM {w.name(target)}"
+        f"SELECT id, name, gone AS EC_DELETE_FLAG, "
+        f"CASE WHEN gone = 'Y' THEN 'N' ELSE 'Y' END AS EC_ACTIVE_FLAG FROM {w.name(target)}"
     )
     with pytest.raises(HandlerError, match=r"NULL or invalid managed values.*original table"):
-        adopt(w, target, select=f"SELECT id, name, 'X' AS ACTIVE_FLAG FROM {w.name(target)}")
+        adopt(w, target, select=f"SELECT id, name, 'X' AS EC_ACTIVE_FLAG FROM {w.name(target)}")
     assert w.columns(target) == ["id", "name", "gone"]
     done = adopt(w, target, select=mapping, keep_original=True)
     assert done.kept == f"{w.name(target)}_pre_adopt" and done.rehash is not None
-    assert done.mapped == ("DELETE_FLAG", "ACTIVE_FLAG")
-    assert set(done.defaulted) == {"CREATE_DATE", "CREATED_BY", "UPDATE_DATE", "UPDATED_BY"}
+    assert done.mapped == ("EC_DELETE_FLAG", "EC_ACTIVE_FLAG")
+    assert set(done.defaulted) == {
+        "EC_CREATED_AT",
+        "EC_CREATED_BY",
+        "EC_UPDATED_AT",
+        "EC_UPDATED_BY",
+    }
     assert w.rows(f"SELECT id, name, gone FROM {w.name(target + '_pre_adopt')} ORDER BY id") == [
         (1, "Ann", "N"),
         (2, "Bo", "Y"),
     ]
     assert w.rows(
-        f"SELECT id, active_flag, delete_flag, created_by FROM {w.name(target)} ORDER BY id"
+        f"SELECT id, ec_active_flag, ec_delete_flag, ec_created_by FROM {w.name(target)} ORDER "
+        f"BY id"
     ) == [(1, "Y", "N", "adopt-target"), (2, "N", "Y", "adopt-target")]
     w.run("adopted_merge", **params)
     assert w.rows(f"SELECT name FROM {w.name(target)} WHERE id = 1") == [("Anna",)]

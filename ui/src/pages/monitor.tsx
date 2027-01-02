@@ -32,7 +32,7 @@ const REASON: Record<string, string> = {
 };
 const columns = createColumnHelper<MonitorRow>();
 const rowKey = (row: MonitorRow) => `${row.project_code}.${row.pipeline_code}.${row.pipeline_run_id ?? ""}.${row.facet}`;
-const badge = (row: MonitorRow) => <StatusBadge status={row.facet === "RUNNING" ? "IN-PROGRESS" : row.facet} />;
+const badge = (row: MonitorRow) => <StatusBadge status={row.facet === "RUNNING" ? "IN_PROGRESS" : row.facet} />;
 
 const MONITOR_FILTERS = ["scope", "bucket", "window"] as const;
 

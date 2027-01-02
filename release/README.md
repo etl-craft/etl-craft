@@ -28,7 +28,7 @@ collected test in `regressions.toml`.
    `uv.lock`. It also records the version's Engine DB fixture in
    `tests/fixtures/schemas/<release>/` (a pre-release such as `0.9.0a14` or `0.9.0rc1` shares
    the folder of the release it precedes, `0.9.0`, and finds it already recorded): the packaged `schema.sql` of each dialect and the
-   `SCHEMA_MIGRATIONS` rows `init-db` stores in a fresh SQLite file and a fresh PostgreSQL
+   `AUD_MIGRATIONS` rows `init-db` stores in a fresh SQLite file and a fresh PostgreSQL
    database. The release gate refuses a release branch whose fixture is missing or differs from
    the packaged schema. Commit and merge that change to `main` (through a pull request so CI runs on it)
    before cutting the release branch.

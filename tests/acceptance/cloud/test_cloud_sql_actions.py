@@ -169,9 +169,12 @@ def walk_every_action(w):
         )
         assert created.insert_count == 1
         assert w.rows(
-            f"SELECT row_id - task_run_id * 4294967296 FROM {w.name(names['orders'])}"
+            f"SELECT ec_row_id - ec_task_run_id * 4294967296 FROM {w.name(names['orders'])}"
         ) == [(1,)]
-        for column, action in (("UPDATE_DATE", "OVERWRITE_TABLE"), ("CREATE_DATE", "APPEND_TABLE")):
+        for column, action in (
+            ("EC_UPDATED_AT", "OVERWRITE_TABLE"),
+            ("EC_CREATED_AT", "APPEND_TABLE"),
+        ):
             w.execute(
                 f"{dialect.alter_table_keyword()} {w.name(names['orders'])} "
                 f"ADD COLUMN {column} {dialect.audit_column_type(column)}"
@@ -191,7 +194,7 @@ def walk_every_action(w):
             with w.warehouse.connect() as conn:
                 row = conn.execute(
                     text(
-                        f"SELECT CREATED_BY AS created_by, UPDATED_BY AS updated_by "
+                        f"SELECT EC_CREATED_BY AS created_by, EC_UPDATED_BY AS updated_by "
                         f"FROM {w.name(names[table])}"
                     )
                 ).one()
@@ -204,7 +207,7 @@ def walk_every_action(w):
             SELECT_QUERY="SELECT 1 AS id",
         )
         assert deleted.delete_count == 1
-        assert w.rows(f"SELECT id, delete_flag FROM {w.name(names['customers'])}") == [(1, "Y")]
+        assert w.rows(f"SELECT id, ec_delete_flag FROM {w.name(names['customers'])}") == [(1, "Y")]
         w.run(
             "view",
             SQL_ACTION="CREATE_VIEW",
@@ -227,7 +230,8 @@ def walk_every_action(w):
             assert (updated.insert_count, updated.update_count) == (0, 1)
             assert updated.rows_written == (1 if table == "customers" else 2)
             rows = w.rows(
-                f"SELECT name, active_flag, delete_flag FROM {w.name(names[table])} ORDER BY name"
+                f"SELECT name, ec_active_flag, ec_delete_flag FROM {w.name(names[table])} ORDER "
+                f"BY name"
             )
             assert rows == (
                 [("Beth", "Y", "N")]
@@ -381,8 +385,8 @@ def walk_row_id_generation(w):
         legacy = target + "_legacy"
         w.execute(
             f"CREATE TABLE {w.name(legacy)} AS SELECT CAST(1 AS BIGINT) AS id, "
-            "CAST(1 AS BIGINT) AS pipeline_run_id, CURRENT_TIMESTAMP AS create_date, "
-            "CAST(NULL AS BIGINT) AS task_run_id, CAST(7 AS BIGINT) AS row_id"
+            "CAST(1 AS BIGINT) AS ec_pipeline_run_id, CURRENT_TIMESTAMP AS ec_created_at, "
+            "CAST(NULL AS BIGINT) AS ec_task_run_id, CAST(7 AS BIGINT) AS ec_row_id"
         )
         w.run(
             legacy,
@@ -392,7 +396,7 @@ def walk_row_id_generation(w):
         )
         assert sorted(
             w.rows(
-                f"SELECT id, COALESCE(row_id - task_run_id * 4294967296, row_id) "
+                f"SELECT id, COALESCE(ec_row_id - ec_task_run_id * 4294967296, ec_row_id) "
                 f"FROM {w.name(legacy)}"
             )
         ) == [(1, 7), (2, 1)]

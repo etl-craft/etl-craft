@@ -1,5 +1,5 @@
 UPDATE CFG_ALERT_CHANNELS
-SET KIND=:kind,
+SET CHANNEL_TYPE=:kind,
     URL_SECRET=:url_secret,
     SIGNING_SECRET=:signing_secret,
     RECIPIENTS=:recipients,

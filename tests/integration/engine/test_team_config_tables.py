@@ -87,7 +87,9 @@ def test_a_project_audit_table_is_refused_and_its_file_rolls_back(engine_db, tmp
     (project / "0001_team.sql").write_text(
         "CREATE TABLE CFG_TEAM (VALUE VARCHAR); CREATE TABLE AUD_TEAM (VALUE VARCHAR);"
     )
-    with pytest.raises(MigrationError, match=r"(?i)AUD_TEAM.*reserved.*rename"):
+    with pytest.raises(
+        MigrationError, match=r"AUD_TEAM: AUD_ and SYS_ names are etl-craft's; rename"
+    ):
         migrations.apply_pending_migrations(engine_db.engine, project)
     with engine_db.engine.connect() as conn:
         assert "CFG_TEAM" not in {t.upper() for t in inspect(conn).get_table_names()}

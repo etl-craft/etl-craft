@@ -11,7 +11,7 @@ SELECT r.LOAD_RULE_ID AS row_id,
     r.ACTION AS action,
     r.ROW_LIMIT AS row_limit,
     r.DATE_FORMAT AS date_format,
-    r.TIME_ZONE AS time_zone
+    r.TIMEZONE AS timezone
 FROM CFG_LOAD_RULES r
 JOIN CFG_TASKS t
 ON t.TASK_ID = r.TASK_ID

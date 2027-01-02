@@ -14,7 +14,7 @@ import { getJson, project } from "@/lib/api";
 import type { Pipeline } from "@/lib/types";
 import { useDocumentTitle } from "@/title";
 
-const STATUSES = ["FAILED", "IN-PROGRESS", "SUCCESS", "SKIPPED", "LOST"];
+const STATUSES = ["FAILED", "IN_PROGRESS", "SUCCESS", "SKIPPED", "LOST"];
 
 /** The run history's filters, remembered per project. */
 const RUN_FILTERS = ["pipeline", "status", "tag"] as const;
@@ -67,7 +67,7 @@ export function Runs() {
           <option value="">Any status</option>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
-              {s === "IN-PROGRESS" ? "Running" : s.charAt(0) + s.slice(1).toLowerCase()}
+              {s === "IN_PROGRESS" ? "Running" : s.charAt(0) + s.slice(1).toLowerCase()}
             </option>
           ))}
         </SelectField>

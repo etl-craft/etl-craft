@@ -113,7 +113,7 @@ def recorded(engine_db):
         return [
             row[0]
             for row in conn.execute(
-                text("SELECT PUBLISHED_URL FROM AUD_DOCS_PUBLICATION ORDER BY DOCS_PUBLICATION_ID")
+                text("SELECT PUBLISHED_URL FROM AUD_DOCS_PUBLICATIONS ORDER BY DOCS_PUBLICATION_ID")
             )
         ]
 

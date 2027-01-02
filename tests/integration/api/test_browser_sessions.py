@@ -143,7 +143,7 @@ def test_lockout_generic_message_unlock_and_temporary_password(browser_scene):
     with ctx.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT FAILED_SIGNINS AS failed_signins, LOCKED_DATE AS locked_date FROM "
+                "SELECT FAILED_SIGNINS AS failed_signins, LOCKED_AT AS locked_date FROM "
                 "CFG_ACCOUNTS WHERE ACCOUNT_NAME='alice'"
             )
         ).one()

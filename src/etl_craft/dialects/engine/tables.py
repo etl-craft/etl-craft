@@ -1,19 +1,21 @@
 """Own exactly the named package tables; other CFG_ tables belong to the team."""
 
+from etl_craft.core.text import ENGINE_PREFIXES
+
 CONFIG_TABLES = frozenset(
     {
         "CFG_POOLS",
         "CFG_PROJECTS",
         "CFG_PIPELINES",
-        "CFG_PIPELINE_DEPENDENCY",
+        "CFG_PIPELINE_DEPENDENCIES",
         "CFG_TASKS",
-        "CFG_TASK_DEPENDENCY",
+        "CFG_TASK_DEPENDENCIES",
         "CFG_TASK_PARAMETERS",
         "CFG_BUSINESS_RULES",
         "CFG_ACCOUNTS",
         "CFG_GROUPS",
         "CFG_GROUP_MEMBERS",
-        "CFG_ACCESS_BINDINGS",
+        "CFG_ACCESS_GRANTS",
         "CFG_ROLES",
         "CFG_ROLE_ACTIONS",
         "CFG_API_TOKENS",
@@ -31,10 +33,11 @@ HISTORYLESS_TABLES = frozenset({"CFG_API_TOKENS"})
 
 AUDIT_TABLES = frozenset(
     {
+        "AUD_MIGRATIONS",
         "AUD_RUN_PARAMETER_OVERRIDES",
-        "AUD_ALERT_EVENT_DELIVERIES",
-        "AUD_AGENT_REQUEST_RECEIPTS",
-        "AUD_HELD_POSITIONS",
+        "AUD_ALERT_DELIVERIES",
+        "SYS_AGENT_REQUEST_RECEIPTS",
+        "SYS_HELD_POSITIONS",
         "AUD_SCRATCH_LEFTOVERS",
         "AUD_LOAD_RULE_COUNTS",
         "AUD_CFG_ALERT_CHANNELS_HISTORY",
@@ -42,46 +45,45 @@ AUDIT_TABLES = frozenset(
         "AUD_SEED_LOADS",
         "AUD_PROTECTION_EVENTS",
         "AUD_ERASURE_SUBJECTS",
-        "AUD_CLONE_STATE",
-        "AUD_CLONE_CHANGES",
-        "AUD_PIPELINES_RUN_LOG",
-        "AUD_TASK_RUN_LOG",
+        "SYS_CLONE_TABLES",
+        "SYS_CLONE_CHANGES",
+        "AUD_PIPELINE_RUNS",
+        "AUD_TASK_RUNS",
         "AUD_RUN_INTERVENTIONS",
-        "AUD_PIPELINE_PAUSES",
-        "AUD_BUSINESS_RULES_RUN_LOG",
-        "AUD_BUSINESS_RULES_RESULTS",
-        "AUD_TASK_OFFSET_TRACKER",
-        "AUD_SCHEDULE_CURSORS",
-        "AUD_COLUMN_LINEAGE",
+        "AUD_PAUSES",
+        "AUD_BUSINESS_RULE_RUNS",
+        "AUD_BUSINESS_RULE_FLAGS",
+        "SYS_TASK_OFFSETS",
+        "SYS_SCHEDULE_CURSORS",
+        "SYS_LINEAGE_CACHE",
         "AUD_LINEAGE_VERSIONS",
         "AUD_LINEAGE_VERSION_EDGES",
-        "AUD_DOCS_PUBLICATION",
-        "AUD_TASK_DOCUMENTATION",
-        "AUD_DEPENDENCY_CONSUMPTION",
+        "AUD_DOCS_PUBLICATIONS",
+        "AUD_TASK_DOCUMENTATION_VERSIONS",
+        "AUD_CONSUMED_RUNS",
         "AUD_TASK_ATTEMPTS",
-        "AUD_RESOURCE_LOCKS",
-        "AUD_AGENTS",
+        "SYS_RESOURCE_LOCKS",
+        "SYS_AGENTS",
         "AUD_AGENT_COMMANDS",
-        "AUD_ATTEMPT_LOG_CHUNKS",
+        "SYS_ATTEMPT_LOG_CHUNKS",
         "AUD_GATE_DECISIONS",
         "AUD_ACTIONS",
         "AUD_CFG_POOLS_HISTORY",
         "AUD_CFG_PROJECTS_HISTORY",
         "AUD_CFG_PIPELINES_HISTORY",
-        "AUD_CFG_PIPELINE_DEPENDENCY_HISTORY",
+        "AUD_CFG_PIPELINE_DEPENDENCIES_HISTORY",
         "AUD_CFG_TASKS_HISTORY",
-        "AUD_CFG_TASK_DEPENDENCY_HISTORY",
+        "AUD_CFG_TASK_DEPENDENCIES_HISTORY",
         "AUD_CFG_TASK_PARAMETERS_HISTORY",
         "AUD_CFG_BUSINESS_RULES_HISTORY",
-        "AUD_TARGET_HASH_VERSION",
-        "AUD_TARGET_VIEW_STATEMENT",
-        "AUD_CONTROLLERS",
-        "AUD_CONNECTION_RESERVATIONS",
-        "AUD_RETENTION_FILES",
-        "AUD_RETENTION_TICKS",
-        "AUD_ENGINE_IDENTITY",
-        "AUD_RETENTION_ARCHIVES",
-        "AUD_GATE_WAITS",
+        "SYS_TARGETS",
+        "SYS_CONTROLLERS",
+        "SYS_CONNECTION_RESERVATIONS",
+        "SYS_PENDING_LOG_DELETIONS",
+        "SYS_LAST_PURGES",
+        "SYS_ENGINE_IDENTITY",
+        "SYS_PENDING_ARCHIVES",
+        "SYS_GATE_WAITS",
         "AUD_TASK_EVENTS",
         "AUD_TASK_ITEMS",
         "AUD_PROJECT_BUNDLES",
@@ -94,13 +96,13 @@ AUDIT_TABLES = frozenset(
         "AUD_CFG_ACCOUNTS_HISTORY",
         "AUD_CFG_GROUPS_HISTORY",
         "AUD_CFG_GROUP_MEMBERS_HISTORY",
-        "AUD_CFG_ACCESS_BINDINGS_HISTORY",
+        "AUD_CFG_ACCESS_GRANTS_HISTORY",
         "AUD_CFG_ROLES_HISTORY",
         "AUD_CFG_ROLE_ACTIONS_HISTORY",
-        "AUD_ATTEMPT_ACKNOWLEDGEMENTS",
+        "AUD_ATTEMPT_END_CHECKS",
         "AUD_CONTROL_REQUESTS",
         "AUD_METADATA_CHANGES",
-        "AUD_TEAM_TABLES",
+        "SYS_TEAM_TABLES",
         "AUD_CFG_CALENDARS_HISTORY",
         "AUD_CFG_CALENDAR_HOLIDAYS_HISTORY",
         "AUD_CFG_LOAD_RULES_HISTORY",
@@ -125,7 +127,7 @@ def validate_audit_table(table: str, triggers: set[str]) -> None:
     from etl_craft.core.errors import MetadataError
 
     name = table.upper()
-    if not name.startswith("AUD_") or name in AUDIT_TABLES:
+    if not name.startswith(ENGINE_PREFIXES) or name in AUDIT_TABLES:
         return
     known = {
         f"trg_actor_guard_{table.lower()}",
@@ -135,6 +137,6 @@ def validate_audit_table(table: str, triggers: set[str]) -> None:
     if retired_history(table) and known & triggers:
         return
     raise MetadataError(
-        f"{table}: AUD_ is reserved for etl-craft audit records; rename this team "
-        f"table outside AUD_ before migrating"
+        f"{table}: AUD_ and SYS_ are reserved for etl-craft's own tables; rename this team "
+        "table before migrating"
     )

@@ -165,7 +165,7 @@ def test_pending_missing_and_retired_logs_have_distinct_messages(log_scene, tmp_
     assert b"".join(shared_log(ctx.engine, attempt)) == b"full log"
     with retaining(), ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET STATUS='SUCCESS' WHERE PIPELINE_RUN_ID=:run"),
+            text("UPDATE AUD_PIPELINE_RUNS SET STATUS='SUCCESS' WHERE PIPELINE_RUN_ID=:run"),
             {"run": run},
         )
     retired = replace(ctx, config=replace(ctx.config, retention=Retention(attempt_log_days=1)))
@@ -284,7 +284,7 @@ with acting_as(SYSTEM_ACTOR):
                 text("UPDATE AUD_TASK_ATTEMPTS SET ENDED_AT=:old WHERE ATTEMPT_ID=:id"),
                 {"old": datetime.now(UTC) - timedelta(days=2), "id": attempt},
             )
-            conn.execute(text("UPDATE AUD_PIPELINES_RUN_LOG SET STATUS='SUCCESS'"))
+            conn.execute(text("UPDATE AUD_PIPELINE_RUNS SET STATUS='SUCCESS'"))
         ctx = replace(ctx, config=replace(ctx.config, retention=Retention(attempt_log_days=1)))
         invoke(ctx, ActionName.PURGE, PurgeInput())
         assert read(ctx, attempt).startswith(b"removed by retention on ")
@@ -326,7 +326,7 @@ def test_publication_and_retention_cannot_leave_a_late_object(log_scene):
             {"old": datetime.now(UTC) - timedelta(days=2), "id": attempt},
         )
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET STATUS='SUCCESS' WHERE PIPELINE_RUN_ID=:run"),
+            text("UPDATE AUD_PIPELINE_RUNS SET STATUS='SUCCESS' WHERE PIPELINE_RUN_ID=:run"),
             {"run": run},
         )
     retired = replace(ctx, config=replace(ctx.config, retention=Retention(attempt_log_days=1)))

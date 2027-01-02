@@ -22,7 +22,7 @@ def inherit_dispatch(conn: Connection, attempt_id: int, task_run_id: int) -> Non
     handler = (
         row.handler
         if definition is None
-        else definition.row("CFG_TASKS", "task_id", row.task_id)["handler"]
+        else definition.row("CFG_TASKS", "task_id", row.task_id)["task_type"]
     )
     kind = slot_kind(str(handler))
     if definition is None and row.previous_kind is not None:

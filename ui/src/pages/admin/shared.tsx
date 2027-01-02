@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Loading, Notice } from "@/components/common";
 import { getJson } from "@/lib/api";
 
-export const ROLES = ["viewer", "operator", "developer", "admin"];
+export const ROLES = ["VIEWER", "OPERATOR", "DEVELOPER", "ADMIN"];
 export const done = (message: string) => () => message;
 
 /** One administration list, read on demand and refreshed after any change. */

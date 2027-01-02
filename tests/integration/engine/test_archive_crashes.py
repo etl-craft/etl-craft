@@ -34,7 +34,7 @@ def test_killed_archive_resumes_without_lost_or_duplicate_rows(cli_project, poin
         run, _ = upstream_run(conn, project.pipeline_id, {project.task_id: (RunStatus.SUCCESS,)})
     with retaining(), project.engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_PIPELINES_RUN_LOG SET END_DATE=:old WHERE PIPELINE_RUN_ID=:id"),
+            text("UPDATE AUD_PIPELINE_RUNS SET ENDED_AT=:old WHERE PIPELINE_RUN_ID=:id"),
             {"old": OLD, "id": run},
         )
     warehouse = build_warehouse_engine(project.config)
@@ -44,17 +44,16 @@ def test_killed_archive_resumes_without_lost_or_duplicate_rows(cli_project, poin
     code, output = project.run("purge", "--archive-to", "history", fault=f"archive.{point}:kill")
     assert code == 137, output
     with project.engine.begin() as conn:
-        conn.execute(text("UPDATE AUD_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"), {"past": OLD})
+        conn.execute(text("UPDATE SYS_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"), {"past": OLD})
     code, output = project.run("purge", "--archive-to", "history")
     assert code == 0, output
     with project.engine.connect() as conn:
         assert (
-            conn.execute(text("SELECT COUNT(*) AS count FROM AUD_RETENTION_ARCHIVES")).scalar_one()
+            conn.execute(text("SELECT COUNT(*) AS count FROM SYS_PENDING_ARCHIVES")).scalar_one()
             == 0
         )
         assert (
-            conn.execute(text("SELECT COUNT(*) AS count FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
-            == 0
+            conn.execute(text("SELECT COUNT(*) AS count FROM AUD_PIPELINE_RUNS")).scalar_one() == 0
         )
         assert (
             conn.execute(
@@ -70,7 +69,7 @@ def test_killed_archive_resumes_without_lost_or_duplicate_rows(cli_project, poin
         with warehouse.connect() as conn:
             assert (
                 conn.execute(
-                    text("SELECT COUNT(*) AS count FROM history.AUD_PIPELINES_RUN_LOG")
+                    text("SELECT COUNT(*) AS count FROM history.AUD_PIPELINE_RUNS")
                 ).scalar_one()
                 == 1
             )

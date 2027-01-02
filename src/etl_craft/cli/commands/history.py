@@ -68,8 +68,8 @@ def _render(args: argparse.Namespace, out: Output, done: HistoryView) -> int:
                     "ROWS_WRITTEN",
                     "REJECT_COUNT",
                     "DUPLICATE_COUNT",
-                    "START_DATE",
-                    "END_DATE",
+                    "STARTED_AT",
+                    "ENDED_AT",
                     "ERROR_MESSAGE",
                 ),
                 *(
@@ -107,13 +107,13 @@ def _pipeline_history(out: Output, entries: Sequence[RunView | TaskRunView]) -> 
                 "PIPELINE_RUN_ID",
                 "STATUS",
                 "RUN_DATE",
-                "START_DATE",
-                "END_DATE",
+                "STARTED_AT",
+                "ENDED_AT",
                 "SLA_STATUS",
                 "STARTED_BY",
-                "STARTED_BY_KIND",
+                "STARTED_BY_TYPE",
                 "ENDED_BY",
-                "ENDED_BY_KIND",
+                "ENDED_BY_TYPE",
             ),
             *(
                 (

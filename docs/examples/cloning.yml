@@ -1,7 +1,7 @@
 # Cloning: mirror Engine DB tables into the warehouse on the controller's independent schedule.
 #
 # So a team can query run history and config from inside its own warehouse.
-# Off by default. Scope CFG copies the CFG_ tables, aud the AUD_ tables, all
+# Off by default. Scope CFG copies the CFG_ tables, aud the AUD_ and SYS_ tables, all
 # both, and none nothing (a profile can turn it off without deleting it).
 #
 # Each setting is marked `# variable` or `# value`. A variable is looked up in

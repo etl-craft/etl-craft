@@ -1,4 +1,4 @@
-CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,COLUMN_NAME,DATA_TYPE,COLUMN_POSITION,IS_NULLABLE,DOCUMENTATION,ACTIVE_FLAG
+CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,COLUMN_NAME,DATA_TYPE,COLUMN_POSITION,NULLABLE_FLAG,DOCUMENTATION,ACTIVE_FLAG
 analytics,sales,orders_eu,amount,"DECIMAL(12,2)",3,,"Order total, in the region's currency.",Y
 analytics,sales,orders_eu,order_date,DATE,2,N,,Y
 analytics,sales,orders_eu,order_id,BIGINT,1,N,The shop's order number.,Y

@@ -39,13 +39,11 @@ def shape(conn: Connection, table: str) -> tuple[tuple[SourceColumn, ...], tuple
                 "migrate to a supported scalar type before archive"
             ) from error
         name = str(c["name"])
-        if name.upper().startswith("_ETL_ARCHIVE_"):
+        if name.upper().startswith("EC_ARCHIVE_"):
             raise ArchiveError(f"{table}.{name}: reserved archive column; rename it before purge")
         sql_type = NullType() if kind in (ArchiveKind.DECIMAL, ArchiveKind.FLOAT) else c["type"]
         definitions.append(SourceColumn(name, sql_type, ArchiveColumn(name.upper(), kind)))
     keys = tuple(str(k).upper() for k in inspector.get_pk_constraint(actual)["constrained_columns"])
-    if table == "AUD_GATE_WAITS":
-        keys = ("PIPELINE_RUN_ID", "TASK_ID", "WAIT_KIND")
     if not keys:
         raise ArchiveError(f"{table}: no stable archive key; restore its source key before purge")
     return tuple(definitions), keys
@@ -99,12 +97,12 @@ def unchanged(conn: Connection, part: ArchivePart) -> ArchivePart:
 
 
 PARENTS = {
-    "AUD_TASK_ATTEMPTS": ("AUD_TASK_RUN_LOG", "TASK_RUN_ID"),
-    "AUD_TASK_RUN_LOG": ("AUD_PIPELINES_RUN_LOG", "PIPELINE_RUN_ID"),
-    "AUD_BUSINESS_RULES_RESULTS": ("AUD_BUSINESS_RULES_RUN_LOG", "BUSINESS_RULE_RUN_ID"),
-    "AUD_BUSINESS_RULES_RUN_LOG": ("AUD_TASK_RUN_LOG", "TASK_RUN_ID"),
-    "AUD_ATTEMPT_ACKNOWLEDGEMENTS": ("AUD_TASK_ATTEMPTS", "ATTEMPT_ID"),
-    "AUD_ATTEMPT_LOG_CHUNKS": ("AUD_TASK_ATTEMPTS", "ATTEMPT_ID"),
+    "AUD_TASK_ATTEMPTS": ("AUD_TASK_RUNS", "TASK_RUN_ID"),
+    "AUD_TASK_RUNS": ("AUD_PIPELINE_RUNS", "PIPELINE_RUN_ID"),
+    "AUD_BUSINESS_RULE_FLAGS": ("AUD_BUSINESS_RULE_RUNS", "BUSINESS_RULE_RUN_ID"),
+    "AUD_BUSINESS_RULE_RUNS": ("AUD_TASK_RUNS", "TASK_RUN_ID"),
+    "AUD_ATTEMPT_END_CHECKS": ("AUD_TASK_ATTEMPTS", "ATTEMPT_ID"),
+    "SYS_ATTEMPT_LOG_CHUNKS": ("AUD_TASK_ATTEMPTS", "ATTEMPT_ID"),
     "AUD_TASK_ITEMS": ("AUD_TASK_ATTEMPTS", "ATTEMPT_ID"),
     "AUD_LOAD_RULE_COUNTS": ("AUD_TASK_ATTEMPTS", "ATTEMPT_ID"),
     **dict.fromkeys(
@@ -112,11 +110,11 @@ PARENTS = {
             "AUD_GATE_DECISIONS",
             "AUD_RUN_INTERVENTIONS",
             "AUD_CONTROL_REQUESTS",
-            "AUD_DEPENDENCY_CONSUMPTION",
-            "AUD_GATE_WAITS",
+            "AUD_CONSUMED_RUNS",
+            "SYS_GATE_WAITS",
             "AUD_ACTIONS",
         ),
-        ("AUD_PIPELINES_RUN_LOG", "PIPELINE_RUN_ID"),
+        ("AUD_PIPELINE_RUNS", "PIPELINE_RUN_ID"),
     ),
 }
 

@@ -249,7 +249,7 @@ class ExecutionLimits:
     A process that has reached the Engine DB waits up to ``engine_db_outage_seconds`` for it to
     answer again after a restart or failover; 0 fails at the first refused connection.
 
-    Every run of a pipeline with ``SLA_IN_HOURS`` is marked ``MET`` or ``BREACHED``. Only with
+    Every run of a pipeline with ``SLA_HOURS`` is marked ``MET`` or ``BREACHED``. Only with
     ``enforce_sla`` on does this environment admit ``SLA_BREACH`` alert events.
 
     Inputs are the typed fields in the constructor signature; returns a configuration

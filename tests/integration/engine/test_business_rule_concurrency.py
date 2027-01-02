@@ -29,7 +29,7 @@ def rule_world(sql_world, engine_db):
         tasks={},
     )
     w.execute(
-        f"CREATE TABLE {w.name('orders')} AS SELECT 11 AS order_id, {run} AS pipeline_run_id "
+        f"CREATE TABLE {w.name('orders')} AS SELECT 11 AS order_id, {run} AS ec_pipeline_run_id "
         f"UNION ALL SELECT 12, {run}"
     )
     w.task("rules")
@@ -57,8 +57,7 @@ def test_concurrent_checks_cannot_publish_competing_snapshots(rule_world, monkey
         rows = (
             conn.execute(
                 text(
-                    "SELECT BUSINESS_RULE_KEY AS key, ACTIVE_FLAG AS active FROM "
-                    "AUD_BUSINESS_RULES_RESULTS"
+                    "SELECT FLAGGED_KEY AS key, ACTIVE_FLAG AS active FROM AUD_BUSINESS_RULE_FLAGS"
                 )
             )
             .mappings()

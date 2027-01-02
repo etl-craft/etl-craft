@@ -101,7 +101,7 @@ def test_groups_and_audiences_are_principals_too(estate):
     act(admin, ActionName.GROUP_ADD_MEMBER, name="analysts", account="ana")
     grant(admin, group="analysts", role="runner", project="sales")
     assert may_run(ana, "sales", projects["sales"], "P1")
-    grant(admin, audience="viewer", action="run", project="hr")
+    grant(admin, audience="VIEWER", action="run", project="hr")
     assert may_run(ana, "hr", projects["hr"], "P2")
 
 
@@ -148,7 +148,7 @@ def test_custom_authority_does_not_bypass_temporary_password_replacement(estate)
     grant(admin, account="ana", action="run", project="sales")
     with acting_as(OWNER), admin.engine.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_ACCOUNTS SET MUST_CHANGE_PASSWORD='Y' WHERE ACCOUNT_NAME='ana'")
+            text("UPDATE CFG_ACCOUNTS SET MUST_CHANGE_PASSWORD_FLAG='Y' WHERE ACCOUNT_NAME='ana'")
         )
     scoped = replace(ana, project="sales", project_id=projects["sales"])
     with (
@@ -163,7 +163,7 @@ def test_custom_authority_does_not_bypass_temporary_password_replacement(estate)
 def test_custom_pipeline_view_is_narrow_and_survives_another_principals_restriction(estate):
     admin, ana, projects = estate
     grant(admin, account="ana", action="run", project="sales", pipeline="P1")
-    grant(admin, audience="developer", role="CAN_RUN", project="sales", pipeline="P1")
+    grant(admin, audience="DEVELOPER", role="CAN_RUN", project="sales", pipeline="P1")
     scoped = replace(ana, project="sales", project_id=projects["sales"])
     assert {p.pipeline_code for p in act(scoped, ActionName.PIPELINES).pipelines} == {"P1"}
     act(admin, ActionName.ROLE_CREATE, name="narrow", actions=("run",))

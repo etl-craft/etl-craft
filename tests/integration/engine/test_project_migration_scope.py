@@ -90,7 +90,7 @@ def test_project_migrations_are_scoped(engine_db, projects, tmp_path):
     [
         "UPDATE CFG_ACCOUNTS SET ACTIVE_FLAG='N';",
         "DELETE FROM AUD_ACTIONS;",
-        "INSERT INTO SCHEMA_MIGRATIONS (SOURCE, VERSION, CHECKSUM) VALUES ('PROJECT','x','y');",
+        "INSERT INTO AUD_MIGRATIONS (SOURCE, VERSION, CHECKSUM) VALUES ('PROJECT','x','y');",
         "ALTER TABLE CFG_TASKS ADD COLUMN TEAM_NOTE VARCHAR;",
         "DROP TABLE CFG_TASKS;",
         "CREATE INDEX ix_team ON CFG_PIPELINES (PIPELINE_NAME);",
@@ -150,7 +150,7 @@ def test_team_table_project_ownership(engine_db, projects, tmp_path):
         owner = conn.execute(
             text(
                 "SELECT PROJECT_ID AS project_id, MIGRATION AS migration, "
-                "CLAIMED_BY AS claimed_by FROM AUD_TEAM_TABLES WHERE TABLE_NAME='CFG_CHANNELS'"
+                "CLAIMED_BY AS claimed_by FROM SYS_TEAM_TABLES WHERE TABLE_NAME='CFG_CHANNELS'"
             )
         ).one()
     assert (owner.project_id, owner.migration, owner.claimed_by) == (
@@ -181,7 +181,7 @@ def test_first_project_migration_claims_an_unowned_team_table(engine_db, project
     with engine_db.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT PROJECT_ID FROM AUD_TEAM_TABLES WHERE TABLE_NAME='CFG_REGIONS'")
+                text("SELECT PROJECT_ID FROM SYS_TEAM_TABLES WHERE TABLE_NAME='CFG_REGIONS'")
             ).scalar_one()
             == west
         )
@@ -200,7 +200,7 @@ def test_a_refused_statement_rolls_back_its_claims(engine_db, projects, tmp_path
     with pytest.raises(MigrationError):
         migrate(engine_db, tmp_path, projects["east"], "0001_later.sql", sql)
     with engine_db.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_TEAM_TABLES")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM SYS_TEAM_TABLES")).scalar_one() == 0
 
 
 def test_the_documented_examples_apply_in_two_projects_of_one_engine_db(
@@ -241,7 +241,7 @@ def test_project_migration_cannot_write_a_derived_task_edge(engine_db, projects,
         upstream = add_task(conn, pipeline, "upstream")
         downstream = add_task(conn, pipeline, "downstream")
     sql = (
-        "INSERT INTO CFG_TASK_DEPENDENCY "
+        "INSERT INTO CFG_TASK_DEPENDENCIES "
         "(PIPELINE_ID,TASK_ID,DEPENDS_ON_PIPELINE_ID,DEPENDS_ON_TASK_ID) "
         f"VALUES ({pipeline},{downstream},{pipeline},{upstream});"
     )
@@ -249,7 +249,7 @@ def test_project_migration_cannot_write_a_derived_task_edge(engine_db, projects,
         migrate(engine_db, tmp_path, east, "0001_direct_edge.sql", sql)
     with engine_db.engine.connect() as conn:
         assert (
-            conn.execute(text("SELECT count(*) AS count FROM CFG_TASK_DEPENDENCY")).scalar_one()
+            conn.execute(text("SELECT count(*) AS count FROM CFG_TASK_DEPENDENCIES")).scalar_one()
             == 0
         )
 
@@ -263,10 +263,12 @@ def test_project_migration_cannot_write_a_derived_pipeline_edge(engine_db, proje
         ).scalar_one()
         consumer = add_pipeline(conn, "CONSUMER", project_id=east)
     sql = (
-        "INSERT INTO CFG_PIPELINE_DEPENDENCY (PIPELINE_ID,DEPENDS_ON_PIPELINE_ID) "
+        "INSERT INTO CFG_PIPELINE_DEPENDENCIES (PIPELINE_ID,DEPENDS_ON_PIPELINE_ID) "
         f"VALUES ({consumer},{source});"
     )
     with pytest.raises(MigrationError, match=r"is derived.*change CFG_PIPELINES.START_CONDITION"):
         migrate(engine_db, tmp_path, east, "0001_direct_edge.sql", sql)
     with engine_db.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM CFG_PIPELINE_DEPENDENCY")).scalar_one() == 0
+        assert (
+            conn.execute(text("SELECT COUNT(*) FROM CFG_PIPELINE_DEPENDENCIES")).scalar_one() == 0
+        )

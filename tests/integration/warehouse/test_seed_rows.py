@@ -29,12 +29,12 @@ def test_seed_replacement_retains_declared_values_and_merge_shape(sql_world, mer
         if merge:
             result = w.rows(
                 f"SELECT "
-                "id,HASH_KEY,CREATED_BY,UPDATED_BY,ACTIVE_FLAG,DELETE_FLAG,"
-                f"PIPELINE_RUN_ID,TASK_RUN_ID FROM {w.name('reference')} ORDER BY id"
+                "id,EC_ROW_HASH,EC_CREATED_BY,EC_UPDATED_BY,EC_ACTIVE_FLAG,EC_DELETE_FLAG,"
+                f"EC_PIPELINE_RUN_ID,EC_TASK_RUN_ID FROM {w.name('reference')} ORDER BY id"
             )
             assert w.rows(
                 f"SELECT COUNT(*) FROM {w.name('reference')} "
-                "WHERE ETL_PROTECTION IS NULL OR ETL_ROW_FINGERPRINT IS NULL"
+                "WHERE EC_PROTECTION IS NULL OR EC_ROW_FINGERPRINT IS NULL"
             ) == [(0,)]
             assert result == [
                 (
@@ -79,7 +79,7 @@ def test_seed_replacement_retains_declared_values_and_merge_shape(sql_world, mer
             values={"name": "Corrected"},
             reason="correct reference",
         )
-        assert w.rows(f"SELECT name FROM {w.name('reference')} WHERE ACTIVE_FLAG='Y'") == [
+        assert w.rows(f"SELECT name FROM {w.name('reference')} WHERE EC_ACTIVE_FLAG='Y'") == [
             ("Corrected",)
         ]
 

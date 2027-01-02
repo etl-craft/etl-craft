@@ -63,5 +63,5 @@ def save_view_statement(conn: Connection, target: str, sha256: str) -> None:
 
 def fetch_target_contract(conn: Connection, target: str) -> tuple[int | None, str | None]:
     """Read the published contracts under the target lock."""
-    row = conn.execute(statement(conn, "target_contract"), _key(target)).one()
-    return row.hash_version, row.statement_sha256
+    row = conn.execute(statement(conn, "target_contract"), _key(target)).one_or_none()
+    return (None, None) if row is None else (row.hash_version, row.statement_sha256)

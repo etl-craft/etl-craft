@@ -1,7 +1,7 @@
 """Source positions a ``COMMIT_POSITIONS=RUN`` pipeline holds until its run ends successfully.
 
 A task of such a pipeline records its offset, consumed event keys and matched event files in
-``AUD_HELD_POSITIONS`` instead of the committed tables. The transaction that ends the run
+``SYS_HELD_POSITIONS`` instead of the committed tables. The transaction that ends the run
 ``SUCCESS`` or ``SKIPPED`` copies them into the committed tables; a ``FAILED`` or ``CANCELLED``
 ending commits none, so the next run reads the same range again.
 """

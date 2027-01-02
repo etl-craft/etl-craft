@@ -42,9 +42,9 @@ def rehash_target(
                 if not dry_run:
                     recover(session, store)
                 shape = {c.lower() for c, _ in session.target_columns()}
-                if not {"hash_key", "row_id"} <= shape:
+                if not {"ec_row_hash", "ec_row_id"} <= shape:
                     raise HandlerError(
-                        f"{session.target}: HASH_KEY or ROW_ID is missing; "
+                        f"{session.target}: EC_ROW_HASH or EC_ROW_ID is missing; "
                         "expected an existing merge target; recreate it "
                         "with SETUP_TABLE before rehashing"
                     )
@@ -80,8 +80,8 @@ def _statement(session: Session, columns: tuple[str, ...], original: set[str]) -
     business = business_columns(tuple(c for c, _ in session.target_columns()))
     session.bindings["protection_baseline"] = RowProtection(None).encoded()
     metadata = (
-        "COALESCE(t.ETL_PROTECTION,:protection_baseline)"
-        if "etl_protection" in original
+        "COALESCE(t.EC_PROTECTION,:protection_baseline)"
+        if "ec_protection" in original
         else ":protection_baseline"
     )
     hashed = session.hash([f"t.{c}" for c in columns], columns)
@@ -89,27 +89,27 @@ def _statement(session: Session, columns: tuple[str, ...], original: set[str]) -
         session.target, hashed, metadata, fingerprint(session, business, "t", metadata)
     )
     assignments = {
-        "HASH_KEY": "s.new_hash",
-        "ETL_PROTECTION": "s.protection",
-        "ETL_ROW_FINGERPRINT": "s.fingerprint",
-        "ETL_PROTECTION_REQUEST_ID": ":protection_request_id",
+        "EC_ROW_HASH": "s.new_hash",
+        "EC_PROTECTION": "s.protection",
+        "EC_ROW_FINGERPRINT": "s.fingerprint",
+        "EC_PROTECTION_REQUEST_ID": ":protection_request_id",
     }
     if session.dialect.supports_insert_merge(session.conn):
         return matched_merge(session.target, source, assignments)
     return session.dialect.update_from_stage(
-        session.target, source, ("ROW_ID",), assignments, "TRUE"
+        session.target, source, ("EC_ROW_ID",), assignments, "TRUE"
     )
 
 
 def _check(session: Session) -> None:
     business = business_columns(tuple(c for c, _ in session.target_columns()))
-    hashed = fingerprint(session, business, "t", "t.ETL_PROTECTION")
+    hashed = fingerprint(session, business, "t", "t.EC_PROTECTION")
     if hashed == "NULL" and session.protection_active is False:
         return
     if session.count(
         f"SELECT COUNT(*) FROM {session.target} t WHERE "
-        "ETL_PROTECTION IS NOT NULL AND (ETL_ROW_FINGERPRINT "
-        "IS NULL OR ETL_ROW_FINGERPRINT IS DISTINCT FROM "
+        "EC_PROTECTION IS NOT NULL AND (EC_ROW_FINGERPRINT "
+        "IS NULL OR EC_ROW_FINGERPRINT IS DISTINCT FROM "
         f"{hashed})",
         step="check rehash in-row fingerprint",
     ):
@@ -123,7 +123,7 @@ def _check(session: Session) -> None:
 def _intent(session: Session, columns: tuple[str, ...]) -> str | None:
     store = session.protection_store
     assert store is not None
-    key = session.hash(["t.ROW_ID"], ("ROW_ID",))
+    key = session.hash(["t.EC_ROW_ID"], ("EC_ROW_ID",))
     cells = ",".join(
         f"{session.hash([f't.{column}'], (column,))} AS cell_{i}"
         for i, column in enumerate(columns)

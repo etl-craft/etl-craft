@@ -50,5 +50,5 @@ def test_format_task_log():
 def test_resolve_handler(monkeypatch):
     monkeypatch.setitem(registry.HANDLERS, "SQL", "etl_craft.handlers.registry:format_task_log")
     assert registry.resolve_handler("SQL") is format_task_log
-    with pytest.raises(HandlerError, match="no handler is installed for HANDLER 'ALERT'"):
+    with pytest.raises(HandlerError, match="no handler is installed for TASK_TYPE 'ALERT'"):
         registry.resolve_handler("ALERT")

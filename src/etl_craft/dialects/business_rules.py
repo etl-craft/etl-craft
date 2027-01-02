@@ -47,7 +47,7 @@ def key_identifier(key: str, dialect: str | None) -> str:
     """
     if not is_safe_identifier(key):
         raise SqlGuardError(
-            f"BUSINESS_RULE_KEY_COLUMN={key!r}: expected a plain column name; correct the rule"
+            f"RULE_KEY_COLUMN={key!r}: expected a plain column name; correct the rule"
         )
     if dialect is None:
         return key
@@ -71,7 +71,7 @@ def converted_rule(sql: str, key: str, dialect: str | None) -> str:
         else read_only_problem(statements[0], dialect)
     )
     if problem:
-        raise SqlGuardError(f"BUSINESS_RULE_SQL: expected one read-only SELECT, found {problem}")
+        raise SqlGuardError(f"RULE_SQL: expected one read-only SELECT, found {problem}")
     return (
         f"SELECT t.{key_identifier(key, dialect)} FROM {ROWS_IN_SCOPE} t "
         f"WHERE EXISTS {as_subquery(sql)}"
@@ -124,17 +124,16 @@ def rule_problem(sql: str, key: str | None, dialect: str | None) -> str | None:
     if scope is not None and any(column.table.lower() == "t" for column in scope.external_columns):
         if key is None:
             return "has an unbound outer t; select FROM $$rows_in_scope t or name the target table"
-        return (
-            "uses the old correlated fragment form; replace BUSINESS_RULE_SQL with: "
-            + converted_rule(sql, key, dialect)
+        return "uses the old correlated fragment form; replace RULE_SQL with: " + converted_rule(
+            sql, key, dialect
         )
     columns = output_columns(expanded, dialect=dialect)
     if key is None:
         return None
     if columns is not None and key.lower() not in {name.lower() for name in columns}:
         return (
-            f"returns {columns!r}; expected BUSINESS_RULE_KEY_COLUMN={key!r}; "
-            "select that target row key in BUSINESS_RULE_SQL"
+            f"returns {columns!r}; expected RULE_KEY_COLUMN={key!r}; "
+            "select that target row key in RULE_SQL"
         )
     return None
 

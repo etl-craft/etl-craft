@@ -49,14 +49,14 @@ def publish_seed(
         session.conn.commit()
     base = session.row_id_base(rows)
     values = {
-        "CREATE_DATE": ":now",
-        "UPDATE_DATE": ":now",
-        "CREATED_BY": ":actor",
-        "UPDATED_BY": ":actor",
-        "ACTIVE_FLAG": "'Y'",
-        "DELETE_FLAG": "'N'",
+        "EC_CREATED_AT": ":now",
+        "EC_UPDATED_AT": ":now",
+        "EC_CREATED_BY": ":actor",
+        "EC_UPDATED_BY": ":actor",
+        "EC_ACTIVE_FLAG": "'Y'",
+        "EC_DELETE_FLAG": "'N'",
         # Seeds number from below zero, and some databases' ROW_NUMBER is unsigned.
-        "ROW_ID": f"{base} + CAST(ROW_NUMBER() OVER () AS DECIMAL(19, 0))",
+        "EC_ROW_ID": f"{base} + CAST(ROW_NUMBER() OVER () AS DECIMAL(19, 0))",
     }
     written = [name for name in managed if name in values]
     names = [name for name, _ in columns]

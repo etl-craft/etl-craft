@@ -42,7 +42,7 @@ def test_changed_seed_replaces_exact_rows_and_unchanged_creates_no_run(seed_proj
     assert rows(ctx) == [(3, "Cy")]
     assert deploy().seed_loads[0].status == SeedStatus.UNCHANGED
     with ctx.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 0
         records = (
             conn.execute(
                 text(
@@ -212,7 +212,7 @@ def test_lock_uses_successful_upload_run_pinned_target(seed_project, status, ret
         conn.execute(
             text(
                 "INSERT INTO AUD_UPLOADS "
-                "(PIPELINE_ID,ACCOUNT,FILE_NAME,SIZE_BYTES,PIPELINE_RUN_ID,STATUS,UPLOADED_AT) "
+                "(PIPELINE_ID,UPLOADED_BY,FILE_NAME,SIZE_BYTES,PIPELINE_RUN_ID,STATUS,UPLOADED_AT) "
                 "VALUES (:pipeline,'alice','data.csv',1,:run,'LOADED',"
                 "'2026-11-01 00:00:00+00:00')"
             ),
@@ -253,7 +253,7 @@ def test_retargeting_toward_a_seed_does_not_add_a_lock(seed_project):
         run = transitions.create_active_run(conn, pipeline)
         conn.execute(
             text(
-                "INSERT INTO AUD_UPLOADS (PIPELINE_ID,ACCOUNT,FILE_NAME,SIZE_BYTES,"
+                "INSERT INTO AUD_UPLOADS (PIPELINE_ID,UPLOADED_BY,FILE_NAME,SIZE_BYTES,"
                 "PIPELINE_RUN_ID,STATUS,UPLOADED_AT) VALUES (:pipeline,'alice','data.csv',1,"
                 ":run,'LOADED','2026-11-01 00:00:00+00:00')"
             ),
@@ -289,7 +289,7 @@ def test_lock_normalizes_case_and_quoting_and_ignores_unaccepted_uploads(
         run = transitions.create_active_run(conn, pipeline)
         conn.execute(
             text(
-                "INSERT INTO AUD_UPLOADS (PIPELINE_ID,ACCOUNT,FILE_NAME,SIZE_BYTES,"
+                "INSERT INTO AUD_UPLOADS (PIPELINE_ID,UPLOADED_BY,FILE_NAME,SIZE_BYTES,"
                 "PIPELINE_RUN_ID,STATUS,UPLOADED_AT) VALUES (:pipeline,'alice','data.csv',1,"
                 ":run,:status,'2026-11-01 00:00:00+00:00')"
             ),
@@ -518,7 +518,7 @@ def test_first_successful_completion_owns_handover_even_after_an_older_upload_is
             run = transitions.create_active_run(conn, pipeline)
             conn.execute(
                 text(
-                    "INSERT INTO AUD_UPLOADS (PIPELINE_ID,ACCOUNT,FILE_NAME,SIZE_BYTES,"
+                    "INSERT INTO AUD_UPLOADS (PIPELINE_ID,UPLOADED_BY,FILE_NAME,SIZE_BYTES,"
                     "PIPELINE_RUN_ID,STATUS,UPLOADED_AT) VALUES (:pipeline,'alice','data.csv',1,"
                     ":run,'LOADED',:uploaded)"
                 ),
@@ -526,7 +526,7 @@ def test_first_successful_completion_owns_handover_even_after_an_older_upload_is
             )
             transitions.finalize_pipeline_run(conn, run, RunStatus.SUCCESS)
             conn.execute(
-                text("UPDATE AUD_PIPELINES_RUN_LOG SET END_DATE=:ended WHERE PIPELINE_RUN_ID=:run"),
+                text("UPDATE AUD_PIPELINE_RUNS SET ENDED_AT=:ended WHERE PIPELINE_RUN_ID=:run"),
                 {"ended": datetime(2020, 1, day, tzinfo=UTC), "run": run},
             )
     outcome = deploy().seed_loads[0]
@@ -554,7 +554,7 @@ def test_reopening_and_failing_a_successful_upload_run_never_unlocks_its_seed(se
         run = transitions.create_active_run(conn, pipeline)
         conn.execute(
             text(
-                "INSERT INTO AUD_UPLOADS (PIPELINE_ID,ACCOUNT,FILE_NAME,SIZE_BYTES,"
+                "INSERT INTO AUD_UPLOADS (PIPELINE_ID,UPLOADED_BY,FILE_NAME,SIZE_BYTES,"
                 "PIPELINE_RUN_ID,STATUS,UPLOADED_AT) VALUES (:pipeline,'alice','data.csv',1,"
                 ":run,'LOADED',:uploaded)"
             ),
@@ -605,7 +605,7 @@ def test_omitted_seed_column_is_unchanged_on_reapplication(seed_project):
 
 
 SOURCE_HEADER = (
-    "CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,COLUMN_NAME,DATA_TYPE,COLUMN_POSITION,IS_NULLABLE\n"
+    "CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,COLUMN_NAME,DATA_TYPE,COLUMN_POSITION,NULLABLE_FLAG\n"
 )
 
 
@@ -614,7 +614,7 @@ def declare_sources(ctx, *columns):
     folder = ctx.config.project_dir / "config"
     folder.mkdir(exist_ok=True)
     (folder / "tables.csv").write_text(
-        "CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,OBJECT_KIND\nwarehouse,ds,agents,TABLE\n"
+        "CATALOG_NAME,SCHEMA_NAME,TABLE_NAME,OBJECT_TYPE\nwarehouse,ds,agents,TABLE\n"
     )
     (folder / "columns.csv").write_text(
         SOURCE_HEADER
@@ -661,7 +661,8 @@ def test_a_seed_column_change_deploys_with_its_declared_source_columns(seed_proj
 def test_a_seed_whose_source_columns_declare_its_audit_columns_deploys(seed_project):
     ctx, folder, deploy = seed_project
     audit = [
-        (name, "BIGINT") for name in ("pipeline_run_id", "pipeline_id", "task_run_id", "row_id")
+        (name, "BIGINT")
+        for name in ("ec_pipeline_run_id", "ec_pipeline_id", "ec_task_run_id", "ec_row_id")
     ]
     declare_sources(ctx, ("id", "INTEGER"), ("name", "VARCHAR"), *audit)
     first = deploy()

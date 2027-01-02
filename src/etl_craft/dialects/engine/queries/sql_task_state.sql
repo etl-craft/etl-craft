@@ -17,12 +17,12 @@ WITH origin AS (
     JOIN CFG_PIPELINES p ON p.PIPELINE_ID=t.PIPELINE_ID
     JOIN CFG_TASK_PARAMETERS a ON a.TASK_ID=t.TASK_ID
       AND a.PARAMETER_NAME='SQL_ACTION' AND a.ACTIVE_FLAG='Y'
-    WHERE t.TASK_ID<>:task_id AND t.ACTIVE_FLAG='Y' AND t.HANDLER='SQL'
+    WHERE t.TASK_ID<>:task_id AND t.ACTIVE_FLAG='Y' AND t.TASK_TYPE='SQL'
       AND t.TARGET_ACTIVE_FLAG='Y' AND origin.TARGET_ACTIVE_FLAG='Y'
 )
 SELECT origin.catalog_name AS catalog_name, origin.schema_name AS schema_name,
        origin.table_name AS table_name, h.HASH_VERSION AS hash_version,
-       v.STATEMENT_SHA256 AS statement_sha256,
+       h.VIEW_STATEMENT_SHA256 AS statement_sha256,
        off.OFFSET_TYPE AS offset_type, off.OFFSET_VALUE AS offset_value,
        off.PENDING_TASK_RUN_ID AS pending_task_run_id,
            off.PENDING_UPPER_BOUND AS pending_upper_bound,
@@ -33,15 +33,12 @@ SELECT origin.catalog_name AS catalog_name, origin.schema_name AS schema_name,
         AND upper(trim(w.sql_action)) IN ('SCD1_MERGE','SCD2_MERGE')
         AND upper(trim(w.sql_action))<>:sql_action ORDER BY w.task_id LIMIT 1) AS merge_conflict
 FROM origin
-LEFT JOIN AUD_TASK_OFFSET_TRACKER off ON off.TASK_ID=origin.TASK_ID
+LEFT JOIN SYS_TASK_OFFSETS off ON off.TASK_ID=origin.TASK_ID
   AND origin.watermark_enabled
-LEFT JOIN AUD_TARGET_HASH_VERSION h
+LEFT JOIN SYS_TARGETS h
 ON h.PROJECT_ID=:project_id AND h.TARGET_CATALOG_NAME=origin.catalog_name
   AND h.TARGET_SCHEMA_NAME=origin.schema_name AND h.TARGET_TABLE_NAME=origin.table_name
-LEFT JOIN AUD_TARGET_VIEW_STATEMENT v
-ON v.PROJECT_ID=:project_id AND v.TARGET_CATALOG_NAME=origin.catalog_name
-  AND v.TARGET_SCHEMA_NAME=origin.schema_name AND v.TARGET_TABLE_NAME=origin.table_name
 LEFT JOIN writers peer
 ON peer.pipeline_id=:pipeline_id AND :sql_action IN ('SETUP_TABLE', 'DROP_TABLE')
-LEFT JOIN AUD_TASK_RUN_LOG r ON r.TASK_ID=peer.task_id AND r.PIPELINE_RUN_ID=:pipeline_run_id
+LEFT JOIN AUD_TASK_RUNS r ON r.TASK_ID=peer.task_id AND r.PIPELINE_RUN_ID=:pipeline_run_id
 ORDER BY peer.task_id

@@ -159,7 +159,7 @@ def fresh(
     ):
         return None, (
             f"run {run.run_id} revision {run.revision} is newer than consumed revision "
-            f"{last.revision}, but CONSUME_REPAIRS='N'; enable CONSUME_REPAIRS "
+            f"{last.revision}, but CONSUME_REPAIRS_FLAG='N'; enable CONSUME_REPAIRS_FLAG "
             "to accept repairs"
         )
     if last is not None and (
@@ -177,7 +177,7 @@ def _wait_while_running(
     budget: WaitBudget,
     clock: Clock,
 ) -> None:
-    """Wait while the upstream's latest run is ``IN-PROGRESS``, within ``budget``.
+    """Wait while the upstream's latest run is ``IN_PROGRESS``, within ``budget``.
 
     Each look opens its own short connection, so nothing is held while sleeping.
     """
@@ -228,7 +228,7 @@ class CrossPipelineCheck:
 
 
 class TrackedGate:
-    """The cross-pipeline gate for tasks, backed by ``AUD_DEPENDENCY_CONSUMPTION``."""
+    """The cross-pipeline gate for tasks, backed by ``AUD_CONSUMED_RUNS``."""
 
     def __init__(
         self,

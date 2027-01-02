@@ -88,14 +88,14 @@ development, test and production.
 | `pipelines.csv` | `PIPELINE_CODE` |
 | `tasks.csv` | `PIPELINE_CODE`, `TASK_CODE` |
 | `task_parameters.csv` | `PIPELINE_CODE`, `TASK_CODE`, `PARAMETER_NAME` |
-| `business_rules.csv` | `PIPELINE_CODE`, `TASK_CODE`, `BUSINESS_RULE_NAME` |
+| `business_rules.csv` | `PIPELINE_CODE`, `TASK_CODE`, `RULE_NAME` |
 | `tables.csv` | `CATALOG_NAME`, `SCHEMA_NAME`, `TABLE_NAME` |
 | `columns.csv` | `CATALOG_NAME`, `SCHEMA_NAME`, `TABLE_NAME`, `COLUMN_NAME` |
 
 Administrators manage pools with `etl-craft pool add|set|list|disable`, each with `--reason`.
 Tasks without `POOL` use their project's `DEFAULT_POOL`. Pipelines also have
 `MAX_PARALLEL_TASKS` (default 8), `PRIORITY` (default 0), and
-`BLOCK_ON_REPARSE_ERROR` (default `N`). Apply ends with a
+`BLOCK_ON_REPARSE_ERROR_FLAG` (default `N`). Apply ends with a
 [pipeline re-parse](validating.md#re-parse-and-the-version-that-runs); changes remain committed
 if re-parse fails, while admission keeps the last passing version.
 [Placement](../deploying/agents.md#pools-limits-and-resource-placement) explains the limits.
@@ -139,14 +139,14 @@ and require any remaining mandatory values.
 |---|---|---|
 | `calendars.csv` | **`CALENDAR_CODE`**, `CALENDAR_NAME`, `WEEKEND_DAYS`, `ACTIVE_FLAG` | Empty `WEEKEND_DAYS` means no weekend |
 | `calendar_holidays.csv` | **`CALENDAR_CODE`**, **`HOLIDAY_DATE`**, `HOLIDAY_NAME`, `ACTIVE_FLAG` | |
-| `pipelines.csv` | **`PIPELINE_CODE`**, **`PIPELINE_NAME`**, `DESCRIPTION`, **`REFRESH_TYPE`**, `RUN_SCHEDULE`, `SCHEDULE_TIMEZONE`, `SCHEDULE_START_DATE`, `CATCHUP`, `MAX_CATCHUP_RUNS`, `OVERLAP_POLICY`, `AUTO_RESTART_CONDITION`, `SLA_IN_HOURS`, `PIPELINE_PARAMETERS`, `CALENDAR_CODE`, `NON_BUSINESS_DAY`, `START_CONDITION`, `CONSUME_REPAIRS`, `COMMIT_POSITIONS`, `ACTIVE_FLAG` | `CATCHUP` `N`, `MAX_CATCHUP_RUNS` `1`, `OVERLAP_POLICY` `SKIP`, `AUTO_RESTART_CONDITION` `SCHEDULE`, `NON_BUSINESS_DAY` `SKIP`, `COMMIT_POSITIONS` `TASK`; empty `CALENDAR_CODE` means no calendar |
-| `tasks.csv` | **`PIPELINE_CODE`**, **`TASK_CODE`**, **`TASK_TYPE`**, **`HANDLER`**, `RUN_CONDITION`, `TARGET_CATALOG_NAME`, `TARGET_SCHEMA_NAME`, `TARGET_TABLE_NAME`, `TARGET_ACTIVE_FLAG`, `ACTIVE_FLAG` | `TARGET_ACTIVE_FLAG` `Y`; empty condition starts with the run |
+| `pipelines.csv` | **`PIPELINE_CODE`**, **`PIPELINE_NAME`**, `DESCRIPTION`, **`REFRESH_TYPE`**, `RUN_SCHEDULE`, `SCHEDULE_TIMEZONE`, `SCHEDULE_START_DATE`, `CATCHUP_FLAG`, `MAX_CATCHUP_RUNS`, `OVERLAP_POLICY`, `AUTO_RESTART_CONDITION`, `SLA_HOURS`, `PIPELINE_PARAMETERS`, `CALENDAR_CODE`, `NON_BUSINESS_DAY_POLICY`, `START_CONDITION`, `CONSUME_REPAIRS_FLAG`, `COMMIT_POSITIONS`, `ACTIVE_FLAG` | `CATCHUP_FLAG` `N`, `MAX_CATCHUP_RUNS` `1`, `OVERLAP_POLICY` `SKIP`, `AUTO_RESTART_CONDITION` `SCHEDULE`, `NON_BUSINESS_DAY_POLICY` `SKIP`, `COMMIT_POSITIONS` `TASK`; empty `CALENDAR_CODE` means no calendar |
+| `tasks.csv` | **`PIPELINE_CODE`**, **`TASK_CODE`**, **`TASK_TYPE`**, `RUN_CONDITION`, `TARGET_CATALOG_NAME`, `TARGET_SCHEMA_NAME`, `TARGET_TABLE_NAME`, `TARGET_ACTIVE_FLAG`, `ACTIVE_FLAG` | `TARGET_ACTIVE_FLAG` `Y`; empty condition starts with the run |
 | `task_parameters.csv` | **`PIPELINE_CODE`**, **`TASK_CODE`**, **`PARAMETER_NAME`**, `PARAMETER_VALUE`, `ACTIVE_FLAG` | |
-| `load_rules.csv` | **`PIPELINE_CODE`**, **`TASK_CODE`**, `COLUMN_NAME`, **`PROBLEM`**, **`ACTION`**, `ROW_LIMIT`, `DATE_FORMAT`, `TIME_ZONE`, `ACTIVE_FLAG` | Empty `COLUMN_NAME` applies to every column of the task; see [Load rules](sql-tasks.md#load-rules) |
-| `business_rules.csv` | **`PIPELINE_CODE`**, **`TASK_CODE`**, **`BUSINESS_RULE_NAME`**, **`SEQUENCE_NUMBER`**, **`BUSINESS_RULE_TYPE`**, `BUSINESS_RULE_LEVEL`, `BUSINESS_RULE_KEY_COLUMN`, `CATALOG_NAME`, **`SCHEMA_NAME`**, **`TABLE_NAME`**, **`BUSINESS_RULE_SQL`**, `ACTIVE_FLAG` | |
+| `load_rules.csv` | **`PIPELINE_CODE`**, **`TASK_CODE`**, `COLUMN_NAME`, **`PROBLEM`**, **`ACTION`**, `ROW_LIMIT`, `DATE_FORMAT`, `TIMEZONE`, `ACTIVE_FLAG` | Empty `COLUMN_NAME` applies to every column of the task; see [Load rules](sql-tasks.md#load-rules) |
+| `business_rules.csv` | **`PIPELINE_CODE`**, **`TASK_CODE`**, **`RULE_NAME`**, **`WAVE_NUMBER`**, **`RULE_TYPE`**, `RULE_LEVEL`, `RULE_KEY_COLUMN`, `TARGET_CATALOG_NAME`, **`TARGET_SCHEMA_NAME`**, **`TARGET_TABLE_NAME`**, **`RULE_SQL`**, `ACTIVE_FLAG` | |
 
-| `tables.csv` | `CATALOG_NAME`, **`SCHEMA_NAME`**, **`TABLE_NAME`**, `OBJECT_KIND`, `REJECT_RETENTION_DAYS`, `SNAPSHOT_RETENTION_DAYS`, `ORPHAN_RETENTION_DAYS`, `DOCUMENTATION`, `ACTIVE_FLAG` | Empty catalog means absent; empty kind means undeclared; empty retention cells keep their category forever |
-| `columns.csv` | `CATALOG_NAME`, **`SCHEMA_NAME`**, **`TABLE_NAME`**, **`COLUMN_NAME`**, **`DATA_TYPE`**, **`COLUMN_POSITION`**, `IS_NULLABLE`, `DOCUMENTATION`, `ACTIVE_FLAG` | Empty nullability means undeclared |
+| `tables.csv` | `CATALOG_NAME`, **`SCHEMA_NAME`**, **`TABLE_NAME`**, `OBJECT_TYPE`, `REJECT_RETENTION_DAYS`, `SNAPSHOT_RETENTION_DAYS`, `ORPHAN_RETENTION_DAYS`, `DOCUMENTATION`, `ACTIVE_FLAG` | Empty catalog means absent; empty kind means undeclared; empty retention cells keep their category forever |
+| `columns.csv` | `CATALOG_NAME`, **`SCHEMA_NAME`**, **`TABLE_NAME`**, **`COLUMN_NAME`**, **`DATA_TYPE`**, **`COLUMN_POSITION`**, `NULLABLE_FLAG`, `DOCUMENTATION`, `ACTIVE_FLAG` | Empty nullability means undeclared |
 
 Every file's `ACTIVE_FLAG` defaults to `Y`. The columns mean what they mean in the tables:
 see [Pipelines and tasks](pipelines-and-tasks.md),
@@ -154,7 +154,7 @@ see [Pipelines and tasks](pipelines-and-tasks.md),
 Each handler's guide lists its task parameters. All handlers accept
 `FAIL_PIPELINE_IF_FAILED` and `FAIL_PIPELINE_IF_NOT_RUN`; see
 [How a pipeline run ends](dependencies.md#how-a-pipeline-run-ends). Pipeline
-`CONSUME_REPAIRS` defaults to `Y` for task and start conditions that read other pipelines.
+`CONSUME_REPAIRS_FLAG` defaults to `Y` for task and start conditions that read other pipelines.
 
 Values are written as follows:
 
@@ -163,9 +163,9 @@ Values are written as follows:
 - `PIPELINE_PARAMETERS` is a JSON object, such as `{"TAGS": ["sales"]}`;
 - `SCHEDULE_START_DATE` and `HOLIDAY_DATE` are dates written `YYYY-MM-DD`;
 - `WEEKEND_DAYS` lists distinct day names `MON`–`SUN` separated by `|`, such as `SAT|SUN`;
-- `NON_BUSINESS_DAY` is `SKIP` or `NEXT_BUSINESS_DAY` (see
+- `NON_BUSINESS_DAY_POLICY` is `SKIP` or `NEXT_BUSINESS_DAY` (see
   [Business calendars](../deploying/controller.md#business-calendars));
-- `SLA_IN_HOURS` is a number; `MAX_CATCHUP_RUNS` and `SEQUENCE_NUMBER`
+- `SLA_HOURS` is a number; `MAX_CATCHUP_RUNS` and `WAVE_NUMBER`
   are whole numbers;
 - a task parameter's value is text, stored as written, JSON included.
 
@@ -176,7 +176,7 @@ checked against all stored active columns too. Moving a column into an occupied 
 requires explicitly moving or retiring the conflicting column. To retire a table, submit its
 active columns with `ACTIVE_FLAG=N` as well; columns retire first. Missing and header-only
 column files retire nothing.
-`OBJECT_KIND` accepts `TABLE`/`VIEW`; `IS_NULLABLE` accepts `Y`/`N`. `DOCUMENTATION` is
+`OBJECT_TYPE` accepts `TABLE`/`VIEW`; `NULLABLE_FLAG` accepts `Y`/`N`. `DOCUMENTATION` is
 Markdown text describing the table or column, shown in the
 [catalog](catalog.md#table-and-column-documentation) and versioned in the table's history; a
 column row still needs its whole contract (`DATA_TYPE`, `COLUMN_POSITION`). Components are stored
@@ -185,7 +185,7 @@ separately, and column rows hold a `TABLE_ID` foreign key rather than a repeated
 
 The optional retention fields apply to operational auxiliary data, never target business rows.
 `REJECT_RETENTION_DAYS` accepts 1–36500 whole days and expires only this project's old reject
-rows by their ingestion `CREATE_DATE`. Snapshot and orphan periods accept 7–36500 days and
+rows by their ingestion `EC_CREATED_AT`. Snapshot and orphan periods accept 7–36500 days and
 require a supported Iceberg maintenance dialect (currently Trino). Unsupported policies fail;
 empty or omitted columns preserve existing behavior. Policies remain on retired table rows
 until explicitly cleared. See [warehouse retention](../deploying/engine-db.md#warehouse-auxiliary-retention).
@@ -297,8 +297,8 @@ not pipeline grouping.
 
 ### Business-rule levels
 
-`business_rules.csv` accepts optional `BUSINESS_RULE_LEVEL`: new keys default to `ROW`;
-an omitted header leaves a stored level unchanged. `ROW` requires `BUSINESS_RULE_KEY_COLUMN`.
+`business_rules.csv` accepts optional `RULE_LEVEL`: new keys default to `ROW`;
+an omitted header leaves a stored level unchanged. `ROW` requires `RULE_KEY_COLUMN`.
 `TABLE` requires it empty, refuses `INCOMPLETE`, and returns one `PASSED` result with optional
 `OBSERVED` and `DETAIL`. See [Business rules](business-rules.md#table-rules) for output types,
 limits and examples. Updating the level preserves the id; absence never retires a rule.
@@ -313,12 +313,12 @@ keeping its IDs, run history, offsets, consumed events, timestamp windows, waits
 grants:
 
 ```csv
-OBJECT_KIND,PIPELINE_CODE,OLD_CODE,NEW_CODE,REASON
+OBJECT_TYPE,PIPELINE_CODE,OLD_CODE,NEW_CODE,REASON
 PIPELINE,SALES_ORDERS,ORDERS,SALES_ORDERS,Clarify ownership
 TASK,SALES_ORDERS,load,load_orders,Clarify task
 ```
 
-- `OBJECT_KIND` is `PIPELINE` or `TASK`. A `PIPELINE` row repeats the new code in
+- `OBJECT_TYPE` is `PIPELINE` or `TASK`. A `PIPELINE` row repeats the new code in
   `PIPELINE_CODE`. A `TASK` row names its pipeline's final code, after any pipeline rename in
   the file.
 - Add rows and never edit them: git keeps the history. Deploy evaluates them in file order,

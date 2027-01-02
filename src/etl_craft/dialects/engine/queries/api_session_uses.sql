@@ -1,3 +1,3 @@
-SELECT LAST_USED_AT AS last_used_at, CREATE_DATE AS created_at
+SELECT LAST_USED_AT AS last_used_at, CREATED_AT AS created_at
 FROM CFG_API_TOKENS
 WHERE REFRESH_TOKEN_ID=:token_id

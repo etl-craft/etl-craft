@@ -10,20 +10,20 @@ SELECT p.PIPELINE_ID AS row_id,
     p.RUN_SCHEDULE AS run_schedule,
     p.SCHEDULE_TIMEZONE AS schedule_timezone,
     p.SCHEDULE_START_DATE AS schedule_start_date,
-    p.CATCHUP AS catchup,
+    p.CATCHUP_FLAG AS catchup_flag,
     p.MAX_CATCHUP_RUNS AS max_catchup_runs,
     p.OVERLAP_POLICY AS overlap_policy,
     p.AUTO_RESTART_CONDITION AS auto_restart_condition,
     p.MAX_PARALLEL_TASKS AS max_parallel_tasks,
     p.PRIORITY AS priority,
-    p.BLOCK_ON_REPARSE_ERROR AS block_on_reparse_error,
+    p.BLOCK_ON_REPARSE_ERROR_FLAG AS block_on_reparse_error_flag,
     p.START_CONDITION AS start_condition,
-    p.CONSUME_REPAIRS AS consume_repairs,
+    p.CONSUME_REPAIRS_FLAG AS consume_repairs_flag,
     p.COMMIT_POSITIONS AS commit_positions,
-    p.SLA_IN_HOURS AS sla_in_hours,
+    p.SLA_HOURS AS sla_hours,
     p.PIPELINE_PARAMETERS AS pipeline_parameters,
     c.CALENDAR_CODE AS calendar_code,
-    p.NON_BUSINESS_DAY AS non_business_day
+    p.NON_BUSINESS_DAY_POLICY AS non_business_day_policy
 FROM CFG_PIPELINES p
 LEFT JOIN CFG_CALENDARS c
 ON c.CALENDAR_ID=p.CALENDAR_ID

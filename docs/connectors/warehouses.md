@@ -100,7 +100,7 @@ these on a small work table, and refuse a database that fails one:
 - The target is written in one transaction with no `CREATE` or `DROP` in it, so a failed or killed
   task leaves its rows as they were. Work tables that a killed task left are dropped by its next
   try. A column added by `SCHEMA_EVOLUTION` can stay after a failed load; the next try uses it.
-- Merges compare `MERGE_COMPARE_COLUMNS` themselves. `HASH_KEY` stays NULL, and `rehash` does not
+- Merges compare `MERGE_COMPARE_COLUMNS` themselves. `EC_ROW_HASH` stays NULL, and `rehash` does not
   apply.
 - `CREATE_TABLE` is for quick, throwaway tables and needs no `columns.csv`. The new table is
   complete before the old one is dropped. On a database that commits at every `DROP` and `CREATE`,
@@ -108,7 +108,7 @@ these on a small work table, and refuse a database that fails one:
   `SETUP_TABLE` and a writing action for a table to keep.
 - `CREATE_VIEW` checks a changed SELECT, then drops the view and creates it, with the same gap on
   those databases. Grants on the old view go with it, and it cannot use `$$rule_flags`.
-- Uploads, row and cell locks, and erasure work as on any warehouse. `ETL_PROTECTION` is filled only
+- Uploads, row and cell locks, and erasure work as on any warehouse. `EC_PROTECTION` is filled only
   for rows that a person or an upload wrote, and a write compares those rows in Python, so its extra
   time follows the number of edited rows, not the size of the load. On other rows, etl-craft keeps no
   value history and does not notice a change made outside it.
@@ -131,7 +131,7 @@ left out, and `validate` names a rule that makes one:
 | Problem | Actions on a generic warehouse |
 | --- | --- |
 | `TEXT_TOO_LONG`, `EMPTY_TEXT`, `NULL_VALUE`, `NULL_KEY`, `DUPLICATE_KEY` | all, as elsewhere |
-| `BAD_DATE`, `BAD_NUMBER`, `BAD_VALUE` | `FAIL`, with the database's own message; no `DATE_FORMAT` or `TIME_ZONE` |
+| `BAD_DATE`, `BAD_NUMBER`, `BAD_VALUE` | `FAIL`, with the database's own message; no `DATE_FORMAT` or `TIMEZONE` |
 | `VALUE_CHANGES` | `LOAD` |
 
 **What it does not do.** `validate` names each task that needs secure views, `TABLE_FORMAT`

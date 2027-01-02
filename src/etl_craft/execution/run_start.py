@@ -100,7 +100,7 @@ def init_pipeline_run(
         return ended
     return PipelineOutcome(
         RunStatus.IN_PROGRESS,
-        f"{pipeline_code}: pipeline_run_id={pipeline_run_id} IN-PROGRESS",
+        f"{pipeline_code}: pipeline_run_id={pipeline_run_id} IN_PROGRESS",
         pipeline_run_id,
     )
 

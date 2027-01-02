@@ -27,7 +27,7 @@ def configure(db, *, policy="SKIP", catchup="Y", zone="UTC", start="2026-01-02")
         pipeline = add_pipeline(conn, "SCHEDULED")
         conn.execute(
             text(
-                "UPDATE CFG_PIPELINES SET RUN_SCHEDULE='@daily', CATCHUP=:catchup, "
+                "UPDATE CFG_PIPELINES SET RUN_SCHEDULE='@daily', CATCHUP_FLAG=:catchup, "
                 "MAX_CATCHUP_RUNS=2, OVERLAP_POLICY=:policy, SCHEDULE_TIMEZONE=:zone, "
                 "SCHEDULE_START_DATE=:start WHERE PIPELINE_ID=:id"
             ),
@@ -45,8 +45,8 @@ def test_three_missed_ticks_keep_two_and_leave_no_row_for_the_third_across_resta
     with ctx.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT STATUS AS status, RUN_KEY AS run_key, STARTED_BY_KIND AS actor_kind FROM "
-                "AUD_PIPELINES_RUN_LOG ORDER BY PIPELINE_RUN_ID"
+                "SELECT STATUS AS status, RUN_KEY AS run_key, STARTED_BY_TYPE AS actor_kind FROM "
+                "AUD_PIPELINE_RUNS ORDER BY PIPELINE_RUN_ID"
             )
         ).all()
         reasons = (
@@ -87,7 +87,7 @@ def test_a_wrong_schedule_stops_only_its_own_pipeline(engine_db, caplog, column,
     schedules.refresh(ctx, NOW)
     schedules.refresh(ctx, NOW)
     with ctx.engine.connect() as conn:
-        runs = conn.execute(text("SELECT PIPELINE_ID FROM AUD_PIPELINES_RUN_LOG")).scalars()
+        runs = conn.execute(text("SELECT PIPELINE_ID FROM AUD_PIPELINE_RUNS")).scalars()
         assert set(runs) == {pipeline}
         ((refused, _, reason),) = refused_runs(conn)
     assert refused == wrong and expected in reason
@@ -155,11 +155,11 @@ def test_skip_overlap_starts_nothing_and_does_not_fire_the_tick_late(engine_db):
     with ctx.engine.begin() as conn:
         active = start_run(conn, pipeline)
     Schedules().refresh(ctx, NOW)
-    scheduled = text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG WHERE TRIGGER_KIND='SCHEDULE'")
+    scheduled = text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS WHERE TRIGGER_TYPE='SCHEDULE'")
     with ctx.engine.begin() as conn:
         assert conn.execute(scheduled).scalar_one() == 0
         cursor = conn.execute(
-            text("SELECT LAST_TICK_KEY AS tick FROM AUD_SCHEDULE_CURSORS WHERE PIPELINE_ID=:p"),
+            text("SELECT LAST_TICK_KEY AS tick FROM SYS_SCHEDULE_CURSORS WHERE PIPELINE_ID=:p"),
             {"p": pipeline},
         ).scalar_one()
         assert cursor.startswith("schedule:")
@@ -179,7 +179,7 @@ def test_queue_overlap_records_the_tick_without_creating_an_active_sibling(engin
         scheduled = conn.execute(
             text(
                 "SELECT PIPELINE_RUN_ID AS pipeline_run_id, STATUS AS status FROM "
-                "AUD_PIPELINES_RUN_LOG WHERE TRIGGER_KIND='SCHEDULE'"
+                "AUD_PIPELINE_RUNS WHERE TRIGGER_TYPE='SCHEDULE'"
             )
         ).one()
         assert scheduled.status == "QUEUED"
@@ -189,7 +189,7 @@ def test_queue_overlap_records_the_tick_without_creating_an_active_sibling(engin
         transitions.admit_run(conn, scheduled.pipeline_run_id, SYSTEM_ACTOR)
         assert (
             conn.execute(
-                text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG WHERE STATUS='IN-PROGRESS'")
+                text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS WHERE STATUS='IN_PROGRESS'")
             ).scalar_one()
             == 1
         )
@@ -201,7 +201,7 @@ def test_no_catchup_keeps_latest_tick_and_logical_date_uses_schedule_timezone(en
     with ctx.engine.connect() as conn:
         queued = conn.execute(
             text(
-                "SELECT RUN_KEY AS run_key, RUN_DATE AS run_date FROM AUD_PIPELINES_RUN_LOG WHERE "
+                "SELECT RUN_KEY AS run_key, RUN_DATE AS run_date FROM AUD_PIPELINE_RUNS WHERE "
                 "STATUS='QUEUED'"
             )
         ).one()
@@ -210,13 +210,13 @@ def test_no_catchup_keeps_latest_tick_and_logical_date_uses_schedule_timezone(en
         # The three earlier missed ticks leave no run rows; the cursor moves past them.
         assert (
             conn.execute(
-                text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG WHERE STATUS='SKIPPED'")
+                text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS WHERE STATUS='SKIPPED'")
             ).scalar_one()
             == 0
         )
         assert (
             conn.execute(
-                text("SELECT LAST_TICK_KEY AS tick FROM AUD_SCHEDULE_CURSORS")
+                text("SELECT LAST_TICK_KEY AS tick FROM SYS_SCHEDULE_CURSORS")
             ).scalar_one()
             < queued.run_key
         )
@@ -234,8 +234,7 @@ def test_server_creates_and_finishes_a_scheduled_run(cli_project):
     assert code == 0, output
     server = p.start("controller")
     p.wait_for(
-        "SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG "
-        "WHERE TRIGGER_KIND='SCHEDULE' AND STATUS='SUCCESS'",
+        "SELECT COUNT(*) FROM AUD_PIPELINE_RUNS WHERE TRIGGER_TYPE='SCHEDULE' AND STATUS='SUCCESS'",
         expected=1,
         timeout=20,
     )
@@ -243,7 +242,7 @@ def test_server_creates_and_finishes_a_scheduled_run(cli_project):
     assert server.wait() == 0, server.output
     with p.engine.connect() as conn:
         assert conn.execute(text("SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS")).scalar_one() == 1
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 1
 
 
 def test_default_manual_run_date_uses_project_timezone_without_changing_audit_time(
@@ -263,7 +262,7 @@ def test_default_manual_run_date_uses_project_timezone_without_changing_audit_ti
     result = init_pipeline_run(p.engine, config, "P")
     with p.engine.connect() as conn:
         row = conn.execute(
-            text("SELECT RUN_DATE AS run_date, START_DATE AS start_date FROM AUD_PIPELINES_RUN_LOG")
+            text("SELECT RUN_DATE AS run_date, STARTED_AT AS start_date FROM AUD_PIPELINE_RUNS")
         ).one()
     assert str(row.run_date) == "2025-12-31"
     assert result.pipeline_run_id is not None
@@ -277,7 +276,7 @@ def test_default_manual_run_date_uses_project_timezone_without_changing_audit_ti
         assert (
             str(
                 conn.execute(
-                    text("SELECT RUN_DATE FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"),
+                    text("SELECT RUN_DATE FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
                     {"id": stand_in.pipeline_run_id},
                 ).scalar_one()
             )
@@ -321,7 +320,7 @@ def test_a_queued_scheduled_run_can_be_cancelled_before_admission(cli_project):
         "stop queued schedule",
     )
     assert code == 0, output
-    p.wait_for("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG", expected="CANCELLED")
+    p.wait_for("SELECT STATUS FROM AUD_PIPELINE_RUNS", expected="CANCELLED")
 
 
 def test_sqlite_catchup_bound_requires_a_positive_whole_number(engine_db):
@@ -343,7 +342,7 @@ def test_allowed_auto_restarts_none_starts_no_scheduled_runs(engine_db):
     off = replace(ctx, config=replace(ctx.config, allowed_auto_restarts="NONE"))
     Schedules().refresh(off, NOW)
     with ctx.engine.connect() as conn:
-        count = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
+        count = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one()
     assert count == 0
 
 
@@ -353,7 +352,7 @@ def test_a_project_that_allows_no_automatic_start_starts_no_scheduled_runs(engin
         conn.execute(text("UPDATE CFG_PROJECTS SET ALLOWED_AUTO_RESTARTS='NONE'"))
     Schedules().refresh(ctx, NOW)
     with ctx.engine.connect() as conn:
-        count = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
+        count = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one()
     assert count == 0
 
 
@@ -363,7 +362,7 @@ def test_a_project_setting_the_controller_cannot_read_starts_no_scheduled_runs(e
         conn.execute(text("UPDATE CFG_PROJECTS SET ALLOWED_AUTO_RESTARTS='FOO'"))
     Schedules().refresh(ctx, NOW)  # must not raise
     with ctx.engine.connect() as conn:
-        count = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
+        count = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one()
         ((refused, _, reason),) = refused_runs(conn)
     assert count == 0
     assert refused == pipeline and "FOO" in reason
@@ -402,9 +401,9 @@ def test_schedule_refresh_selects_each_projects_tick(engine_db):
     with ctx.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT p.PROJECT_ID AS project_id FROM AUD_PIPELINES_RUN_LOG r "
+                "SELECT p.PROJECT_ID AS project_id FROM AUD_PIPELINE_RUNS r "
                 "JOIN CFG_PIPELINES p ON p.PIPELINE_ID=r.PIPELINE_ID "
-                "WHERE r.TRIGGER_KIND='SCHEDULE'"
+                "WHERE r.TRIGGER_TYPE='SCHEDULE'"
             )
         ).all()
     assert {row.project_id for row in rows} == {1, other}

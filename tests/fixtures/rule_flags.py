@@ -26,7 +26,7 @@ def check_rule_flags(w):
     w.task("rules")
     with w.engine_db.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='BUSINESS_RULES' WHERE TASK_ID=:id"),
+            text("UPDATE CFG_TASKS SET TASK_TYPE='BUSINESS_RULES' WHERE TASK_ID=:id"),
             {"id": w.tasks["rules"]},
         )
     add_rule(w, "negative", "SELECT order_id FROM $$rows_in_scope WHERE amount < 0", target=orders)
@@ -131,7 +131,7 @@ def check_literal_keys(w):
     w.task("rules")
     with w.engine_db.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='BUSINESS_RULES' WHERE TASK_ID=:id"),
+            text("UPDATE CFG_TASKS SET TASK_TYPE='BUSINESS_RULES' WHERE TASK_ID=:id"),
             {"id": w.tasks["rules"]},
         )
     add_rule(

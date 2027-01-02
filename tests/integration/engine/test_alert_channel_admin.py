@@ -51,7 +51,8 @@ def test_admin_channel_lifecycle_has_typed_attributed_history(admin):
     with ctx.engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT ACTOR AS actor FROM AUD_CFG_ALERT_CHANNELS_HISTORY WHERE CHANNEL_NAME='ops'"
+                "SELECT CHANGED_BY AS actor FROM AUD_CFG_ALERT_CHANNELS_HISTORY WHERE "
+                "CHANNEL_NAME='ops'"
             )
         ).all()
     assert len(rows) >= 3 and all(row.actor == "channel_owner" for row in rows)
@@ -65,9 +66,9 @@ def test_project_developers_cannot_manage_or_read_channel_references(admin, role
         (ActionName.ALERT_CHANNEL_LIST, {}),
         (ActionName.ALERT_CHANNEL_DISABLE, {"name": "ops", "reason": "unauthorized"}),
     ):
-        with pytest.raises(PermissionDeniedError, match="admin"):
+        with pytest.raises(PermissionDeniedError, match="ADMIN"):
             act(caller, action, project="default", **fields)
-    with pytest.raises(PermissionDeniedError, match="admin"):
+    with pytest.raises(PermissionDeniedError, match="ADMIN"):
         set_channel(caller)
     assert (
         act(admin, ActionName.ALERT_CHANNEL_LIST, project="default").channels[0].active_flag == "Y"

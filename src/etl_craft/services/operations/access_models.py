@@ -26,9 +26,11 @@ class AccessFilter(Request):
     tag: str | None = None
 
     def __post_init__(self) -> None:
-        """Refuse explicitly blank selectors instead of storing an invalid binding."""
+        """Refuse blank selectors; an audience, like an account's role, is read in any case."""
         for name in ("project", "environment", "group", "account", "audience", "pipeline", "tag"):
             optional_text(name, getattr(self, name))
+        if self.audience is not None:
+            object.__setattr__(self, "audience", self.audience.upper())
 
     @property
     def reaches_beyond_project(self) -> bool:

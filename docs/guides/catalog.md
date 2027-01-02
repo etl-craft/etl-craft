@@ -69,13 +69,13 @@ A pipeline's page ends with its latest 30 runs:
 - **KPIs**, in separate groups for scheduled, backfill, repair and other runs: how many of
   the finished runs succeeded, how many failed or were cancelled, SLA misses, and the average
   and longest run. A `SKIPPED` run did no work and one still
-  `IN-PROGRESS` has not ended, so neither counts either way.
+  `IN_PROGRESS` has not ended, so neither counts either way.
 - **A bar per run**, oldest first: its height is how long the run took, its colour the run's
   status. Each bar opens that run's page.
 - **A row per run**: its run date, status, start, duration, SLA, the upstream runs it was built
   from, and how many changes operators made to it.
 
-A repaired logical run (`OUTPUT_REVISION > 1` or `REPAIR_PENDING = Y`) belongs to **Repair**;
+A repaired logical run (`OUTPUT_REVISION > 1` or `REPAIR_PENDING_FLAG = Y`) belongs to **Repair**;
 otherwise a backfill belongs to **Backfill**, a schedule-triggered run to **Scheduled**, and
 manual/orchestrator/stand-in runs to **Other**. Each logical run is counted once in its current
 group, rather than counting repair attempts as extra runs. Task summaries inherit their
@@ -99,7 +99,7 @@ other pipelines it waits for sit on the left. Lines show the dependency type:
 `SUCCESS` solid without a badge, `HAS_DATA` solid with a database icon and “has data”,
 `FAILURE` dashed with an X icon and “on failure”, and `ALWAYS` dotted with “always”.
 All dependency edges use the neutral edge colour in both themes; colour is reserved for run
-status. A “no repairs” marker means `CONSUME_REPAIRS=N`. Each type has a legend entry and
+status. A “no repairs” marker means `CONSUME_REPAIRS_FLAG=N`. Each type has a legend entry and
 hovering an edge explains its condition in a sentence. Each task box lists the table it
 writes (→), the tables it reads (←) and the tables its business rules check (✓); click a task or
 a table to open it. The DAG pans and zooms like the lineage graphs.

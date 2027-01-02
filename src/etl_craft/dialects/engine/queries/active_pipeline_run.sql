@@ -1,4 +1,4 @@
--- The IN-PROGRESS whole-pipeline run of :pipeline_id, if any.
+-- The IN_PROGRESS whole-pipeline run of :pipeline_id, if any.
 SELECT PIPELINE_RUN_ID AS pipeline_run_id
-FROM AUD_PIPELINES_RUN_LOG
-WHERE TASK_SELECTION IS NULL AND PIPELINE_ID = :pipeline_id AND STATUS = 'IN-PROGRESS'
+FROM AUD_PIPELINE_RUNS
+WHERE TASK_SELECTION IS NULL AND PIPELINE_ID = :pipeline_id AND STATUS = 'IN_PROGRESS'

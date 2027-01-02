@@ -103,7 +103,7 @@ class Handoff:
 
     @property
     def deadline(self) -> datetime | None:
-        """Return when the run's SLA ends: its start plus the pipeline's ``SLA_IN_HOURS``."""
+        """Return when the run's SLA ends: its start plus the pipeline's ``SLA_HOURS``."""
         if self.sla_hours is None or self.start is None:
             return None
         return as_utc(self.start) + timedelta(hours=float(self.sla_hours))

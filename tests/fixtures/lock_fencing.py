@@ -23,7 +23,7 @@ def expired_lock(world):
         )
         assert acquired.budget is not None
         conn.execute(
-            text("UPDATE AUD_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
+            text("UPDATE SYS_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
             {"past": datetime.now(UTC) - timedelta(seconds=1)},
         )
 
@@ -32,7 +32,7 @@ def lock_holder(world):
     """Return the lock's current holder id."""
     with world.engine_db.connect() as conn:
         return conn.execute(
-            text("SELECT HOLDER_ID AS holder_id FROM AUD_RESOURCE_LOCKS")
+            text("SELECT HOLDER_ID AS holder_id FROM SYS_RESOURCE_LOCKS")
         ).scalar_one()
 
 
@@ -73,6 +73,6 @@ def expire_leases(engine_db):
     """Let every lock lease run out, as it does after its killed holder stops renewing it."""
     with engine_db.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
+            text("UPDATE SYS_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
             {"past": datetime.now(UTC) - timedelta(seconds=1)},
         )

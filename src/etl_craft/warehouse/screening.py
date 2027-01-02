@@ -17,7 +17,7 @@ from etl_craft.core.enums_load_rules import LIMIT_REQUIRED_ACTIONS, LoadAction, 
 from etl_craft.core.errors import SqlGuardError
 from etl_craft.core.load_rules import ColumnKind, LoadRule, LoadRuleCount, resolve_rule
 from etl_craft.core.time import as_utc
-from etl_craft.dialects.warehouse.base import REJECT_AUDIT, WarehouseDialect
+from etl_craft.dialects.warehouse.base import WarehouseDialect
 from etl_craft.dialects.warehouse.load_rules import (
     ColumnPlan,
     ColumnPlanOptions,
@@ -25,6 +25,7 @@ from etl_craft.dialects.warehouse.load_rules import (
 )
 from etl_craft.dialects.warehouse.metadata import declared_type
 from etl_craft.dialects.warehouse.protection import blanked
+from etl_craft.dialects.warehouse.rule_rejects import REJECT_AUDIT
 
 ScreenCheck = tuple[str, str, LoadProblem, LoadAction, str]
 """(sql_condition, column_name, problem, action, reason)."""
@@ -665,16 +666,16 @@ def save_rejects(req: RejectSaveRequest) -> str:
     wanted += [
         (
             column,
-            "BIGINT" if column == "PIPELINE_RUN_ID" else dialect.audit_column_type(column),
+            "BIGINT" if column == "EC_PIPELINE_RUN_ID" else dialect.audit_column_type(column),
         )
         for column in REJECT_AUDIT
     ]
     # Unlimited text cannot be compared or grouped everywhere; these two are short.
     short = "VARCHAR(1000)" if dialect.standard_sql else text_type
-    wanted += [("REJECT_REASON", short), ("REJECT_COLUMN", short)]
+    wanted += [("EC_REJECT_REASON", short), ("EC_REJECT_COLUMN", short)]
     is_landing = req.scope is not None and req.scope.landing_task_id is not None
     if is_landing:
-        wanted += [("LANDING_TASK_ID", "BIGINT"), ("ITEM_KEY", "VARCHAR(512)")]
+        wanted += [("EC_LANDING_TASK_ID", "BIGINT"), ("EC_ITEM_KEY", "VARCHAR(512)")]
     if not req.existing_columns and not req.rejected:
         return rejects
     if not req.existing_columns and dialect.standard_sql:
@@ -696,10 +697,10 @@ def save_rejects(req: RejectSaveRequest) -> str:
                 step=f"add column {name} to {rejects}",
             )
     if is_landing and req.scope is not None:
-        where = "LANDING_TASK_ID = :landing_owner"
+        where = "EC_LANDING_TASK_ID = :landing_owner"
         del_params: dict[str, object] = {"landing_owner": req.scope.landing_task_id}
         if req.scope.item_key is not None:
-            where += " AND ITEM_KEY = :landing_item"
+            where += " AND EC_ITEM_KEY = :landing_item"
             del_params["landing_item"] = req.scope.item_key
         req.run_query(
             f"DELETE FROM {rejects} WHERE {where}",
@@ -709,8 +710,8 @@ def save_rejects(req: RejectSaveRequest) -> str:
     elif req.clear:
         only = {} if req.reason is None else {"reject_reason": req.reason}
         req.run_query(
-            f"DELETE FROM {rejects} WHERE TASK_RUN_ID = :task_run_id"
-            + (" AND REJECT_REASON = :reject_reason" if only else ""),
+            f"DELETE FROM {rejects} WHERE EC_TASK_RUN_ID = :task_run_id"
+            + (" AND EC_REJECT_REASON = :reject_reason" if only else ""),
             {"task_run_id": req.task_run_id, **only},
             step="clear this task run's earlier rejects",
         )

@@ -54,7 +54,7 @@ def rule_project(engine_db, tmp_path):
     )
     engine = build_warehouse_engine(config)
     with engine.begin() as conn:
-        conn.execute(text("CREATE TABLE main.data (id INTEGER, PIPELINE_RUN_ID BIGINT)"))
+        conn.execute(text("CREATE TABLE main.data (id INTEGER, EC_PIPELINE_RUN_ID BIGINT)"))
     engine.dispose()
     with engine_db.engine.begin() as conn:
         pipeline = add_pipeline(conn, "P")
@@ -63,9 +63,9 @@ def rule_project(engine_db, tmp_path):
         rule = insert(
             conn,
             "INSERT INTO CFG_BUSINESS_RULES "
-            "(BUSINESS_RULE_NAME,PIPELINE_ID,TASK_ID,TARGET_TABLE_ID,"
-            "BUSINESS_RULE_SQL,BUSINESS_RULE_TYPE,BUSINESS_RULE_KEY_COLUMN,"
-            "BUSINESS_RULE_LEVEL,SEQUENCE_NUMBER) "
+            "(RULE_NAME,PIPELINE_ID,TASK_ID,TARGET_TABLE_ID,"
+            "RULE_SQL,RULE_TYPE,RULE_KEY_COLUMN,"
+            "RULE_LEVEL,WAVE_NUMBER) "
             "VALUES ('table check',:pipeline,:task,:target,:rule_sql,'REPORT',NULL,'TABLE',1)",
             "BUSINESS_RULE_ID",
             pipeline=pipeline,
@@ -84,14 +84,14 @@ def patch(tmp_path, **fields):
     directory.mkdir(exist_ok=True)
     with (directory / "business_rules.csv").open("w", newline="") as stream:
         writer = csv.DictWriter(
-            stream, fieldnames=["PIPELINE_CODE", "TASK_CODE", "BUSINESS_RULE_NAME", *fields]
+            stream, fieldnames=["PIPELINE_CODE", "TASK_CODE", "RULE_NAME", *fields]
         )
         writer.writeheader()
         writer.writerow(
             {
                 "PIPELINE_CODE": "P",
                 "TASK_CODE": "rules",
-                "BUSINESS_RULE_NAME": "table check",
+                "RULE_NAME": "table check",
                 **fields,
             }
         )
@@ -101,9 +101,9 @@ def patch(tmp_path, **fields):
 @pytest.mark.parametrize(
     "fields,expected",
     [
-        ({"BUSINESS_RULE_LEVEL": "ROW"}, "ROW needs BUSINESS_RULE_KEY_COLUMN"),
-        ({"BUSINESS_RULE_KEY_COLUMN": "id"}, "TABLE has BUSINESS_RULE_KEY_COLUMN"),
-        ({"BUSINESS_RULE_TYPE": "INCOMPLETE"}, "TABLE cannot use INCOMPLETE"),
+        ({"RULE_LEVEL": "ROW"}, "ROW needs RULE_KEY_COLUMN"),
+        ({"RULE_KEY_COLUMN": "id"}, "TABLE has RULE_KEY_COLUMN"),
+        ({"RULE_TYPE": "INCOMPLETE"}, "TABLE cannot use INCOMPLETE"),
     ],
 )
 def test_rule_level_refused_by_apply_validate_and_refresh(
@@ -118,11 +118,9 @@ def test_rule_level_refused_by_apply_validate_and_refresh(
     with ctx.engine.connect() as conn:
         actual = fetch_business_rules_for_task(conn, task)[0]
     values = {
-        "business_rule_level": fields.get("BUSINESS_RULE_LEVEL", actual.business_rule_level),
-        "business_rule_key_column": fields.get(
-            "BUSINESS_RULE_KEY_COLUMN", actual.business_rule_key_column
-        ),
-        "business_rule_type": fields.get("BUSINESS_RULE_TYPE", actual.business_rule_type),
+        "business_rule_level": fields.get("RULE_LEVEL", actual.business_rule_level),
+        "business_rule_key_column": fields.get("RULE_KEY_COLUMN", actual.business_rule_key_column),
+        "business_rule_type": fields.get("RULE_TYPE", actual.business_rule_type),
     }
     # Constraints prevent malformed rows; inject the reader result to check both validators too.
     monkeypatch.setattr(
@@ -144,7 +142,7 @@ def test_rule_level_refused_by_apply_validate_and_refresh(
 
 def test_partial_rule_level_updates_keep_id_and_omitted_level(rule_project, tmp_path):
     ctx, _, task, rule = rule_project
-    unchanged = sync_config(ctx.engine, ctx.config, patch(tmp_path, SEQUENCE_NUMBER=2), apply=True)
+    unchanged = sync_config(ctx.engine, ctx.config, patch(tmp_path, WAVE_NUMBER=2), apply=True)
     assert not unchanged.failed
     with ctx.engine.connect() as conn:
         after = fetch_business_rules_for_task(conn, task)[0]
@@ -154,9 +152,9 @@ def test_partial_rule_level_updates_keep_id_and_omitted_level(rule_project, tmp_
         ctx.config,
         patch(
             tmp_path,
-            BUSINESS_RULE_LEVEL="ROW",
-            BUSINESS_RULE_KEY_COLUMN="id",
-            BUSINESS_RULE_SQL="SELECT id FROM $$rows_in_scope",
+            RULE_LEVEL="ROW",
+            RULE_KEY_COLUMN="id",
+            RULE_SQL="SELECT id FROM $$rows_in_scope",
         ),
         apply=True,
     )
@@ -180,7 +178,7 @@ def test_table_reject_stops_downstream_and_records_the_attempt_log(rule_project)
         conn.execute(
             text(
                 "UPDATE CFG_BUSINESS_RULES SET "
-                "BUSINESS_RULE_TYPE='REJECT',BUSINESS_RULE_SQL=:sql WHERE "
+                "RULE_TYPE='REJECT',RULE_SQL=:sql WHERE "
                 "BUSINESS_RULE_ID=:rule"
             ),
             {"rule": rule, "sql": "SELECT 'N' AS PASSED, 'totals differ' AS DETAIL"},
@@ -200,7 +198,7 @@ def test_table_reject_stops_downstream_and_records_the_attempt_log(rule_project)
         assert (
             conn.execute(
                 text(
-                    "SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG l ON "
+                    "SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS l ON "
                     "l.TASK_RUN_ID=a.TASK_RUN_ID WHERE l.TASK_ID=:task"
                 ),
                 {"task": after},
@@ -209,14 +207,14 @@ def test_table_reject_stops_downstream_and_records_the_attempt_log(rule_project)
         )
         row = conn.execute(
             text(
-                "SELECT a.LOG_PATH AS path FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG l ON "
+                "SELECT a.LOG_PATH AS path FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS l ON "
                 "l.TASK_RUN_ID=a.TASK_RUN_ID WHERE l.TASK_ID=:task"
             ),
             {"task": task},
         ).one()
         stored = conn.execute(
             text(
-                "SELECT PASSED AS passed,DETAIL AS detail FROM AUD_BUSINESS_RULES_RUN_LOG "
+                "SELECT PASSED_FLAG AS passed,DETAIL AS detail FROM AUD_BUSINESS_RULE_RUNS "
                 "WHERE BUSINESS_RULE_ID=:rule"
             ),
             {"rule": rule},
@@ -252,9 +250,7 @@ def test_table_output_validation_findings_keep_last_good_version(rule_project, s
     ctx.engine.update_execution_options(reparse_required=True)
     with ctx.engine.begin() as conn:
         conn.execute(
-            text(
-                "UPDATE CFG_BUSINESS_RULES SET BUSINESS_RULE_SQL=:sql WHERE BUSINESS_RULE_ID=:rule"
-            ),
+            text("UPDATE CFG_BUSINESS_RULES SET RULE_SQL=:sql WHERE BUSINESS_RULE_ID=:rule"),
             {"sql": sql, "rule": rule},
         )
     findings = validate(ctx.engine, ctx.config).findings
@@ -317,17 +313,17 @@ def test_new_config_rule_defaults_to_row_or_accepts_table_without_a_key(
     values = {
         "PIPELINE_CODE": "P",
         "TASK_CODE": "rules",
-        "BUSINESS_RULE_NAME": "new rule",
-        "SEQUENCE_NUMBER": 2,
-        "BUSINESS_RULE_TYPE": "REPORT",
-        "SCHEMA_NAME": "main",
-        "TABLE_NAME": "data",
-        "BUSINESS_RULE_SQL": "SELECT id FROM $$rows_in_scope",
+        "RULE_NAME": "new rule",
+        "WAVE_NUMBER": 2,
+        "RULE_TYPE": "REPORT",
+        "TARGET_SCHEMA_NAME": "main",
+        "TARGET_TABLE_NAME": "data",
+        "RULE_SQL": "SELECT id FROM $$rows_in_scope",
     }
     if level is None:
-        values["BUSINESS_RULE_KEY_COLUMN"] = "id"
+        values["RULE_KEY_COLUMN"] = "id"
     else:
-        values.update(BUSINESS_RULE_LEVEL=level, BUSINESS_RULE_SQL="SELECT 'Y' AS PASSED")
+        values.update(RULE_LEVEL=level, RULE_SQL="SELECT 'Y' AS PASSED")
     with (directory / "business_rules.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(values))
         writer.writeheader()

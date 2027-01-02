@@ -7,7 +7,7 @@ UPDATE_COUNT = :update_count, DELETE_COUNT = :delete_count, ROWS_WRITTEN = :rows
 REJECT_COUNT = :reject_count,
     DUPLICATE_COUNT = :duplicate_count,
     ERROR_MESSAGE = :error_message,
-    TASK_LOG = :task_log,
+    LOG_SUMMARY = :task_log,
     EXIT_CODE = :exit_code
 WHERE ATTEMPT_ID = :row_id AND STATUS IN ('QUEUED','CLAIMED','RUNNING')
 RETURNING TASK_RUN_ID AS task_run_id

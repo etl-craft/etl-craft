@@ -37,7 +37,7 @@ export function RunCalendar({ runs }: { runs: RunView[] }) {
   const weeks = Array.from({ length: WEEKS }, (_, w) => Array.from({ length: 7 }, (_, d) => monday + (w * 7 + d) * DAY));
   // A day takes its worst run's colour: failed, then running, then green only when every run succeeded.
   const worst = (list: RunView[]) =>
-    list.some((r) => isFailure(r.status)) ? "FAILED" : list.some((r) => r.status === "IN-PROGRESS") ? "IN-PROGRESS" : list.every((r) => r.status === "SUCCESS") ? "SUCCESS" : "SKIPPED";
+    list.some((r) => isFailure(r.status)) ? "FAILED" : list.some((r) => r.status === "IN_PROGRESS") ? "IN_PROGRESS" : list.every((r) => r.status === "SUCCESS") ? "SUCCESS" : "SKIPPED";
   const names = ["Mon", "", "Wed", "", "Fri", "", ""];
   return (
     <div className="grid gap-2">

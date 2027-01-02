@@ -91,7 +91,7 @@ def test_landing_threaded_fan_out_counts_sum_and_retention_erasure(sql_world):
             LoadRuleCount("city", LoadProblem.TEXT_TOO_LONG, LoadAction.REJECT, 4),
         )
         rej_table = f"{sql_world.name(target)}__rejects"
-        assert len(sql_world.rows(f"SELECT ITEM_KEY FROM {rej_table}")) == 4
+        assert len(sql_world.rows(f"SELECT EC_ITEM_KEY FROM {rej_table}")) == 4
 
         # Retention statement finds and deletes old rejects cleanly
         future = datetime.now(UTC) + timedelta(days=1)
@@ -101,7 +101,7 @@ def test_landing_threaded_fan_out_counts_sum_and_retention_erasure(sql_world):
             ).scalar_one()
             assert int(found) == 4
             conn.execute(rejects_statement(rej_table, future, [sql_world.pipeline_id], delete=True))
-        assert sql_world.rows(f"SELECT ITEM_KEY FROM {rej_table}") == []
+        assert sql_world.rows(f"SELECT EC_ITEM_KEY FROM {rej_table}") == []
     finally:
         sql_world.execute(f"DROP TABLE IF EXISTS {sql_world.name(target)}")
 
@@ -426,7 +426,7 @@ def test_landing_statement_budget(sql_world):
         raw_ddl_txt = [s for s in txt_stmts if "_raw" in s and s.upper().startswith("CREATE")]
         assert raw_ddl_txt and "etl_flags" not in raw_ddl_txt[0]
         assert not any("_kept" in s for s in txt_stmts)
-        # No-rule 1-row landing: raw DDL + 1 insert + chk CTAS + summary SELECT + MAX(ROW_ID) +
+        # No-rule 1-row landing: raw DDL + 1 insert + chk CTAS + summary SELECT + MAX(EC_ROW_ID) +
         # atomic publish (MERGE / DELETE+INSERT) + 2 scratch DROPs + PG temp/meta overhead <= 12
         assert len(txt_stmts) <= 14, f"unexpected statement count {len(txt_stmts)}: {txt_stmts}"
 
@@ -560,7 +560,7 @@ def test_landing_long_decimal_into_bigint(sql_world):
         )
         assert task_rej.replace_landing(iter([{"id": 1, "big": 7}, {"id": 2, "big": huge}])) == 1
         assert sql_world.rows(f"SELECT id, big FROM {sql_world.name(target)}") == [(1, 7)]
-        rej = sql_world.rows(f"SELECT big, REJECT_COLUMN FROM {sql_world.name(target)}__rejects")
+        rej = sql_world.rows(f"SELECT big, EC_REJECT_COLUMN FROM {sql_world.name(target)}__rejects")
         assert rej == [("12345678901234567890123456789.5", "big")]
     finally:
         sql_world.execute(f"DROP TABLE IF EXISTS {sql_world.name(target)}")
@@ -1002,9 +1002,9 @@ def test_landing_physical_not_null_honored(sql_world):
         task_fail, _ = _prepare_landing(sql_world, target, cols, task_code="land_phys_nn")
         with sql_world.engine_db.begin() as conn:
             conn.execute(
-                text("UPDATE CFG_COLUMNS SET IS_NULLABLE = 'Y' WHERE lower(COLUMN_NAME) = 'req'")
+                text("UPDATE CFG_COLUMNS SET NULLABLE_FLAG='Y' WHERE lower(COLUMN_NAME) = 'req'")
             )
-        # Re-bind task so its contract sees IS_NULLABLE='Y', while the warehouse table has NOT NULL
+        # Re-bind task so its contract sees NULLABLE_FLAG='Y' while the warehouse has NOT NULL
         task_fail, _ = _prepare_landing(
             sql_world, target, cols, task_code="land_phys_nn", setup=False
         )

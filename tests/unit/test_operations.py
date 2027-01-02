@@ -141,7 +141,7 @@ def test_run_lifecycle_has_one_request_per_call_and_restores_actor(ctx):
     assert document["schema"] == "etl-craft/operation/1"
     assert document["run"]["schema"] == "etl-craft/run/1"
     assert document["run"]["run_date"] == "2026-10-01"
-    assert document["status"] == "IN-PROGRESS"
+    assert document["status"] == "IN_PROGRESS"
     assert document["run"]["start_date"].endswith("+00:00")
     with pytest.raises(FrozenInstanceError):
         started.run.status = "FAILED"
@@ -325,7 +325,7 @@ def test_refused_api_request_keeps_its_actor_and_does_not_leak_scope(ctx):
         events = (
             conn.execute(
                 text(
-                    "SELECT ACTOR AS actor, OUTCOME AS outcome, ARGUMENTS AS arguments "
+                    "SELECT REQUESTED_BY AS actor, OUTCOME AS outcome, ARGUMENTS AS arguments "
                     "FROM AUD_ACTIONS ORDER BY ACTION_ID"
                 )
             )

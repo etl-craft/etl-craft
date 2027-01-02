@@ -13,7 +13,7 @@ const run = (id: number, status: string, hoursAgo: number): RunView => {
 
 function shown(node: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { timezone: "UTC", time_display: "UTC" } });
+  client.setQueryData(["whoami", null], { name: "owner", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC" } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>{node}</MemoryRouter>

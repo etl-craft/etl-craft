@@ -117,12 +117,12 @@ def test_override_validation_reuses_handler_applicability_and_cross_parameter_ru
             {
                 "_version": 2,
                 "CFG_TASKS": {
-                    "columns": ["task_id", "task_code", "handler", "active_flag", "pipeline_id"],
+                    "columns": ["task_id", "task_code", "task_type", "active_flag", "pipeline_id"],
                     "rows": [
                         {
                             "task_id": 1,
                             "task_code": "load",
-                            "handler": "SQL",
+                            "task_type": "SQL",
                             "pipeline_id": 1,
                             "active_flag": "Y",
                         }

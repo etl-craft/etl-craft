@@ -2,7 +2,7 @@
 
 A calendar closes its weekend days and its listed holidays; every other day is a business day.
 A schedule names business days with ``core.cron`` rules (``3BD``, ``LBD``), or keeps an
-ordinary cron rule and a ``NON_BUSINESS_DAY`` policy for the ticks that fall on closed days:
+ordinary cron rule and a ``NON_BUSINESS_DAY_POLICY`` policy for the ticks that fall on closed days:
 
 - ``SKIP``: the tick is recorded as ``SKIPPED``, with the calendar and date as its reason;
 - ``NEXT_BUSINESS_DAY``: the tick moves to the same wall time on the next business day. A

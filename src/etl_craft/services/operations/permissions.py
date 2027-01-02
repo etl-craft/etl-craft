@@ -191,7 +191,7 @@ def require_child_groups(conn: Connection, ctx: OperationContext, code: str) -> 
     missing = sorted(set(ctx.sso_group_ids) - active)
     if missing:
         raise PermissionDeniedError(
-            f"account {ctx.actor.name!r}: pipeline {code!r} needs operator role; "
+            f"account {ctx.actor.name!r}: pipeline {code!r} needs the OPERATOR role; "
             f"retained group IDs {missing} are missing or inactive; expected ACTIVE_FLAG='Y'; "
             "ask an administrator to restore the groups and an active group grant"
         )

@@ -2,7 +2,7 @@
 -- project's own edges can be checked for a cycle through them.
 SELECT tp.PROJECT_CODE || '.' || p.PIPELINE_CODE || '.' || t.TASK_CODE AS task_label,
        up.PROJECT_CODE || '.' || u_p.PIPELINE_CODE || '.' || u.TASK_CODE AS upstream_label
-FROM CFG_TASK_DEPENDENCY d
+FROM CFG_TASK_DEPENDENCIES d
 JOIN CFG_TASKS t ON t.TASK_ID = d.TASK_ID
 JOIN CFG_PIPELINES p ON p.PIPELINE_ID = t.PIPELINE_ID
 JOIN CFG_PROJECTS tp ON tp.PROJECT_ID = p.PROJECT_ID

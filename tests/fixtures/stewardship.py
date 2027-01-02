@@ -8,6 +8,7 @@ from sqlalchemy import text
 from etl_craft.config import load_config
 from etl_craft.core.actor import SYSTEM_ACTOR, Actor, acting_as
 from etl_craft.core.enums import ActionName, ActorKind, ApiRole, RunStatus
+from etl_craft.core.text import qualify
 from etl_craft.engine import transitions
 from etl_craft.engine.runlog import RunSelector
 from etl_craft.execution.pipeline import run_pipeline
@@ -50,20 +51,21 @@ def configure_upload_world(w, kind, *, prefix="", file_format="CSV"):
     source, target = w.name(prefix + "landed"), w.name(uploaded)
     w.execute(
         f"CREATE TABLE {source} (id INTEGER,name {text_type},LOCK_LEVEL {text_type},"
-        f"UPLOAD_ID BIGINT,CREATED_BY {text_type},UPDATED_BY {text_type})"
+        f"UPLOAD_ID BIGINT,EC_CREATED_BY {text_type},EC_UPDATED_BY {text_type})"
     )
     if kind == "APPEND_TABLE":
         stamp = "TIMESTAMP(6)" if w.kind.startswith("generic_") else "TIMESTAMP WITH TIME ZONE"
+        contract = qualify(target, w.catalog)
         with w.engine_db.begin() as conn:
             for position, (name, kind_of) in enumerate(
                 (("id", "INTEGER"), ("name", text_type), ("UPLOAD_ID", "BIGINT")), 1
             ):
-                add_source_column(conn, f"{w.schema}.{uploaded}", name, kind_of, position)
+                add_source_column(conn, contract, name, kind_of, position)
         w.execute(
             f"CREATE TABLE {target} (id INTEGER,name {text_type},UPLOAD_ID BIGINT,"
-            f"CREATED_BY {text_type},UPDATED_BY {text_type},"
-            "PIPELINE_RUN_ID BIGINT,PIPELINE_ID BIGINT,"
-            f"TASK_RUN_ID BIGINT,CREATE_DATE {stamp},ROW_ID BIGINT)"
+            f"EC_CREATED_BY {text_type},EC_UPDATED_BY {text_type},"
+            "EC_PIPELINE_RUN_ID BIGINT,EC_PIPELINE_ID BIGINT,"
+            f"EC_TASK_RUN_ID BIGINT,EC_CREATED_AT {stamp},EC_ROW_ID BIGINT)"
         )
     else:
         w.setup(uploaded, f"SELECT id,name,UPLOAD_ID FROM {source}", kind)
@@ -97,7 +99,8 @@ def run(task):
                     })
                     groups.append(f"(:id{i},:name{i},:locked{i},:upload,:account,:account)")
                 conn.execute(text(
-                    "INSERT INTO SOURCE_TABLE (id,name,LOCK_LEVEL,UPLOAD_ID,CREATED_BY,UPDATED_BY) "
+                    "INSERT INTO SOURCE_TABLE (id,name,LOCK_LEVEL,UPLOAD_ID,EC_CREATED_BY,"
+                    "EC_UPDATED_BY) "
                     "VALUES " + ",".join(groups)
                 ), params)
                 written += len(batch)
@@ -147,8 +150,8 @@ def run(task):
                 ("name", text_type),
                 ("LOCK_LEVEL", text_type),
                 ("UPLOAD_ID", "BIGINT"),
-                ("CREATED_BY", text_type),
-                ("UPDATED_BY", text_type),
+                ("EC_CREATED_BY", text_type),
+                ("EC_UPDATED_BY", text_type),
             ),
             1,
         ):
@@ -185,7 +188,7 @@ def run(task):
                 if kind != "APPEND_TABLE"
                 else {}
             ),
-            TARGET_OBJECT=f"{w.schema}.{uploaded}",
+            TARGET_OBJECT=qualify(target, w.catalog),
             SELECT_QUERY=(
                 f"SELECT id,name,UPLOAD_ID{',LOCK_LEVEL' if kind != 'APPEND_TABLE' else ''} "
                 f"FROM {source} WHERE UPLOAD_ID IN ($$upload_ids)"
@@ -338,8 +341,8 @@ def check_upload_controls(
         states = {
             row[0]: json.loads(row[1])
             for row in w.rows(
-                f"SELECT id AS id,ETL_PROTECTION AS protection FROM {w.name(table)} "
-                "WHERE ACTIVE_FLAG='Y'"
+                f"SELECT id AS id,EC_PROTECTION AS protection FROM {w.name(table)} "
+                "WHERE EC_ACTIVE_FLAG='Y'"
             )
         }
         assert not any(c["locked"] for c in states[1]["cells"].values())
@@ -351,8 +354,9 @@ def check_upload_controls(
             events = (
                 conn.execute(
                     text(
-                        "SELECT KIND AS kind,UPLOAD_ID AS upload_id,CREATED_BY AS actor,"
-                        "TARGET_ID AS target_id,KEY_HASH AS key_hash,COLUMN_NAMES AS column_names,"
+                        "SELECT EVENT_TYPE AS kind,UPLOAD_ID AS upload_id,CREATED_BY AS actor,"
+                        "TARGET_NAME AS target_id,KEY_HASH AS key_hash,COLUMN_NAMES AS "
+                        "column_names,"
                         "VALUE_HASHES AS value_hashes,REQUEST_ID AS request_id,STATUS AS status "
                         "FROM AUD_PROTECTION_EVENTS "
                         "WHERE UPLOAD_ID=:upload"
@@ -384,7 +388,7 @@ def check_upload_controls(
         result = drive_upload(w, response.json()["pipeline_run_id"])
         assert result.status == RunStatus.SUCCESS, result.message
         assert w.rows(f"SELECT COUNT(*) FROM {w.name(table)} WHERE id=1") == [(versions_before,)]
-        raw = w.rows(f"SELECT ETL_PROTECTION FROM {w.name(table)} WHERE id=1 AND ACTIVE_FLAG='Y'")
+        raw = w.rows(f"SELECT EC_PROTECTION FROM {w.name(table)} WHERE id=1 AND EC_ACTIVE_FLAG='Y'")
         assert json.loads(raw[0][0])["cells"]["name"]["locked"]
         with w.engine_db.connect() as conn:
             kind = conn.execute(
@@ -399,7 +403,7 @@ def check_upload_controls(
                 conn.execute(
                     text(
                         "SELECT t.INSERT_COUNT AS inserted,t.UPDATE_COUNT AS updated "
-                        "FROM AUD_TASK_RUN_LOG t JOIN CFG_TASKS c ON c.TASK_ID=t.TASK_ID "
+                        "FROM AUD_TASK_RUNS t JOIN CFG_TASKS c ON c.TASK_ID=t.TASK_ID "
                         "WHERE t.PIPELINE_RUN_ID=:run AND c.TASK_CODE='apply'"
                     ),
                     {"run": second["pipeline_run_id"]},
@@ -418,7 +422,7 @@ def check_upload_controls(
             MERGE_COMPARE_COLUMNS="name",
         )
         assert reloaded.update_count == 1
-        assert w.rows(f"SELECT name FROM {w.name(table)} WHERE id=3 AND ACTIVE_FLAG='Y'") == [
+        assert w.rows(f"SELECT name FROM {w.name(table)} WHERE id=3 AND EC_ACTIVE_FLAG='Y'") == [
             ("source",)
         ]
         with w.engine_db.begin() as conn:
@@ -471,9 +475,9 @@ def check_upload_recovery(upload_world, monkeypatch, point, *, table="uploaded",
             rows = (
                 conn.execute(
                     text(
-                        "SELECT KIND AS kind,STATUS AS status,UPLOAD_ID AS upload_id "
+                        "SELECT EVENT_TYPE AS kind,STATUS AS status,UPLOAD_ID AS upload_id "
                         "FROM AUD_PROTECTION_EVENTS "
-                        "WHERE UPLOAD_ID=:upload ORDER BY EVENT_ID"
+                        "WHERE UPLOAD_ID=:upload ORDER BY PROTECTION_EVENT_ID"
                     ),
                     {"upload": uploaded["upload_id"]},
                 )
@@ -481,9 +485,9 @@ def check_upload_recovery(upload_world, monkeypatch, point, *, table="uploaded",
                 .all()
             )
         state = json.loads(
-            w.rows(f"SELECT ETL_PROTECTION FROM {w.name(table)} WHERE id=1 AND ACTIVE_FLAG='Y'")[0][
+            w.rows(f"SELECT EC_PROTECTION FROM {w.name(table)} WHERE id=1 AND EC_ACTIVE_FLAG='Y'")[
                 0
-            ]
+            ][0]
         )
         if point == "before_pending":
             assert not rows
@@ -508,7 +512,7 @@ def check_upload_recovery(upload_world, monkeypatch, point, *, table="uploaded",
         )
         assert replay.status == RunStatus.SUCCESS, replay.message
         current = w.rows(
-            f"SELECT name,ETL_PROTECTION FROM {w.name(table)} WHERE id=1 AND ACTIVE_FLAG='Y'"
+            f"SELECT name,EC_PROTECTION FROM {w.name(table)} WHERE id=1 AND EC_ACTIVE_FLAG='Y'"
         )
         assert len(current) == 1 and current[0][0] == f"released-{recovery}-{point}"
         writers = json.loads(current[0][1])["cells"]

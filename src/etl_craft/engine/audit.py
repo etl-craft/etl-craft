@@ -159,9 +159,9 @@ def current_request() -> ActionRequest | None:
 
 
 def request_writer_id(subject: str) -> int:
-    """Return the ROW_ID writer of work outside a task run: its audited request, negated.
+    """Return the EC_ROW_ID writer of work outside a task run: its audited request, negated.
 
-    Task runs number rows from their positive ``TASK_RUN_ID``; the sign keeps the two apart.
+    Task runs number rows from their positive ``EC_TASK_RUN_ID``; the sign keeps the two apart.
     """
     request = current_request()
     if request is None or request.action_id is None:

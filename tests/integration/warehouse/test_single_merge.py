@@ -54,7 +54,7 @@ def test_scd2_internal_source_columns_do_not_shadow_business_values(sql_world):
     changed = source.replace("'old'", "'new'")
     w.run("changed", SELECT_QUERY=changed, **params)
     rows = merge_rows(w, "collision")
-    assert sorted((r["name"], r["active_flag"]) for r in rows) == [("new", "Y"), ("old", "N")]
+    assert sorted((r["name"], r["ec_active_flag"]) for r in rows) == [("new", "Y"), ("old", "N")]
     assert all(
         (r["__etl_match_row_id"], r["__etl_insert_version"], r["__etl_new_row_id"]) == (7, 8, 9)
         for r in rows
@@ -115,5 +115,5 @@ def test_concurrent_merges_serialize_row_id_allocation_on_both_engine_dbs(
     assert all(result.insert_count == 1 for result in results)
     rows = merge_rows(w, "concurrent")
     assert sorted(row["id"] for row in rows) == [0, 1, 2]
-    assert len({row["row_id"] for row in rows}) == 3
-    assert all(row["active_flag"] == "Y" for row in rows)
+    assert len({row["ec_row_id"] for row in rows}) == 3
+    assert all(row["ec_active_flag"] == "Y" for row in rows)

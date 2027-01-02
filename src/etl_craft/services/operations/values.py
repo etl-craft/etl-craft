@@ -90,7 +90,7 @@ def _task_context(ctx: OperationContext, pipeline: str, task: str) -> TaskContex
         params = fetch_task_parameters(conn, task_id)
     if detail.handler != Handler.SQL:
         raise UsageError(
-            f"{pipeline}/{task}: HANDLER={detail.handler}; expected SQL SCD1/SCD2; "
+            f"{pipeline}/{task}: TASK_TYPE={detail.handler}; expected SQL SCD1/SCD2; "
             "select a merge task"
         )
     return TaskContext(

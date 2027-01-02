@@ -215,7 +215,8 @@ def test_computed_merges_allocate_only_new_keys_in_one_mutation(sql_world):
     target = "computed_merge"
     w.setup(target, "SELECT 1 AS id, CAST('old' AS VARCHAR(20)) AS name", "SCD1_MERGE")
     w.execute(
-        f"INSERT INTO {w.name(target)} (id,name,hash_key,row_id,active_flag,delete_flag) "
+        f"INSERT INTO {w.name(target)} (id,name,ec_row_hash,ec_row_id,ec_active_flag,"
+        f"ec_delete_flag) "
         "VALUES (1,'old','old',1,'Y','N'),(2,'stay','old',2,'Y','N'),"
         "(1,'duplicate','old',5,'Y','N')"
     )
@@ -236,13 +237,13 @@ def test_computed_merges_allocate_only_new_keys_in_one_mutation(sql_world):
     with w.warehouse.connect() as conn:
         rows = (
             conn.execute(
-                text(f"SELECT id AS id,name AS name,row_id AS row_id FROM {w.name(target)}")
+                text(f"SELECT id AS id,name AS name,ec_row_id AS ec_row_id FROM {w.name(target)}")
             )
             .mappings()
             .all()
         )
     floor = context.task_run_id * 2**32
-    assert {row["row_id"] for row in rows} == {1, 2, 5, floor + 1, floor + 2}
+    assert {row["ec_row_id"] for row in rows} == {1, 2, 5, floor + 1, floor + 2}
     assert sorted((row["id"], row["name"]) for row in rows) == [
         (1, "new"),
         (1, "new"),
@@ -257,7 +258,7 @@ def test_computed_merges_allocate_only_new_keys_in_one_mutation(sql_world):
         sum(n for query, n in counter.queries.items() if query.startswith("other: INSERT INTO"))
         == 0
     )
-    w.execute(f"UPDATE {w.name(target)} SET ROW_ID=9223372036854775807 WHERE id=2")
+    w.execute(f"UPDATE {w.name(target)} SET EC_ROW_ID=9223372036854775807 WHERE id=2")
     matched = w.run(
         "matched",
         SQL_ACTION="SCD1_MERGE",

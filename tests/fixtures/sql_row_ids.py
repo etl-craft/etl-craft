@@ -1,4 +1,4 @@
-"""ROW_ID assertions on local and cloud warehouses."""
+"""EC_ROW_ID assertions on local and cloud warehouses."""
 
 import pytest
 
@@ -13,7 +13,7 @@ def check_row_id_generation(w, target):
     w.setup(target, select, "OVERWRITE_TABLE")
     params = {"SQL_ACTION": "OVERWRITE_TABLE", "TARGET_OBJECT": target}
     w.run(target, SELECT_QUERY=select + " UNION ALL SELECT 2", **params)
-    initial = w.rows(f"SELECT row_id FROM {w.name(target)}")
+    initial = w.rows(f"SELECT ec_row_id FROM {w.name(target)}")
     assert len(initial) == 2 and len(set(initial)) == 2
     assert all(row[0] is not None and row[0] > 0 for row in initial)
     # Keep the target's stored types, including cloud-specific decimal precision.
@@ -24,7 +24,7 @@ def check_row_id_generation(w, target):
         "numeric(12,2)",
         "number(12,2)",
     }
-    after = w.rows(f"SELECT row_id FROM {w.name(target)}")
+    after = w.rows(f"SELECT ec_row_id FROM {w.name(target)}")
     assert len(after) == 2 and len(set(after)) == 2
 
     created = target + "_create"
@@ -39,7 +39,7 @@ def check_row_id_generation(w, target):
     w.run(appended, SELECT_QUERY=select + " UNION ALL SELECT 2", **append)
     w.new_run()
     w.run(appended, SELECT_QUERY="SELECT CAST(3 AS BIGINT) AS id", **append)
-    keys = w.rows(f"SELECT row_id FROM {w.name(appended)}")
+    keys = w.rows(f"SELECT ec_row_id FROM {w.name(appended)}")
     assert len(keys) == 3 and len(set(keys)) == 3 and all(row[0] is not None for row in keys)
 
 
@@ -58,7 +58,7 @@ def run_paused_append(context, pause, attempted, allocated, release, results):
         if step == "append the SELECT's rows":
             allocated.set()
             if pause and not release.wait(30):
-                raise RuntimeError("the test did not release the paused ROW_ID allocation")
+                raise RuntimeError("the test did not release the paused EC_ROW_ID allocation")
         return original_run(session, statement, params, step=step, **kwargs)
 
     def hold(owner, key, *args, **kwargs):

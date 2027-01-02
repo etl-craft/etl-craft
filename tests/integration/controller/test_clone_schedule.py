@@ -46,7 +46,7 @@ def test_schedule_coalesces_missed_ticks_and_stops_without_running(engine_db, mo
 
 def test_changes_for_a_copy_nobody_refreshes_are_deleted_and_it_is_copied_in_full(engine_db):
     engine, now = engine_db.engine, datetime.now(UTC)
-    copies = {days: CloneState(f"{days} days old", "AUD_PIPELINE_PAUSES") for days in (6, 8, 15)}
+    copies = {days: CloneState(f"{days} days old", "AUD_PAUSES") for days in (6, 8, 15)}
     with engine.begin() as conn:
         pipeline = add_pipeline(conn, "P")
     for days, copy in copies.items():
@@ -54,18 +54,18 @@ def test_changes_for_a_copy_nobody_refreshes_are_deleted_and_it_is_copied_in_ful
         copy.complete(engine, full_copy=True)
         with engine.begin() as conn:
             conn.execute(
-                text("UPDATE AUD_CLONE_STATE SET COPIED_AT=:at WHERE MIRROR_ID=:mirror_id"),
+                text("UPDATE SYS_CLONE_TABLES SET COPIED_AT=:at WHERE MIRROR_ID=:mirror_id"),
                 {"at": now - timedelta(days=days), "mirror_id": copy.mirror_id},
             )
     # A first copy that failed has no finished time; its registration counts instead.
-    failed = CloneState("never finished", "AUD_PIPELINE_PAUSES")
+    failed = CloneState("never finished", "AUD_PAUSES")
     failed.register(engine)
     # Earlier versions recorded no time for one.
-    unknown = CloneState("no time at all", "AUD_PIPELINE_PAUSES")
+    unknown = CloneState("no time at all", "AUD_PAUSES")
     unknown.register(engine)
     with engine.begin() as conn:
         conn.execute(
-            text("UPDATE AUD_CLONE_STATE SET COPIED_AT=NULL WHERE MIRROR_ID=:mirror_id"),
+            text("UPDATE SYS_CLONE_TABLES SET COPIED_AT=NULL WHERE MIRROR_ID=:mirror_id"),
             {"mirror_id": unknown.mirror_id},
         )
         insert_pause(conn, pipeline, "changed after every copy")
@@ -94,7 +94,7 @@ def test_deleting_recorded_changes_keeps_no_writer_waiting(engine_db, monkeypatc
 
     engine, later = engine_db.engine, datetime.now(UTC) + timedelta(days=15)
     ctx = OperationContext(engine, engine_db.config, Actor("service", ActorKind.SERVICE))
-    copy = CloneState("abandoned", "AUD_PIPELINE_PAUSES")
+    copy = CloneState("abandoned", "AUD_PAUSES")
     copy.register(engine)
     with engine.begin() as conn:
         pipeline = add_pipeline(conn, "P")
@@ -104,7 +104,7 @@ def test_deleting_recorded_changes_keeps_no_writer_waiting(engine_db, monkeypatc
     deleted, stop = [], threading.Event()
 
     def count(conn, cursor, sql, *_):
-        if "DELETE FROM AUD_CLONE_CHANGES" in sql:
+        if "DELETE FROM SYS_CLONE_CHANGES" in sql:
             deleted.append(cursor.rowcount)
 
     event.listen(engine, "after_cursor_execute", count)
@@ -134,7 +134,7 @@ def test_deleting_recorded_changes_passes_over_what_another_transaction_holds(
     engine, later = postgres_database.engine, datetime.now(UTC) + timedelta(days=15)
     apply_schema(engine)
     ctx = OperationContext(engine, postgres_database.config, Actor("service", ActorKind.SERVICE))
-    copy = CloneState("abandoned", "AUD_PIPELINE_PAUSES")
+    copy = CloneState("abandoned", "AUD_PAUSES")
     copy.register(engine)
     with engine.begin() as conn:
         held, other = (
@@ -150,8 +150,8 @@ def test_deleting_recorded_changes_passes_over_what_another_transaction_holds(
         else:
             holder.execute(
                 text(
-                    "UPDATE AUD_PIPELINE_PAUSES SET RESUMED_AT=:now,RESUMED_BY='tester',"
-                    "RESUMED_BY_KIND='SYSTEM' WHERE PIPELINE_PAUSE_ID=:held"
+                    "UPDATE AUD_PAUSES SET RESUMED_AT=:now,RESUMED_BY='tester',"
+                    "RESUMED_BY_TYPE='SYSTEM' WHERE PIPELINE_PAUSE_ID=:held"
                 ),
                 {"held": held, "now": datetime.now(UTC)},
             )

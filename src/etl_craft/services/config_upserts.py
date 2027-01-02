@@ -19,6 +19,7 @@ from etl_craft.engine.repository.config_rows import (
     PIPELINES,
     SOURCE_COLUMNS,
     TABLES,
+    TARGET_NAMES,
     TASK_PARAMETERS,
     TASKS,
     ConfigTable,
@@ -55,13 +56,13 @@ def _ends(table: ConfigTable, values: Mapping[str, Value]) -> list[tuple[str, Ke
         return [("table", tuple(values[name] for name in OBJECT_TABLES.key))]
     if table is TASKS:
         return [("pipeline", (values["PIPELINE_CODE"],))] + (
-            [("table", tuple(values["TARGET_" + name] for name in OBJECT_TABLES.key))]
+            [("table", tuple(values[name] for name in TARGET_NAMES))]
             if values["TARGET_TABLE_NAME"] is not None
             else []
         )
     ends: list[tuple[str, Key]] = [("task", (values["PIPELINE_CODE"], values["TASK_CODE"]))]
     if table is BUSINESS_RULES:
-        ends.append(("table", tuple(values[name] for name in OBJECT_TABLES.key)))
+        ends.append(("table", tuple(values[name] for name in TARGET_NAMES)))
     return ends
 
 
@@ -180,11 +181,7 @@ def resolved_files(
             continue
         rows: dict[Key, FileRow] = {}
         for row in resolved[table.file].values():
-            names = (
-                tuple("TARGET_" + name for name in OBJECT_TABLES.key)
-                if table is TASKS
-                else OBJECT_TABLES.key
-            )
+            names = TARGET_NAMES if table in (TASKS, BUSINESS_RULES) else OBJECT_TABLES.key
             values = row.values
             if keys_only and table in (TASKS, BUSINESS_RULES):
                 pass

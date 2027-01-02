@@ -28,7 +28,7 @@ CANCEL_POLL_SECONDS = 2.0
 class TaskOutcome:
     """How ``run --task-code`` ended: ``SUCCESS``, ``FAILED`` or ``SKIPPED``, and why.
 
-    ``reopened`` is the status of the ended run that ``force`` put back ``IN-PROGRESS`` to run
+    ``reopened`` is the status of the ended run that ``force`` put back ``IN_PROGRESS`` to run
     the task; the caller ends that run again (``pipeline.force_task``).
     """
 

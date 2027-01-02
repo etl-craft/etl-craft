@@ -39,27 +39,27 @@ def replace_seed(
         if name not in dict(columns)
     ]
     values = {
-        "CREATE_DATE": ":now",
-        "UPDATE_DATE": ":now",
-        "CREATED_BY": ":actor",
-        "UPDATED_BY": ":actor",
-        "ACTIVE_FLAG": "'Y'",
-        "DELETE_FLAG": "'N'",
+        "EC_CREATED_AT": ":now",
+        "EC_UPDATED_AT": ":now",
+        "EC_CREATED_BY": ":actor",
+        "EC_UPDATED_BY": ":actor",
+        "EC_ACTIVE_FLAG": "'Y'",
+        "EC_DELETE_FLAG": "'N'",
     }
     session.bindings = {"now": datetime.now(UTC), "actor": actor}
     if merge:
         session.bindings["protection_baseline"] = RowProtection(None).encoded()
-        values["ETL_PROTECTION"] = ":protection_baseline"
+        values["EC_PROTECTION"] = ":protection_baseline"
         business = business_columns(tuple(name for name, _ in columns))
         types = {name.lower(): kind for name, kind in columns}
-        values["ETL_ROW_FINGERPRINT"] = typed_fingerprint(
+        values["EC_ROW_FINGERPRINT"] = typed_fingerprint(
             session.dialect,
             session.target,
             {c: types[c] for c in business},
             list(business),
             ":protection_baseline",
         )
-        values["HASH_KEY"] = session.dialect.hash_expression(
+        values["EC_ROW_HASH"] = session.dialect.hash_expression(
             list(merge[1]),
             [{column.lower(): kind for column, kind in columns}[name] for name in merge[1]],
         )

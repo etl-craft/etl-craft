@@ -428,8 +428,8 @@ def list_agents(ctx: OperationContext, request: NoInput) -> AgentsView:
             free = {
                 kind: min(
                     slots,
-                    int(free_cpu // TASK_COST[kind][0]),
-                    int(free_memory_mb * MIB // TASK_COST[kind][1]),
+                    int(free_cpu // TASK_COST[SlotKind(kind)][0]),
+                    int(free_memory_mb * MIB // TASK_COST[SlotKind(kind)][1]),
                 )
                 for kind, slots in free.items()
             }

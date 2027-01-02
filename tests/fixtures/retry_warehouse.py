@@ -45,8 +45,8 @@ def attempt_rows(world, task_id):
             text(
                 "SELECT a.STATUS AS status, a.FAILURE_CLASS AS failure_class, "
                 "a.FAILURE_SOURCE AS failure_source, a.FAILURE_CODE AS failure_code, "
-                "a.RETRYABLE AS retryable, a.RETRY_ON AS retry_on "
-                "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=a.TASK_RUN_ID "
+                "(a.RETRYABLE_FLAG='Y') AS retryable, a.RETRY_ON AS retry_on "
+                "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS t ON t.TASK_RUN_ID=a.TASK_RUN_ID "
                 "WHERE t.TASK_ID=:task ORDER BY a.ATTEMPT_NUMBER"
             ),
             {"task": task_id},

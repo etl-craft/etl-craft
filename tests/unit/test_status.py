@@ -106,7 +106,7 @@ def test_explanation_goldens(snapshot, state, action):
     elif state == "retry scheduled":
         attempt = replace(task.attempts[-1], status="QUEUED", not_before=NOW + timedelta(minutes=1))
         captured = replace(
-            captured, task=replace(task, status="IN-PROGRESS", attempts=(*task.attempts, attempt))
+            captured, task=replace(task, status="IN_PROGRESS", attempts=(*task.attempts, attempt))
         )
     elif state == "paused":
         captured = replace(
@@ -128,7 +128,7 @@ def test_explanation_goldens(snapshot, state, action):
 def test_retry_due_and_settled_state_take_precedence(snapshot):
     captured, task = snapshot
     attempt = replace(task.attempts[-1], status="QUEUED", not_before=NOW)
-    captured = replace(captured, task=replace(task, status="IN-PROGRESS", attempts=(attempt,)))
+    captured = replace(captured, task=replace(task, status="IN_PROGRESS", attempts=(attempt,)))
     assert (
         explain(captured).next_action == "The retry is due; an available supervisor can claim it."
     )

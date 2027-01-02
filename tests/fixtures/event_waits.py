@@ -41,7 +41,7 @@ def check_event_queries(world, target, one="CAST(1 AS INTEGER)", path="/tmp/a\\b
     with world.engine_db.connect() as conn:
         evidence = json.loads(
             conn.execute(
-                text("SELECT EVIDENCE AS evidence FROM AUD_TASK_EVENTS WHERE TASK_RUN_ID=:id"),
+                text("SELECT EVENT_DETAILS AS evidence FROM AUD_TASK_EVENTS WHERE TASK_RUN_ID=:id"),
                 {"id": result.task_run_id},
             ).scalar_one()
         )

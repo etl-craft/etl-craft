@@ -119,8 +119,8 @@ def task_row(engine, task_run_id):
         return conn.execute(
             text(
                 "SELECT STATUS AS status, SOURCE_COUNT AS source, "
-                "INSERT_COUNT AS inserted, TASK_LOG AS task_log, ERROR_MESSAGE AS error "
-                "FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID = :id"
+                "INSERT_COUNT AS inserted, LOG_SUMMARY AS task_log, ERROR_MESSAGE AS error "
+                "FROM AUD_TASK_RUNS WHERE TASK_RUN_ID = :id"
             ),
             {"id": task_run_id},
         ).one()
@@ -520,7 +520,7 @@ def test_a_signal_to_run_stops_the_task_process_and_records_it(project, tmp_path
     with engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT STATUS AS status, ERROR_MESSAGE AS error FROM AUD_TASK_RUN_LOG "
+                "SELECT STATUS AS status, ERROR_MESSAGE AS error FROM AUD_TASK_RUNS "
                 "WHERE TASK_ID = :t"
             ),
             {"t": task},
@@ -577,7 +577,7 @@ def test_handler_returns_the_offset_without_persisting_it(project):
     assert result.offset == StoredOffset("NUMBER", "9")
     with engine.connect() as conn:
         assert fetch_task_offset(conn, task) is None
-    assert task_row(engine, binding.task_run_id).status == "IN-PROGRESS"
+    assert task_row(engine, binding.task_run_id).status == "IN_PROGRESS"
 
 
 def partitions_script(positions):
@@ -680,7 +680,7 @@ def test_an_offset_reset_refuses_a_sql_task(project):
             TARGET_OBJECT="s.t",
             SELECT_QUERY="SELECT 1 AS a",
         )
-    with pytest.raises(UsageError, match="HANDLER=SQL; `offset` needs a Python task"):
+    with pytest.raises(UsageError, match="TASK_TYPE=SQL; `offset` needs a Python task"):
         reset_offset(engine, config, OffsetReset("P", "sql", '{"0": 1}', "why"))
 
 
@@ -873,9 +873,7 @@ def run(task):
     ctx = OperationContext(engine, config, SYSTEM_ACTOR)
     with engine.connect() as conn:
         run_id = conn.execute(
-            text(
-                "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:id"
-            ),
+            text("SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:id"),
             {"id": project[2]},
         ).scalar_one()
     with ThreadPoolExecutor(1) as parent:

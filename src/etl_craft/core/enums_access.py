@@ -87,11 +87,16 @@ class AccountKind(StrEnum):
 class ApiRole(StrEnum):
     """A deployment account role, each including the ones before it."""
 
-    AGENT = "agent"
-    VIEWER = "viewer"
-    OPERATOR = "operator"
-    DEVELOPER = "developer"
-    ADMIN = "admin"
+    AGENT = "AGENT"
+    VIEWER = "VIEWER"
+    OPERATOR = "OPERATOR"
+    DEVELOPER = "DEVELOPER"
+    ADMIN = "ADMIN"
+
+    @classmethod
+    def _missing_(cls, value: object) -> ApiRole | None:
+        """People type a role in any case."""
+        return cls.__members__.get(str(value).upper())
 
 
 class ConnectionUse(StrEnum):

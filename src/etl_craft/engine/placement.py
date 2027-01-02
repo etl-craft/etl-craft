@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.engine import Connection
 
-from etl_craft.core.enums import YesNo
+from etl_craft.core.enums import SlotKind, YesNo
 from etl_craft.core.errors import MetadataError, PermissionDeniedError
 from etl_craft.engine.queries import statement
 
@@ -20,7 +20,7 @@ def require_pool(conn: Connection, pool: str, task: str, *, token_id: int | None
         if bound != pool:
             raise PermissionDeniedError(
                 f"{task}: token pool={bound!r}, requested pool={pool!r}; expected its bound pool; "
-                "use a token created with --role agent --pool " + pool
+                "use a token created with --role AGENT --pool " + pool
             )
 
 
@@ -49,10 +49,10 @@ def claim_parameters() -> dict[str, object]:
 
     return {
         "aged_before": datetime.now(UTC) - QUEUE_AGING,
-        "python_cpu": TASK_COST["python"][0],
-        "warehouse_cpu": TASK_COST["warehouse"][0],
-        "python_memory_mb": TASK_COST["python"][1] // MIB,
-        "warehouse_memory_mb": TASK_COST["warehouse"][1] // MIB,
+        "python_cpu": TASK_COST[SlotKind.PYTHON][0],
+        "warehouse_cpu": TASK_COST[SlotKind.WAREHOUSE][0],
+        "python_memory_mb": TASK_COST[SlotKind.PYTHON][1] // MIB,
+        "warehouse_memory_mb": TASK_COST[SlotKind.WAREHOUSE][1] // MIB,
     }
 
 

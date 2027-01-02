@@ -201,7 +201,7 @@ def test_set_null_emptying_not_null_column_triggers_null_value(sql_world):
     )
     assert (res.insert_count, res.reject_count) == (1, 1)
     assert w.rows(f"SELECT id, order_date FROM {w.name('orders')}") == [(1, date(2026, 1, 1))]
-    rej = w.rows(f"SELECT id, REJECT_REASON FROM {w.name('orders__rejects')}")
+    rej = w.rows(f"SELECT id, EC_REJECT_REASON FROM {w.name('orders__rejects')}")
     assert len(rej) == 1 and "NULL_VALUE" in str(rej[0][1])
 
 

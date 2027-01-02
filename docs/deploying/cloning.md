@@ -16,13 +16,13 @@ Cloning:
 | `Scope` | Copies |
 |---|---|
 | `CFG` | the `CFG_` tables: pipelines, tasks, dependencies, parameters, business rules |
-| `AUD` | the `AUD_` tables: run logs, business-rule results, offsets, trackers, lineage, documentation versions |
+| `AUD` | the `AUD_` and `SYS_` tables: run logs, business-rule results, offsets, trackers, lineage, documentation versions |
 | `ALL` | both |
-| `[AUD_PIPELINES_RUN_LOG, AUD_TASK_RUN_LOG]` | only the tables you name, from either group |
+| `[AUD_PIPELINE_RUNS, AUD_TASK_RUNS]` | only the tables you name, from either group |
 | `NONE` | nothing; the same as `Enabled: false`, so a profile can turn cloning off without deleting it |
 
 Name the tables your reports read rather than copying a whole group: `AUD` alone is about 70 tables,
-and copies such as `AUD_ATTEMPT_LOG_CHUNKS` grow with every task and are rarely queried.
+and copies such as `SYS_ATTEMPT_LOG_CHUNKS` grow with every task and are rarely queried.
 A name that cloning does not copy is refused, and `doctor` reports it.
 
 ## Let the platform share the tables when it can
@@ -48,7 +48,7 @@ with your own tables:
 ```sql
 SELECT r.run_key, count(*) AS order_count
 FROM sales.dm.orders AS o
-JOIN etl_craft.etl_craft.aud_pipelines_run_log AS r
+JOIN etl_craft.etl_craft.aud_pipeline_runs AS r
     ON r.pipeline_run_id = o.pipeline_run_id
 GROUP BY r.run_key
 ```
@@ -76,11 +76,11 @@ CALL snowflake.postgres.create_mirror(
     postgres_database => 'etl_craft',
     target_database   => 'ETL_CRAFT_AUDIT',
     postgres_tables   => [
-        'etl_craft.aud_pipelines_run_log',
-        'etl_craft.aud_task_run_log',
+        'etl_craft.aud_pipeline_runs',
+        'etl_craft.aud_task_runs',
         'etl_craft.aud_task_attempts',
-        'etl_craft.aud_business_rules_run_log',
-        'etl_craft.aud_business_rules_results',
+        'etl_craft.aud_business_rule_runs',
+        'etl_craft.aud_business_rule_flags',
         'etl_craft.aud_cfg_pipelines_history',
         'etl_craft.aud_cfg_tasks_history',
         'etl_craft.aud_event_keys',
@@ -91,14 +91,12 @@ CALL snowflake.postgres.create_mirror(
 );
 ```
 
-Reports read `ETL_CRAFT_AUDIT.ETL_CRAFT.AUD_TASK_RUN_LOG`, which follows the refresh interval, or
-`AUD_TASK_RUN_LOG$live`, which is about 30 seconds behind. The role that created the mirror gives
+Reports read `ETL_CRAFT_AUDIT.ETL_CRAFT.AUD_TASK_RUNS`, which follows the refresh interval, or
+`AUD_TASK_RUNS$live`, which is about 30 seconds behind. The role that created the mirror gives
 others access: `GRANT DATABASE ROLE etl_craft_audit.etl_craft_audit_admin TO ROLE analysts;`.
 
 !!! warning "List the tables; never mirror the whole schema"
-    - Snowflake blocks updates and deletes on a mirrored table without a primary key.
-      `AUD_GATE_WAITS` has none, and pipelines that wait update it.
-    - `CFG_ACCOUNTS` and `CFG_API_TOKENS` hold password and token hashes.
+    `CFG_ACCOUNTS` and `CFG_API_TOKENS` hold password and token hashes.
 
 Snowflake refuses to change the type of a mirrored column. If `etl-craft migrate` stops on `cannot
 alter column type`, drop the mirror, migrate, and create it again with a new `target_database`:

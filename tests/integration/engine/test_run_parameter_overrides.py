@@ -89,7 +89,7 @@ def test_bad_run_inputs_refused_before_admission(scene, params):
     with pytest.raises(UsageError):
         admit(ctx, replace(request(), params=params))
     with ctx.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 0
 
 
 def test_absent_overrides_keep_base_parameters(scene):
@@ -242,7 +242,7 @@ def test_sql_input_types_use_handler_validation_before_creation(scene, name, val
     for part in expected:
         assert part in str(caught.value)
     with ctx.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 0
 
 
 def test_submission_keys_and_task_names_are_isolated_by_project(scene):
@@ -376,7 +376,7 @@ def test_run_and_override_record_roll_back_together_after_an_interrupted_write(s
     finally:
         event.remove(ctx.engine, "after_cursor_execute", interrupted)
     with ctx.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 0
         assert (
             conn.execute(text("SELECT COUNT(*) FROM AUD_RUN_PARAMETER_OVERRIDES")).scalar_one() == 0
         )
@@ -398,8 +398,7 @@ def test_override_admission_uses_the_project_timezone_for_implicit_run_date(scen
     with ctx.engine.connect() as conn:
         logical = conn.execute(
             text(
-                "SELECT RUN_DATE AS logical_date FROM AUD_PIPELINES_RUN_LOG "
-                "WHERE PIPELINE_RUN_ID=:run"
+                "SELECT RUN_DATE AS logical_date FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:run"
             ),
             {"run": run},
         ).scalar_one()

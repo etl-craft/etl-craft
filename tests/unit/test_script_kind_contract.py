@@ -69,8 +69,8 @@ def test_legacy_admitted_python_images_keep_ingestion_without_live_defaulting(le
         json.dumps(
             {
                 "CFG_TASKS": {
-                    "columns": ["task_id", "handler"],
-                    "rows": [{"task_id": 7, "handler": "PYTHON"}],
+                    "columns": ["task_id", "task_type"],
+                    "rows": [{"task_id": 7, "task_type": "PYTHON"}],
                 },
                 "CFG_TASK_PARAMETERS": {
                     "columns": ["task_id", "parameter_name", "parameter_value", "active_flag"],
@@ -105,8 +105,8 @@ def test_new_snapshot_contract_keeps_explicit_utility_and_refuses_a_missing_kind
     payload = {
         "_version": 2,
         "CFG_TASKS": {
-            "columns": ["task_id", "handler"],
-            "rows": [{"task_id": 7, "handler": "PYTHON"}],
+            "columns": ["task_id", "task_type"],
+            "rows": [{"task_id": 7, "task_type": "PYTHON"}],
         },
         "CFG_TASK_PARAMETERS": {
             "columns": ["task_id", "parameter_name", "parameter_value", "active_flag"],

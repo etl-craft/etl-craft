@@ -125,7 +125,7 @@ def statuses(engine, pipeline_run_id):
             text(
                 "SELECT t.TASK_CODE AS code, r.STATUS AS status, r.ATTEMPT_COUNT AS attempts, "
                 "r.ROWS_WRITTEN AS rows_written "
-                "FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t ON t.TASK_ID = r.TASK_ID "
+                "FROM AUD_TASK_RUNS r JOIN CFG_TASKS t ON t.TASK_ID = r.TASK_ID "
                 "WHERE r.PIPELINE_RUN_ID = :id"
             ),
             {"id": pipeline_run_id},
@@ -137,8 +137,8 @@ def run_row(engine, pipeline_run_id):
     with engine.connect() as conn:
         return conn.execute(
             text(
-                "SELECT STATUS AS status, END_DATE AS end_date, SLA_STATUS AS sla_status "
-                "FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID = :id"
+                "SELECT STATUS AS status, ENDED_AT AS end_date, SLA_STATUS AS sla_status "
+                "FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID = :id"
             ),
             {"id": pipeline_run_id},
         ).one()
@@ -242,7 +242,7 @@ def test_an_unsatisfied_pipeline_dependency_skips_the_run(config, pipeline):
     with engine.connect() as conn:
         consumed = conn.execute(
             text(
-                "SELECT CONSUMED_PIPELINE_RUN_ID FROM AUD_DEPENDENCY_CONSUMPTION "
+                "SELECT CONSUMED_PIPELINE_RUN_ID FROM AUD_CONSUMED_RUNS "
                 "WHERE PIPELINE_DEPENDENCY_ID = :id"
             ),
             {"id": edge},
@@ -270,21 +270,21 @@ def test_a_refused_gate_leaves_a_run_another_process_started_alone(config, pipel
     config = replace(config, limits=replace(config.limits, gate_wait_minutes=60))
     with pytest.raises(RunStateError, match="another process started pipeline_run_id="):
         run_pipeline(engine, config, "P", child=CHILD, clock=Clock(sleep=another_process_meanwhile))
-    assert run_row(engine, started_elsewhere[0]).status == "IN-PROGRESS"
+    assert run_row(engine, started_elsewhere[0]).status == "IN_PROGRESS"
 
 
 def test_a_run_is_not_ended_while_another_process_runs_one_of_its_tasks(config, pipeline):
     engine, ids = pipeline
     with engine.begin() as conn:
         run = start_run(conn, ids["P"])
-        elsewhere = task_run(conn, ids["extract"], run, status="IN-PROGRESS")
+        elsewhere = task_run(conn, ids["extract"], run, status="IN_PROGRESS")
 
     held = run_pipeline(engine, config, "P", child=CHILD, clock=NO_WAIT)
     assert (held.status, held.pipeline_run_id) == (RunStatus.IN_PROGRESS, run)
-    assert f"extract (task_run_id={elsewhere}) is still IN-PROGRESS in another process" in (
+    assert f"extract (task_run_id={elsewhere}) is still IN_PROGRESS in another process" in (
         held.message
     )
-    assert run_row(engine, run).status == "IN-PROGRESS"
+    assert run_row(engine, run).status == "IN_PROGRESS"
     assert "transform" not in statuses(engine, run)
 
     # The other process finishes extract; the next run goes on and ends the run.
@@ -320,12 +320,12 @@ def test_finalize_reports_a_lapse_nobody_saw_while_running(config, engine_db):
         run_id = start_run(conn, pipeline_id)
         conn.execute(
             text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE = START_DATE - INTERVAL '1' HOUR "
+                "UPDATE AUD_PIPELINE_RUNS SET STARTED_AT = STARTED_AT - INTERVAL '1' HOUR "
                 "WHERE PIPELINE_RUN_ID = :id"
             )
             if engine.dialect.name == "postgresql"
             else text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE = '2000-01-01 00:00:00.000000+00:00' "
+                "UPDATE AUD_PIPELINE_RUNS SET STARTED_AT = '2000-01-01 00:00:00.000000+00:00' "
                 "WHERE PIPELINE_RUN_ID = :id"
             ),
             {"id": run_id},
@@ -363,7 +363,7 @@ def test_a_failed_warehouse_connection_test_starts_no_run(config, pipeline, monk
     with pytest.raises(ConnectionTestError, match="warehouse:"):
         run_pipeline(engine, config, "P", child=CHILD)
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 0
 
 
 @pytest.mark.parametrize("status", ["SUCCESS", "FAILED", "SKIPPED"])
@@ -389,7 +389,7 @@ def test_alert_failures_do_not_change_the_data_outcome(config, engine_db, data_s
         notify = add_task(conn, pipeline_id, "notify", "ALERT", FAIL_PIPELINE_IF_FAILED="N")
         run_id = start_run(conn, pipeline_id)
         task_run(conn, data, run_id, data_status)
-        notify_run = task_run(conn, notify, run_id, "IN-PROGRESS")
+        notify_run = task_run(conn, notify, run_id, "IN_PROGRESS")
         transitions.finish_task_run(
             conn, notify_run, status="FAILED", error_message="relay is down"
         )
@@ -506,7 +506,7 @@ def test_optional_failure_still_dispatches_its_failure_branch(config, engine_db)
         assert (
             conn.execute(
                 text(
-                    "SELECT CONSUMED_PIPELINE_RUN_ID AS output FROM AUD_DEPENDENCY_CONSUMPTION "
+                    "SELECT CONSUMED_PIPELINE_RUN_ID AS output FROM AUD_CONSUMED_RUNS "
                     "WHERE PIPELINE_RUN_ID=:run"
                 ),
                 {"run": consumed.pipeline_run_id},
@@ -564,7 +564,7 @@ def test_a_claim_that_failed_is_repeated_only_if_the_fault_may_pass(config, engi
     outcome = run_pipeline(engine, config, "CLAIM", child=child, clock=NO_WAIT)
     with engine.connect() as conn:
         task = conn.execute(
-            text("SELECT STATUS AS status, ERROR_MESSAGE AS error FROM AUD_TASK_RUN_LOG")
+            text("SELECT STATUS AS status, ERROR_MESSAGE AS error FROM AUD_TASK_RUNS")
         ).one()
     if passes:
         assert (outcome.status, task.status) == (RunStatus.SUCCESS, RunStatus.SUCCESS)
@@ -705,7 +705,7 @@ def test_recorded_conditions_cover_task_facts_and_operators(config, engine_db):
             ),
         )
         conn.execute(
-            text("UPDATE AUD_TASK_RUN_LOG SET END_DATE=START_DATE WHERE TASK_RUN_ID=:id"),
+            text("UPDATE AUD_TASK_RUNS SET ENDED_AT=STARTED_AT WHERE TASK_RUN_ID=:id"),
             {"id": source_run},
         )
 
@@ -739,7 +739,7 @@ def test_the_command_line(config, pipeline, capsys, monkeypatch, engine_db):
         "def run(task):\n    raise RuntimeError('expected task failure')\n"
     )
     with engine_db.engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_TASKS SET HANDLER='PYTHON'"))
+        conn.execute(text("UPDATE CFG_TASKS SET TASK_TYPE='PYTHON'"))
         conn.execute(
             text(
                 "INSERT INTO CFG_TASK_PARAMETERS (TASK_ID,PARAMETER_NAME,PARAMETER_VALUE) "
@@ -758,7 +758,7 @@ def test_the_command_line(config, pipeline, capsys, monkeypatch, engine_db):
         cli_main(["run", "--pipeline-code", "P", "--init-only", "--reason", "test requested run"])
         == ExitCode.SUCCESS
     )
-    assert capsys.readouterr().out.endswith("IN-PROGRESS\n")
+    assert capsys.readouterr().out.endswith("IN_PROGRESS\n")
     # Real task processes execute the checked script, so every runnable task fails.
     assert (
         cli_main(["run", "--pipeline-code", "P", "--reason", "test requested run"])

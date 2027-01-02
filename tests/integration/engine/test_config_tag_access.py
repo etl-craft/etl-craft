@@ -34,7 +34,7 @@ def test_tag_edits_report_grant_matches(
             {"tags": json.dumps({"TAGS": ["sensitive"]}), "id": holder},
         )
     identity = {
-        principal: {"group": "auditors", "audience": "viewer", "account": "test-admin"}[principal]
+        principal: {"group": "auditors", "audience": "VIEWER", "account": "test-admin"}[principal]
     }
     label = f"{principal}:{identity[principal]}"
     act(
@@ -93,7 +93,7 @@ def test_tag_edits_report_grant_matches(
         with project.engine.connect() as conn:
             active = conn.execute(
                 text(
-                    "SELECT ROLE_NAME AS permission FROM CFG_ACCESS_BINDINGS "
+                    "SELECT ROLE_NAME AS permission FROM CFG_ACCESS_GRANTS "
                     "WHERE TAG='sensitive' AND ACTIVE_FLAG='Y'"
                 )
             ).scalar_one()
@@ -115,7 +115,7 @@ def test_custom_tag_bindings_report_their_commands(metadata_project, binding):
     act(
         ctx,
         ActionName.ACCESS_GRANT,
-        audience="viewer",
+        audience="VIEWER",
         project="default",
         tag="sensitive",
         reason="Custom tag command",

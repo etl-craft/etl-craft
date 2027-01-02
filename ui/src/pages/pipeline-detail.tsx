@@ -19,7 +19,7 @@ import { AuditTab, OverviewTab, pipelineTabs } from "@/components/pipeline-tabs"
 import { StatusBadge, statusMeta, taskStatus } from "@/components/status";
 
 /** Run states the server records; a task can also not have started in a run. */
-const RUN_STATES = ["IN-PROGRESS", "QUEUED", "FAILED", "SUCCESS", "SKIPPED", "CANCELLED"];
+const RUN_STATES = ["IN_PROGRESS", "QUEUED", "FAILED", "SUCCESS", "SKIPPED", "CANCELLED"];
 const TASK_STATES = [...RUN_STATES, "NOT_STARTED"];
 /** The run counts the grid offers. */
 const RUN_COUNTS = [1, 5, 10, 25, 50];
@@ -119,7 +119,7 @@ export function PipelineDetail() {
     queryKey: ["steps", code, pipeline, selected],
     queryFn: () => getJson<Steps>(`${project(code)}/steps`, { pipeline_code: pipeline, run_id: selected }),
     enabled: view === "graph" && selected !== undefined,
-    refetchInterval: selectedRun?.status === "IN-PROGRESS" ? 5_000 : false,
+    refetchInterval: selectedRun?.status === "IN_PROGRESS" ? 5_000 : false,
   });
   const tabs=pipelineTabs();
   // A run or task chosen in the URL replaces the pipeline's tabs with that run's or task's view.
@@ -149,7 +149,7 @@ export function PipelineDetail() {
     queryKey: ["run", code, chosen],
     queryFn: () => getJson<RunView>(`${project(code)}/runs/${chosen}`),
     enabled: view === "gantt" && chosen !== undefined,
-    refetchInterval: (query) => (query.state.data?.status === "IN-PROGRESS" ? 5_000 : false),
+    refetchInterval: (query) => (query.state.data?.status === "IN_PROGRESS" ? 5_000 : false),
   });
   const deep = inSelection || task !== null;
   /** A task name selects the task across runs: its definition and history, without a run. */
@@ -444,9 +444,9 @@ export function PipelineDetail() {
                   <>
                     <SelectField compact label="State" value={state} onChange={(value) => choose("status", value || null)}>
                       <option value="">All states</option>
-                      {["FAILED", "IN-PROGRESS", "SUCCESS", "SKIPPED", "LOST"].map((s) => (
+                      {["FAILED", "IN_PROGRESS", "SUCCESS", "SKIPPED", "LOST"].map((s) => (
                         <option key={s} value={s}>
-                          {s === "IN-PROGRESS" ? "Running" : s.charAt(0) + s.slice(1).toLowerCase()}
+                          {s === "IN_PROGRESS" ? "Running" : s.charAt(0) + s.slice(1).toLowerCase()}
                         </option>
                       ))}
                     </SelectField>

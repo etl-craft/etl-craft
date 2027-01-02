@@ -10,7 +10,7 @@ const CHIPS: [MonitorBucket, string, string][] = [
   ["FAILING", "Failing", "FAILED"],
   ["LATE", "Late", "MISSED_START"],
   ["WAITING", "Waiting", "WAITING"],
-  ["RUNNING", "Running", "IN-PROGRESS"],
+  ["RUNNING", "Running", "IN_PROGRESS"],
 ];
 
 /** A project's failing, late, waiting and running counts, each linking to the matching Monitor view. */

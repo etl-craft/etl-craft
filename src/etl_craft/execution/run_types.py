@@ -42,7 +42,7 @@ class PipelineRun:
 class PipelineOutcome:
     """How a pipeline run, or one step of it, ended.
 
-    ``status`` is ``IN-PROGRESS`` after ``--init-only`` started the run, or when the pipeline
+    ``status`` is ``IN_PROGRESS`` after ``--init-only`` started the run, or when the pipeline
     was paused while it ran. ``pipeline_run_id`` is ``None`` when a paused pipeline started
     nothing.
     """

@@ -61,7 +61,7 @@ def test_a_complete_merge_task(project):
     )
     assert task.action == SqlAction.SCD2_MERGE
     assert task.target_object == "sales.orders"
-    assert task.select_sql == "SELECT id, name FROM raw.orders WHERE pipeline_run_id = 42"
+    assert task.select_sql == "SELECT id, name FROM raw.orders WHERE ec_pipeline_run_id = 42"
     assert (task.merge_key, task.merge_compare_columns) == (("id", "region"), ("name",))
     assert task.dedupe_order == "updated_at DESC NULLS LAST, id"
     assert task.schema_evolution and not task.preserve_target
@@ -249,9 +249,9 @@ def test_malformed_or_blank_sql_boolean_flags_are_refused(project):
 @pytest.mark.parametrize(
     ("value", "condition"),
     [
-        ("true", "pipeline_run_id = 42"),
-        ("TRUE", "pipeline_run_id = 42"),
-        ("SINCE_LAST_SUCCESS", "(pipeline_id = 1 AND pipeline_run_id BETWEEN 41 AND 42)"),
+        ("true", "ec_pipeline_run_id = 42"),
+        ("TRUE", "ec_pipeline_run_id = 42"),
+        ("SINCE_LAST_SUCCESS", "(ec_pipeline_id = 1 AND ec_pipeline_run_id BETWEEN 41 AND 42)"),
     ],
 )
 def test_the_run_filter_selects_this_run_or_every_run_since_the_last_success(

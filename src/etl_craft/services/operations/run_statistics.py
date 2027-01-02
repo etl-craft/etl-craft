@@ -96,7 +96,7 @@ def _task_statistics(
         attempts.append(AttemptStatistics(**attempt))
     return TaskStatistics(
         task_code=str(task["task_code"]),
-        handler=str(task["handler"]),
+        handler=str(task["task_type"]),
         error_message=rows[0].task_error_message if rows else None,
         status=rows[0].task_status if rows else None,
         duration=MetricMedian(median(sample) if sample else None, len(sample)),

@@ -72,7 +72,7 @@ def test_waiting_for_a_running_upstream_follows_its_average_length():
     fake = FakeClock()
     clock = fake.clock()
     started = fake.now
-    looks = iter(["IN-PROGRESS", "IN-PROGRESS", "SUCCESS"])
+    looks = iter(["IN_PROGRESS", "IN_PROGRESS", "SUCCESS"])
 
     def latest():
         return LatestRun(9, next(looks), started)
@@ -90,7 +90,7 @@ def test_waiting_stops_when_the_budget_runs_out():
 
     budget = WaitBudget(deadline=fake.now + timedelta(seconds=90), looks_left=gates.MAX_LOOKS)
     gates._wait_while_running(
-        lambda: LatestRun(9, "IN-PROGRESS", started), lambda: None, "upstream", budget, clock
+        lambda: LatestRun(9, "IN_PROGRESS", started), lambda: None, "upstream", budget, clock
     )
     # The default length is assumed; the first look at 70% of it is cut to the deadline.
     assert fake.slept == [90]
@@ -126,7 +126,7 @@ def test_freshness_compares_identity_and_revision(run_id, revision, repairs, acc
     )
     assert selected == (run_id if accepted else None)
     if run_id == 5 and revision == 2 and not repairs:
-        assert "CONSUME_REPAIRS='N'" in reason
+        assert "CONSUME_REPAIRS_FLAG='N'" in reason
 
 
 @pytest.mark.parametrize(
@@ -135,7 +135,7 @@ def test_freshness_compares_identity_and_revision(run_id, revision, repairs, acc
         ("u.SUCCESS", "SUCCESS", "FAILED"),
         ("u.FAILED", "FAILED", "SUCCESS"),
         ("u.SKIPPED", "SKIPPED", "SUCCESS"),
-        ("u.FINISHED", "SUCCESS", "IN-PROGRESS"),
+        ("u.FINISHED", "SUCCESS", "IN_PROGRESS"),
         ("u.HAS_DATA", "SUCCESS", "FAILED"),
         ("u.STATUS = SUCCESS", "SUCCESS", "FAILED"),
     ],

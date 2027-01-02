@@ -1,7 +1,7 @@
 """Install a published release's Engine DB as that release's ``init-db`` left it.
 
 ``schemas/<version>/<dialect>.sql`` is the release's packaged schema, byte for byte, and
-``schemas/<version>/<dialect>-ledger.json`` holds the ``SCHEMA_MIGRATIONS`` rows the published
+``schemas/<version>/<dialect>-ledger.json`` holds the ``AUD_MIGRATIONS`` rows the published
 wheel's ``init-db`` stored in a fresh database. The loader replays both; it writes no ledger row
 of its own.
 """
@@ -37,7 +37,7 @@ def install(db, release):
         for row in ledger(release, dialect):
             conn.execute(
                 text(
-                    "INSERT INTO SCHEMA_MIGRATIONS (SOURCE, VERSION, CHECKSUM, APPLIED_AT, "
+                    "INSERT INTO AUD_MIGRATIONS (SOURCE, VERSION, CHECKSUM, APPLIED_AT, "
                     "PROJECT_ID) VALUES (:source, :version, :checksum, :applied_at, :project_id)"
                 ),
                 row,

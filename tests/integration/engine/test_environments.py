@@ -74,7 +74,7 @@ def test_environment_settings_require_deployment_admin_and_reason(engine_db):
         assert row.environment == "DEV" and row.governance == "RELAXED"
         history = conn.execute(
             text(
-                "SELECT ACTOR AS actor, GOVERNANCE AS governance FROM "
+                "SELECT CHANGED_BY AS actor, GOVERNANCE AS governance FROM "
                 "AUD_CFG_PROJECTS_HISTORY WHERE CURRENT_FLAG='Y'"
             )
         ).one()
@@ -159,7 +159,7 @@ def test_postgres_direct_config_changes_are_stamped_and_historied(engine_db):
         assert row.creator.startswith("sql:") and row.updater == row.creator
         history = conn.execute(
             text(
-                "SELECT ACTOR AS actor,OPERATION AS operation FROM "
+                "SELECT CHANGED_BY AS actor,OPERATION AS operation FROM "
                 "AUD_CFG_PIPELINES_HISTORY ORDER BY CHANGE_ID"
             )
         ).all()
@@ -168,7 +168,7 @@ def test_postgres_direct_config_changes_are_stamped_and_historied(engine_db):
     for sql, message in (
         ("DELETE FROM CFG_PIPELINES WHERE PIPELINE_CODE='DIRECT'", "direct DELETE"),
         ("UPDATE CFG_PIPELINES SET ACTIVE_FLAG='X'", "ACTIVE_FLAG=X; expected Y or N"),
-        ("UPDATE AUD_CFG_PIPELINES_HISTORY SET ACTOR='fake'", "audit and history"),
+        ("UPDATE AUD_CFG_PIPELINES_HISTORY SET CHANGED_BY='fake'", "audit and history"),
         ("INSERT INTO CFG_POOLS (POOL_NAME) VALUES ('outside')", "admin, audit"),
     ):
         with pytest.raises(DBAPIError, match=message):
@@ -461,7 +461,7 @@ def test_setup_restores_missing_static_guards(engine_db, tmp_path):
         engine_db,
         config=replace(engine_db.config, artifacts=Artifacts((tmp_path / "artifacts").as_uri())),
     )
-    table = "AUD_ATTEMPT_ACKNOWLEDGEMENTS"
+    table = "AUD_ATTEMPT_END_CHECKS"
     trigger = (
         "trg_attempt_ack_immutable"
         if db.dialect.supports_api_replicas

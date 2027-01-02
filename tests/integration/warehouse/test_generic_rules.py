@@ -57,7 +57,7 @@ def rows_of(*rows: tuple[str, str, str]) -> str:
 def rejects(world: SqlWorld, columns: str = "id, name, amount") -> list[tuple]:
     """The rejected rows, with the column and the problem each was rejected for."""
     found = world.rows(
-        f"SELECT {columns}, REJECT_COLUMN, REJECT_REASON FROM {world.name('t__rejects')}"
+        f"SELECT {columns}, EC_REJECT_COLUMN, EC_REJECT_REASON FROM {world.name('t__rejects')}"
     )
     return sorted(((*row[:-1], row[-1].split(":")[0]) for row in found), key=repr)
 
@@ -127,7 +127,7 @@ def test_a_null_in_a_required_column_is_rejected(sql_world: SqlWorld) -> None:
     """The target's own NOT NULL decides, and the row never reaches it."""
     declare(sql_world, "t", ("id", "INTEGER"), ("name", "VARCHAR(40)"))
     with sql_world.engine_db.begin() as conn:
-        conn.exec_driver_sql("UPDATE CFG_COLUMNS SET IS_NULLABLE='N' WHERE COLUMN_NAME='name'")
+        conn.exec_driver_sql("UPDATE CFG_COLUMNS SET NULLABLE_FLAG='N' WHERE COLUMN_NAME='name'")
     create(sql_world, "APPEND_TABLE")
     select = "SELECT 1 AS id, 'Ada' AS name UNION ALL SELECT 2, NULL"
     result = load(sql_world, "APPEND_TABLE", select, load_rules=(rule(NULL, "REJECT"),))
@@ -211,7 +211,7 @@ def test_rules_that_need_more_than_standard_sql_are_refused(world: SqlWorld) -> 
         assert "write ACTION=FAIL" in found
         assert "PROBLEM=VALUE_CHANGES, ACTION=FAIL" in found
         assert "DATE_FORMAT=DD/MM/YYYY" in found
-        assert "TIME_ZONE=UTC" in found
+        assert "TIMEZONE=UTC" in found
     assert world.tables() == ["t"]
 
 
@@ -242,7 +242,8 @@ def orders(sql_world: SqlWorld) -> SqlWorld:
     declare(w, "orders", ("order_id", "VARCHAR(40)"), ("amount", "INTEGER"))
     w.run("setup", SQL_ACTION="SETUP_TABLE", TARGET_OBJECT="orders", SETUP_FOR="APPEND_TABLE")
     insert = (
-        f"INSERT INTO {w.name('orders')} (order_id, amount, PIPELINE_ID, PIPELINE_RUN_ID, ROW_ID)"
+        f"INSERT INTO {w.name('orders')} (order_id, amount, EC_PIPELINE_ID, EC_PIPELINE_RUN_ID, "
+        f"EC_ROW_ID)"
         " VALUES (:key, :amount, :pipeline, :run, :id)"
     )
     for number, (key, amount) in enumerate([("a", 5), ("A", -3), (ODD_KEY, -7)], 1):
@@ -257,7 +258,7 @@ def orders(sql_world: SqlWorld) -> SqlWorld:
     w.task("rules")
     with w.engine_db.begin() as conn:
         conn.exec_driver_sql(
-            "UPDATE CFG_TASKS SET HANDLER='BUSINESS_RULES' WHERE TASK_CODE='rules'"
+            "UPDATE CFG_TASKS SET TASK_TYPE='BUSINESS_RULES' WHERE TASK_CODE='rules'"
         )
     return w
 
@@ -291,13 +292,11 @@ def test_a_reject_rule_flags_copies_and_clears(
 
 def test_a_number_key_and_a_wildcard_select(orders: SqlWorld) -> None:
     """A key that is no text is compared as text, and ``SELECT *`` is asked for its columns."""
-    add_rule(orders, "all", "SELECT * FROM $$rows_in_scope WHERE amount < 0", key="row_id")
+    add_rule(orders, "all", "SELECT * FROM $$rows_in_scope WHERE amount < 0", key="ec_row_id")
     result = run_rules(orders)
     assert (result.insert_count, result.reject_count) == (2, 2)
     with orders.engine_db.connect() as conn:
-        keys = conn.exec_driver_sql(
-            "SELECT BUSINESS_RULE_KEY AS k FROM AUD_BUSINESS_RULES_RESULTS"
-        ).all()
+        keys = conn.exec_driver_sql("SELECT FLAGGED_KEY AS k FROM AUD_BUSINESS_RULE_FLAGS").all()
     assert sorted(row.k for row in keys) == ["2", "3"]
 
 

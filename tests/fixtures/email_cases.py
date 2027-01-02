@@ -6,7 +6,7 @@ from etl_craft.handlers.email_templates import context_example
 
 def email_case(outcome):
     data = context_example()
-    status = "IN-PROGRESS" if outcome == "SLA" else outcome
+    status = "IN_PROGRESS" if outcome == "SLA" else outcome
     style = appearance(status)
     data["version"] = "0.9.0a1"
     data["recipient_reason"] = "EMAIL_TO on SI_CLIENT_ALPHA.alpha_failure_alert"

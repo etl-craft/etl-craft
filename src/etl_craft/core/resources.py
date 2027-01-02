@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 
 import psutil
 
-from etl_craft.core.enums import DeploymentTopology
+from etl_craft.core.enums import DeploymentTopology, SlotKind
 from etl_craft.core.errors import ConfigurationError
 
 MIB = 1024 * 1024
@@ -243,7 +243,7 @@ POLICIES = {
 }
 CONTROLLER_CPUS = 0.5
 CONTROLLER_MEMORY = 256 * MIB
-TASK_COST = {"warehouse": (0.25, 128 * MIB), "python": (1.0, 512 * MIB)}
+TASK_COST = {SlotKind.WAREHOUSE: (0.25, 128 * MIB), SlotKind.PYTHON: (1.0, 512 * MIB)}
 """Per task process: CPUs and memory. Warehouse tasks mostly wait on the warehouse."""
 TASK_PROCESS_BASE_MEMORY = 80 * MIB
 """Minimum resident memory for an empty Python task process."""
@@ -360,8 +360,8 @@ def _slots(
             )
         else:
             fits[kind] = Size(by_cpu, f"CPU: {max(free_cpus, 0):g} free at {cpu_cost:g} each")
-    total = _ceiling(fits["warehouse"], ceilings.max_parallel_tasks, "total task slots")
-    python = _python_slots(fits["python"], free_cpus, free_memory, ceilings.python_slots)
+    total = _ceiling(fits[SlotKind.WAREHOUSE], ceilings.max_parallel_tasks, "total task slots")
+    python = _python_slots(fits[SlotKind.PYTHON], free_cpus, free_memory, ceilings.python_slots)
     warehouse = _ceiling(total, ceilings.warehouse_slots, "Orchestration.Local_warehouse_slots")
     if python.value > total.value:
         python = Size(total.value, f"{python.reason}; no more than {total.value} total task slots")
@@ -379,7 +379,7 @@ def _python_slots(derived: Size, cpus: float, memory: float | None, explicit: in
             f"expected {TASK_PROCESS_BASE_MEMORY // MIB} MB base cost per declared slot; "
             "lower the setting or raise the container memory limit"
         )
-    cpu_bound = max(0, math.floor(cpus / TASK_COST["python"][0]))
+    cpu_bound = max(0, math.floor(cpus / TASK_COST[SlotKind.PYTHON][0]))
     return Size(
         min(explicit, cpu_bound),
         f"set explicitly to {explicit}; estimate allowed {derived.value} ({derived.reason}); "

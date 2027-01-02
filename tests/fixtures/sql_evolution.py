@@ -43,7 +43,7 @@ def check_evolution(w, target):
     }
     w.run(target, SELECT_QUERY=shape, **params)
     before = types(w, target)
-    key = w.rows(f"SELECT id, row_id FROM {w.name(target)}")
+    key = w.rows(f"SELECT id, ec_row_id FROM {w.name(target)}")
     has_arrays = dialect.spec.key != "duckdb_iceberg"
     array_column = f", {array} AS numbers" if has_arrays else ""
     new_columns = ["amount", "code", "label", "happened_at"]
@@ -58,7 +58,7 @@ def check_evolution(w, target):
     w.run(target, SELECT_QUERY=source, SCHEMA_EVOLUTION="true", **params)
     after = types(w, target)
     assert {name: after[name] for name in before} == before
-    assert w.rows(f"SELECT id, row_id FROM {w.name(target)}") == key
+    assert w.rows(f"SELECT id, ec_row_id FROM {w.name(target)}") == key
     assert w.rows(f"SELECT {', '.join(new_columns)} FROM {w.name(target)}") == [
         tuple(None for _ in new_columns)
     ]
@@ -85,7 +85,7 @@ def check_evolution(w, target):
     assert "12,2" in str(error.value).replace(" ", "")
     assert "12,3" in str(error.value).replace(" ", "")
     assert types(w, target) == after
-    assert w.rows(f"SELECT id, row_id FROM {w.name(target)}") == key
+    assert w.rows(f"SELECT id, ec_row_id FROM {w.name(target)}") == key
     listed = ", ".join(new_columns).replace("amount,", "CAST(123.45 AS DECIMAL(12,2)) AS amount,")
     write = f"SELECT id, name, {listed} FROM {w.name(target)}"
     w.run(

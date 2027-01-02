@@ -51,8 +51,8 @@ def gains_columns(tmp_path, name, fields, table_format, schema):
         conn.execute(text("INSERT INTO CFG_TEAM VALUES ('team-owned')"))
         conn.execute(
             text(
-                "INSERT INTO CFG_ACCOUNTS (ACCOUNT_NAME,ACCOUNT_KIND,ROLE,PASSWORD_HASH) "
-                "VALUES ('person','USER','viewer','scrypt:private')"
+                "INSERT INTO CFG_ACCOUNTS (ACCOUNT_NAME,ACCOUNT_TYPE,ACCOUNT_ROLE,PASSWORD_HASH) "
+                "VALUES ('person','USER','VIEWER','scrypt:private')"
             )
         )
     warehouse = build_warehouse_engine(config)
@@ -94,9 +94,7 @@ def gains_columns(tmp_path, name, fields, table_format, schema):
             assert conn.execute(text(f"SELECT PIPELINE_CODE FROM {mirror}")).all() == [("SALES",)]
         again = clone_one(engine_db, warehouse, dialect, config, "CFG_PIPELINES", mirror, columns)
         assert again.added == () and again.rows == 1
-        audit_columns = dict(cloning._engine_tables(engine_db, config, ("AUD_",)))[
-            "AUD_PIPELINE_PAUSES"
-        ]
+        audit_columns = dict(cloning._engine_tables(engine_db, config, ("AUD_",)))["AUD_PAUSES"]
         with engine_db.begin() as conn:
             pipeline = conn.execute(
                 text("SELECT PIPELINE_ID AS pipeline_id FROM CFG_PIPELINES")
@@ -107,14 +105,14 @@ def gains_columns(tmp_path, name, fields, table_format, schema):
             warehouse,
             dialect,
             config,
-            "AUD_PIPELINE_PAUSES",
+            "AUD_PAUSES",
             audit_mirror,
             audit_columns,
         )
         assert copied.rows == 1
         with engine_db.connect() as conn:
             paused_at = conn.execute(
-                text("SELECT PAUSED_AT AS paused_at FROM AUD_PIPELINE_PAUSES")
+                text("SELECT PAUSED_AT AS paused_at FROM AUD_PAUSES")
             ).scalar_one()
         with warehouse.connect() as conn:
             query = text(f"SELECT PAUSED_AT AS paused_at FROM {audit_mirror}")
@@ -124,9 +122,7 @@ def gains_columns(tmp_path, name, fields, table_format, schema):
         assert same_type(declared, stored, dialect.sqlglot_dialect)
         with engine_db.begin() as conn:
             conn.execute(
-                text(
-                    "UPDATE AUD_PIPELINE_PAUSES SET REASON='incremental' WHERE PIPELINE_PAUSE_ID=:p"
-                ),
+                text("UPDATE AUD_PAUSES SET REASON='incremental' WHERE PIPELINE_PAUSE_ID=:p"),
                 {"p": pause},
             )
         assert (
@@ -135,7 +131,7 @@ def gains_columns(tmp_path, name, fields, table_format, schema):
                 warehouse,
                 dialect,
                 config,
-                "AUD_PIPELINE_PAUSES",
+                "AUD_PAUSES",
                 audit_mirror,
                 audit_columns,
             ).rows
@@ -147,7 +143,7 @@ def gains_columns(tmp_path, name, fields, table_format, schema):
                 warehouse,
                 dialect,
                 config,
-                "AUD_PIPELINE_PAUSES",
+                "AUD_PAUSES",
                 audit_mirror,
                 audit_columns,
             ).rows
@@ -162,7 +158,7 @@ def gains_columns(tmp_path, name, fields, table_format, schema):
         try:
             with engine_db.begin() as conn:
                 conn.execute(
-                    text("DELETE FROM AUD_PIPELINE_PAUSES WHERE PIPELINE_PAUSE_ID=:p"), {"p": pause}
+                    text("DELETE FROM AUD_PAUSES WHERE PIPELINE_PAUSE_ID=:p"), {"p": pause}
                 )
         finally:
             purpose.reset(token)
@@ -171,7 +167,7 @@ def gains_columns(tmp_path, name, fields, table_format, schema):
             warehouse,
             dialect,
             config,
-            "AUD_PIPELINE_PAUSES",
+            "AUD_PAUSES",
             audit_mirror,
             audit_columns,
         )

@@ -15,7 +15,7 @@ const run = (status: string, positions_state: RunView["positions_state"], rows =
   ({ pipeline_code: "GAMMA", pipeline_run_id: 487, status, held_positions: rows, positions_state }) as RunView;
 
 it("shows an active run's positions as held until the run succeeds", () => {
-  render(<HeldPositions run={run("IN-PROGRESS", "HELD")} />);
+  render(<HeldPositions run={run("IN_PROGRESS", "HELD")} />);
   const panel = screen.getByRole("region", { name: "Held source positions" });
   expect(within(panel).getByRole("heading")).toHaveTextContent("Source positions held until the run succeeds");
   expect(within(panel).getByText("Offset (NUMBER)")).toBeInTheDocument();

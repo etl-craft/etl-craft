@@ -181,7 +181,7 @@ def _filtered_tables(
         return frozenset(
             table_name((table.catalog, table.db or schema, table.name), catalog)
             for condition in root.find_all(exp.EQ, exp.Between)
-            if condition.this.name.lower() == "pipeline_run_id"
+            if condition.this.name.lower() == "ec_pipeline_run_id"
             and isinstance(condition.this, exp.Column)
             and isinstance(condition.args.get("expression", condition.args.get("low")), exp.Literal)
             and (scope := scopes.get(id(condition.find_ancestor(exp.Select)))) is not None

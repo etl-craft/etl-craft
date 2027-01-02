@@ -18,7 +18,7 @@ it("reads a token past its expiry as expired", () => {
 
 it("hides task-attempt credentials until asked", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(["whoami", null], { name: "reader", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+  client.setQueryData(["whoami", null], { name: "reader", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
   client.setQueryData(["health"], { projects: [] });
   client.setQueryData(["action-availability", undefined, undefined, undefined], { actions: [] });
   client.setQueryData(["admin", "/api/v1/tokens", undefined], { tokens: [token(1, "SERVICE"), token(2, "ATTEMPT"), token(3, "ATTEMPT")] });
@@ -32,7 +32,7 @@ it("hides task-attempt credentials until asked", async () => {
 
 it("opens with thousands of tokens without drawing them all or asking about each row", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(["whoami", null], { name: "reader", role: "admin", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
+  client.setQueryData(["whoami", null], { name: "reader", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC", page_size: 25 } });
   client.setQueryData(["health"], { projects: [] });
   client.setQueryData(["action-availability", undefined, undefined, undefined], { actions: [] });
   client.setQueryData(["admin", "/api/v1/tokens", undefined], { tokens: Array.from({ length: 2000 }, (_, i) => token(i + 1, "SERVICE")) });

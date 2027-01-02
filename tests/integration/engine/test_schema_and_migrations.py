@@ -26,7 +26,7 @@ def write(directory, name, sql):
 def recorded(engine):
     with engine.connect() as conn:
         rows = conn.execute(
-            text("SELECT SOURCE AS source, VERSION AS version FROM SCHEMA_MIGRATIONS")
+            text("SELECT SOURCE AS source, VERSION AS version FROM AUD_MIGRATIONS")
         ).all()
     return [(row.source, row.version) for row in rows]
 
@@ -69,7 +69,7 @@ def test_init_db_creates_the_schema(empty_engine_db, packaged):
 def test_init_db_refuses_a_database_that_already_has_the_schema(initialized):
     with pytest.raises(
         EngineDbError,
-        match=r"already has Engine DB table\(s\) \['aud_pipelines_run_log', 'cfg_pipelines'\]",
+        match=r"already has Engine DB table\(s\) \['aud_pipeline_runs', 'cfg_pipelines'\]",
     ):
         init_db(initialized)
     # --force applies it anyway, and the duplicate tables fail it as one transaction.
@@ -204,7 +204,7 @@ def test_concurrent_runs_apply_each_file_once(initialized, tmp_path):
 
 
 def test_migrate_on_a_database_without_the_schema(empty_engine_db, tmp_path):
-    with pytest.raises(MigrationError, match="could not read SCHEMA_MIGRATIONS"):
+    with pytest.raises(MigrationError, match="could not read AUD_MIGRATIONS"):
         apply_pending_migrations(empty_engine_db.engine)
 
 
@@ -223,7 +223,7 @@ def test_initialization_rolls_back_schema_and_ledger_when_recording_fails(
     with pytest.raises(EngineDbError, match="ledger recording failed"):
         init_db(empty_engine_db.engine)
     assert existing_engine_tables(empty_engine_db.engine) == []
-    assert not table_exists(empty_engine_db.engine, "SCHEMA_MIGRATIONS")
+    assert not table_exists(empty_engine_db.engine, "AUD_MIGRATIONS")
     monkeypatch.setattr(schema, "mark_packaged_migrations_applied", original)
     init_db(empty_engine_db.engine)
     assert (migrations.ENGINE, migrations.BASELINE) in recorded(empty_engine_db.engine)
@@ -259,9 +259,9 @@ def test_initialization_checks_existing_tables_only_while_holding_the_lock(
 def test_init_db_records_the_baseline_and_migrate_refuses_an_engine_db_without_it(initialized):
     assert recorded(initialized) == [(migrations.ENGINE, migrations.BASELINE)]
     with acting_as(SYSTEM_ACTOR), initialized.begin() as conn:
-        conn.execute(text("DELETE FROM SCHEMA_MIGRATIONS"))
+        conn.execute(text("DELETE FROM AUD_MIGRATIONS"))
         conn.execute(
-            text("INSERT INTO SCHEMA_MIGRATIONS (SOURCE, VERSION, CHECKSUM) VALUES (:s, :v, :c)"),
+            text("INSERT INTO AUD_MIGRATIONS (SOURCE, VERSION, CHECKSUM) VALUES (:s, :v, :c)"),
             {"s": migrations.ENGINE, "v": "0097_old.sql", "c": "0" * 64},
         )
     with pytest.raises(
@@ -285,15 +285,15 @@ def test_a_rebuild_marker_runs_the_file_and_an_unknown_marker_is_refused(initial
 
 
 def test_the_backfill_check_has_one_name_on_every_dialect(initialized):
-    table = for_engine(initialized).stored_name("AUD_PIPELINES_RUN_LOG")
+    table = for_engine(initialized).stored_name("AUD_PIPELINE_RUNS")
     names = {check["name"] for check in sql_inspect(initialized).get_check_constraints(table)}
     assert "ck_pipeline_run_backfill" in names
-    assert "aud_pipelines_run_log_backfill_check" not in names
+    assert "aud_pipeline_runs_backfill_check" not in names
 
 
 def test_a_missing_baseline_entry_stops_every_migration_check(initialized):
     with acting_as(SYSTEM_ACTOR), initialized.begin() as conn:
-        conn.execute(text("DELETE FROM SCHEMA_MIGRATIONS"))
+        conn.execute(text("DELETE FROM AUD_MIGRATIONS"))
     message = "no baseline-0\\.9\\.0 entry"
     with pytest.raises(MigrationError, match=message):
         migrations.pending_files(initialized)

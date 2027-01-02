@@ -43,7 +43,7 @@ def test_admin_preview_apply_list_and_validation_never_echo_key(erasure_client):
         assert body["value"] not in response.text
 
 
-@pytest.mark.parametrize("role", ["viewer", "operator", "developer"])
+@pytest.mark.parametrize("role", ["VIEWER", "OPERATOR", "DEVELOPER"])
 def test_non_admin_cannot_erase(erasure_project, erasure_client, role):
     from sqlalchemy import text
 
@@ -52,7 +52,7 @@ def test_non_admin_cannot_erase(erasure_project, erasure_client, role):
     ctx = erasure_project
     with acting_as(ctx.actor), ctx.engine.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_ACCOUNTS SET ROLE=:role WHERE ACCOUNT_NAME='test-admin'"),
+            text("UPDATE CFG_ACCOUNTS SET ACCOUNT_ROLE=:role WHERE ACCOUNT_NAME='test-admin'"),
             {"role": role},
         )
     response = erasure_client.post(

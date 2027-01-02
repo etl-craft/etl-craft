@@ -1,7 +1,7 @@
 """The same-pipeline task graph: validation, waves, readiness and dead ends.
 
 The graph holds a pipeline's tasks, each with its parsed ``RUN_CONDITION``, and the edges its
-condition names inside the pipeline (``CFG_TASK_DEPENDENCY``, derived by ``deploy``). Names of
+condition names inside the pipeline (``CFG_TASK_DEPENDENCIES``, derived by ``deploy``). Names of
 tasks in other pipelines stay out of the order; the cross-pipeline gate binds them at run time
 and hands their facts to the evaluation.
 
@@ -81,7 +81,7 @@ class TaskNode:
 
 @dataclass(frozen=True)
 class TaskEdge:
-    """A same-pipeline ``CFG_TASK_DEPENDENCY`` row: ``task_id`` waits on ``depends_on_task_id``."""
+    """A same-pipeline ``CFG_TASK_DEPENDENCIES`` row: ``task_id`` waits on the other."""
 
     task_id: int
     depends_on_task_id: int
@@ -89,7 +89,7 @@ class TaskEdge:
 
 @dataclass(frozen=True)
 class TaskRunState:
-    """One task's ``AUD_TASK_RUN_LOG`` row under the active run, as conditions read it.
+    """One task's ``AUD_TASK_RUNS`` row under the active run, as conditions read it.
 
     ``status`` is ``None`` while the task has no row. Counts are ``None`` where the handler did
     not report them.

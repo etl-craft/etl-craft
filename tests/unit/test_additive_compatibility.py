@@ -48,15 +48,12 @@ def test_new_table_nullable_column_and_index_are_additive(dialect):
 
 def test_packaged_migrations_after_the_0_9_0_baseline_are_additive():
     from etl_craft.dialects.engine.compatibility import require_additive_migration
-    from etl_craft.engine.migrations import ALPHA_MIGRATIONS, ENGINE, read_stream
+    from etl_craft.engine.migrations import ENGINE, read_stream
 
     root = Path(__file__).parents[2]
     for dialect in ("postgres", "sqlite"):
         directory = root / f"src/etl_craft/dialects/engine/{dialect}/migrations"
         for migration in read_stream(ENGINE, directory, dialect).files:
-            assert migration.version not in ALPHA_MIGRATIONS, (
-                f"{migration.version}: an alpha migration name; the 0.9.0 schema.sql holds it"
-            )
             assert not migration.markers, (
                 f"{migration.version}: Python migration hooks are not additive"
             )

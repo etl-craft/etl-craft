@@ -46,7 +46,7 @@ MERGE = {"MERGE_KEY": "id", "MERGE_COMPARE_COLUMNS": "order_date|city"}
 def set_aside(w, target):
     """Return ``<target>__rejects`` as (id, order_date, column, reason, task run), lower case."""
     rows = w.rows(
-        "SELECT id, order_date, REJECT_COLUMN, REJECT_REASON, TASK_RUN_ID "
+        "SELECT id, order_date, EC_REJECT_COLUMN, EC_REJECT_REASON, EC_TASK_RUN_ID "
         f"FROM {w.name(target + '__rejects')}"
     )
     return sorted(
@@ -63,13 +63,13 @@ REJECTS_COLUMNS = [
     "id",
     "order_date",
     "city",
-    "pipeline_run_id",
-    "pipeline_id",
-    "task_run_id",
-    "create_date",
-    "created_by",
-    "reject_reason",
-    "reject_column",
+    "ec_pipeline_run_id",
+    "ec_pipeline_id",
+    "ec_task_run_id",
+    "ec_created_at",
+    "ec_created_by",
+    "ec_reject_reason",
+    "ec_reject_column",
 ]
 
 
@@ -98,7 +98,7 @@ def check_rejects(w, target, merge="SCD1_MERGE"):
     assert loaded(w, target) == [(1, date(2026, 1, 31), "Pune"), (4, date(2026, 1, 4), "Leh")]
     assert set_aside(w, target) == messy
     stamped = w.rows(
-        "SELECT DISTINCT pipeline_run_id, pipeline_id, create_date IS NOT NULL "
+        "SELECT DISTINCT ec_pipeline_run_id, ec_pipeline_id, ec_created_at IS NOT NULL "
         f"FROM {w.name(target + '__rejects')}"
     )
     assert stamped == [(w.pipeline_run_id, w.pipeline_id, True)]

@@ -18,7 +18,7 @@ const cell = (id: number, task: string, items_total = 0, items_failed = 0): Grid
 function shown(cells: GridCell[]) {
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
   const client = new QueryClient();
-  client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { timezone: "UTC", time_display: "UTC" } });
+  client.setQueryData(["whoami", null], { name: "owner", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC" } });
   return render(<QueryClientProvider client={client}><MemoryRouter>
     <RunGrid code="demo" pipeline="P" tasks={["fan", "plain"]} runs={[run(1), run(2)]} cells={cells} onSelect={vi.fn()} onTask={vi.fn()} />
   </MemoryRouter></QueryClientProvider>);
@@ -45,7 +45,7 @@ it("reports how many run columns fit its width, so a wider pane shows more runs"
   });
   const onFit = vi.fn();
   const client = new QueryClient();
-  client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { timezone: "UTC", time_display: "UTC" } });
+  client.setQueryData(["whoami", null], { name: "owner", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC" } });
   render(<QueryClientProvider client={client}><MemoryRouter>
     <RunGrid code="demo" pipeline="P" tasks={["plain"]} runs={[run(1)]} cells={[cell(1, "plain")]} onSelect={vi.fn()} onTask={vi.fn()} onFit={onFit} />
   </MemoryRouter></QueryClientProvider>);
@@ -56,7 +56,7 @@ it("reports how many run columns fit its width, so a wider pane shows more runs"
 
 it("opens a fan-out task into its work items, marking an item a run did not use", () => {
   const client = new QueryClient();
-  client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { timezone: "UTC", time_display: "UTC" } });
+  client.setQueryData(["whoami", null], { name: "owner", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC" } });
   const fan = (id: number, items: Record<string, string>) => ({ ...cell(id, "fan", Object.keys(items).length), items });
   render(<QueryClientProvider client={client}><MemoryRouter>
     <RunGrid code="demo" pipeline="P" tasks={["fan"]} runs={[run(1), run(2)]}

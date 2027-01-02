@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-ROW_ID_COLUMN = "ROW_ID"
+ROW_ID_COLUMN = "EC_ROW_ID"
 # A statement longer than this (a SELECT with thousands of flagged keys inlined) is cut in the
 # step line; a failing statement is still logged whole.
 STATEMENT_LOG_CHARS = 20_000
@@ -184,7 +184,7 @@ class Session:
         name = self.create_scratch(
             name, self.dialect.hashed_stage(sql, hashed), step="stage the SELECT", immutable=True
         )
-        self._names[name.lower()] = [*names, "HASH_KEY"]
+        self._names[name.lower()] = [*names, "EC_ROW_HASH"]
         self.stage_built = True
         return name
 
@@ -604,7 +604,7 @@ class Session:
     def row_id_base(self, count: int, *, existing: bool = True) -> int:
         """Return the ID before this write's ``count`` rows, in the writer's own range.
 
-        ``existing`` says the target already has a ROW_ID column to continue after.
+        ``existing`` says the target already has a EC_ROW_ID column to continue after.
         """
         # Whose rows these are: the task run, or outside one the audited request, negated.
         writer = self.task_run_id or request_writer_id(f"{self.action} {self.target}")
@@ -615,12 +615,12 @@ class Session:
                 self.run(
                     next_id_sql(self.relation),
                     {"floor": floor, "ceiling": floor + WRITER_SPAN},
-                    step="largest ROW_ID of this writer",
+                    step="largest EC_ROW_ID of this writer",
                 ).scalar_one()
             )
         checked_base(self.target, writer, base, count)
         if count:
-            logger.info("ROW_ID %d to %d for %d row(s)", base + 1, base + count, count)
+            logger.info("EC_ROW_ID %d to %d for %d row(s)", base + 1, base + count, count)
         return base
 
     def check_target_format(self) -> None:

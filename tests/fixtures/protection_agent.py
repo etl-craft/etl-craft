@@ -31,7 +31,7 @@ def recovery_agent(w, task_code="load"):
     with w.engine_db.begin() as conn:
         mark_packaged_migrations_applied(conn)
         status = conn.execute(
-            text("SELECT STATUS AS status FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"),
+            text("SELECT STATUS AS status FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
             {"id": w.pipeline_run_id},
         ).scalar_one()
         if status == RunStatus.IN_PROGRESS:
@@ -61,7 +61,7 @@ def recovery_agent(w, task_code="load"):
             headers=headers,
             json={
                 "version": __version__,
-                "free_kinds": ["warehouse"],
+                "free_kinds": ["WAREHOUSE"],
             },
         )
         assert claimed.status_code == 200, claimed.text

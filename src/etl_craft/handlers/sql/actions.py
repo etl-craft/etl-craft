@@ -7,15 +7,15 @@
 - ``OVERWRITE_TABLE`` replaces the rows with atomic publication or row recovery.
 - ``APPEND_TABLE`` inserts the SELECT's rows, without comparing the shapes.
 - ``SCD1_MERGE`` updates changed rows in place by merge key and inserts new keys.
-- ``SCD2_MERGE`` closes the active version of a changed key (``ACTIVE_FLAG='N'``) and inserts a
+- ``SCD2_MERGE`` closes the active version of a changed key (``EC_ACTIVE_FLAG='N'``) and inserts a
   new one.
 
   In both merges a key soft-deleted by ``DELETE_ROWS`` that the SELECT returns again comes back
-  (``DELETE_FLAG='N'``), changed or not. A NULL in a merge key column fails the task.
+  (``EC_DELETE_FLAG='N'``), changed or not. A NULL in a merge key column fails the task.
 - ``DROP_TABLE`` drops the target if it exists, once this pipeline's ``CREATE_TABLE`` task for
   it has succeeded in the run.
-- ``DELETE_ROWS`` hard deletes matching keys, or sets ``DELETE_FLAG='Y'`` and
-  ``ACTIVE_FLAG='N'`` on matching current live rows; closed history is left unchanged.
+- ``DELETE_ROWS`` hard deletes matching keys, or sets ``EC_DELETE_FLAG='Y'`` and
+  ``EC_ACTIVE_FLAG='N'`` on matching current live rows; closed history is left unchanged.
 
 Only ``CREATE_TABLE`` and ``SETUP_TABLE`` create tables; every other action fails, naming the
 remedy, when its target does not exist.
@@ -23,7 +23,7 @@ remedy, when its target does not exist.
 Each reports the counts it can know: source rows, target rows after the write, and the rows
 inserted, updated or deleted.
 
-A row counts as changed when its ``HASH_KEY``, an MD5 over ``MERGE_COMPARE_COLUMNS``, differs.
+A row counts as changed when its ``EC_ROW_HASH``, an MD5 over ``MERGE_COMPARE_COLUMNS``, differs.
 Merge updates join the deduplicated stage using the warehouse's UPDATE FROM or matched MERGE
 strategy. SCD2 publishes closures and successors in one MERGE where supported, otherwise in
 one transaction.
@@ -120,7 +120,7 @@ def overwrite_table(session: Session, action: ActionContext) -> HandlerResult:
     actor_columns, actor_values = actor_parts(
         action.uploads, "UPLOAD_ID", (name for name, _ in session.target_columns())
     )
-    row_id_columns = ", ROW_ID"
+    row_id_columns = ", EC_ROW_ID"
     base = staged_base(session, stage)
     row_id_values = f", {row_number(base)}"
     select_sql = (
@@ -129,7 +129,7 @@ def overwrite_table(session: Session, action: ActionContext) -> HandlerResult:
         f"FROM {stage}"
     )
     written_columns = (
-        f"{columns}, PIPELINE_RUN_ID, PIPELINE_ID, TASK_RUN_ID, UPDATE_DATE"
+        f"{columns}, EC_PIPELINE_RUN_ID, EC_PIPELINE_ID, EC_TASK_RUN_ID, EC_UPDATED_AT"
         f"{actor_columns}{row_id_columns}"
     )
 
@@ -181,17 +181,17 @@ def _overwrite_ddl(
         names = [name for name, _ in session.target_columns()]
         types = session.column_types(session.target)
         managed = {
-            "pipeline_run_id": "CAST(:pipeline_run_id AS BIGINT) AS PIPELINE_RUN_ID",
-            "task_run_id": "CAST(:task_run_id AS BIGINT) AS TASK_RUN_ID",
-            "pipeline_id": "CAST(:pipeline_id AS BIGINT) AS PIPELINE_ID",
-            "update_date": f"CAST(:now AS {types['update_date']}) AS UPDATE_DATE",
-            "row_id": f"{row_number(base)} AS ROW_ID",
+            "ec_pipeline_run_id": "CAST(:pipeline_run_id AS BIGINT) AS EC_PIPELINE_RUN_ID",
+            "ec_task_run_id": "CAST(:task_run_id AS BIGINT) AS EC_TASK_RUN_ID",
+            "ec_pipeline_id": "CAST(:pipeline_id AS BIGINT) AS EC_PIPELINE_ID",
+            "ec_updated_at": f"CAST(:now AS {types['ec_updated_at']}) AS EC_UPDATED_AT",
+            "ec_row_id": f"{row_number(base)} AS EC_ROW_ID",
         }
         if action.uploads:
             managed.update(
                 **{
                     name: f"{writer} AS {name.upper()}"
-                    for name in ("created_by", "updated_by")
+                    for name in ("ec_created_by", "ec_updated_by")
                     if name in types
                 }
             )
@@ -231,7 +231,7 @@ def empties_target(session: Session, action: ActionContext) -> bool:
         )
     if session.protection is not None:
         raise SqlGuardError(
-            f"{session.target_object}: has human-protected rows (ETL_PROTECTION), which emptying "
+            f"{session.target_object}: has human-protected rows (EC_PROTECTION), which emptying "
             "would destroy; change the target's action to a merge or remove the protection first"
         )
     return True
@@ -240,15 +240,15 @@ def empties_target(session: Session, action: ActionContext) -> bool:
 def append_table(session: Session, action: ActionContext) -> HandlerResult:
     """Replace this task run's appended batch, retaining rows from other loads.
 
-    TASK_RUN_ID makes retries converge after an insert committed without its task outcome, so a
+    EC_TASK_RUN_ID makes retries converge after an insert committed without its task outcome, so a
     target without it is refused before anything is staged, naming the command that adds it.
     In a full refresh whose target the operator confirmed, the whole target is emptied instead,
     after the SELECT staged, and the load repeats cleanly when retried.
     """
     present = {name.lower() for name, _ in require_target(session)}
-    if "task_run_id" not in present:
+    if "ec_task_run_id" not in present:
         raise SqlGuardError(
-            f"{session.target} has no TASK_RUN_ID column, so retrying an append could duplicate "
+            f"{session.target} has no EC_TASK_RUN_ID column, so retrying an append could duplicate "
             "rows; adopt the table with `etl-craft adopt-target --target "
             f"{session.target_object}` (add --keep-original to keep the original table)"
         )
@@ -265,12 +265,12 @@ def append_table(session: Session, action: ActionContext) -> HandlerResult:
         stage, rejected, lr_counts = screen(session, stage, action.task, source, action.stamp)
     else:
         rejected, lr_counts = None, ()
-    row_ids = (", ROW_ID", f", {row_number(staged_base(session, stage))}")
+    row_ids = (", EC_ROW_ID", f", {row_number(staged_base(session, stage))}")
     if empties_target(session, action):
         session.run(f"DELETE FROM {session.target}", {}, step="empty the target for a full refresh")
     else:
         session.run(
-            f"DELETE FROM {session.target} WHERE TASK_RUN_ID = :task_run_id",
+            f"DELETE FROM {session.target} WHERE EC_TASK_RUN_ID = :task_run_id",
             {"task_run_id": action.context.task_run_id},
             step="clear this task run's previous append",
         )
@@ -280,11 +280,11 @@ def append_table(session: Session, action: ActionContext) -> HandlerResult:
     actor_columns, actor_values = actor_parts(
         action.uploads, "UPLOAD_ID", (name for name, _ in session.target_columns())
     )
-    pipeline_column = ", PIPELINE_ID" if "pipeline_id" in present else ""
+    pipeline_column = ", EC_PIPELINE_ID" if "ec_pipeline_id" in present else ""
     pipeline_value = ", :pipeline_id" if pipeline_column else ""
     result = session.run(
         f"INSERT INTO {session.target} "
-        f"({columns}, PIPELINE_RUN_ID, CREATE_DATE, TASK_RUN_ID"
+        f"({columns}, EC_PIPELINE_RUN_ID, EC_CREATED_AT, EC_TASK_RUN_ID"
         f"{pipeline_column}{actor_columns}{row_id_columns}) "
         f"SELECT {columns}, :pipeline_run_id, :now, :task_run_id"
         f"{pipeline_value}{actor_values}{row_id_values} "
@@ -373,7 +373,7 @@ def _merge_stage(
         condition = edit_condition(
             action,
             business_columns(tuple(c for c, _ in session.columns(stage))),
-            "t.HASH_KEY IS DISTINCT FROM s.HASH_KEY OR t.DELETE_FLAG='Y'",
+            "t.EC_ROW_HASH IS DISTINCT FROM s.EC_ROW_HASH OR t.EC_DELETE_FLAG='Y'",
         )
         stage = session.protection.prepare(stage, request, condition)
     session.prepare_update_stage(stage, task.merge_key)
@@ -417,7 +417,7 @@ def scd1_merge(session: Session, action: ActionContext) -> HandlerResult:
         insert = _merge_insert_parts(
             session,
             stage_columns,
-            (", ROW_ID", ", s.ROW_ID"),
+            (", EC_ROW_ID", ", s.EC_ROW_ID"),
             uploads=action.uploads,
         )
         result = session.run(
@@ -478,32 +478,34 @@ def _scd1_update(
             task.merge_compare_columns,
         )
 
-    compared = kept_hash("t") if preserve else "s.HASH_KEY"
-    condition = f"(t.HASH_KEY IS DISTINCT FROM {compared} OR t.DELETE_FLAG = 'Y')"
+    compared = kept_hash("t") if preserve else "s.EC_ROW_HASH"
+    condition = f"(t.EC_ROW_HASH IS DISTINCT FROM {compared} OR t.EC_DELETE_FLAG = 'Y')"
     condition = edit_condition(action, business_columns(tuple(non_key)), condition)
     assignments = {}
     for column in non_key:
         value = f"s.{column}"
         if preserve:
             value = (
-                kept_hash("t") if column.lower() == "hash_key" else f"COALESCE({value}, t.{column})"
+                kept_hash("t")
+                if column.lower() == "ec_row_hash"
+                else f"COALESCE({value}, t.{column})"
             )
         assignments[column] = value
     assignments.update(
-        PIPELINE_RUN_ID=":pipeline_run_id",
-        TASK_RUN_ID=":task_run_id",
-        PIPELINE_ID=":pipeline_id",
-        UPDATE_DATE=":now",
-        UPDATED_BY=writer_expression(action.uploads, "s.UPLOAD_ID"),
-        DELETE_FLAG="'N'",
-        ACTIVE_FLAG="'Y'",
+        EC_PIPELINE_RUN_ID=":pipeline_run_id",
+        EC_TASK_RUN_ID=":task_run_id",
+        EC_PIPELINE_ID=":pipeline_id",
+        EC_UPDATED_AT=":now",
+        EC_UPDATED_BY=writer_expression(action.uploads, "s.UPLOAD_ID"),
+        EC_DELETE_FLAG="'N'",
+        EC_ACTIVE_FLAG="'Y'",
     )
     business = business_columns(stage_columns)
     baseline(session, task, business)
     assignments.update(_protection_assignments(session, business, preserve=preserve))
     if session.protection is not None and session.protection.request_id is not None:
         session.bindings["protection_request_id"] = session.protection.request_id
-        condition = f"({condition} OR s.ETL_PROTECTION_REQUEST_ID=:protection_request_id)"
+        condition = f"({condition} OR s.EC_PROTECTION_REQUEST_ID=:protection_request_id)"
     return assignments, condition
 
 
@@ -513,11 +515,11 @@ def _protection_assignments(
     if session.protection is not None:
         return {name: f"s.{name}" for name in PROTECTION_COLUMNS}
     return {
-        "ETL_PROTECTION": ":protection_baseline",
-        "ETL_ROW_FINGERPRINT": fingerprint(
+        "EC_PROTECTION": ":protection_baseline",
+        "EC_ROW_FINGERPRINT": fingerprint(
             session, columns, "s", ":protection_baseline", preserve=preserve
         ),
-        "ETL_PROTECTION_REQUEST_ID": "NULL",
+        "EC_PROTECTION_REQUEST_ID": "NULL",
     }
 
 
@@ -536,7 +538,7 @@ def scd2_merge(session: Session, action: ActionContext) -> HandlerResult:
         if name.upper() not in PROTECTION_COLUMNS and not is_upload_control(name)
     ]
     baseline(session, action.task, business_columns(stage_columns))
-    condition = "t.HASH_KEY IS DISTINCT FROM s.HASH_KEY OR t.DELETE_FLAG = 'Y'"
+    condition = "t.EC_ROW_HASH IS DISTINCT FROM s.EC_ROW_HASH OR t.EC_DELETE_FLAG = 'Y'"
     condition = edit_condition(action, business_columns(tuple(stage_columns)), condition)
     if session.dialect.supports_insert_merge(session.conn):
         closed, inserted = _merge_versions(session, action, stage, stage_columns, condition)
@@ -560,13 +562,13 @@ def scd2_merge(session: Session, action: ActionContext) -> HandlerResult:
 
 def _version_assignments(action: ActionContext) -> dict[str, str]:
     return {
-        "ACTIVE_FLAG": "'N'",
-        "UPDATE_DATE": ":now",
-        "UPDATED_BY": writer_expression(action.uploads, "s.UPLOAD_ID"),
-        "PIPELINE_RUN_ID": ":pipeline_run_id",
-        "TASK_RUN_ID": ":task_run_id",
-        "PIPELINE_ID": ":pipeline_id",
-        "ETL_PROTECTION_REQUEST_ID": ":protection_request_id",
+        "EC_ACTIVE_FLAG": "'N'",
+        "EC_UPDATED_AT": ":now",
+        "EC_UPDATED_BY": writer_expression(action.uploads, "s.UPLOAD_ID"),
+        "EC_PIPELINE_RUN_ID": ":pipeline_run_id",
+        "EC_TASK_RUN_ID": ":task_run_id",
+        "EC_PIPELINE_ID": ":pipeline_id",
+        "EC_PROTECTION_REQUEST_ID": ":protection_request_id",
     }
 
 
@@ -584,7 +586,7 @@ def _merge_versions(
         action.task.merge_key,
         tuple(columns),
         condition,
-        "s.ETL_PROTECTION_REQUEST_ID=:protection_request_id" if metadata is not None else None,
+        "s.EC_PROTECTION_REQUEST_ID=:protection_request_id" if metadata is not None else None,
     )
     session.bindings["protection_request_id"] = (
         session.protection.request_id if session.protection else None
@@ -600,7 +602,7 @@ def _merge_versions(
     values = row_number(base, f"PARTITION BY {merge.inserting} ")
     allocated = f"CASE WHEN {merge.inserting} THEN {values} ELSE {merge.matched} END"
     source = numbered_source(source, allocated, merge.allocated)
-    row_ids = (", ROW_ID", f", s.{merge.allocated}")
+    row_ids = (", EC_ROW_ID", f", s.{merge.allocated}")
     insert = _merge_insert_parts(session, columns, row_ids, uploads=action.uploads)
     session.run(
         merge.statement(source, _version_assignments(action), insert, metadata),
@@ -629,7 +631,7 @@ def _separate_versions(
             action.task.merge_key,
             tuple(columns),
             condition,
-            "s.ETL_PROTECTION_REQUEST_ID=:protection_request_id",
+            "s.EC_PROTECTION_REQUEST_ID=:protection_request_id",
         )
         result = session.run(
             merge.fallback(_version_assignments(action), {c: f"s.{c}" for c in PROTECTION_COLUMNS}),
@@ -644,18 +646,18 @@ def _separate_versions(
                 stage,
                 action.task.merge_key,
                 _version_assignments(action),
-                f"t.ACTIVE_FLAG = 'Y' AND ({condition})",
+                f"t.EC_ACTIVE_FLAG = 'Y' AND ({condition})",
             ),
             action.stamp,
             count_sql=f"SELECT COUNT(*) FROM {target} t JOIN {stage} s ON {key_match} "
-            f"WHERE t.ACTIVE_FLAG = 'Y' AND ({condition})",
+            f"WHERE t.EC_ACTIVE_FLAG = 'Y' AND ({condition})",
             step="close the active version of changed keys",
         )
     fault_point("sql.scd2.after_close")
 
-    no_active = f"NOT EXISTS (SELECT 1 FROM {target} t WHERE {key_match} AND t.ACTIVE_FLAG = 'Y')"
+    absent = f"NOT EXISTS (SELECT 1 FROM {target} t WHERE {key_match} AND t.EC_ACTIVE_FLAG='Y')"
     inserted = _insert_merge_rows(
-        session, action, columns, f"FROM {stage} s WHERE {no_active}", step="insert new keys"
+        session, action, columns, f"FROM {stage} s WHERE {absent}", step="insert new keys"
     )
     return closed, inserted
 
@@ -666,7 +668,7 @@ def _insert_merge_rows(
     stage = session.create_scratch(
         session.scratch("insert_ids"), f"SELECT s.* {body}", step="stage exact merge inserts"
     )
-    row_ids = (", ROW_ID", f", {row_number(staged_base(session, stage))}")
+    row_ids = (", EC_ROW_ID", f", {row_number(staged_base(session, stage))}")
     body = f"FROM {stage} s"
     names, values = _merge_insert_parts(session, columns, row_ids, uploads=action.uploads)
     return session.mutate(
@@ -689,15 +691,15 @@ def _merge_insert_parts(
     writer = writer_expression(uploads, "s.UPLOAD_ID")
     business = business_columns(columns)
     if session.protection is not None:
-        metadata = ", s.ETL_PROTECTION, s.ETL_ROW_FINGERPRINT, s.ETL_PROTECTION_REQUEST_ID"
+        metadata = ", s.EC_PROTECTION, s.EC_ROW_FINGERPRINT, s.EC_PROTECTION_REQUEST_ID"
     else:
         session.bindings.setdefault("protection_baseline", "")
         hashed = fingerprint(session, business, "s", ":protection_baseline")
         metadata = f", :protection_baseline, {hashed}, NULL"
     return (
-        f"{', '.join(columns)}, PIPELINE_RUN_ID, PIPELINE_ID, TASK_RUN_ID, "
-        "CREATE_DATE, CREATED_BY, UPDATE_DATE, UPDATED_BY, DELETE_FLAG, "
-        f"ACTIVE_FLAG{row_id_columns}, {', '.join(PROTECTION_COLUMNS)}",
+        f"{', '.join(columns)}, EC_PIPELINE_RUN_ID, EC_PIPELINE_ID, EC_TASK_RUN_ID, "
+        "EC_CREATED_AT, EC_CREATED_BY, EC_UPDATED_AT, EC_UPDATED_BY, EC_DELETE_FLAG, "
+        f"EC_ACTIVE_FLAG{row_id_columns}, {', '.join(PROTECTION_COLUMNS)}",
         f"{', '.join(f's.{column}' for column in columns)}, :pipeline_run_id, :pipeline_id, "
         f":task_run_id, :now, {writer}, :now, {writer}, 'N', 'Y'{row_id_values}{metadata}",
     )

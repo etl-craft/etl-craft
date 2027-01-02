@@ -92,7 +92,7 @@ def reserve(
             "role": role,
             "host": socket.gethostname(),
             "pid": os.getpid(),
-            "birth": psutil.Process().create_time(),
+            "birth": str(psutil.Process().create_time()),
             "pool": budget.pool,
             "sessions": budget.sessions,
             "tasks": budget.tasks,

@@ -45,9 +45,7 @@ def test_million_attempts_purge_within_five_minutes_while_a_real_run_finishes(
         )
     with retaining(), p.engine.begin() as conn:
         conn.execute(
-            text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET END_DATE='2000-01-01' WHERE PIPELINE_RUN_ID=:run"
-            ),
+            text("UPDATE AUD_PIPELINE_RUNS SET ENDED_AT='2000-01-01' WHERE PIPELINE_RUN_ID=:run"),
             {"run": run},
         )
     ctx = OperationContext(

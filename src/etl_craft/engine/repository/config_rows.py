@@ -72,6 +72,9 @@ class Column:
     minimum: int | None = None
 
 
+TARGET_NAMES = ("TARGET_CATALOG_NAME", "TARGET_SCHEMA_NAME", "TARGET_TABLE_NAME")
+"""The columns of tasks.csv and business_rules.csv that name a tables.csv row."""
+
 ACTIVE_FLAG = Column("ACTIVE_FLAG", "choice", default="Y", choices=YES_NO)
 
 
@@ -103,10 +106,8 @@ class ConfigTable:
             for name in (
                 *self.stored,
                 *(
-                    OBJECT_TABLES.key
-                    if self is BUSINESS_RULES
-                    else tuple("TARGET_" + name for name in OBJECT_TABLES.key)
-                    if self is TASKS
+                    TARGET_NAMES
+                    if self in (BUSINESS_RULES, TASKS)
                     else ("CALENDAR_CODE",)
                     if self is PIPELINES
                     else ()
@@ -198,26 +199,26 @@ PIPELINES = ConfigTable(
         Column("RUN_SCHEDULE"),
         Column("SCHEDULE_TIMEZONE"),
         Column("SCHEDULE_START_DATE", "date"),
-        Column("CATCHUP", "choice", default="N", choices=YES_NO),
+        Column("CATCHUP_FLAG", "choice", default="N", choices=YES_NO),
         Column("MAX_CATCHUP_RUNS", "int", default=1, minimum=1),
         Column("OVERLAP_POLICY", "choice", default="SKIP", choices=("SKIP", "QUEUE")),
         Column("AUTO_RESTART_CONDITION", "endings", default="SCHEDULE"),
         Column("MAX_PARALLEL_TASKS", "int", default=DEFAULT_MAX_PARALLEL_TASKS, minimum=1),
         Column("PRIORITY", "int", default=0),
-        Column("BLOCK_ON_REPARSE_ERROR", "choice", default="N", choices=YES_NO),
+        Column("BLOCK_ON_REPARSE_ERROR_FLAG", "choice", default="N", choices=YES_NO),
         Column("START_CONDITION"),
-        Column("CONSUME_REPAIRS", "choice", default="Y", choices=YES_NO),
+        Column("CONSUME_REPAIRS_FLAG", "choice", default="Y", choices=YES_NO),
         Column(
             "COMMIT_POSITIONS",
             "choice",
             default=CommitPositions.TASK,
             choices=tuple(CommitPositions),
         ),
-        Column("SLA_IN_HOURS", "float"),
+        Column("SLA_HOURS", "float"),
         Column("PIPELINE_PARAMETERS", "json"),
         Column("CALENDAR_CODE", "code"),
         Column(
-            "NON_BUSINESS_DAY",
+            "NON_BUSINESS_DAY_POLICY",
             "choice",
             default=NonBusinessDay.SKIP,
             choices=tuple(NonBusinessDay),
@@ -233,19 +234,19 @@ PIPELINES = ConfigTable(
         "RUN_SCHEDULE",
         "SCHEDULE_TIMEZONE",
         "SCHEDULE_START_DATE",
-        "CATCHUP",
+        "CATCHUP_FLAG",
         "MAX_CATCHUP_RUNS",
         "OVERLAP_POLICY",
         "AUTO_RESTART_CONDITION",
         "MAX_PARALLEL_TASKS",
         "PRIORITY",
-        "BLOCK_ON_REPARSE_ERROR",
+        "BLOCK_ON_REPARSE_ERROR_FLAG",
         "START_CONDITION",
-        "CONSUME_REPAIRS",
+        "CONSUME_REPAIRS_FLAG",
         "COMMIT_POSITIONS",
-        "SLA_IN_HOURS",
+        "SLA_HOURS",
         "PIPELINE_PARAMETERS",
-        "NON_BUSINESS_DAY",
+        "NON_BUSINESS_DAY_POLICY",
     ),
     parents=(("calendar_id", "calendars.csv"),),
     links=("PROJECT_ID", "CALENDAR_ID"),
@@ -261,8 +262,7 @@ TASKS = ConfigTable(
     columns=(
         Column("PIPELINE_CODE", "code", required=True),
         Column("TASK_CODE", "code", required=True),
-        Column("TASK_TYPE", "choice", required=True, choices=("INGESTION", "ETL")),
-        Column("HANDLER", "choice", required=True, choices=tuple(kind.value for kind in Handler)),
+        Column("TASK_TYPE", "choice", required=True, choices=tuple(kind.value for kind in Handler)),
         Column("RUN_CONDITION"),
         Column("TARGET_CATALOG_NAME"),
         Column("TARGET_SCHEMA_NAME"),
@@ -273,7 +273,6 @@ TASKS = ConfigTable(
     stored=(
         "TASK_CODE",
         "TASK_TYPE",
-        "HANDLER",
         "RUN_CONDITION",
         "TARGET_ACTIVE_FLAG",
     ),
@@ -306,42 +305,42 @@ BUSINESS_RULES = ConfigTable(
     file="business_rules.csv",
     table="CFG_BUSINESS_RULES",
     id_column="BUSINESS_RULE_ID",
-    key=("PIPELINE_CODE", "TASK_CODE", "BUSINESS_RULE_NAME"),
+    key=("PIPELINE_CODE", "TASK_CODE", "RULE_NAME"),
     columns=(
         Column("PIPELINE_CODE", "code", required=True),
         Column("TASK_CODE", "code", required=True),
-        Column("BUSINESS_RULE_NAME", required=True),
-        Column("SEQUENCE_NUMBER", "int", required=True),
+        Column("RULE_NAME", required=True),
+        Column("WAVE_NUMBER", "int", required=True),
         Column(
-            "BUSINESS_RULE_TYPE",
+            "RULE_TYPE",
             "choice",
             required=True,
             choices=("INCOMPLETE", "REJECT", "REPORT"),
         ),
         Column(
-            "BUSINESS_RULE_LEVEL",
+            "RULE_LEVEL",
             "choice",
             default=BusinessRuleLevel.ROW,
             choices=tuple(BusinessRuleLevel),
         ),
-        Column("BUSINESS_RULE_KEY_COLUMN"),
-        Column("CATALOG_NAME"),
-        Column("SCHEMA_NAME", required=True),
-        Column("TABLE_NAME", required=True),
-        Column("BUSINESS_RULE_SQL", required=True),
+        Column("RULE_KEY_COLUMN"),
+        Column("TARGET_CATALOG_NAME"),
+        Column("TARGET_SCHEMA_NAME", required=True),
+        Column("TARGET_TABLE_NAME", required=True),
+        Column("RULE_SQL", required=True),
         ACTIVE_FLAG,
     ),
     stored=(
-        "BUSINESS_RULE_NAME",
-        "SEQUENCE_NUMBER",
-        "BUSINESS_RULE_TYPE",
-        "BUSINESS_RULE_KEY_COLUMN",
-        "BUSINESS_RULE_LEVEL",
-        "BUSINESS_RULE_SQL",
+        "RULE_NAME",
+        "WAVE_NUMBER",
+        "RULE_TYPE",
+        "RULE_KEY_COLUMN",
+        "RULE_LEVEL",
+        "RULE_SQL",
     ),
     parents=(("task_id", "tasks.csv"), ("table_id", "tables.csv")),
     links=("PIPELINE_ID", "TASK_ID", "TARGET_TABLE_ID"),
-    label_format="{PIPELINE_CODE}.{TASK_CODE} rule {BUSINESS_RULE_NAME!r}",
+    label_format="{PIPELINE_CODE}.{TASK_CODE} rule {RULE_NAME!r}",
     read_query="config_rows_business_rules",
 )
 
@@ -368,10 +367,10 @@ LOAD_RULES = ConfigTable(
         ),
         Column("ROW_LIMIT"),
         Column("DATE_FORMAT"),
-        Column("TIME_ZONE"),
+        Column("TIMEZONE"),
         ACTIVE_FLAG,
     ),
-    stored=("COLUMN_NAME", "PROBLEM", "ACTION", "ROW_LIMIT", "DATE_FORMAT", "TIME_ZONE"),
+    stored=("COLUMN_NAME", "PROBLEM", "ACTION", "ROW_LIMIT", "DATE_FORMAT", "TIMEZONE"),
     parents=(("task_id", "tasks.csv"),),
     links=("PIPELINE_ID", "TASK_ID"),
     label_format="{PIPELINE_CODE}.{TASK_CODE} load rule {PROBLEM}",
@@ -387,7 +386,7 @@ OBJECT_TABLES = ConfigTable(
         Column("CATALOG_NAME"),
         Column("SCHEMA_NAME", required=True),
         Column("TABLE_NAME", required=True),
-        Column("OBJECT_KIND", "choice", choices=("TABLE", "VIEW")),
+        Column("OBJECT_TYPE", "choice", choices=("TABLE", "VIEW")),
         Column("REJECT_RETENTION_DAYS", "int", minimum=1),
         Column("SNAPSHOT_RETENTION_DAYS", "int", minimum=7),
         Column("ORPHAN_RETENTION_DAYS", "int", minimum=7),
@@ -398,7 +397,7 @@ OBJECT_TABLES = ConfigTable(
         "CATALOG_NAME",
         "SCHEMA_NAME",
         "TABLE_NAME",
-        "OBJECT_KIND",
+        "OBJECT_TYPE",
         "REJECT_RETENTION_DAYS",
         "SNAPSHOT_RETENTION_DAYS",
         "ORPHAN_RETENTION_DAYS",
@@ -422,11 +421,11 @@ SOURCE_COLUMNS = ConfigTable(
         Column("COLUMN_NAME", required=True),
         Column("DATA_TYPE", required=True),
         Column("COLUMN_POSITION", "int", required=True, minimum=1),
-        Column("IS_NULLABLE", "choice", choices=YES_NO),
+        Column("NULLABLE_FLAG", "choice", choices=YES_NO),
         Column("DOCUMENTATION"),
         ACTIVE_FLAG,
     ),
-    stored=("COLUMN_NAME", "DATA_TYPE", "COLUMN_POSITION", "IS_NULLABLE", "DOCUMENTATION"),
+    stored=("COLUMN_NAME", "DATA_TYPE", "COLUMN_POSITION", "NULLABLE_FLAG", "DOCUMENTATION"),
     parents=(("table_id", "tables.csv"),),
     links=("TABLE_ID",),
     label_format="{CATALOG_NAME}.{SCHEMA_NAME}.{TABLE_NAME}.{COLUMN_NAME}",

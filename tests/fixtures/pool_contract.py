@@ -79,7 +79,7 @@ class Provider:
         with self.project.engine.connect() as conn:
             run = conn.execute(
                 text(
-                    "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG "
+                    "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINE_RUNS "
                     "WHERE RUN_KEY='contract'"
                 )
             ).scalar_one()
@@ -118,11 +118,12 @@ class Provider:
         with self.project.engine.connect() as conn:
             return conn.execute(
                 text(
-                    "SELECT a.ATTEMPT_ID AS attempt_id,a.STATUS AS status,a.PID AS pid,"
-                    "a.PROCESS_START AS birth,a.OWNER_ID AS owner_id,a.TASK_RUN_ID AS task_run_id,"
+                    "SELECT a.ATTEMPT_ID AS attempt_id,a.STATUS AS status,a.PROCESS_ID AS pid,"
+                    "a.PROCESS_BIRTH AS birth,a.LEASE_OWNER_ID AS owner_id,a.TASK_RUN_ID AS "
+                    "task_run_id,"
                     "r.PIPELINE_RUN_ID AS pipeline_run_id,"
                     "a.CANCEL_ACKNOWLEDGED_AT AS acknowledged,a.ERROR_MESSAGE AS reason "
-                    "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG r "
+                    "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS r "
                     "ON r.TASK_RUN_ID=a.TASK_RUN_ID "
                     "WHERE a.ATTEMPT_ID=:id"
                 ),
@@ -149,13 +150,12 @@ class Provider:
             )
             conn.execute(
                 text(
-                    "UPDATE AUD_PIPELINES_RUN_LOG SET LEASE_EXPIRES_AT=:past "
-                    "WHERE PIPELINE_RUN_ID=:id"
+                    "UPDATE AUD_PIPELINE_RUNS SET LEASE_EXPIRES_AT=:past WHERE PIPELINE_RUN_ID=:id"
                 ),
                 {"past": past, "id": spec.pipeline_run_id},
             )
             if self.queued:
-                conn.execute(text("UPDATE AUD_AGENTS SET HEARTBEAT_AT=:past"), {"past": past})
+                conn.execute(text("UPDATE SYS_AGENTS SET HEARTBEAT_AT=:past"), {"past": past})
         return reconcile(self.project.engine)
 
     def retry(self, spec):

@@ -43,13 +43,13 @@ For an engine-managed ODS source, configure `WATERMARK_TYPE=TIMESTAMP`,
 `WATERMARK_SOURCE_PIPELINES=["CLIENT_ALPHA","CLIENT_BETA","STEWARD_BUSINESS"]`:
 
 ```sql
-SELECT customer_id, status, UPDATE_DATE AS ods_changed_at
+SELECT customer_id, status, EC_UPDATED_AT AS ods_changed_at
 FROM ods.customers
-WHERE UPDATE_DATE >= $$watermark AND UPDATE_DATE < $$watermark_max
+WHERE EC_UPDATED_AT >= $$watermark AND EC_UPDATED_AT < $$watermark_max
 ```
 
 The admitted high is stable across retries; even an empty successful window advances to it.
-`UPDATE_DATE` means the Engine DB start of the attempt that wrote the row. Source and target
+`EC_UPDATED_AT` means the Engine DB start of the attempt that wrote the row. Source and target
 columns must retain microseconds; existing coarse columns require a project migration.
 The alias avoids the target's reserved audit column. Compare only business columns in a
 merge, such as `MERGE_COMPARE_COLUMNS=status`. Source run IDs remain provenance, not a cursor.

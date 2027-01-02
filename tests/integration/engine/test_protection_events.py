@@ -108,10 +108,11 @@ def test_reconciled_creator_recovery_preserves_identity_and_is_idempotent(
                 text(
                     "SELECT ATTEMPT_ID AS attempt_id,"
                     "RECOVERING_ATTEMPT_ID AS recovering_attempt_id,"
-                    "RECOVERY_ACTOR AS recovery_actor,CREATED_BY AS created_by,STATUS AS status,"
+                    "RECOVERED_BY AS recovery_actor,CREATED_BY AS created_by,STATUS AS status,"
                     "KEY_HASH AS key_hash,COLUMN_NAMES AS column_names,"
                     "VALUE_HASHES AS value_hashes "
-                    "FROM AUD_PROTECTION_EVENTS WHERE REQUEST_ID=:request ORDER BY EVENT_ID"
+                    "FROM AUD_PROTECTION_EVENTS WHERE REQUEST_ID=:request ORDER BY "
+                    "PROTECTION_EVENT_ID"
                 ),
                 {"request": request},
             )
@@ -183,7 +184,7 @@ def test_guarded_event_upload_identity_check_and_null_non_upload_events(engine_d
             conn.execute(
                 text(
                     "SELECT p.PIPELINE_ID AS pipeline_id,p.PIPELINE_RUN_ID AS run_id "
-                    "FROM AUD_PIPELINES_RUN_LOG p JOIN AUD_TASK_RUN_LOG t "
+                    "FROM AUD_PIPELINE_RUNS p JOIN AUD_TASK_RUNS t "
                     "ON t.PIPELINE_RUN_ID=p.PIPELINE_RUN_ID JOIN AUD_TASK_ATTEMPTS a "
                     "ON a.TASK_RUN_ID=t.TASK_RUN_ID WHERE a.ATTEMPT_ID=:attempt"
                 ),
@@ -194,7 +195,7 @@ def test_guarded_event_upload_identity_check_and_null_non_upload_events(engine_d
         )
         upload = conn.execute(
             text(
-                "INSERT INTO AUD_UPLOADS (PIPELINE_ID,ACCOUNT,FILE_NAME,STORED_NAME,SHA256,"
+                "INSERT INTO AUD_UPLOADS (PIPELINE_ID,UPLOADED_BY,FILE_NAME,STORED_NAME,SHA256,"
                 "SIZE_BYTES,PIPELINE_RUN_ID,STATUS,UPLOADED_AT) "
                 "VALUES (:pipeline,'steward','file.csv','file.csv',:hash,1,:run,'QUEUED',:now) "
                 "RETURNING UPLOAD_ID AS upload_id"
@@ -207,8 +208,8 @@ def test_guarded_event_upload_identity_check_and_null_non_upload_events(engine_d
             },
         ).scalar_one()
     insert = text(
-        "INSERT INTO AUD_PROTECTION_EVENTS (PROJECT_ID,TARGET_ID,REQUEST_ID,KIND,KEY_HASH,"
-        "COLUMN_NAMES,VALUE_HASHES,STATUS,CREATED_BY,CREATED_AT,UPLOAD_ID,KEY_CHECK) "
+        "INSERT INTO AUD_PROTECTION_EVENTS (PROJECT_ID,TARGET_NAME,REQUEST_ID,EVENT_TYPE,KEY_HASH,"
+        "COLUMN_NAMES,VALUE_HASHES,STATUS,CREATED_BY,CREATED_AT,UPLOAD_ID,PRIVACY_KEY_CHECK) "
         "VALUES (1,:target,:request,:kind,:key,'[]','[]','PENDING','steward',:now,:upload,:check)"
     )
     for kind in (ProtectionKind.REHASH, ProtectionKind.HARD_DELETE, ProtectionKind.ERASURE):

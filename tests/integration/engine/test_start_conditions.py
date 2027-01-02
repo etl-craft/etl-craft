@@ -75,7 +75,7 @@ def test_pipeline_edge_identity_survives_removal_and_reactivation(engine_db):
         assert (
             conn.execute(
                 text(
-                    "SELECT ACTIVE_FLAG FROM CFG_PIPELINE_DEPENDENCY "
+                    "SELECT ACTIVE_FLAG FROM CFG_PIPELINE_DEPENDENCIES "
                     "WHERE PIPELINE_DEPENDENCY_ID=:id"
                 ),
                 {"id": edge},

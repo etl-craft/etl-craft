@@ -106,8 +106,9 @@ def run(task):
     with engine.connect() as conn:
         attempt = conn.execute(
             text(
-                "SELECT a.ATTEMPT_ID AS attempt_id, a.LOG_PATH AS log_path, a.TASK_LOG AS task_log "
-                "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUN_LOG r ON r.TASK_RUN_ID=a.TASK_RUN_ID "
+                "SELECT a.ATTEMPT_ID AS attempt_id, a.LOG_PATH AS log_path, a.LOG_SUMMARY AS "
+                "task_log "
+                "FROM AUD_TASK_ATTEMPTS a JOIN AUD_TASK_RUNS r ON r.TASK_RUN_ID=a.TASK_RUN_ID "
                 "WHERE r.TASK_ID=:task"
             ),
             {"task": post},
@@ -290,7 +291,8 @@ def test_driver_failure_and_debug_logs_do_not_expose_bound_values(project):
     with engine.connect() as conn:
         attempt = conn.execute(
             text(
-                "SELECT ERROR_MESSAGE AS error_message, TASK_LOG AS task_log FROM AUD_TASK_ATTEMPTS"
+                "SELECT ERROR_MESSAGE AS error_message, LOG_SUMMARY AS task_log FROM "
+                "AUD_TASK_ATTEMPTS"
             )
         ).one()
     assert plain in attempt.error_message
@@ -319,7 +321,7 @@ def test_missing_script_bind_is_permanent_and_has_no_warehouse_effect(project):
     with engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT FAILURE_CLASS AS failure_class, RETRYABLE AS retryable, "
+                "SELECT FAILURE_CLASS AS failure_class, (RETRYABLE_FLAG='Y') AS retryable, "
                 "ERROR_MESSAGE AS error_message FROM AUD_TASK_ATTEMPTS"
             )
         ).all()

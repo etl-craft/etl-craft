@@ -35,13 +35,12 @@ def _run(args: argparse.Namespace, out: Output) -> int:
             return
         out.rows(
             [
-                ("TASK_CODE", "STATUS", "HANDLER", "TASK_TYPE", "RUN_CONDITION", "PARAMETERS"),
+                ("TASK_CODE", "STATUS", "TASK_TYPE", "RUN_CONDITION", "PARAMETERS"),
                 *(
                     (
                         s.task_code,
-                        s.status or "NOT-RUN",
+                        s.status or "NOT_RUN",
                         s.handler,
-                        s.task_type,
                         s.run_condition or "",
                         ", ".join(f"{name}={value}" for name, value in s.parameters.items()),
                     )

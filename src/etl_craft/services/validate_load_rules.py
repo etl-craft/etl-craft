@@ -73,7 +73,7 @@ def task_load_rule_problems(
         return problems + _python_load_rule_problems(conn, label, rules, params)
     if handler != Handler.SQL:
         problems.append(
-            f"{label}: load_rules.csv has {len(rules)} rule(s) on HANDLER={handler}; "
+            f"{label}: load_rules.csv has {len(rules)} rule(s) on TASK_TYPE={handler}; "
             "expected a managed SQL writer task or a Python landing task with a declared target "
             "and columns; remove the rules or move them to a writer task"
         )
@@ -124,14 +124,14 @@ def _python_load_rule_problems(
     target_obj = (params.get("TARGET_OBJECT") or "").strip()
     if not target_obj:
         return [
-            f"{label}: load_rules.csv has {len(rules)} rule(s) on HANDLER=PYTHON with no "
+            f"{label}: load_rules.csv has {len(rules)} rule(s) on TASK_TYPE=PYTHON with no "
             "declared landing target; expected TARGET_SCHEMA_NAME and TARGET_TABLE_NAME in "
             "tasks.csv with columns in columns.csv; declare the landing target or remove the rules"
         ]
     contract_cols = _contract_columns(conn, target_obj)
     if not contract_cols:
         return [
-            f"{label}: load_rules.csv has {len(rules)} rule(s) on HANDLER=PYTHON target "
+            f"{label}: load_rules.csv has {len(rules)} rule(s) on TASK_TYPE=PYTHON target "
             f"{target_obj!r} with no declared columns in columns.csv; declare the landing "
             "table's columns in config/columns.csv or remove the rules"
         ]
@@ -174,7 +174,7 @@ def _rule_problems(
         )
     if rule.problem != LoadProblem.BAD_DATE and (rule.date_format or rule.time_zone):
         issues.append(
-            f"{where}: DATE_FORMAT/TIME_ZONE set on PROBLEM={rule.problem.value}; "
+            f"{where}: DATE_FORMAT/TIMEZONE set on PROBLEM={rule.problem.value}; "
             "expected them only with PROBLEM=BAD_DATE; clear them in load_rules.csv"
         )
     if rule.date_format is not None:

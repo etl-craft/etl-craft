@@ -36,7 +36,7 @@ const views = [
   { id: "graph", label: "Graph" }, { id: "list", label: "List" },
   { id: "gantt", label: "Gantt" }, { id: "events", label: "Log" }, { id: "statistics", label: "Statistics" },
 ];
-const live = (run?: RunView) => run && !run.end_date && ["QUEUED", "IN-PROGRESS"].includes(run.status) ? 5_000 : false;
+const live = (run?: RunView) => run && !run.end_date && ["QUEUED", "IN_PROGRESS"].includes(run.status) ? 5_000 : false;
 
 type RunStatusView = {
   tasks: {

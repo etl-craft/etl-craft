@@ -143,7 +143,7 @@ def statuses(engine, pipeline_run_id):
         rows = conn.execute(
             text(
                 "SELECT t.TASK_CODE AS code, r.STATUS AS status, r.ROWS_WRITTEN AS rows_written "
-                "FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t ON t.TASK_ID = r.TASK_ID "
+                "FROM AUD_TASK_RUNS r JOIN CFG_TASKS t ON t.TASK_ID = r.TASK_ID "
                 "WHERE r.PIPELINE_RUN_ID = :id"
             ),
             {"id": pipeline_run_id},
@@ -154,7 +154,7 @@ def statuses(engine, pipeline_run_id):
 def run_status(engine, pipeline_run_id):
     with engine.connect() as conn:
         return conn.execute(
-            text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID = :id"),
+            text("SELECT STATUS FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID = :id"),
             {"id": pipeline_run_id},
         ).scalar_one()
 
@@ -193,10 +193,10 @@ def test_a_failed_task_marked_success_lets_its_dependents_run(config, pipeline):
     )
     assert marked.message == (
         f"P.broken: marked SUCCESS under pipeline_run_id={run_id} (was FAILED); the run was "
-        "FAILED and is IN-PROGRESS again; reset to run again: after_broken, alert. Run "
+        "FAILED and is IN_PROGRESS again; reset to run again: after_broken, alert. Run "
         "`etl-craft run --pipeline-code P` to resume it"
     )
-    assert run_status(engine, run_id) == "IN-PROGRESS"
+    assert run_status(engine, run_id) == "IN_PROGRESS"
     assert interventions(engine) == [
         (
             run_id,
@@ -209,7 +209,7 @@ def test_a_failed_task_marked_success_lets_its_dependents_run(config, pipeline):
             "loaded by hand",
             WHO,
         ),
-        (run_id, None, "REOPEN", "FAILED", "IN-PROGRESS", None, None, "loaded by hand", WHO),
+        (run_id, None, "REOPEN", "FAILED", "IN_PROGRESS", None, None, "loaded by hand", WHO),
         (
             run_id,
             "after_broken",
@@ -246,7 +246,7 @@ def test_a_failed_task_marked_success_lets_its_dependents_run(config, pipeline):
     with engine.connect() as conn:
         message = conn.execute(
             text(
-                "SELECT r.ERROR_MESSAGE FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t "
+                "SELECT r.ERROR_MESSAGE FROM AUD_TASK_RUNS r JOIN CFG_TASKS t "
                 "ON t.TASK_ID = r.TASK_ID WHERE t.TASK_CODE = 'broken'"
             )
         ).scalar_one()
@@ -387,9 +387,9 @@ def test_cancel_stops_a_running_run(config, pipeline):
         with engine.connect() as conn:
             run_id = conn.execute(
                 text(
-                    "SELECT r.PIPELINE_RUN_ID FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t "
+                    "SELECT r.PIPELINE_RUN_ID FROM AUD_TASK_RUNS r JOIN CFG_TASKS t "
                     "ON t.TASK_ID = r.TASK_ID WHERE t.TASK_CODE = 'extract' "
-                    "AND r.STATUS = 'IN-PROGRESS'"
+                    "AND r.STATUS = 'IN_PROGRESS'"
                 )
             ).scalar_one_or_none()
         if run_id is not None:
@@ -553,7 +553,7 @@ def attempts(engine, pipeline_run_id):
     with engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT t.TASK_CODE AS code, r.ATTEMPT_COUNT AS attempts FROM AUD_TASK_RUN_LOG r "
+                "SELECT t.TASK_CODE AS code, r.ATTEMPT_COUNT AS attempts FROM AUD_TASK_RUNS r "
                 "JOIN CFG_TASKS t ON t.TASK_ID = r.TASK_ID WHERE r.PIPELINE_RUN_ID = :id"
             ),
             {"id": pipeline_run_id},
@@ -601,9 +601,7 @@ def test_relaxed_gates_let_a_run_through_and_record_it(config, downstream, polic
     )
     # Nothing satisfied the dependencies, so nothing was consumed.
     with engine.connect() as conn:
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_DEPENDENCY_CONSUMPTION")).scalar_one() == 0
-        )
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_CONSUMED_RUNS")).scalar_one() == 0
     # Enforced, the same gate skips the next run.
     assert run_pipeline(engine, config, "DOWN", child=CHILD, clock=NO_WAIT).status == "SKIPPED"
 
@@ -658,7 +656,7 @@ def test_a_rerun_runs_a_task_and_what_follows_it_again(config, pipeline):
     )
     assert alone.status == RunStatus.SUCCESS and alone.pipeline_run_id == run_id
     assert alone.message.startswith(
-        f"P: pipeline_run_id={run_id} is IN-PROGRESS; to run again: extract"
+        f"P: pipeline_run_id={run_id} is IN_PROGRESS; to run again: extract"
     )
     assert attempts(engine, run_id) == {"extract": 2, "transform": 1, "alert": 1}
 
@@ -679,10 +677,10 @@ def test_a_rerun_runs_a_task_and_what_follows_it_again(config, pipeline):
     # Each rerun is recorded as a request; alert, which the engine skipped, is decided again
     # and, since extract did not fail, skipped again.
     assert [(task, action, frm, to) for _, task, action, frm, to, *_ in interventions(engine)] == [
-        (None, "REOPEN", "SUCCESS", "IN-PROGRESS"),
+        (None, "REOPEN", "SUCCESS", "IN_PROGRESS"),
         ("alert", "RESET", "SKIPPED", None),
         ("extract", "RERUN", "SUCCESS", None),
-        (None, "REOPEN", "SUCCESS", "IN-PROGRESS"),
+        (None, "REOPEN", "SUCCESS", "IN_PROGRESS"),
         ("alert", "RESET", "SKIPPED", None),
         ("extract", "RERUN", "SUCCESS", None),
         ("transform", "RERUN", "SUCCESS", None),
@@ -712,7 +710,7 @@ def test_the_run_options(config, pipeline, capsys, monkeypatch, engine_db):
 
 def run_count(engine):
     with engine.connect() as conn:
-        return conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
+        return conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one()
 
 
 def resume_operation(engine, config, reason):
@@ -751,7 +749,7 @@ def test_a_paused_pipeline_starts_nothing_until_resumed(config, pipeline):
         row = conn.execute(
             text(
                 "SELECT PAUSED_BY AS by, REASON AS why, RESUMED_BY AS resumed_by, "
-                "RESUME_REASON AS resume_why, RESUMED_AT AS resumed_at FROM AUD_PIPELINE_PAUSES"
+                "RESUME_REASON AS resume_why, RESUMED_AT AS resumed_at FROM AUD_PAUSES"
             )
         ).one()
     assert (row.by, row.why, row.resumed_by, row.resume_why) == (
@@ -793,7 +791,7 @@ def test_the_pause_and_skip_commands(config, pipeline, capsys, monkeypatch, engi
     scripts.mkdir(exist_ok=True)
     (scripts / "skip.py").write_text("def run(task):\n    return None\n")
     with engine_db.engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_TASKS SET HANDLER='PYTHON'"))
+        conn.execute(text("UPDATE CFG_TASKS SET TASK_TYPE='PYTHON'"))
         conn.execute(
             text(
                 "INSERT INTO CFG_TASK_PARAMETERS (TASK_ID,PARAMETER_NAME,PARAMETER_VALUE) "
@@ -839,7 +837,7 @@ def runs(engine):
         rows = conn.execute(
             text(
                 "SELECT p.PIPELINE_CODE AS code, r.STATUS AS status, r.RUN_DATE AS run_date, "
-                "r.BACKFILL AS backfill FROM AUD_PIPELINES_RUN_LOG r JOIN CFG_PIPELINES p "
+                "r.BACKFILL_FLAG AS backfill FROM AUD_PIPELINE_RUNS r JOIN CFG_PIPELINES p "
                 "ON p.PIPELINE_ID = r.PIPELINE_ID ORDER BY r.PIPELINE_RUN_ID"
             )
         )
@@ -880,9 +878,7 @@ def test_a_backfill_runs_once_per_date_as_of_that_date(config, pipeline, downstr
         "and nothing is consumed"
     )
     with engine.connect() as conn:
-        assert (
-            conn.execute(text("SELECT COUNT(*) FROM AUD_DEPENDENCY_CONSUMPTION")).scalar_one() == 0
-        )
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_CONSUMED_RUNS")).scalar_one() == 0
 
     # A run of its own gets today, or the date it is given.
     run_pipeline(engine, config, "P", child=CHILD)
@@ -897,7 +893,7 @@ def test_a_plain_run_does_not_take_over_a_backfills_run(config, pipeline):
         backfill_run = start_run(conn, ids["P"], run_date=date(2025, 1, 1), backfill=True)
     with pytest.raises(RunStateError, match="is running backfill run pipeline_run_id="):
         run_pipeline(engine, config, "P", child=CHILD)
-    assert run_status(engine, backfill_run) == "IN-PROGRESS"
+    assert run_status(engine, backfill_run) == "IN_PROGRESS"
     assert statuses(engine, backfill_run) == {}
 
 
@@ -909,7 +905,7 @@ def test_a_backfill_does_not_take_over_a_scheduled_run(config, pipeline):
     # The run started by itself between two backfill dates is found before the next date.
     with pytest.raises(RunStateError, match="finish or cancel it before a backfill"):
         backfill(engine, config, "P", date(2026, 9, 2), date(2026, 9, 2), "x", child=CHILD)
-    assert run_status(engine, scheduled) == "IN-PROGRESS"
+    assert run_status(engine, scheduled) == "IN_PROGRESS"
 
 
 @pytest.mark.chaos
@@ -954,7 +950,7 @@ def test_a_backfill_never_meets_a_failure_dependency_on_another_pipeline(config,
         assert found["alert"][0] == "SKIPPED"
     with engine.connect() as conn:
         reason = conn.execute(
-            text("SELECT ERROR_MESSAGE FROM AUD_TASK_RUN_LOG WHERE TASK_ID = :t"), {"t": alert}
+            text("SELECT ERROR_MESSAGE FROM AUD_TASK_RUNS WHERE TASK_ID = :t"), {"t": alert}
         ).first()[0]
     assert reason == "condition [UP.publish.FAILED] is not met: UP.publish.FAILED=false"
 
@@ -1147,13 +1143,13 @@ def test_a_rerun_of_a_task_still_running_leaves_its_ended_run_alone(config, pipe
     with engine.begin() as conn:
         conn.execute(
             text(
-                "UPDATE AUD_TASK_RUN_LOG SET STATUS = 'IN-PROGRESS' "
+                "UPDATE AUD_TASK_RUNS SET STATUS = 'IN_PROGRESS' "
                 "WHERE TASK_ID = :t AND PIPELINE_RUN_ID = :r"
             ),
             {"t": ids["broken"], "r": failed.pipeline_run_id},
         )
 
-    with pytest.raises(RunStateError, match="broken: already IN-PROGRESS"):
+    with pytest.raises(RunStateError, match="broken: already IN_PROGRESS"):
         rerun_task(
             engine,
             config,
@@ -1217,7 +1213,7 @@ def test_a_forced_task_reopens_an_ended_run_and_ends_it_again(config, pipeline, 
     assert "1 task(s) did not succeed: transform (FAILED)" in forced.message
     assert run_status(engine, first.pipeline_run_id) == "FAILED"
     assert [(action, frm, to) for _, _, action, frm, to, *_ in interventions(engine)] == [
-        ("REOPEN", "SUCCESS", "IN-PROGRESS")
+        ("REOPEN", "SUCCESS", "IN_PROGRESS")
     ]
     assert "force: transform runs again" in interventions(engine)[0][7]
 
@@ -1246,7 +1242,7 @@ def test_a_forced_task_under_an_active_run_leaves_it_open(config, pipeline):
         run_id = start_run(conn, pipeline[1]["P"])
     forced = force_task(engine, config, "P", "extract", child=CHILD)
     assert (forced.status, forced.pipeline_run_id) == (RunStatus.SUCCESS, run_id)
-    assert run_status(engine, run_id) == "IN-PROGRESS"
+    assert run_status(engine, run_id) == "IN_PROGRESS"
     assert interventions(engine) == []
 
 
@@ -1279,9 +1275,7 @@ def test_a_met_sla_stays_met_when_the_run_is_ended_again_later(config, engine_db
     assert first.sla.status == "MET"
     with engine.begin() as conn:
         conn.execute(
-            text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE = :start WHERE PIPELINE_RUN_ID = :id"
-            ),
+            text("UPDATE AUD_PIPELINE_RUNS SET STARTED_AT = :start WHERE PIPELINE_RUN_ID = :id"),
             {"start": datetime.now(UTC) - timedelta(days=2), "id": first.pipeline_run_id},
         )
     again = rerun_task(
@@ -1316,9 +1310,7 @@ def test_a_run_cancelled_while_it_is_ended_is_left_cancelled(config, pipeline, m
 
     def cancelled_first(conn, pipeline_run_id):
         conn.execute(
-            text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET STATUS = 'CANCELLED' WHERE PIPELINE_RUN_ID = :id"
-            ),
+            text("UPDATE AUD_PIPELINE_RUNS SET STATUS = 'CANCELLED' WHERE PIPELINE_RUN_ID = :id"),
             {"id": pipeline_run_id},
         )
         return real(conn, pipeline_run_id)
@@ -1332,7 +1324,7 @@ def test_a_run_cancelled_while_it_is_ended_is_left_cancelled(config, pipeline, m
     assert "it was ended elsewhere" in outcome.message
     assert finished == []
     with engine.connect() as conn:
-        consumed = conn.execute(text("SELECT COUNT(*) FROM AUD_DEPENDENCY_CONSUMPTION"))
+        consumed = conn.execute(text("SELECT COUNT(*) FROM AUD_CONSUMED_RUNS"))
         assert consumed.scalar_one() == 0
 
 
@@ -1351,7 +1343,7 @@ def test_a_run_cancelled_while_it_is_ended_is_left_cancelled(config, pipeline, m
         (
             "NEXT_BUSINESS_DAY",
             [("P", "SUCCESS", "2026-12-24", "Y"), ("P", "SUCCESS", "2026-12-28", "Y")],
-            "2026-12-28 after the range ran for dates NON_BUSINESS_DAY moved there",
+            "2026-12-28 after the range ran for dates NON_BUSINESS_DAY_POLICY moved there",
         ),
     ],
 )
@@ -1373,7 +1365,7 @@ def test_a_backfill_follows_the_pipelines_calendar(config, pipeline, policy, exp
         )
         conn.execute(
             text(
-                "UPDATE CFG_PIPELINES SET NON_BUSINESS_DAY = :policy, CALENDAR_ID = "
+                "UPDATE CFG_PIPELINES SET NON_BUSINESS_DAY_POLICY = :policy, CALENDAR_ID = "
                 "(SELECT CALENDAR_ID FROM CFG_CALENDARS) WHERE PIPELINE_CODE = 'P'"
             ),
             {"policy": policy},

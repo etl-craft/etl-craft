@@ -19,13 +19,6 @@ class AgentCommand(StrEnum):
     STOP = "STOP"
 
 
-class SlotKind(StrEnum):
-    """The process capacity an entire attempt consumes."""
-
-    PYTHON = "python"
-    WAREHOUSE = "warehouse"
-
-
 class ScratchEventKind(StrEnum):
     """Append-only event kinds in ``AUD_SCRATCH_LEFTOVERS``."""
 

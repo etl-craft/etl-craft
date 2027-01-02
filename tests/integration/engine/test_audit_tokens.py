@@ -138,7 +138,7 @@ def test_token_telemetry_never_takes_a_request_connection(engine_db, monkeypatch
     try:
         with ctx.engine.begin() as held:
             held.execute(
-                text("UPDATE CFG_API_TOKENS SET NAME=NAME WHERE TOKEN_ID=:id"),
+                text("UPDATE CFG_API_TOKENS SET TOKEN_NAME=TOKEN_NAME WHERE TOKEN_ID=:id"),
                 {"id": token.metadata.token_id},
             )
             assert tokens.authenticate(request_ctx, token.token)

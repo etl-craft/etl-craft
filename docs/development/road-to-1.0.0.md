@@ -257,6 +257,7 @@ item's text, or work done early under another item.
 | S7.CF Load rules | In progress | #676, #678 | Slice 1 (#676) and slice 2 (#678) done (Python script landing `replace_landing` with scoped `__rejects`, Excel whole-number exponent reading, UI per-attempt counts & Python reject breakdown, alert `$$load_rule_counts`, `NaN`/`Infinity` `BAD_NUMBER`). Remaining: the demo's move to `load_rules.csv` |
 | S7.CG Lock levels and cleared cells | Done | #682 | A steward's file says what each row locks (`LOCK_LEVEL`), a partial upload can clear a cell (`BLANK_COLUMNS`), and source rows a row lock keeps out are saved with the reason |
 | S7.Q A generic ANSI SQL warehouse | Done | #681, #686, #687 | Slice 1: the address, the safety check, every SQL action and `validate`. Slice 2: Python landings, load rules, business rules, seeds. Slice 3: uploads, protected rows and erasure. A `generic` dialect over SQLAlchemy for any other database: ANSI SQL only, tables described by `columns.csv`, NULL-safe column comparison for merges, refusals for anything without an ANSI form |
+| S7.CH Clear names before 0.9.0 | Done | #688 | Every Engine DB table, column and stored value, config-file column and warehouse column was reviewed and renamed by nine rules; `SYS_` tables hold the engine's working state and `EC_` marks the columns etl-craft adds to warehouse tables |
 | S8.H Support Insights scenario coverage | In progress | support-insights#47, #48, #50, #51, #53, #54, #58; #613, #614, #632 | Deterministic mixed-quality generators, every-feature demonstrations, business-rule and stewardship cases, runnable README coverage, and a scoped Recover remedy for missing trigger exit evidence, and run finalization during DRAIN |
 | S8.J Demo SQL that survives a full refresh | Done | support-insights#37, #508 | Full refreshes of the three client pipelines on the demo reproduce the reference views; demo defects fixed in the package |
 | S8.I Support Insights on current main | Done | #449, support-insights#30 | `ALERT` tasks with `EMAIL` channels and `deploy` replace removed handlers and commands; the demo pins current main. The walkthrough found the 60-second `--api` read deadline (fixed in #449) |
@@ -268,6 +269,18 @@ item's text, or work done early under another item.
 
 - **S7.Q is back before 0.9.0 (owner, 2026-12-30).** It follows S7.CF. This replaces the
   2026-11-01 decision below that moved it after 0.9.0; S7.AE stays after 0.9.0.
+- **S7.CH Decisions (owner, 2026-12-31 and 2027-01-02).** A name that misleads may change, also
+  after 0.9.0: data is kept, old names in files are refused, and there are no aliases. The owner
+  approved the full list, `EC_` on every column etl-craft adds to warehouse tables, and dropping
+  the old `TASK_TYPE` so that `HANDLER` takes its name. JSON and API field names, Python names and
+  lowercase SQL aliases keep the old words. The changelog holds the lists.
+- **S7.CH Acceptance availability.** Every local suite ran against the new names: unit, engine,
+  execution, controller, API, browser, all warehouses including both Iceberg paths and MySQL, the
+  wheel tests, and the race tests 20 times. Snowflake and Databricks each ran one test per renamed
+  area and passed. The generated schema page, its diagrams and its CSV file (owner, 2027-01-02) read
+  `schema.sql`, so a schema change needs no edit there except an area for a new table.
+- **S7.CH Open.** `AUD_EVENT_FILES` and `AUD_EVENT_KEYS` keep their names until the owner decides;
+  merging them is not possible, because `AUD_EVENT_FILE_DECISIONS` refers to one file.
 - **S7.CG Decisions (owner, 2026-12-31).** Uploads into a `PRESERVE_TARGET` merge keep the target's
   value for an empty cell; the marker a team accepts for NULL, such as `#BLANK#`, is read by its
   loading script and reaches the merge as `BLANK_COLUMNS`. `LOCKED` became `LOCK_LEVEL` (`ROW`,

@@ -28,7 +28,7 @@ const META: Record<string, Meta> = {
   SUCCESS: { label: "Success", icon: Check, tone: "ok" },
   FAILED: { label: "Failed", icon: X, tone: "bad" },
   TIMED_OUT: { label: "Timed out", icon: TimerOff, tone: "bad" },
-  "IN-PROGRESS": { label: "Running", icon: LoaderCircle, tone: "run", spin: true },
+  "IN_PROGRESS": { label: "Running", icon: LoaderCircle, tone: "run", spin: true },
   RUNNING: { label: "Running", icon: LoaderCircle, tone: "run", spin: true },
   CLAIMED: { label: "Claimed", icon: LoaderCircle, tone: "run", spin: true },
   QUEUED: { label: "Queued", icon: Clock, tone: "idle" },

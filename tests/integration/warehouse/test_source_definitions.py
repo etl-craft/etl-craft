@@ -41,9 +41,13 @@ def test_scd_engine_columns_match_the_action_contract(sql_world, action, tmp_pat
     assert records and all(r.state == GapState.MATCH for r in records), [
         (r.column, r.declared, r.deployed, r.state) for r in records if r.state != GapState.MATCH
     ]
-    assert {"created_by", "updated_by", "active_flag", "delete_flag", "hash_key"} <= {
-        r.column for r in records
-    }
+    assert {
+        "ec_created_by",
+        "ec_updated_by",
+        "ec_active_flag",
+        "ec_delete_flag",
+        "ec_row_hash",
+    } <= {r.column for r in records}
 
 
 def test_export_seeds_sources_and_validate_names_all_drift(sql_world, tmp_path):
@@ -125,8 +129,8 @@ def test_catalog_finds_sql_target_gaps_without_flagging_audit_columns(sql_world)
     world.execute(f"DROP TABLE {world.name('documented')}")
     world.execute(
         f"CREATE TABLE {world.name('documented')} "
-        "(id INTEGER, extra INTEGER, row_id BIGINT, pipeline_id BIGINT, "
-        "pipeline_run_id BIGINT, task_run_id BIGINT)"
+        "(id INTEGER, extra INTEGER, ec_row_id BIGINT, ec_pipeline_id BIGINT, "
+        "ec_pipeline_run_id BIGINT, ec_task_run_id BIGINT)"
     )
     table = build_catalog(world.engine_db, world.config, with_warehouse=True).tables[
         f"{world.schema}.documented"
@@ -159,9 +163,9 @@ def test_declared_nullability_and_kind_are_compared_with_deployed_structure(sql_
     export_config(world.engine_db, folder, config=world.config)
     assert sync_config(world.engine_db, world.config, read_config_files(folder), apply=True).applied
     with world.engine_db.begin() as conn:
-        conn.execute(text("UPDATE CFG_COLUMNS SET IS_NULLABLE='N' WHERE COLUMN_NAME='id'"))
+        conn.execute(text("UPDATE CFG_COLUMNS SET NULLABLE_FLAG='N' WHERE COLUMN_NAME='id'"))
         conn.execute(
-            text("UPDATE CFG_TABLES SET OBJECT_KIND='VIEW' WHERE TABLE_NAME='nullable_source'")
+            text("UPDATE CFG_TABLES SET OBJECT_TYPE='VIEW' WHERE TABLE_NAME='nullable_source'")
         )
     findings = [
         finding.message
@@ -340,7 +344,7 @@ def test_an_inactive_writer_leaves_the_contract_comparison_on(sql_world):
     assert any("id has warehouse type" in message for message in findings)
     table = build_catalog(world.engine_db, world.config, with_warehouse=True).tables[source]
     # Without an active writer the table is a plain source: its engine columns are compared too.
-    assert any("adds column pipeline_run_id" in message for message in findings)
+    assert any("adds column ec_pipeline_run_id" in message for message in findings)
     assert table.warehouse_checked and len(table.warehouse_findings) == len(findings)
     assert not any(column.engine_managed for column in table.columns.values())
     assert table.columns["id"].declared_type == "VARCHAR"

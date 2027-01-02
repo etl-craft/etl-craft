@@ -79,15 +79,14 @@ Artifacts:
             "PIPELINE_CODE",
             "TASK_CODE",
             "TASK_TYPE",
-            "HANDLER",
             "TARGET_SCHEMA_NAME",
             "TARGET_TABLE_NAME",
             "ACTIVE_FLAG",
         ],
         [
-            ["SALES", "setup_orders", "ETL", "SQL", "main", "orders", "Y"],
-            ["SALES", "load_orders", "ETL", "SQL", "main", "orders", "Y"],
-            ["SALES", "py_task", "ETL", "PYTHON", "", "", "Y"],
+            ["SALES", "setup_orders", "SQL", "main", "orders", "Y"],
+            ["SALES", "load_orders", "SQL", "main", "orders", "Y"],
+            ["SALES", "py_task", "PYTHON", "", "", "Y"],
         ],
     )
     _write_csv(
@@ -127,7 +126,7 @@ Artifacts:
             "COLUMN_NAME",
             "DATA_TYPE",
             "COLUMN_POSITION",
-            "IS_NULLABLE",
+            "NULLABLE_FLAG",
             "ACTIVE_FLAG",
         ],
         [
@@ -152,7 +151,7 @@ def test_load_rules_csv_deploy_export_and_typed_history(engine_db, tmp_path):
             "ACTION",
             "ROW_LIMIT",
             "DATE_FORMAT",
-            "TIME_ZONE",
+            "TIMEZONE",
             "ACTIVE_FLAG",
         ],
         [
@@ -246,7 +245,7 @@ def test_load_rules_csv_deploy_export_and_typed_history(engine_db, tmp_path):
             ],
             ("load_orders", "ZZZZ", "DATE_FORMAT"),
         ),
-        # Unknown TIME_ZONE
+        # Unknown TIMEZONE
         (
             [
                 "SALES",
@@ -259,7 +258,7 @@ def test_load_rules_csv_deploy_export_and_typed_history(engine_db, tmp_path):
                 "Mars/Olympus",
                 "Y",
             ],
-            ("load_orders", "Mars/Olympus", "TIME_ZONE"),
+            ("load_orders", "Mars/Olympus", "TIMEZONE"),
         ),
         # Rule on non-managed-SQL-writer task (PYTHON)
         (
@@ -290,13 +289,13 @@ def test_validate_refuses_invalid_load_rules_with_object_value_expected_remedy(
             "ACTION",
             "ROW_LIMIT",
             "DATE_FORMAT",
-            "TIME_ZONE",
+            "TIMEZONE",
             "ACTIVE_FLAG",
         ],
         [rule_row],
     )
     config = load_config(root / "craft-connector.yml")
-    # Invalid ACTION/ROW_LIMIT/DATE_FORMAT/TIME_ZONE may be caught at config sync OR validate.
+    # Invalid ACTION/ROW_LIMIT/DATE_FORMAT/TIMEZONE may be caught at config sync OR validate.
     with acting_as(ALICE):
         try:
             synced = sync_config(engine, config, read_config_files(root / "config"), apply=True)
@@ -341,18 +340,16 @@ def test_aud_load_rule_counts_status_explain_and_row_limit_override(
             "PIPELINE_CODE",
             "TASK_CODE",
             "TASK_TYPE",
-            "HANDLER",
             "RUN_CONDITION",
             "TARGET_SCHEMA_NAME",
             "TARGET_TABLE_NAME",
             "ACTIVE_FLAG",
         ],
         [
-            ["SALES", "setup_orders", "ETL", "SQL", "", "main", "orders", "Y"],
+            ["SALES", "setup_orders", "SQL", "", "main", "orders", "Y"],
             [
                 "SALES",
                 "load_orders",
-                "ETL",
                 "SQL",
                 "setup_orders.SUCCESS",
                 "main",
@@ -392,7 +389,7 @@ def test_aud_load_rule_counts_status_explain_and_row_limit_override(
             "ACTION",
             "ROW_LIMIT",
             "DATE_FORMAT",
-            "TIME_ZONE",
+            "TIMEZONE",
             "ACTIVE_FLAG",
         ],
         [
@@ -471,7 +468,7 @@ def test_aud_load_rule_counts_status_explain_and_row_limit_override(
 
     with engine.connect() as conn:
         run_id = conn.execute(
-            text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINES_RUN_LOG")
+            text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINE_RUNS")
         ).scalar_one()
 
     # 4. status --output json and explain --output json expose load_rule_counts
@@ -542,7 +539,7 @@ def test_validate_refuses_named_column_on_composite_duplicate_key_and_allows_sin
             "COLUMN_NAME",
             "DATA_TYPE",
             "COLUMN_POSITION",
-            "IS_NULLABLE",
+            "NULLABLE_FLAG",
             "ACTIVE_FLAG",
         ],
         [
@@ -583,7 +580,7 @@ def test_validate_refuses_named_column_on_composite_duplicate_key_and_allows_sin
                 "ACTION",
                 "ROW_LIMIT",
                 "DATE_FORMAT",
-                "TIME_ZONE",
+                "TIMEZONE",
                 "ACTIVE_FLAG",
             ],
             [["SALES", "load_orders", named, "DUPLICATE_KEY", "REJECT", "5", "", "", "Y"]],
@@ -607,7 +604,7 @@ def test_validate_refuses_named_column_on_composite_duplicate_key_and_allows_sin
             "ACTION",
             "ROW_LIMIT",
             "DATE_FORMAT",
-            "TIME_ZONE",
+            "TIMEZONE",
             "ACTIVE_FLAG",
         ],
         [["SALES", "load_orders", "", "DUPLICATE_KEY", "REJECT", "5", "", "", "Y"]],
@@ -650,7 +647,7 @@ def test_reject_limit_db_refusal_and_printed_rows_pass_validate_for_append_and_m
             "COLUMN_NAME",
             "DATA_TYPE",
             "COLUMN_POSITION",
-            "IS_NULLABLE",
+            "NULLABLE_FLAG",
             "ACTIVE_FLAG",
         ],
         [
@@ -743,7 +740,7 @@ def test_reject_limit_db_refusal_and_printed_rows_pass_validate_for_append_and_m
             "ACTION",
             "ROW_LIMIT",
             "DATE_FORMAT",
-            "TIME_ZONE",
+            "TIMEZONE",
             "ACTIVE_FLAG",
         ],
         suggested,
@@ -769,16 +766,15 @@ def test_validate_accepts_python_landing_rules_refuses_keys_and_no_target(
             "PIPELINE_CODE",
             "TASK_CODE",
             "TASK_TYPE",
-            "HANDLER",
             "RUN_CONDITION",
             "TARGET_SCHEMA_NAME",
             "TARGET_TABLE_NAME",
             "ACTIVE_FLAG",
         ],
         [
-            ["SALES", "setup_orders", "ETL", "SQL", "", "main", "orders", "Y"],
-            ["SALES", "land_orders", "ETL", "PYTHON", "", "main", "orders", "Y"],
-            ["SALES", "py_no_target", "ETL", "PYTHON", "", "", "", "Y"],
+            ["SALES", "setup_orders", "SQL", "", "main", "orders", "Y"],
+            ["SALES", "land_orders", "PYTHON", "", "main", "orders", "Y"],
+            ["SALES", "py_no_target", "PYTHON", "", "", "", "Y"],
         ],
     )
     _write_csv(
@@ -804,7 +800,7 @@ def test_validate_accepts_python_landing_rules_refuses_keys_and_no_target(
             "ACTION",
             "ROW_LIMIT",
             "DATE_FORMAT",
-            "TIME_ZONE",
+            "TIMEZONE",
             "ACTIVE_FLAG",
         ],
         [["SALES", "land_orders", "city", "TEXT_TOO_LONG", "REJECT", "10", "", "", "Y"]],
@@ -827,7 +823,7 @@ def test_validate_accepts_python_landing_rules_refuses_keys_and_no_target(
                 "ACTION",
                 "ROW_LIMIT",
                 "DATE_FORMAT",
-                "TIME_ZONE",
+                "TIMEZONE",
                 "ACTIVE_FLAG",
             ],
             [["SALES", "land_orders", "", bad_problem, "REJECT", "10", "", "", "Y"]],
@@ -847,7 +843,7 @@ def test_validate_accepts_python_landing_rules_refuses_keys_and_no_target(
             "ACTION",
             "ROW_LIMIT",
             "DATE_FORMAT",
-            "TIME_ZONE",
+            "TIMEZONE",
             "ACTIVE_FLAG",
         ],
         [["SALES", "py_no_target", "", "BAD_DATE", "REJECT", "5", "", "", "Y"]],
@@ -891,18 +887,16 @@ def run(task):
             "PIPELINE_CODE",
             "TASK_CODE",
             "TASK_TYPE",
-            "HANDLER",
             "RUN_CONDITION",
             "TARGET_SCHEMA_NAME",
             "TARGET_TABLE_NAME",
             "ACTIVE_FLAG",
         ],
         [
-            ["SALES", "setup_orders", "ETL", "SQL", "", "main", "orders", "Y"],
+            ["SALES", "setup_orders", "SQL", "", "main", "orders", "Y"],
             [
                 "SALES",
                 "land_orders",
-                "ETL",
                 "PYTHON",
                 "setup_orders.SUCCESS",
                 "main",
@@ -931,7 +925,7 @@ def run(task):
             "ACTION",
             "ROW_LIMIT",
             "DATE_FORMAT",
-            "TIME_ZONE",
+            "TIMEZONE",
             "ACTIVE_FLAG",
         ],
         [["SALES", "land_orders", "city", "TEXT_TOO_LONG", "REJECT", "1", "", "", "Y"]],
@@ -965,7 +959,7 @@ def run(task):
 
     with engine.connect() as conn:
         run_id = conn.execute(
-            text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINES_RUN_LOG")
+            text("SELECT MAX(PIPELINE_RUN_ID) FROM AUD_PIPELINE_RUNS")
         ).scalar_one()
         fetched = fetch_pipeline_run_load_rule_counts(conn, int(run_id))
     assert fetched == (
@@ -992,7 +986,7 @@ def test_validate_accepts_empty_text_on_binary_and_complex_columns(engine_db, tm
             "ACTION",
             "ROW_LIMIT",
             "DATE_FORMAT",
-            "TIME_ZONE",
+            "TIMEZONE",
             "ACTIVE_FLAG",
         ],
         [

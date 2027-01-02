@@ -33,8 +33,8 @@ def run(task: ScriptTask) -> ScriptResult:
             text(
                 f"CREATE TABLE IF NOT EXISTS {table} (agent_code VARCHAR(100), "
                 "agent_name VARCHAR(100), team VARCHAR(100), email VARCHAR(100), "
-                "left_company VARCHAR(100), pipeline_run_id BIGINT, "
-                "pipeline_id BIGINT, task_run_id BIGINT)"
+                "left_company VARCHAR(100), ec_pipeline_run_id BIGINT, "
+                "ec_pipeline_id BIGINT, ec_task_run_id BIGINT)"
             )
         )
         conn.execute(text(f"DELETE FROM {table}"))

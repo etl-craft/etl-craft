@@ -171,7 +171,7 @@ def admitted_parameters(definition: Definition, task_id: int) -> dict[str, str]:
             params[str(row["parameter_name"])] = value
     task = definition.row("CFG_TASKS", "task_id", task_id)
     # Untagged images used the ingestion-only contract, even for custom SCRIPT_KIND parameters.
-    if task["handler"] == Handler.PYTHON and definition.format_version == 1:
+    if task["task_type"] == Handler.PYTHON and definition.format_version == 1:
         params["SCRIPT_KIND"] = ScriptKind.INGESTION
     if task.get("target_active_flag") == YesNo.YES and task.get("target_table_id") is not None:
         target = definition.row("CFG_TABLES", "table_id", task["target_table_id"])

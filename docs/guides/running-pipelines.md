@@ -87,7 +87,7 @@ relay is not tested here: alerts are separate runs that record their own deliver
 
 | Tested | When |
 |---|---|
-| the warehouse | a task's `HANDLER` is `SQL` or `BUSINESS_RULES`, or cloning is on |
+| the warehouse | a task's `TASK_TYPE` is `SQL` or `BUSINESS_RULES`, or cloning is on |
 
 A DuckDB file warehouse is not tested: there is no server to be down, and a running task may hold
 its one writer's lock.
@@ -96,8 +96,8 @@ Alerts run separately, after the event they report, and never change a run's out
 [Alerts](alerts.md#delivery-and-recovery).
 
 A new run is recorded `QUEUED` while its dependencies on other pipelines are checked.
-`AUD_GATE_WAITS` retains its deadline and look count across restarts; admission changes it
-to `IN-PROGRESS` only when there is no active sibling. When one is not
+`SYS_GATE_WAITS` retains its deadline and look count across restarts; admission changes it
+to `IN_PROGRESS` only when there is no active sibling. When one is not
 satisfied, the run is recorded `SKIPPED` with the reason, no task runs, and the command exits
 `0`:
 
@@ -109,7 +109,7 @@ See [Dependencies on other pipelines](dependencies.md#dependencies-on-other-pipe
 
 ## Resuming a run
 
-A run that is still `QUEUED` or `IN-PROGRESS`, for example because its process was stopped, is resumed by
+A run that is still `QUEUED` or `IN_PROGRESS`, for example because its process was stopped, is resumed by
 running the pipeline again: its `SUCCESS` and `SKIPPED` tasks are not run again, and its failed
 tasks get another attempt. An admitted run does not check the pipeline's dependencies again; a queued run resumes its
 recorded gate budget.
@@ -119,7 +119,7 @@ process. The command stops at its next safe point, between Engine DB transaction
 interrupted transaction never leaves the Engine DB locked. A second signal while the first still
 waits for a safe point stops it at once; one that arrives while the command is stopping its tasks
 takes effect when they have stopped.
-Those tasks are recorded `FAILED`, and the run stays `IN-PROGRESS` so the next run
+Those tasks are recorded `FAILED`, and the run stays `IN_PROGRESS` so the next run
 resumes it. The same holds for `run --task-code`, `--rerun` and `--backfill`. `SIGKILL` cannot be
 caught: the next run reconciles expired leases, records orphaned attempts `LOST`, stops
 verified local children and retries failed tasks. `etl-craft reconcile` also requests recovery.
@@ -168,7 +168,7 @@ that task run.
 
 ## SLA
 
-Every run of a pipeline with `SLA_IN_HOURS` is marked in `AUD_PIPELINES_RUN_LOG.SLA_STATUS`:
+Every run of a pipeline with `SLA_HOURS` is marked in `AUD_PIPELINE_RUNS.SLA_STATUS`:
 `MET`, or `BREACHED` when the run took longer. While a local run is going, it is marked
 `BREACHED` as soon as the SLA passes, with a warning in the log; otherwise it is marked when the
 run ends. A run's `STATUS` does not change either way: a late run still did its work.

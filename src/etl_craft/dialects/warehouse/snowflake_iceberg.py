@@ -192,7 +192,7 @@ class SnowflakeIcebergWarehouse(SnowflakeWarehouse):
 
         The engine writes only UTC instants, so storing them without a zone loses nothing.
         """
-        if column in {"CREATE_DATE", "UPDATE_DATE"}:
+        if column in {"EC_CREATED_AT", "EC_UPDATED_AT"}:
             return "TIMESTAMP_NTZ(6)"
         return super().audit_column_type(column)
 

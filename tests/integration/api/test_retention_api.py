@@ -42,10 +42,7 @@ def test_http_purge_requires_admin_and_returns_the_shared_snapshot(engine_db):
         assert response.json()["dry_run"] is True
         assert "counts" in response.json()
     with ctx.engine.connect() as conn:
-        assert (
-            conn.execute(text("SELECT COUNT(*) AS count FROM AUD_RETENTION_TICKS")).scalar_one()
-            == 0
-        )
+        assert conn.execute(text("SELECT COUNT(*) AS count FROM SYS_LAST_PURGES")).scalar_one() == 0
 
 
 def test_http_archive_dry_run_uses_the_same_destination_validation(engine_db, tmp_path):

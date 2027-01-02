@@ -1,4 +1,4 @@
-"""``HANDLER=PYTHON``: run a Python script from the project's ``python_scripts/``.
+"""``TASK_TYPE=PYTHON``: run a Python script from the project's ``python_scripts/``.
 
 The task's ``SCRIPT_FILE`` names the script by its project path, inside ``python_scripts/``;
 the script defines ``run(task)``, or ``run()`` when it needs nothing from the task (see
@@ -90,7 +90,7 @@ def _run(context: TaskContext, engine_db: Engine | TaskStore) -> HandlerResult:
     name = (params.get("SCRIPT_FILE") or "").strip()
     if not name:
         raise HandlerError(
-            "SCRIPT_FILE is required for HANDLER=PYTHON, such as python_scripts/load.py"
+            "SCRIPT_FILE is required for TASK_TYPE=PYTHON, such as python_scripts/load.py"
         )
     path = python_script(context.config, name)
     input_params = event_input_params(context)

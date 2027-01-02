@@ -1,4 +1,4 @@
-"""Paused pipelines, in ``AUD_PIPELINE_PAUSES``."""
+"""Paused pipelines, in ``AUD_PAUSES``."""
 
 from __future__ import annotations
 

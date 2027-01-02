@@ -34,8 +34,8 @@ def flags(w):
     with w.engine_db.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT r.BUSINESS_RULE_NAME AS name, x.BUSINESS_RULE_KEY AS rule_key, "
-                "x.ACTIVE_FLAG AS active, x.STATUS AS status FROM AUD_BUSINESS_RULES_RESULTS x "
+                "SELECT r.RULE_NAME AS name, x.FLAGGED_KEY AS rule_key, "
+                "x.ACTIVE_FLAG AS active, x.STATUS AS status FROM AUD_BUSINESS_RULE_FLAGS x "
                 "JOIN CFG_BUSINESS_RULES r ON r.BUSINESS_RULE_ID = x.BUSINESS_RULE_ID"
             )
         )
@@ -50,8 +50,8 @@ def run_log(w):
     with w.engine_db.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT r.BUSINESS_RULE_NAME AS name, l.STATUS AS status "
-                "FROM AUD_BUSINESS_RULES_RUN_LOG l "
+                "SELECT r.RULE_NAME AS name, l.STATUS AS status "
+                "FROM AUD_BUSINESS_RULE_RUNS l "
                 "JOIN CFG_BUSINESS_RULES r ON r.BUSINESS_RULE_ID = l.BUSINESS_RULE_ID"
             )
         )
@@ -68,11 +68,13 @@ def test_rules_receive_pipeline_and_task_run_identities(world):
         f"AND :pipeline_run_id = {context.pipeline_run_id} "
         f"AND :task_run_id = {context.task_run_id}",
     )
-    before = w.rows(f"SELECT pipeline_id, pipeline_run_id, task_run_id FROM {w.name('orders')}")
+    before = w.rows(
+        f"SELECT ec_pipeline_id, ec_pipeline_run_id, ec_task_run_id FROM {w.name('orders')}"
+    )
     result = business_rules.run(context, w.engine_db)
     assert result.insert_count == 3
     assert (
-        w.rows(f"SELECT pipeline_id, pipeline_run_id, task_run_id FROM {w.name('orders')}")
+        w.rows(f"SELECT ec_pipeline_id, ec_pipeline_run_id, ec_task_run_id FROM {w.name('orders')}")
         == before
     )
 
@@ -137,9 +139,7 @@ def test_a_failing_rule_fails_the_task_after_its_wave_finishes(world):
     with pytest.raises(HandlerError) as error:
         run_rules(w)
     message = str(error.value)
-    assert message.startswith(
-        "1 of 2 business rule(s) failed in wave SEQUENCE_NUMBER=1: broken on "
-    )
+    assert message.startswith("1 of 2 business rule(s) failed in wave WAVE_NUMBER=1: broken on ")
     assert "find the keys that break the rule failed" in message
     # The good rule finished and recorded its flags; the later wave never started.
     assert run_log(w) == [("broken", "FAILED"), ("good", "SUCCESS")]
@@ -154,8 +154,8 @@ def test_a_failing_rule_fails_the_task_after_its_wave_finishes(world):
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        ({"key": "order id"}, "BUSINESS_RULE_KEY_COLUMN='order id' is not a plain column name"),
-        ({"sql": "DELETE FROM x"}, "BUSINESS_RULE_SQL must be a read-only SELECT"),
+        ({"key": "order id"}, "RULE_KEY_COLUMN='order id' is not a plain column name"),
+        ({"sql": "DELETE FROM x"}, "RULE_SQL must be a read-only SELECT"),
         ({"sql": "SELECT 1; SELECT 2"}, "must be one read-only SELECT; it holds 2 statements"),
     ],
 )
@@ -178,7 +178,7 @@ def test_stage_reload_ends_deleted_row_flag_on_next_run(sql_world, caplog):
     w = sql_world
     w.execute(
         f"CREATE TABLE {w.name('orders')} AS SELECT 11 AS order_id, "
-        f"-1 AS amount, {w.pipeline_run_id} AS pipeline_run_id"
+        f"-1 AS amount, {w.pipeline_run_id} AS ec_pipeline_run_id"
     )
     w.task("rules")
     rule = add_rule(w, "negative", "SELECT order_id FROM $$rows_in_scope WHERE amount < 0")
@@ -186,7 +186,7 @@ def test_stage_reload_ends_deleted_row_flag_on_next_run(sql_world, caplog):
     run_id = w.new_run()
     w.execute(f"DELETE FROM {w.name('orders')}")
     w.execute(
-        f"INSERT INTO {w.name('orders')} (order_id, amount, pipeline_run_id) "
+        f"INSERT INTO {w.name('orders')} (order_id, amount, ec_pipeline_run_id) "
         f"VALUES (13, 5, {run_id})"
     )
     with caplog.at_level("INFO", logger="etl_craft.handlers.business_rules"):
@@ -198,8 +198,8 @@ def test_stage_reload_ends_deleted_row_flag_on_next_run(sql_world, caplog):
     with w.engine_db.connect() as conn:
         ended = conn.execute(
             text(
-                "SELECT END_DATE AS ended_at FROM AUD_BUSINESS_RULES_RESULTS "
-                "WHERE BUSINESS_RULE_ID = :rule AND BUSINESS_RULE_KEY = '11'"
+                "SELECT ENDED_AT AS ended_at FROM AUD_BUSINESS_RULE_FLAGS "
+                "WHERE BUSINESS_RULE_ID = :rule AND FLAGGED_KEY = '11'"
             ),
             {"rule": rule},
         ).one()
@@ -220,7 +220,7 @@ def test_normal_check_clears_inactive_only_scd2_key(sql_world):
     w.task("rules")
     add_rule(w, "broken", "SELECT order_id FROM $$rows_in_scope")
     assert run_rules(w).insert_count == 1
-    w.execute(f"UPDATE {w.name('orders')} SET active_flag='N'")
+    w.execute(f"UPDATE {w.name('orders')} SET ec_active_flag='N'")
     assert run_rules(w, rerun=True).update_count == 1
     assert flags(w) == [("broken", "10", "N", "REJECT")]
 
@@ -231,7 +231,7 @@ def test_absent_flags_across_multiple_bind_batches(sql_world):
     values = ", ".join(f"({key})" for key in range(count))
     w.execute(
         f"CREATE TABLE {w.name('orders')} AS SELECT order_id, "
-        f"{w.pipeline_run_id} AS pipeline_run_id FROM (VALUES {values}) AS v(order_id)"
+        f"{w.pipeline_run_id} AS ec_pipeline_run_id FROM (VALUES {values}) AS v(order_id)"
     )
     w.task("rules")
     add_rule(w, "all_keys", "SELECT order_id FROM $$rows_in_scope")
@@ -366,7 +366,7 @@ def test_null_keys_fail_before_flag_publication(world, caplog):
         "3 NULL key(s)",
         "order_id",
         "expected non-NULL",
-        "correct BUSINESS_RULE_SQL",
+        "correct RULE_SQL",
     ):
         assert part in str(failure.value)
         assert part in caplog.text
@@ -425,7 +425,7 @@ def test_check_query_count_is_constant_above_500_and_db_clears_are_batched(world
     batches = []
 
     def update(conn, cursor, statement, parameters, context, executemany):
-        if statement.lstrip().upper().startswith("UPDATE AUD_BUSINESS_RULES_RESULTS"):
+        if statement.lstrip().upper().startswith("UPDATE AUD_BUSINESS_RULE_FLAGS"):
             batches.append(len(parameters))
 
     event.listen(w.engine_db, "before_cursor_execute", update)
@@ -460,7 +460,7 @@ def test_a_wildcard_without_the_key_fails_before_publication(world):
         "returns",
         "id",
         "active",
-        "expected BUSINESS_RULE_KEY_COLUMN='order_id'",
+        "expected RULE_KEY_COLUMN='order_id'",
         "select that target row key",
     ):
         assert part in str(failure.value)
@@ -482,7 +482,7 @@ def test_validate_resolves_wildcard_rule_output_on_the_warehouse(world, has_key)
     add_rule(w, "wildcard", query)
     with w.engine_db.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER=:handler WHERE TASK_ID=:task"),
+            text("UPDATE CFG_TASKS SET TASK_TYPE=:handler WHERE TASK_ID=:task"),
             {"handler": Handler.BUSINESS_RULES, "task": w.tasks["rules"]},
         )
     probes = []
@@ -506,6 +506,4 @@ def test_validate_resolves_wildcard_rule_output_on_the_warehouse(world, has_key)
     if has_key:
         assert failures == []
     else:
-        assert any(
-            "expected BUSINESS_RULE_KEY_COLUMN='order_id'" in message for message in failures
-        )
+        assert any("expected RULE_KEY_COLUMN='order_id'" in message for message in failures)

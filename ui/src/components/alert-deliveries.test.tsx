@@ -13,7 +13,7 @@ const step = (delivery_id: number, status: string, event_id = "event-1"): AlertD
 
 function shown(rows: AlertDelivery[]) {
   const client = new QueryClient();
-  client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { timezone: "UTC", time_display: "UTC" } });
+  client.setQueryData(["whoami", null], { name: "owner", role: "ADMIN", settings: { timezone: "UTC", time_display: "UTC" } });
   return render(<QueryClientProvider client={client}><MemoryRouter><AlertDeliveries code="demo" rows={rows} /></MemoryRouter></QueryClientProvider>);
 }
 

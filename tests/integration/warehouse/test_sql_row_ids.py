@@ -66,7 +66,7 @@ def test_concurrent_appends_keep_row_ids_unique_across_processes(sql_world, requ
             process.join(30)
             assert process.exitcode == 0
         assert [results.get(timeout=5) for _ in processes] == [("ok", 2), ("ok", 2)]
-        rows = w.rows(f"SELECT id, row_id, task_run_id FROM {w.name('events')}")
+        rows = w.rows(f"SELECT id, ec_row_id, ec_task_run_id FROM {w.name('events')}")
         assert sorted(row[0] for row in rows) == [0, 1, 2, 3, 4]
         assert_owned(rows)
     finally:
@@ -86,14 +86,14 @@ def test_replacing_stage_records_each_runs_reject_and_excludes_it(sql_world):
     w.task("rules")
     with w.engine_db.begin() as conn:
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='BUSINESS_RULES' WHERE TASK_ID=:id"),
+            text("UPDATE CFG_TASKS SET TASK_TYPE='BUSINESS_RULES' WHERE TASK_ID=:id"),
             {"id": w.tasks["rules"]},
         )
     add_rule(
         w,
         "negative",
-        "SELECT row_id FROM $$rows_in_scope WHERE amount < 0",
-        key="row_id",
+        "SELECT ec_row_id FROM $$rows_in_scope WHERE amount < 0",
+        key="ec_row_id",
         target="stage",
     )
     kind = warehouse_dialect(w.config).string_type
@@ -101,7 +101,7 @@ def test_replacing_stage_records_each_runs_reject_and_excludes_it(sql_world):
         "SQL_ACTION": "CREATE_TABLE",
         "TARGET_OBJECT": "ods",
         "SELECT_QUERY": f"SELECT id, amount FROM {w.name('stage')} "
-        f"WHERE CAST(row_id AS {kind}) NOT IN ($$rule_flags(rules, REJECT))",
+        f"WHERE CAST(ec_row_id AS {kind}) NOT IN ($$rule_flags(rules, REJECT))",
     }
     w.task("ods", **filtered)
     with w.engine_db.begin() as conn:
@@ -124,7 +124,7 @@ SPAN = 2**32
 
 
 def assert_owned(rows):
-    """Each (…, row_id, task_run_id) row's ID is in its task run's range, and no ID repeats."""
+    """Each (…, ec_row_id, ec_task_run_id) row is in its task run's range; no ID repeats."""
     ids = [row[-2] for row in rows]
     assert len(ids) == len(set(ids)), ids
     for row in rows:
@@ -136,16 +136,16 @@ def test_replace_then_append_never_reuses_an_id(sql_world, caplog):
     w.setup("events", "SELECT 0 AS id", "OVERWRITE_TABLE")
     replace = {"SQL_ACTION": "OVERWRITE_TABLE", "TARGET_OBJECT": "events"}
     w.run("replace_first", SELECT_QUERY="SELECT 1 AS id UNION ALL SELECT 2 AS id", **replace)
-    first = w.rows(f"SELECT id, row_id, task_run_id FROM {w.name('events')}")
+    first = w.rows(f"SELECT id, ec_row_id, ec_task_run_id FROM {w.name('events')}")
     assert_owned(first)
     w.run("replace_second", SELECT_QUERY="SELECT 3 AS id", **replace)
-    second = w.rows(f"SELECT id, row_id, task_run_id FROM {w.name('events')}")
+    second = w.rows(f"SELECT id, ec_row_id, ec_task_run_id FROM {w.name('events')}")
     assert_owned(second)
     assert not {row[1] for row in first} & {row[1] for row in second}
     w.setup("appends", "SELECT 0 AS id", "APPEND_TABLE")
     append = {"SQL_ACTION": "APPEND_TABLE", "TARGET_OBJECT": "appends"}
     w.run("load_first", SELECT_QUERY="SELECT 1 AS id UNION ALL SELECT 2 AS id", **append)
-    removed = {row[0] for row in w.rows(f"SELECT row_id FROM {w.name('appends')}")}
+    removed = {row[0] for row in w.rows(f"SELECT ec_row_id FROM {w.name('appends')}")}
     w.run(
         "remove_first",
         SQL_ACTION="DELETE_ROWS",
@@ -156,10 +156,10 @@ def test_replace_then_append_never_reuses_an_id(sql_world, caplog):
     )
     with caplog.at_level("INFO", logger="etl_craft.handlers.sql.session"):
         w.run("load_second", SELECT_QUERY="SELECT 3 AS id", **append)
-    rows = w.rows(f"SELECT id, row_id, task_run_id FROM {w.name('appends')}")
+    rows = w.rows(f"SELECT id, ec_row_id, ec_task_run_id FROM {w.name('appends')}")
     assert [row[0] for row in rows] == [3] and rows[0][1] not in removed
     assert_owned(rows)
-    assert f"ROW_ID {rows[0][1]} to {rows[0][1]} for 1 row(s)" in caplog.text
+    assert f"EC_ROW_ID {rows[0][1]} to {rows[0][1]} for 1 row(s)" in caplog.text
 
 
 @pytest.mark.parametrize("setup", [False, True])
@@ -171,7 +171,7 @@ def test_drop_and_recreate_never_reuse_an_id(sql_world, setup):
         TARGET_OBJECT="scratch",
         SELECT_QUERY="SELECT 1 AS id UNION ALL SELECT 2",
     )
-    before = {row[0] for row in w.rows(f"SELECT row_id FROM {w.name('scratch')}")}
+    before = {row[0] for row in w.rows(f"SELECT ec_row_id FROM {w.name('scratch')}")}
     w.finish("make")
     w.run("drop", SQL_ACTION="DROP_TABLE", TARGET_OBJECT="scratch")
     if setup:
@@ -193,7 +193,7 @@ def test_drop_and_recreate_never_reuse_an_id(sql_world, setup):
             TARGET_OBJECT="scratch",
             SELECT_QUERY="SELECT 3 AS id",
         )
-    rows = w.rows(f"SELECT id, row_id, task_run_id FROM {w.name('scratch')}")
+    rows = w.rows(f"SELECT id, ec_row_id, ec_task_run_id FROM {w.name('scratch')}")
     assert [row[0] for row in rows] == [3] and rows[0][1] not in before
     assert_owned(rows)
 
@@ -201,7 +201,7 @@ def test_drop_and_recreate_never_reuse_an_id(sql_world, setup):
 def test_delete_then_append_continues_after_rows_it_did_not_write(sql_world):
     w = sql_world
     w.setup("older", "SELECT 1 AS id", "APPEND_TABLE")
-    w.execute(f"INSERT INTO {w.name('older')} (id, row_id) VALUES (1, 40), (2, 42)")
+    w.execute(f"INSERT INTO {w.name('older')} (id, ec_row_id) VALUES (1, 40), (2, 42)")
     w.run(
         "erase_old",
         SQL_ACTION="DELETE_ROWS",
@@ -213,7 +213,7 @@ def test_delete_then_append_continues_after_rows_it_did_not_write(sql_world):
     w.run(
         "load_new", SQL_ACTION="APPEND_TABLE", TARGET_OBJECT="older", SELECT_QUERY="SELECT 3 AS id"
     )
-    rows = w.rows(f"SELECT id, row_id, task_run_id FROM {w.name('older')}")
+    rows = w.rows(f"SELECT id, ec_row_id, ec_task_run_id FROM {w.name('older')}")
     assert [row[0] for row in rows] == [3] and rows[0][1] % SPAN == 1
     assert_owned(rows)
 
@@ -228,12 +228,13 @@ def test_scd2_numbers_only_successors(sql_world):
         "MERGE_COMPARE_COLUMNS": "value",
     }
     w.run("initial", SELECT_QUERY="SELECT 1 AS id, 10 AS value", **params)
-    (first,) = w.rows(f"SELECT row_id FROM {w.name('numbered_scd2')}")
+    (first,) = w.rows(f"SELECT ec_row_id FROM {w.name('numbered_scd2')}")
     w.run("change", SELECT_QUERY="SELECT 1 AS id, 20 AS value UNION ALL SELECT 2, 30", **params)
-    (retired,) = w.rows(f"SELECT row_id FROM {w.name('numbered_scd2')} WHERE active_flag='N'")
+    (retired,) = w.rows(f"SELECT ec_row_id FROM {w.name('numbered_scd2')} WHERE ec_active_flag='N'")
     assert retired == first
     active = w.rows(
-        f"SELECT id, row_id, task_run_id FROM {w.name('numbered_scd2')} WHERE active_flag='Y'"
+        f"SELECT id, ec_row_id, ec_task_run_id FROM {w.name('numbered_scd2')} WHERE "
+        f"ec_active_flag='Y'"
     )
     assert sorted(row[1] % SPAN for row in active) == [1, 2]
     assert_owned(active)
@@ -251,6 +252,6 @@ def test_a_retry_after_a_committed_merge_numbers_after_its_own_rows(sql_world):
     # The same task run writes twice, as a retry does after its first write committed.
     w.run("merge", SELECT_QUERY="SELECT 1 AS id, 10 AS value", **params)
     w.run("merge", SELECT_QUERY="SELECT 1 AS id, 10 AS value UNION ALL SELECT 2, 20", **params)
-    rows = w.rows(f"SELECT id, row_id, task_run_id FROM {w.name('merged')} ORDER BY id")
+    rows = w.rows(f"SELECT id, ec_row_id, ec_task_run_id FROM {w.name('merged')} ORDER BY id")
     assert [(row[0], row[1] % SPAN) for row in rows] == [(1, 1), (2, 2)]
     assert_owned(rows)

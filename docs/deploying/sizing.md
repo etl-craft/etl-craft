@@ -138,7 +138,7 @@ drivers of Databricks and Snowflake are large. In the Support Insights demo, wit
 | Snowflake | 135 to 150 MiB |
 
 On Databricks, tasks that run together share about 50 MiB of that. Give an agent on these
-warehouses 512 MB, and set `MEMORY_REQUEST_MB` from `PEAK_RSS_BYTES` in `AUD_TASK_ATTEMPTS`.
+warehouses 512 MB, and set `MEMORY_REQUEST_MB` from `PEAK_MEMORY_BYTES` in `AUD_TASK_ATTEMPTS`.
 
 A task killed by SIGKILL, including a container OOM kill, fails with the agent, allocation
 limit and Python-slot setting in its attempt message and log. It is a permanent failure;

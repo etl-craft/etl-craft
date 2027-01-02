@@ -59,7 +59,7 @@ def test_missing_alert_channel_names_admin_remedy(seed_project, operation):
         "PIPELINE_CODE,PIPELINE_NAME,REFRESH_TYPE,ACTIVE_FLAG\nALERTS,Alerts,FULL,Y\n"
     )
     (config / "tasks.csv").write_text(
-        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,HANDLER,ACTIVE_FLAG\nALERTS,notify,ETL,ALERT,Y\n"
+        "PIPELINE_CODE,TASK_CODE,TASK_TYPE,ACTIVE_FLAG\nALERTS,notify,ALERT,Y\n"
     )
     (config / "task_parameters.csv").write_text(
         "PIPELINE_CODE,TASK_CODE,PARAMETER_NAME,PARAMETER_VALUE,ACTIVE_FLAG\n"

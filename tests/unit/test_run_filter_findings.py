@@ -48,7 +48,7 @@ def reader(run_filter, select=FROM_PEOPLE, action="OVERWRITE_TABLE", **params):
         FROM_PEOPLE,
         "SELECT id FROM people WHERE $$pipeline_run_id_filter",
         "SELECT p.id FROM lake.ODS.People p JOIN ods.region r ON r.id = p.region_id "
-        "WHERE p.active_flag = 'Y' AND $$pipeline_run_id_filter",
+        "WHERE p.ec_active_flag = 'Y' AND $$pipeline_run_id_filter",
         "WITH changed AS (SELECT * FROM ods.people WHERE $$pipeline_run_id_filter) "
         "SELECT id FROM changed",
         "WITH p AS (SELECT * FROM ods.people) "
@@ -56,13 +56,13 @@ def reader(run_filter, select=FROM_PEOPLE, action="OVERWRITE_TABLE", **params):
         "SELECT id FROM ods.region UNION ALL "
         "SELECT id FROM (SELECT * FROM ods.region UNION ALL SELECT * FROM ods.people) x "
         "WHERE $$pipeline_run_id_filter",
-        "SELECT id FROM (SELECT id, pipeline_run_id FROM ods.region UNION ALL "
-        "SELECT id, max(pipeline_run_id) FROM ods.people GROUP BY id) x "
+        "SELECT id FROM (SELECT id, ec_pipeline_run_id FROM ods.region UNION ALL "
+        "SELECT id, max(ec_pipeline_run_id) FROM ods.people GROUP BY id) x "
         "WHERE $$pipeline_run_id_filter",
-        "WITH p (id, pipeline_run_id) AS (SELECT id, max(pipeline_run_id) FROM ods.people "
+        "WITH p (id, ec_pipeline_run_id) AS (SELECT id, max(ec_pipeline_run_id) FROM ods.people "
         "GROUP BY id) SELECT id FROM p WHERE $$pipeline_run_id_filter",
-        "WITH RECURSIVE p AS (SELECT id, pipeline_run_id FROM ods.people UNION ALL "
-        "SELECT p.id, p.pipeline_run_id FROM p JOIN ods.region r ON r.id = p.id) "
+        "WITH RECURSIVE p AS (SELECT id, ec_pipeline_run_id FROM ods.people UNION ALL "
+        "SELECT p.id, p.ec_pipeline_run_id FROM p JOIN ods.region r ON r.id = p.id) "
         "SELECT id FROM p WHERE $$pipeline_run_id_filter",
     ],
 )
@@ -92,7 +92,7 @@ def test_a_run_pipeline_misses_rows_that_a_failed_run_merged(tmp_path, select):
             (MERGE_PEOPLE,),
         ),
         (
-            "SELECT id FROM (SELECT l.id, l.pipeline_run_id FROM ods.landed l "
+            "SELECT id FROM (SELECT l.id, l.ec_pipeline_run_id FROM ods.landed l "
             "JOIN ods.people p ON p.id = l.id) x WHERE $$pipeline_run_id_filter",
             (MERGE_PEOPLE,),
         ),
@@ -102,12 +102,13 @@ def test_a_run_pipeline_misses_rows_that_a_failed_run_merged(tmp_path, select):
             (MERGE_PEOPLE,),
         ),
         (
-            "SELECT l.id FROM ods.landed l JOIN (SELECT * EXCLUDE (pipeline_run_id) "
+            "SELECT l.id FROM ods.landed l JOIN (SELECT * EXCLUDE (ec_pipeline_run_id) "
             "FROM ods.people) p ON p.id = l.id WHERE $$pipeline_run_id_filter",
             (MERGE_PEOPLE,),
         ),
         (
-            "SELECT l.id FROM ods.landed l JOIN (SELECT p.* RENAME (pipeline_run_id AS written_by) "
+            "SELECT l.id FROM ods.landed l JOIN (SELECT p.* RENAME (ec_pipeline_run_id AS "
+            "written_by) "
             "FROM ods.people p) p ON p.id = l.id WHERE $$pipeline_run_id_filter",
             (MERGE_PEOPLE,),
         ),

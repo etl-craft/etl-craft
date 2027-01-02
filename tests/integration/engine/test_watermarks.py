@@ -127,7 +127,7 @@ def test_stale_owners_cannot_record_ranges(watermarked):
         with pytest.raises(StaleTransitionError):
             tr.record_watermark_range(conn, summary, "2", "3", attempt_id=attempt, owner="agent")
         row = conn.execute(
-            text("SELECT WATERMARK_FROM, WATERMARK_TO FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID=:id"),
+            text("SELECT WATERMARK_FROM, WATERMARK_TO FROM AUD_TASK_RUNS WHERE TASK_RUN_ID=:id"),
             {"id": summary},
         ).one()
         assert tuple(row) == (None, None)
@@ -207,7 +207,7 @@ def test_cli_watermark_reset_does_not_change_run_status(metadata_project, capsys
         assert fetch_task_offset(conn, task).offset_value == "1"
         assert (
             conn.execute(
-                text("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:id"),
+                text("SELECT STATUS FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:id"),
                 {"id": run},
             ).scalar_one()
             == "SUCCESS"

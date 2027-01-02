@@ -61,8 +61,8 @@ def fetch_audit_records(
         dict(row._mapping)
         for row in conn.execute(
             text(
-                "SELECT CHANGE_ID AS change_id, CHANGED_AT AS at, ACTOR AS actor, "
-                "ACTOR_KIND AS kind, TABLE_NAME AS table_name, ROW_KEY AS row_key, "
+                "SELECT CHANGE_ID AS change_id, CHANGED_AT AS at, CHANGED_BY AS actor, "
+                "CHANGED_BY_TYPE AS kind, TABLE_NAME AS table_name, ROW_KEY AS row_key, "
                 "OPERATION AS operation, BEFORE_JSON AS before_json, AFTER_JSON AS after_json, "
                 "MIGRATION AS migration FROM AUD_METADATA_CHANGES "
                 "WHERE (:since IS NULL OR CHANGED_AT>=:since) ORDER BY CHANGE_ID"
@@ -114,7 +114,7 @@ def project_changes(
                 for doc in (change["before_json"], change["after_json"])
                 if doc is not None and doc.get("pipeline_id") in pipelines
             )
-    scoped = {table.table for table in TABLES} | {"CFG_PROJECTS", "CFG_ACCESS_BINDINGS"}
+    scoped = {table.table for table in TABLES} | {"CFG_PROJECTS", "CFG_ACCESS_GRANTS"}
     return [
         change
         for change in changes

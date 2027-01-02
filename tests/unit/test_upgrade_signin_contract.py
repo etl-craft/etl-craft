@@ -19,7 +19,7 @@ def test_upgrade_signin_reads_only_the_original_account_contract():
     assert {column.name for column in selected.find_all(exp.Column)} == {
         "ACCOUNT_NAME",
         "PASSWORD_HASH",
-        "ROLE",
+        "ACCOUNT_ROLE",
         "ACTIVE_FLAG",
     }
     assert not list(selected.find_all(exp.Star))

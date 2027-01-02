@@ -30,7 +30,7 @@ class RunningPool:
         self.looks = 0
 
     def capacity(self):
-        return Capacity({"python": 1, "warehouse": 1}, {"python": 0, "warehouse": 0})
+        return Capacity({"PYTHON": 1, "WAREHOUSE": 1}, {"PYTHON": 0, "WAREHOUSE": 0})
 
     def status(self, handle):
         self.looks += 1

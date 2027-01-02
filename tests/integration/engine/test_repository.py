@@ -33,8 +33,8 @@ def insert(conn, sql, id_column, **params):
 def add_task(conn, pipeline_id, code, handler="SQL", *, active="Y", **params):
     task_id = insert(
         conn,
-        "INSERT INTO CFG_TASKS (TASK_CODE, TASK_TYPE, PIPELINE_ID, HANDLER, ACTIVE_FLAG) "
-        "VALUES (:code, 'ETL', :pipeline, :handler, :active)",
+        "INSERT INTO CFG_TASKS (TASK_CODE, PIPELINE_ID, TASK_TYPE, ACTIVE_FLAG) "
+        "VALUES (:code, :pipeline, :handler, :active)",
         "TASK_ID",
         code=code,
         pipeline=pipeline_id,
@@ -62,10 +62,10 @@ def seeded(engine_db):
     with engine_db.engine.begin() as conn:
         ids["alpha"] = insert(
             conn,
-            "INSERT INTO CFG_PIPELINES (PIPELINE_CODE, PIPELINE_NAME, REFRESH_TYPE, SLA_IN_HOURS, "
+            "INSERT INTO CFG_PIPELINES (PIPELINE_CODE, PIPELINE_NAME, REFRESH_TYPE, SLA_HOURS, "
             "PIPELINE_PARAMETERS) VALUES ('PL_ALPHA', 'Alpha', 'INCREMENTAL', 2.5, :params)",
             "PIPELINE_ID",
-            params='{"RETRIES": 3, "TAGS": ["daily"], "CATCHUP": false}',
+            params='{"RETRIES": 3, "TAGS": ["daily"], "CATCHUP_FLAG": false}',
         )
         ids["beta"] = insert(
             conn,
@@ -119,9 +119,9 @@ def seeded(engine_db):
         for sequence, name in ((2, "second"), (1, "first")):
             conn.execute(
                 text(
-                    "INSERT INTO CFG_BUSINESS_RULES (BUSINESS_RULE_NAME, PIPELINE_ID, TASK_ID, "
-                    "BUSINESS_RULE_SQL, BUSINESS_RULE_TYPE, BUSINESS_RULE_KEY_COLUMN, "
-                    "TARGET_TABLE_ID, SEQUENCE_NUMBER) "
+                    "INSERT INTO CFG_BUSINESS_RULES (RULE_NAME, PIPELINE_ID, TASK_ID, "
+                    "RULE_SQL, RULE_TYPE, RULE_KEY_COLUMN, "
+                    "TARGET_TABLE_ID, WAVE_NUMBER) "
                     "VALUES (:name, :p, :t, 'SELECT 1', 'REJECT', 'id', :target, :seq)"
                 ),
                 {
@@ -271,7 +271,7 @@ def test_dependency_edges_for_the_gates(seeded):
         ]
         assert dependencies.fetch_cross_pipeline_task_edges(conn, ids["rules"]) == []
     with engine.begin() as conn:
-        conn.execute(text("UPDATE CFG_PIPELINES SET CONSUME_REPAIRS = 'N'"))
+        conn.execute(text("UPDATE CFG_PIPELINES SET CONSUME_REPAIRS_FLAG = 'N'"))
         assert (
             dependencies.fetch_pipeline_dependency_edges(conn, ids["alpha"])[0].consume_repairs
             is False
@@ -405,8 +405,8 @@ def test_a_task_run_row_is_bound_once_and_retried_in_place(seeded):
         cleared = conn.execute(
             text(
                 "SELECT STATUS AS status, SOURCE_COUNT AS source_count, "
-                "ERROR_MESSAGE AS error_message, TASK_LOG AS task_log, END_DATE AS end_date "
-                "FROM AUD_TASK_RUN_LOG WHERE TASK_RUN_ID = :id"
+                "ERROR_MESSAGE AS error_message, LOG_SUMMARY AS task_log, ENDED_AT AS end_date "
+                "FROM AUD_TASK_RUNS WHERE TASK_RUN_ID = :id"
             ),
             {"id": first.task_run_id},
         ).one()
@@ -470,9 +470,7 @@ def test_finalizing_a_run_judges_its_sla(seeded, hours_ago, sla, expected):
     with engine.begin() as conn:
         run_id = start_run(conn, ids["alpha"])
         conn.execute(
-            text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE = :start WHERE PIPELINE_RUN_ID = :id"
-            ),
+            text("UPDATE AUD_PIPELINE_RUNS SET STARTED_AT = :start WHERE PIPELINE_RUN_ID = :id"),
             {"start": datetime.now(UTC) - timedelta(hours=hours_ago), "id": run_id},
         )
         result = transitions.finalize_pipeline_run(
@@ -480,8 +478,8 @@ def test_finalizing_a_run_judges_its_sla(seeded, hours_ago, sla, expected):
         )
         row = conn.execute(
             text(
-                "SELECT STATUS AS status, SLA_STATUS AS sla_status, END_DATE AS end_date, "
-                "SLA_BREACHED_AT AS breached_at FROM AUD_PIPELINES_RUN_LOG "
+                "SELECT STATUS AS status, SLA_STATUS AS sla_status, ENDED_AT AS end_date, "
+                "SLA_BREACHED_AT AS breached_at FROM AUD_PIPELINE_RUNS "
                 "WHERE PIPELINE_RUN_ID = :id"
             ),
             {"id": run_id},
@@ -511,7 +509,7 @@ def test_an_ended_run_is_not_ended_again_and_keeps_its_sla(seeded):
         assert runlog.fetch_pipeline_run_status(conn, run_id) == RunStatus.SUCCESS
         conn.execute(
             text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET STATUS = 'IN-PROGRESS', START_DATE = :start "
+                "UPDATE AUD_PIPELINE_RUNS SET STATUS = 'IN_PROGRESS', STARTED_AT = :start "
                 "WHERE PIPELINE_RUN_ID = :id"
             ),
             {"start": datetime.now(UTC) - timedelta(days=2), "id": run_id},
@@ -570,9 +568,7 @@ def test_a_breach_seen_while_running_keeps_its_own_time_when_the_run_ends(seeded
     with engine.begin() as conn:
         run_id = start_run(conn, ids["alpha"])
         conn.execute(
-            text(
-                "UPDATE AUD_PIPELINES_RUN_LOG SET START_DATE = :start WHERE PIPELINE_RUN_ID = :id"
-            ),
+            text("UPDATE AUD_PIPELINE_RUNS SET STARTED_AT = :start WHERE PIPELINE_RUN_ID = :id"),
             {"start": datetime.now(UTC) - timedelta(hours=3), "id": run_id},
         )
         before = datetime.now(UTC)
@@ -582,7 +578,7 @@ def test_a_breach_seen_while_running_keeps_its_own_time_when_the_run_ends(seeded
         row = conn.execute(
             text(
                 "SELECT SLA_STATUS AS sla_status, SLA_BREACHED_AT AS breached_at, "
-                "END_DATE AS end_date FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID = :id"
+                "ENDED_AT AS end_date FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID = :id"
             ),
             {"id": run_id},
         ).one()

@@ -400,7 +400,7 @@ class Demo:
                 )
                 assert signed_in.returncode == 0, signed_in.stdout
                 created = subprocess.run(
-                    [str(self.cli), "token", "create", "--name", "demo-ci", "--role", "admin"],
+                    [str(self.cli), "token", "create", "--name", "demo-ci", "--role", "ADMIN"],
                     cwd=self.root,
                     env=self.environment(),
                     capture_output=True,
@@ -460,7 +460,7 @@ class Demo:
         """Return each task's status and attempt count under a run."""
         rows = self.engine_rows(
             "SELECT t.TASK_CODE AS task_code, r.STATUS AS status, r.ATTEMPT_COUNT AS attempts "
-            "FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t ON t.TASK_ID = r.TASK_ID "
+            "FROM AUD_TASK_RUNS r JOIN CFG_TASKS t ON t.TASK_ID = r.TASK_ID "
             "JOIN CFG_PIPELINES p ON p.PIPELINE_ID = t.PIPELINE_ID "
             "WHERE p.PIPELINE_CODE = :p AND r.PIPELINE_RUN_ID = :r",
             p=pipeline,
@@ -470,7 +470,7 @@ class Demo:
 
     def latest_run(self, pipeline: str) -> tuple[int, str]:
         (row,) = self.engine_rows(
-            "SELECT r.PIPELINE_RUN_ID AS id, r.STATUS AS status FROM AUD_PIPELINES_RUN_LOG r "
+            "SELECT r.PIPELINE_RUN_ID AS id, r.STATUS AS status FROM AUD_PIPELINE_RUNS r "
             "JOIN CFG_PIPELINES p ON p.PIPELINE_ID = r.PIPELINE_ID WHERE p.PIPELINE_CODE = :p "
             "ORDER BY r.PIPELINE_RUN_ID DESC LIMIT 1",
             p=pipeline,

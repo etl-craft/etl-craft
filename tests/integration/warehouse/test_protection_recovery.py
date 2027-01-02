@@ -64,7 +64,7 @@ def test_killed_mutation_recovers_once_from_warehouse_evidence(
             )
         with w.engine_db.connect() as conn:
             before = conn.execute(
-                text("SELECT MAX(EVENT_ID) FROM AUD_PROTECTION_EVENTS")
+                text("SELECT MAX(PROTECTION_EVENT_ID) FROM AUD_PROTECTION_EVENTS")
             ).scalar_one()
         w.warehouse.dispose()
         process = multiprocessing.get_context("spawn").Process(
@@ -86,8 +86,9 @@ def test_killed_mutation_recovers_once_from_warehouse_evidence(
                 conn.execute(
                     text(
                         "SELECT STATUS AS status,REQUEST_ID AS request_id,"
-                        "RECOVERY_ACTOR AS recovery_actor "
-                        "FROM AUD_PROTECTION_EVENTS WHERE EVENT_ID>:before ORDER BY EVENT_ID"
+                        "RECOVERED_BY AS recovery_actor "
+                        "FROM AUD_PROTECTION_EVENTS WHERE PROTECTION_EVENT_ID>:before ORDER BY "
+                        "PROTECTION_EVENT_ID"
                     ),
                     {"before": before},
                 )
@@ -149,7 +150,7 @@ def test_two_fenced_recovery_holders_append_one_final_status(
         pending = conn.execute(
             text(
                 "SELECT REQUEST_ID AS request_id FROM AUD_PROTECTION_EVENTS "
-                "WHERE STATUS='PENDING' ORDER BY EVENT_ID DESC LIMIT 1"
+                "WHERE STATUS='PENDING' ORDER BY PROTECTION_EVENT_ID DESC LIMIT 1"
             )
         ).scalar_one()
 
@@ -194,7 +195,7 @@ def test_standalone_event_fence_rechecks_engine_db_lease(sql_world, request, eng
     with lock.hold(locker):
         with w.engine_db.begin() as conn:
             conn.execute(
-                text("UPDATE AUD_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past WHERE LOCK_KEY=:key"),
+                text("UPDATE SYS_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past WHERE LOCK_KEY=:key"),
                 {"past": datetime.now(UTC) - timedelta(seconds=60), "key": lock.key},
             )
         with (
@@ -245,9 +246,9 @@ def test_controller_start_recovers_with_explicit_system_actor(
         rows = (
             conn.execute(
                 text(
-                    "SELECT STATUS AS status,RECOVERY_ACTOR AS recovery_actor "
+                    "SELECT STATUS AS status,RECOVERED_BY AS recovery_actor "
                     "FROM AUD_PROTECTION_EVENTS "
-                    "WHERE STATUS<>'PENDING' ORDER BY EVENT_ID"
+                    "WHERE STATUS<>'PENDING' ORDER BY PROTECTION_EVENT_ID"
                 )
             )
             .mappings()
@@ -334,7 +335,7 @@ def test_retry_attempt_recovers_lost_creator_and_retains_both_attempts(
                 text(
                     "SELECT STATUS AS status,ATTEMPT_ID AS attempt_id,"
                     "RECOVERING_ATTEMPT_ID AS recovering_attempt_id,"
-                    "RECOVERY_ACTOR AS recovery_actor "
+                    "RECOVERED_BY AS recovery_actor "
                     "FROM AUD_PROTECTION_EVENTS WHERE ATTEMPT_ID=:first AND STATUS<>'PENDING'"
                 ),
                 {"first": first},

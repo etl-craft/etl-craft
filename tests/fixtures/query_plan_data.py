@@ -16,14 +16,14 @@ DAY = f"({STAMP}+(d-1)*INTERVAL '1 day')"
 SEEDS = [
     (
         "CFG_ALERT_CHANNELS",
-        "CHANNEL_ID,PROJECT_ID,CHANNEL_NAME,KIND,URL_SECRET,SIGNING_SECRET,DEFAULT_ALERT_ON",
+        "CHANNEL_ID,PROJECT_ID,CHANNEL_NAME,CHANNEL_TYPE,URL_SECRET,SIGNING_SECRET,DEFAULT_ALERT_ON",
         "p,1,'channel_'||p,'WEBHOOK','WEBHOOK_URL','WEBHOOK_KEY','FAILURE'",
         "generate_series(1,:pipelines) p",
     ),
     (
         "AUD_ERASURE_SUBJECTS",
         "PROJECT_ID,TABLE_NAME,COLUMN_NAME,SUBJECT_KEY,KEY_HMAC,ACTIVE_FLAG,REASON,"
-        "CREATED_BY,CREATED_AT,LIFTED_BY,LIFTED_AT,LIFT_REASON,KEY_CHECK",
+        "CREATED_BY,CREATED_AT,LIFTED_BY,LIFTED_AT,LIFT_REASON,PRIVACY_KEY_CHECK",
         f"1,'warehouse.plan.table_'||p,'person','private-'||p,"
         "lpad((p*10+d)::text,64,'0'),CASE WHEN d=10 THEN 'Y' ELSE 'N' END,'request',"
         f"'plan',{STAMP},CASE WHEN d=10 THEN NULL ELSE 'plan' END,"
@@ -38,38 +38,38 @@ SEEDS = [
         "generate_series(1,:pipelines) p",
     ),
     (
-        "AUD_CLONE_STATE",
-        "MIRROR_ID,TABLE_NAME,SCHEMA_SHA256,INITIALIZED,COPIED_AT",
-        f"'mirror-'||p,'table-'||p,'schema',1,{STAMP}",
+        "SYS_CLONE_TABLES",
+        "MIRROR_ID,TABLE_NAME,SCHEMA_SHA256,INITIALIZED_FLAG,COPIED_AT",
+        f"'mirror-'||p,'table-'||p,'schema','Y',{STAMP}",
         "generate_series(1,:pipelines) p",
     ),
     (
-        "AUD_CLONE_CHANGES",
+        "SYS_CLONE_CHANGES",
         "MIRROR_ID,TABLE_NAME,ROW_KEY,VERSION",
         "'mirror-'||p,'table-'||p,'['||p||']','version'",
         "generate_series(1,:pipelines) p",
     ),
     (
-        "AUD_RETENTION_ARCHIVES",
+        "SYS_PENDING_ARCHIVES",
         "PROJECT_ID,BATCH_ID,DESTINATION,SCHEMA_NAME,BODY,CREATED_AT",
         f"1,'batch','destination','history','{{}}',{STAMP}",
         "generate_series(1,1) p",
     ),
     (
-        "AUD_RETENTION_TICKS",
-        "PROJECT_ID,PURGED_ON",
+        "SYS_LAST_PURGES",
+        "PROJECT_ID,PURGE_DATE",
         f"1,{STAMP}::date",
         "generate_series(1,1) p",
     ),
     (
-        "AUD_RETENTION_FILES",
+        "SYS_PENDING_LOG_DELETIONS",
         "ATTEMPT_ID,PROJECT_ID,LOG_PATH,RECORDED_AT",
         f"p,1,'/plan/log-'||p,{STAMP}",
         "generate_series(1,:pipelines) p",
     ),
     (
-        "AUD_CONNECTION_RESERVATIONS",
-        "RESERVATION_ID,ROLE,HOST,PID,BIRTH_TIME,POOL_CONNECTIONS,SESSION_CONNECTIONS,LOCAL_TASK_CONNECTIONS,BACKEND_PID,BACKEND_STARTED_AT,STARTED_AT,HEARTBEAT_AT,EXPIRES_AT,STOPPED_AT,ACTOR,ACTOR_KIND",
+        "SYS_CONNECTION_RESERVATIONS",
+        "RESERVATION_ID,PROCESS_TYPE,HOST,PROCESS_ID,PROCESS_BIRTH,POOL_CONNECTIONS,SESSION_CONNECTIONS,LOCAL_TASK_CONNECTIONS,DATABASE_PROCESS_ID,BACKEND_STARTED_AT,STARTED_AT,HEARTBEAT_AT,EXPIRES_AT,STOPPED_AT,STARTED_BY,STARTED_BY_TYPE",
         f"p::text,'UI','plan',p,1,10,2,0,p,{STAMP},{STAMP},{STAMP},{STAMP},{STAMP},'plan','SYSTEM'",
         "generate_series(1,:pipelines) p",
     ),
@@ -99,14 +99,14 @@ SEEDS = [
         "generate_series(1,:pipelines) p",
     ),
     (
-        "CFG_ACCESS_BINDINGS",
-        "BINDING_ID,GRANTEE_ROLE,ROLE_NAME,PROJECT_ID,PIPELINE_CODE",
-        "1000000+p,'viewer','plan-role-'||p,1,'PLAN_'||p",
+        "CFG_ACCESS_GRANTS",
+        "ACCESS_GRANT_ID,ACCOUNT_ROLE,ROLE_NAME,PROJECT_ID,PIPELINE_CODE",
+        "1000000+p,'VIEWER','plan-role-'||p,1,'PLAN_'||p",
         "generate_series(1,:pipelines) p",
     ),
     (
         "AUD_PIPELINE_REPARSES",
-        "REPARSE_ID,PROJECT_ID,PIPELINE_ID,REPARSED_AT,ACTOR,ACTOR_KIND,STATUS,"
+        "REPARSE_ID,PROJECT_ID,PIPELINE_ID,REPARSED_AT,REPARSED_BY,REPARSED_BY_TYPE,STATUS,"
         "METADATA_VERSION,METADATA_SNAPSHOT,BUNDLE_ID,FINDINGS",
         f"{RUN_ID},1,p,{DAY},'plan','SYSTEM','SUCCESS',repeat('a',64),"
         "jsonb_build_object('CFG_PIPELINES',jsonb_build_object('rows',"
@@ -122,8 +122,8 @@ SEEDS = [
     ),
     (
         "CFG_TASKS",
-        "TASK_ID,PIPELINE_ID,TASK_CODE,TASK_TYPE,HANDLER,TARGET_TABLE_ID",
-        f"{TASK_ID},p,'task_'||t,'ETL','SQL',p",
+        "TASK_ID,PIPELINE_ID,TASK_CODE,TASK_TYPE,TARGET_TABLE_ID",
+        f"{TASK_ID},p,'task_'||t,'SQL',p",
         TASKS,
     ),
     (
@@ -133,41 +133,41 @@ SEEDS = [
         TASKS,
     ),
     (
-        "CFG_PIPELINE_DEPENDENCY",
+        "CFG_PIPELINE_DEPENDENCIES",
         "PIPELINE_DEPENDENCY_ID,PIPELINE_ID,DEPENDS_ON_PIPELINE_ID",
         "p,p,p-1",
         "generate_series(2,:pipelines) p",
     ),
     (
-        "CFG_TASK_DEPENDENCY",
+        "CFG_TASK_DEPENDENCIES",
         "TASK_DEPENDENCY_ID,PIPELINE_ID,TASK_ID,DEPENDS_ON_PIPELINE_ID,DEPENDS_ON_TASK_ID",
         f"{TASK_ID},p,{TASK_ID},p,{TASK_ID}-1",
         TASKS + " WHERE t>1",
     ),
     (
         "CFG_BUSINESS_RULES",
-        "BUSINESS_RULE_ID,BUSINESS_RULE_NAME,PIPELINE_ID,TASK_ID,BUSINESS_RULE_TYPE,BUSINESS_RULE_KEY_COLUMN,BUSINESS_RULE_SQL,TARGET_TABLE_ID,SEQUENCE_NUMBER",
+        "BUSINESS_RULE_ID,RULE_NAME,PIPELINE_ID,TASK_ID,RULE_TYPE,RULE_KEY_COLUMN,RULE_SQL,TARGET_TABLE_ID,WAVE_NUMBER",
         "p,'rule_'||p,p,(p-1)*:tasks+1,'REPORT','id','SELECT 1 AS id',p,1",
         "generate_series(1,:pipelines) p",
     ),
     (
-        "AUD_PIPELINES_RUN_LOG",
-        "PIPELINE_RUN_ID,PIPELINE_ID,START_DATE,END_DATE,STATUS,RUN_KEY,TRIGGER_KIND",
+        "AUD_PIPELINE_RUNS",
+        "PIPELINE_RUN_ID,PIPELINE_ID,STARTED_AT,ENDED_AT,STATUS,RUN_KEY,TRIGGER_TYPE",
         f"{RUN_ID},p,{DAY},{DAY}+INTERVAL '1 hour',"
         "CASE WHEN d=:days AND p%100=1 THEN 'QUEUED' ELSE 'SUCCESS' END,"
         f"'schedule:'||{DAY}::text,'SCHEDULE'",
         RUNS,
     ),
     (
-        "AUD_TASK_RUN_LOG",
-        "TASK_RUN_ID,TASK_ID,PIPELINE_RUN_ID,START_DATE,END_DATE,STATUS,DUPLICATE_COUNT",
+        "AUD_TASK_RUNS",
+        "TASK_RUN_ID,TASK_ID,PIPELINE_RUN_ID,STARTED_AT,ENDED_AT,STATUS,DUPLICATE_COUNT",
         f"{TASK_RUN_ID},{TASK_ID},{RUN_ID},{DAY},{DAY}+INTERVAL '1 minute','SUCCESS',"
         "CAST(t%3 AS BIGINT)",
         RUNS + " CROSS JOIN generate_series(1,:tasks) t",
     ),
     (
         "AUD_TASK_ATTEMPTS",
-        "ATTEMPT_ID,TASK_RUN_ID,ATTEMPT_NUMBER,STATUS,OWNER_ID,STARTED_AT,ENDED_AT,LEASE_EXPIRES_AT,FAILURE_SOURCE,DUPLICATE_COUNT",
+        "ATTEMPT_ID,TASK_RUN_ID,ATTEMPT_NUMBER,STATUS,LEASE_OWNER_ID,STARTED_AT,ENDED_AT,LEASE_EXPIRES_AT,FAILURE_SOURCE,DUPLICATE_COUNT",
         f"{TASK_RUN_ID},{TASK_RUN_ID},1,"
         "CASE WHEN d=:days AND p%100=1 AND t=1 THEN 'QUEUED' ELSE 'SUCCESS' END,"
         f"'plan',{DAY},{DAY}+INTERVAL '1 minute',{DAY}+INTERVAL '1 minute',"
@@ -181,7 +181,7 @@ SEEDS = [
         RUNS + " WHERE p>1",
     ),
     (
-        "AUD_DEPENDENCY_CONSUMPTION",
+        "AUD_CONSUMED_RUNS",
         "PIPELINE_DEPENDENCY_ID,PIPELINE_ID,PIPELINE_RUN_ID,DEPENDS_ON_PIPELINE_ID,CONSUMED_PIPELINE_RUN_ID,CONSUMED_AT",
         f"p,p,{RUN_ID},p-1,{RUN_ID}-:days,{DAY}",
         RUNS + " WHERE p>1",
@@ -193,14 +193,14 @@ SEEDS = [
         RUNS,
     ),
     (
-        "AUD_DEPENDENCY_CONSUMPTION",
+        "AUD_CONSUMED_RUNS",
         "TASK_DEPENDENCY_ID,PIPELINE_ID,PIPELINE_RUN_ID,TASK_ID,DEPENDS_ON_PIPELINE_ID,CONSUMED_PIPELINE_RUN_ID,CONSUMED_TASK_RUN_ID,CONSUMED_AT",
         f"(p-1)*:tasks+2,p,{RUN_ID},(p-1)*:tasks+2,p,{RUN_ID},({RUN_ID}-1)*:tasks+1,{DAY}",
         RUNS,
     ),
     (
         "AUD_ACTIONS",
-        "PIPELINE_ID,PIPELINE_RUN_ID,STARTED_AT,ENDED_AT,ACTOR,ACTOR_KIND,HOST,COMMAND,ARGUMENTS,OUTCOME",
+        "PIPELINE_ID,PIPELINE_RUN_ID,STARTED_AT,ENDED_AT,REQUESTED_BY,REQUESTED_BY_TYPE,HOST,COMMAND,ARGUMENTS,OUTCOME",
         f"p,{RUN_ID},{DAY},{DAY},'plan','SYSTEM','plan','run','{{}}','SUCCESS'",
         RUNS,
     ),
@@ -211,26 +211,26 @@ SEEDS = [
         RUNS,
     ),
     (
-        "AUD_PIPELINE_PAUSES",
+        "AUD_PAUSES",
         "PIPELINE_ID,PAUSED_AT,PAUSED_BY,REASON,RESUMED_AT,ACTIVE_RUNS",
         f"p,{DAY},'plan','plan',{DAY}+INTERVAL '1 minute','FINISH'",
         RUNS,
     ),
     (
         "AUD_ANNOUNCEMENTS",
-        "LEVEL,MESSAGE,STARTS_AT,REASON,CREATED_BY,CREATED_BY_KIND,CREATED_AT,ENDED_BY,ENDED_BY_KIND,ENDED_AT",
+        "LEVEL,MESSAGE,STARTS_AT,REASON,CREATED_BY,CREATED_BY_TYPE,CREATED_AT,ENDED_BY,ENDED_BY_TYPE,ENDED_AT",
         f"'INFO','plan',{DAY},'plan','plan','SYSTEM',{DAY},'plan','SYSTEM',{DAY}",
         RUNS,
     ),
     (
         "AUD_UPLOADS",
-        "PIPELINE_ID,ACCOUNT,FILE_NAME,STORED_NAME,SHA256,SIZE_BYTES,PIPELINE_RUN_ID,STATUS,UPLOADED_AT,TAKEN_AT,ENDED_AT",
+        "PIPELINE_ID,UPLOADED_BY,FILE_NAME,STORED_NAME,SHA256,SIZE_BYTES,PIPELINE_RUN_ID,STATUS,UPLOADED_AT,TAKEN_AT,ENDED_AT",
         f"p,'plan','plan.csv','1-plan.csv',md5({RUN_ID}::text)||md5(p::text),1,{RUN_ID},'LOADED',{DAY},{DAY},{DAY}",
         RUNS,
     ),
     (
         "AUD_PROTECTION_EVENTS",
-        "PROJECT_ID,TARGET_ID,REQUEST_ID,ATTEMPT_ID,KIND,KEY_HASH,COLUMN_NAMES,VALUE_HASHES,STATUS,CREATED_BY,CREATED_AT,UPLOAD_ID,KEY_CHECK",
+        "PROJECT_ID,TARGET_NAME,REQUEST_ID,ATTEMPT_ID,EVENT_TYPE,KEY_HASH,COLUMN_NAMES,VALUE_HASHES,STATUS,CREATED_BY,CREATED_AT,UPLOAD_ID,PRIVACY_KEY_CHECK",
         """1,'"warehouse"."plan"."table_'||p||'"',"""
         "'00000000-0000-0000-0000-'||lpad((p*10+d)::text,12,'0'),"
         "CASE WHEN p%2=0 THEN NULL ELSE ((p-1)*:days+d-1)*:tasks+1 END,'KEY',"
@@ -244,48 +244,48 @@ SEEDS = [
     ),
     (
         "AUD_CONTROL_REQUESTS",
-        "REQUEST_KEY,PIPELINE_RUN_ID,ACTION,STATUS,ATTEMPT_IDS,REQUESTED_BY,REQUESTED_BY_KIND,REASON,REQUESTED_AT,MESSAGE",
+        "REQUEST_KEY,PIPELINE_RUN_ID,ACTION,STATUS,ATTEMPT_IDS,REQUESTED_BY,REQUESTED_BY_TYPE,REASON,REQUESTED_AT,MESSAGE",
         f"'plan:'||{RUN_ID},{RUN_ID},'STOP','COMPLETED','[]','plan','SYSTEM','plan',{DAY},'plan'",
         RUNS,
     ),
     (
-        "AUD_GATE_WAITS",
-        "PIPELINE_RUN_ID,FIRST_CHECK_AT,NEXT_CHECK_AT,LOOKS,WAIT_UNTIL",
+        "SYS_GATE_WAITS",
+        "PIPELINE_RUN_ID,FIRST_CHECKED_AT,NEXT_CHECK_AT,CHECK_COUNT,WAIT_UNTIL",
         f"{RUN_ID},{DAY},{DAY},1,{DAY}+INTERVAL '1 hour'",
         RUNS,
     ),
     (
-        "AUD_CONTROLLERS",
-        "HOST,PID,VERSION,STARTED_AT,HEARTBEAT_AT,STOPPED_AT,STARTED_BY,STARTED_BY_KIND",
+        "SYS_CONTROLLERS",
+        "HOST,PROCESS_ID,VERSION,STARTED_AT,HEARTBEAT_AT,STOPPED_AT,STARTED_BY,STARTED_BY_TYPE",
         f"'plan',1,'plan',{DAY},{DAY},{DAY},'plan','SYSTEM'",
         RUNS,
     ),
     (
-        "AUD_BUSINESS_RULES_RUN_LOG",
+        "AUD_BUSINESS_RULE_RUNS",
         "BUSINESS_RULE_RUN_ID,BUSINESS_RULE_ID,TASK_RUN_ID,STATUS",
         f"{RUN_ID},p,({RUN_ID}-1)*:tasks+1,'SUCCESS'",
         RUNS,
     ),
     (
-        "AUD_BUSINESS_RULES_RESULTS",
-        "BUSINESS_RULE_RUN_ID,BUSINESS_RULE_ID,BUSINESS_RULE_KEY,STATUS,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME",
+        "AUD_BUSINESS_RULE_FLAGS",
+        "BUSINESS_RULE_RUN_ID,BUSINESS_RULE_ID,FLAGGED_KEY,STATUS,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME",
         f"{RUN_ID},p,'key_'||d,'REPORT','plan','table_'||p",
         RUNS,
     ),
     (
-        "AUD_TASK_OFFSET_TRACKER",
+        "SYS_TASK_OFFSETS",
         "TASK_ID,OFFSET_TYPE,OFFSET_VALUE",
         f"{TASK_ID},'NUMBER','17'",
         TASKS,
     ),
     (
-        "AUD_SCHEDULE_CURSORS",
-        "PIPELINE_ID,LAST_TICK_KEY,UPDATED_AT",
+        "SYS_SCHEDULE_CURSORS",
+        "PIPELINE_ID,LAST_TICK_KEY,ROW_CHANGED_AT",
         f"p,'schedule:2025-01-01T00:00:00+00:00',{STAMP}",
         "generate_series(1,:pipelines) p",
     ),
     (
-        "AUD_COLUMN_LINEAGE",
+        "SYS_LINEAGE_CACHE",
         "TASK_ID,SOURCE_SQL_HASH,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME,TARGET_COLUMN",
         f"{TASK_ID},'plan','plan','table_'||p,'column_'||t",
         TASKS,
@@ -304,32 +304,26 @@ SEEDS = [
         RUNS,
     ),
     (
-        "AUD_TASK_DOCUMENTATION",
-        "TASK_ID,VERSION,DOCUMENTATION_HASH,DOCUMENTATION",
+        "AUD_TASK_DOCUMENTATION_VERSIONS",
+        "TASK_ID,VERSION_NUMBER,DOCUMENTATION_HASH,DOCUMENTATION",
         "(p-1)*:tasks+1,d,'plan','plan'",
         RUNS,
     ),
     (
-        "AUD_DOCS_PUBLICATION",
+        "AUD_DOCS_PUBLICATIONS",
         "PUBLISHED_URL",
         "'https://plan.example/'||p",
         "generate_series(1,:pipelines) p",
     ),
     (
-        "AUD_TARGET_HASH_VERSION",
-        "TARGET_CATALOG_NAME,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME,HASH_VERSION,RECOMPUTED_AT",
+        "SYS_TARGETS",
+        "TARGET_CATALOG_NAME,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME,HASH_VERSION,HASH_RECOMPUTED_AT",
         f"'','plan','table_'||p,2,{STAMP}",
         "generate_series(1,:pipelines) p",
     ),
     (
-        "AUD_TARGET_VIEW_STATEMENT",
-        "TARGET_CATALOG_NAME,TARGET_SCHEMA_NAME,TARGET_TABLE_NAME,STATEMENT_SHA256,RECORDED_AT",
-        f"'','plan','table_'||p,'plan',{STAMP}",
-        "generate_series(1,:pipelines) p",
-    ),
-    (
         "AUD_TASK_EVENTS",
-        "TASK_RUN_ID,EVIDENCE",
+        "TASK_RUN_ID,EVENT_DETAILS",
         f"{TASK_RUN_ID},'{{}}'",
         RUNS + " CROSS JOIN generate_series(1,1) t",
     ),
@@ -358,40 +352,40 @@ SEEDS = [
         RUNS + " CROSS JOIN generate_series(1,1) t",
     ),
     (
-        "AUD_HELD_POSITIONS",
-        "PIPELINE_RUN_ID,TASK_ID,TASK_RUN_ID,KIND,OFFSET_TYPE,VALUE,CREATED_BY,CREATED_BY_KIND,"
+        "SYS_HELD_POSITIONS",
+        "PIPELINE_RUN_ID,TASK_ID,TASK_RUN_ID,POSITION_TYPE,OFFSET_TYPE,POSITION_VALUE,CREATED_BY,CREATED_BY_TYPE,"
         "CREATED_AT",
         f"{RUN_ID},{TASK_ID},{TASK_RUN_ID},'OFFSET','NUMBER',d::text,'plan','SYSTEM',{DAY}",
         RUNS + " CROSS JOIN generate_series(1,1) t",
     ),
     (
-        "AUD_ATTEMPT_ACKNOWLEDGEMENTS",
-        "ATTEMPT_ID,KIND,OBSERVED_AT",
+        "AUD_ATTEMPT_END_CHECKS",
+        "ATTEMPT_ID,CHECKED_PART,CONFIRMED_AT",
         f"{TASK_RUN_ID},'PROCESS',{DAY}",
         RUNS + " CROSS JOIN generate_series(1,1) t",
     ),
     (
         "AUD_LOAD_RULE_COUNTS",
         "PROJECT_ID,PIPELINE_RUN_ID,TASK_RUN_ID,ATTEMPT_ID,COLUMN_NAME,PROBLEM,ACTION,"
-        "ROW_COUNT,CREATED_BY,CREATED_BY_KIND,CREATED_AT",
+        "ROW_COUNT,CREATED_BY,CREATED_BY_TYPE,CREATED_AT",
         f"1,{RUN_ID},{TASK_RUN_ID},{TASK_RUN_ID},'order_date','BAD_DATE','REJECT',1,"
         f"'plan','SYSTEM',{DAY}",
         RUNS + " CROSS JOIN generate_series(1,1) t",
     ),
     (
         "CFG_ACCOUNTS",
-        "ACCOUNT_ID,ACCOUNT_NAME,ACCOUNT_KIND,ROLE",
-        "p,'agent_'||p,'SERVICE','viewer'",
+        "ACCOUNT_ID,ACCOUNT_NAME,ACCOUNT_TYPE,ACCOUNT_ROLE",
+        "p,'agent_'||p,'SERVICE','VIEWER'",
         "generate_series(1,:pipelines) p",
     ),
     (
         "CFG_API_TOKENS",
-        "TOKEN_ID,NAME,TOKEN_SHA256,ACCOUNT_ID,TOKEN_KIND",
+        "TOKEN_ID,TOKEN_NAME,TOKEN_SHA256,ACCOUNT_ID,TOKEN_TYPE",
         "p,'agent_'||p,'hash_'||p,p,'AGENT'",
         "generate_series(1,:pipelines) p",
     ),
     (
-        "AUD_AGENTS",
+        "SYS_AGENTS",
         "AGENT_ID,POOL,HOST,VERSION,PYTHON_SLOTS,WAREHOUSE_SLOTS,STARTED_AT,"
         "HEARTBEAT_AT,STATUS,RESOURCE_REPORT",
         f"p,'default','host_'||p,'test',1,1,{STAMP},{STAMP},'GONE',"
@@ -399,58 +393,58 @@ SEEDS = [
         "generate_series(1,:pipelines) p",
     ),
     (
-        "AUD_AGENT_REQUEST_RECEIPTS",
-        "CREDENTIAL_TOKEN_ID,REQUEST_KEY,COMPLETED,ACTION,REQUEST_SHA256,ATTEMPT_ID,"
-        "RESULT,CREATED_BY,CREATED_BY_KIND,CREATED_AT,RETRY_UNTIL",
-        f"p,'request-'||{TASK_RUN_ID},true,'agent log',repeat('a',64),{TASK_RUN_ID},"
+        "SYS_AGENT_REQUEST_RECEIPTS",
+        "CREDENTIAL_TOKEN_ID,REQUEST_KEY,COMPLETED_FLAG,ACTION,REQUEST_SHA256,ATTEMPT_ID,"
+        "RESULT,CREATED_BY,CREATED_BY_TYPE,CREATED_AT,RETRY_UNTIL",
+        f"p,'request-'||{TASK_RUN_ID},'Y','agent log',repeat('a',64),{TASK_RUN_ID},"
         # Retention keeps up: only receipts whose retry window is still open remain.
         f"'{{}}','plan','SYSTEM',{DAY},{DAY}+interval '2 year'",
         RUNS + " CROSS JOIN generate_series(1,1) t",
     ),
     (
         "AUD_AGENT_COMMANDS",
-        "AGENT_ID,COMMAND,ACTOR,ACTOR_KIND,REQUESTED_AT,ACKNOWLEDGED_AT",
+        "AGENT_ID,COMMAND,REQUESTED_BY,REQUESTED_BY_TYPE,REQUESTED_AT,ACKNOWLEDGED_AT",
         f"p,'DRAIN','plan','SYSTEM',{DAY},{DAY}",
         RUNS,
     ),
     (
-        "AUD_RESOURCE_LOCKS",
-        "LOCK_KEY,RESOURCE_NAME,HOLDER_ID,ATTEMPT_ID,OWNER_ID,ACTOR,"
-        "ACTOR_KIND,ACQUIRED_AT,LEASE_EXPIRES_AT",
+        "SYS_RESOURCE_LOCKS",
+        "LOCK_KEY,RESOURCE_NAME,HOLDER_ID,ATTEMPT_ID,LEASE_OWNER_ID,ACQUIRED_BY,"
+        "ACQUIRED_BY_TYPE,ACQUIRED_AT,LEASE_EXPIRES_AT",
         f"{TASK_RUN_ID},'target_'||p,'attempt:'||{TASK_RUN_ID},{TASK_RUN_ID},'plan','plan',"
         f"'SYSTEM',{DAY},{DAY}+interval '1 minute'",
         RUNS + " CROSS JOIN generate_series(1,1) t",
     ),
     (
-        "AUD_TEAM_TABLES",
+        "SYS_TEAM_TABLES",
         "TABLE_NAME,PROJECT_ID,MIGRATION,CLAIMED_BY,CLAIMED_AT",
         f"'TEAM_'||p,1,'0001_team.sql','plan',{STAMP}",
         "generate_series(1,:pipelines) p",
     ),
     (
-        "AUD_ATTEMPT_LOG_CHUNKS",
+        "SYS_ATTEMPT_LOG_CHUNKS",
         "ATTEMPT_ID,SEQUENCE_NUMBER,CONTENT_SHA256,CONTENT,BYTE_OFFSET,BYTE_LENGTH,CREATED_AT",
         f"{TASK_RUN_ID},0,'plan','text',0,4,{DAY}",
         RUNS + " CROSS JOIN generate_series(1,1) t",
     ),
     (
         "AUD_RUN_PARAMETER_OVERRIDES",
-        "PIPELINE_RUN_ID,PROJECT_ID,REQUEST_KEY,REQUEST_DIGEST,OVERRIDES,CREATED_BY,CREATED_BY_KIND,CREATED_AT",
+        "PIPELINE_RUN_ID,PROJECT_ID,REQUEST_KEY,REQUEST_DIGEST,OVERRIDES,CREATED_BY,CREATED_BY_TYPE,CREATED_AT",
         f"{RUN_ID},1,'plan-'||{RUN_ID},repeat('a',64),'{{}}','plan','SYSTEM',{DAY}",
         RUNS,
     ),
     (
-        "AUD_ALERT_EVENT_DELIVERIES",
-        "CHANNEL_ID,PIPELINE_RUN_ID,SOURCE_RUN_ID,TASK_RUN_ID,EVENT_ID,TRIGGER,"
-        "ATTEMPT_NUMBER,STATUS,CREATED_BY,CREATED_BY_KIND,CREATED_AT",
+        "AUD_ALERT_DELIVERIES",
+        "CHANNEL_ID,PIPELINE_RUN_ID,SOURCE_RUN_ID,TASK_RUN_ID,ALERT_ID,TRIGGER,"
+        "ATTEMPT_NUMBER,STATUS,CREATED_BY,CREATED_BY_TYPE,CREATED_AT",
         f"p,{RUN_ID},{RUN_ID},({RUN_ID}-1)*:tasks+1,'event-'||{RUN_ID},"
         f"'LOST',1,'SENT','plan','SYSTEM',{STAMP}",
         RUNS,
     ),
     (
         "AUD_SCRATCH_LEFTOVERS",
-        "PROJECT_ID,TARGET_KEY,TARGET_ID,SCRATCH_OBJECT,EVENT_KIND,"
-        "ATTEMPT_ID,TASK_RUN_ID,ERROR_MESSAGE,CREATED_BY,CREATED_BY_KIND,CREATED_AT",
+        "PROJECT_ID,TARGET_KEY,TARGET_NAME,SCRATCH_OBJECT,EVENT_TYPE,"
+        "ATTEMPT_ID,TASK_RUN_ID,ERROR_MESSAGE,CREATED_BY,CREATED_BY_TYPE,CREATED_AT",
         f"1,'wh.dm.t'||p,'wh.dm.t'||p,'wh.dm.etl_stage_'||{RUN_ID},'DROPPED',"
         f"({RUN_ID}-1)*:tasks+1,({RUN_ID}-1)*:tasks+1,NULL,'plan','SYSTEM',{STAMP}",
         RUNS,
@@ -465,7 +459,7 @@ def seed_query_plans(conn, *, pipelines=1000, tasks=20, days=10):
     with historical_rows(conn, tables), conn.begin_nested():
         for table, columns, expressions, source in SEEDS:
             if table.startswith("CFG_"):
-                columns += ",CREATED_BY,CREATE_DATE,UPDATED_BY,UPDATED_DATE"
+                columns += ",CREATED_BY,CREATED_AT,UPDATED_BY,UPDATED_AT"
                 expressions += f",'plan',{STAMP},'plan',{STAMP}"
             batch = max(1, min(pipelines, 1000000 // (tasks * days)))
             source = source.replace(
@@ -495,7 +489,7 @@ def seed_query_plans(conn, *, pipelines=1000, tasks=20, days=10):
             conn.execute(
                 text(
                     f"INSERT INTO {table} (CHANGE_ID,VALID_FROM,VALID_TO,CURRENT_FLAG,"
-                    f"OPERATION,ACTOR,ACTOR_KIND) SELECT {number}*1000000000::bigint+n,"
+                    f"OPERATION,CHANGED_BY,CHANGED_BY_TYPE) SELECT {number}*1000000000::bigint+n,"
                     f"{STAMP},{STAMP}+INTERVAL '1 day','N','UPDATE','plan','SYSTEM' "
                     "FROM generate_series(1,:count) n"
                 ),
@@ -509,20 +503,20 @@ def seed_inbound_conditions(conn, *, pipeline, task):
     """Give a small project retired upstreams named by a larger project's conditions."""
     queries = (
         "INSERT INTO CFG_PROJECTS (PROJECT_ID,PROJECT_CODE,PROJECT_NAME,DEFAULT_POOL,"
-        "CREATED_BY,CREATE_DATE,UPDATED_BY,UPDATED_DATE) OVERRIDING SYSTEM VALUE "
+        "CREATED_BY,CREATED_AT,UPDATED_BY,UPDATED_AT) OVERRIDING SYSTEM VALUE "
         "VALUES (2,'plan_upstream','plan upstream','default','plan',now(),'plan',now())",
         "INSERT INTO CFG_PIPELINES (PIPELINE_ID,PROJECT_ID,PIPELINE_CODE,PIPELINE_NAME,"
-        "REFRESH_TYPE,ACTIVE_FLAG,CREATED_BY,CREATE_DATE,UPDATED_BY,UPDATED_DATE) "
+        "REFRESH_TYPE,ACTIVE_FLAG,CREATED_BY,CREATED_AT,UPDATED_BY,UPDATED_AT) "
         "OVERRIDING SYSTEM VALUE VALUES (:pipeline,2,'PLAN_UPSTREAM','plan upstream',"
         "'FULL','N','plan',now(),'plan',now())",
-        "INSERT INTO CFG_TASKS (TASK_ID,PIPELINE_ID,TASK_CODE,TASK_TYPE,HANDLER,ACTIVE_FLAG,"
-        "CREATED_BY,CREATE_DATE,UPDATED_BY,UPDATED_DATE) OVERRIDING SYSTEM VALUE "
-        "VALUES (:task,:pipeline,'extract','ETL','SQL','N','plan',now(),'plan',now())",
-        "INSERT INTO CFG_PIPELINE_DEPENDENCY (PIPELINE_DEPENDENCY_ID,PIPELINE_ID,"
-        "DEPENDS_ON_PIPELINE_ID,CREATED_BY,CREATE_DATE,UPDATED_BY,UPDATED_DATE) "
+        "INSERT INTO CFG_TASKS (TASK_ID,PIPELINE_ID,TASK_CODE,TASK_TYPE,ACTIVE_FLAG,"
+        "CREATED_BY,CREATED_AT,UPDATED_BY,UPDATED_AT) OVERRIDING SYSTEM VALUE "
+        "VALUES (:task,:pipeline,'extract','SQL','N','plan',now(),'plan',now())",
+        "INSERT INTO CFG_PIPELINE_DEPENDENCIES (PIPELINE_DEPENDENCY_ID,PIPELINE_ID,"
+        "DEPENDS_ON_PIPELINE_ID,CREATED_BY,CREATED_AT,UPDATED_BY,UPDATED_AT) "
         "OVERRIDING SYSTEM VALUE VALUES (:pipeline,1,:pipeline,'plan',now(),'plan',now())",
-        "INSERT INTO CFG_TASK_DEPENDENCY (TASK_DEPENDENCY_ID,PIPELINE_ID,TASK_ID,"
-        "DEPENDS_ON_PIPELINE_ID,DEPENDS_ON_TASK_ID,CREATED_BY,CREATE_DATE,UPDATED_BY,UPDATED_DATE) "
+        "INSERT INTO CFG_TASK_DEPENDENCIES (TASK_DEPENDENCY_ID,PIPELINE_ID,TASK_ID,"
+        "DEPENDS_ON_PIPELINE_ID,DEPENDS_ON_TASK_ID,CREATED_BY,CREATED_AT,UPDATED_BY,UPDATED_AT) "
         "OVERRIDING SYSTEM VALUE VALUES (:task,1,1,:pipeline,:task,'plan',now(),'plan',now())",
     )
     for sql in queries:

@@ -131,7 +131,7 @@ def test_the_run_records_its_plan_and_each_task_sees_only_its_own_scope(scene):
         runs = {code: task_run(conn, task, run) for code, task in tasks.items()}
         row = conn.execute(
             text(
-                "SELECT FULL_REFRESH AS flag, FULL_REFRESH_PLAN AS plan FROM AUD_PIPELINES_RUN_LOG"
+                "SELECT FULL_REFRESH_FLAG AS flag, FULL_REFRESH_PLAN AS plan FROM AUD_PIPELINE_RUNS"
             )
         ).one()
         assert row.flag == "Y" and FullRefresh.deserialize(row.plan) == chosen
@@ -179,8 +179,8 @@ def test_the_database_refuses_a_plan_without_the_flag_and_the_flag_without_a_pla
     with ctx.engine.begin() as conn:
         run = transitions.create_run(conn, pipeline, SYSTEM_ACTOR)
     for statement in (
-        "UPDATE AUD_PIPELINES_RUN_LOG SET FULL_REFRESH_PLAN='{}' WHERE PIPELINE_RUN_ID=:run",
-        "UPDATE AUD_PIPELINES_RUN_LOG SET FULL_REFRESH='Y' WHERE PIPELINE_RUN_ID=:run",
+        "UPDATE AUD_PIPELINE_RUNS SET FULL_REFRESH_PLAN='{}' WHERE PIPELINE_RUN_ID=:run",
+        "UPDATE AUD_PIPELINE_RUNS SET FULL_REFRESH_FLAG='Y' WHERE PIPELINE_RUN_ID=:run",
     ):
         with (
             pytest.raises(Exception, match=r"(?i)ck_run_full_refresh_plan|check|violat"),
@@ -198,8 +198,8 @@ def test_admission_records_the_run_before_it_executes_and_hands_on_exactly_that_
     with ctx.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT PIPELINE_RUN_ID AS id, STATUS AS status, FULL_REFRESH AS flag, "
-                "FULL_REFRESH_PLAN AS plan FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_ID=:p"
+                "SELECT PIPELINE_RUN_ID AS id, STATUS AS status, FULL_REFRESH_FLAG AS flag, "
+                "FULL_REFRESH_PLAN AS plan FROM AUD_PIPELINE_RUNS WHERE PIPELINE_ID=:p"
             ),
             {"p": pipeline},
         ).one()
@@ -214,10 +214,10 @@ def test_admission_refuses_while_another_run_is_active_and_writes_nothing(scene)
     ctx, pipeline, _ = scene
     with ctx.engine.begin() as conn:
         busy = transitions.create_run(conn, pipeline, SYSTEM_ACTOR)
-    with pytest.raises(RunStateError, match=rf"pipeline_run_id={busy} is IN-PROGRESS.*own run"):
+    with pytest.raises(RunStateError, match=rf"pipeline_run_id={busy} is IN_PROGRESS.*own run"):
         admit(ctx, refresh(task_code="merge"))
     with ctx.engine.connect() as conn:
-        count = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
+        count = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one()
     assert count == 1
 
 
@@ -228,7 +228,7 @@ def test_admission_asks_before_it_writes_anything(scene):
     with pytest.raises(ConfirmationRequiredError):
         admit(ctx, refresh())
     with ctx.engine.connect() as conn:
-        count = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one()
+        count = conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one()
     assert count == 0
 
 
@@ -248,4 +248,4 @@ def test_two_simultaneous_full_refreshes_admit_exactly_one_run(scene):
     outcomes = two_at_once(attempt, attempt, at="etl_craft.services.operations.full_refresh.plan")
     assert sorted(type(o).__name__ for o in outcomes) == ["RunRequest", "RunStateError"]
     with ctx.engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 1

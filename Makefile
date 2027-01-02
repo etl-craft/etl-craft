@@ -102,6 +102,9 @@ release-prepare: ## Move [Unreleased] CHANGELOG entries to VERSION, set the vers
 catalog-scale: ## Run the 5,000-pipeline catalog budget manually (requires local PostgreSQL)
 	ETL_CRAFT_REQUIRE_SERVICES=1 $(UV) run pytest -q -x -p no:cacheprovider tests/acceptance/catalog_scale.py
 
+# MkDocs is pinned below 2.0, which is all that two dependencies' notices about 2.0 ask for.
+docs: export NO_MKDOCS_2_WARNING = 1
+docs: export DISABLE_MKDOCS_2_WARNING = true
 docs: ## Build the documentation site into site/ (strict: any warning fails)
 	$(UV) run mkdocs build --strict --site-dir site
 	$(UV) run python scripts/check_docs_content.py site

@@ -32,14 +32,14 @@ def test_installed_event_pipeline_records_rows_and_consumes_delivery(tmp_path):
     (migrations / "0002_ready.sql").write_text(
         "INSERT INTO CFG_TASK_PARAMETERS (TASK_ID,PARAMETER_NAME,PARAMETER_VALUE) "
         "SELECT TASK_ID,'EVENT_SETTLE_SECONDS','0' FROM CFG_TASKS WHERE TASK_CODE='wait';\n"
-        "INSERT INTO CFG_TASKS (TASK_CODE,TASK_TYPE,PIPELINE_ID,HANDLER) "
-        "SELECT 'row','INGESTION',PIPELINE_ID,'EVENT_WAIT' FROM CFG_PIPELINES;\n"
+        "INSERT INTO CFG_TASKS (TASK_CODE,PIPELINE_ID,TASK_TYPE) "
+        "SELECT 'row',PIPELINE_ID,'EVENT_WAIT' FROM CFG_PIPELINES;\n"
         "INSERT INTO CFG_TASK_PARAMETERS (TASK_ID,PARAMETER_NAME,PARAMETER_VALUE) "
         "SELECT TASK_ID,'EVENT_SQL','SELECT 1 AS ready' FROM CFG_TASKS WHERE TASK_CODE='row';\n"
         "INSERT INTO CFG_TASK_PARAMETERS (TASK_ID,PARAMETER_NAME,PARAMETER_VALUE) "
         "SELECT TASK_ID,'EVENT_POLL_SECONDS','1' FROM CFG_TASKS WHERE TASK_CODE='row';\n"
-        "INSERT INTO CFG_TASKS (TASK_CODE,TASK_TYPE,PIPELINE_ID,HANDLER,RUN_CONDITION) "
-        "SELECT 'files','ETL',PIPELINE_ID,'SQL','wait.SUCCESS' FROM CFG_PIPELINES;\n"
+        "INSERT INTO CFG_TASKS (TASK_CODE,PIPELINE_ID,TASK_TYPE,RUN_CONDITION) "
+        "SELECT 'files',PIPELINE_ID,'SQL','wait.SUCCESS' FROM CFG_PIPELINES;\n"
         "INSERT INTO CFG_TASK_PARAMETERS (TASK_ID,PARAMETER_NAME,PARAMETER_VALUE) "
         "SELECT TASK_ID,'SQL_ACTION','CREATE_TABLE' FROM CFG_TASKS WHERE TASK_CODE='files';\n"
         "INSERT INTO CFG_TABLES (SCHEMA_NAME,TABLE_NAME) VALUES ('main','records');\n"
@@ -75,16 +75,16 @@ def test_installed_event_pipeline_records_rows_and_consumes_delivery(tmp_path):
         )
         assert done.returncode == 0, (args, done.stdout, done.stderr)
     with sqlite3.connect(project / "engine.db") as conn:
-        assert conn.execute("SELECT STATUS FROM AUD_PIPELINES_RUN_LOG").fetchall() == [("SUCCESS",)]
+        assert conn.execute("SELECT STATUS FROM AUD_PIPELINE_RUNS").fetchall() == [("SUCCESS",)]
         assert conn.execute(
-            "SELECT r.SOURCE_COUNT FROM AUD_TASK_RUN_LOG r JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID "
+            "SELECT r.SOURCE_COUNT FROM AUD_TASK_RUNS r JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID "
             "WHERE t.TASK_CODE='consume'"
         ).fetchone() == (2,)
         evidence = {
             row[0]: json.loads(row[1])
             for row in conn.execute(
-                "SELECT t.TASK_CODE,e.EVIDENCE FROM AUD_TASK_EVENTS e "
-                "JOIN AUD_TASK_RUN_LOG r ON r.TASK_RUN_ID=e.TASK_RUN_ID "
+                "SELECT t.TASK_CODE,e.EVENT_DETAILS FROM AUD_TASK_EVENTS e "
+                "JOIN AUD_TASK_RUNS r ON r.TASK_RUN_ID=e.TASK_RUN_ID "
                 "JOIN CFG_TASKS t ON t.TASK_ID=r.TASK_ID"
             )
         }

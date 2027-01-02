@@ -133,7 +133,7 @@ def test_only_earlier_whole_runs_of_the_same_pipeline_count(chain):
     complete = ended(chain)
     selection = ended(chain)
     conn.execute(
-        text("UPDATE AUD_PIPELINES_RUN_LOG SET TASK_SELECTION='publish' WHERE PIPELINE_RUN_ID=:r"),
+        text("UPDATE AUD_PIPELINE_RUNS SET TASK_SELECTION='publish' WHERE PIPELINE_RUN_ID=:r"),
         {"r": selection},
     )
     other = add_pipeline(conn, "OTHER")

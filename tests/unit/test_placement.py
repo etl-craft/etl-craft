@@ -5,7 +5,7 @@ import yaml
 
 from etl_craft.config import load_config
 from etl_craft.core.agent_resources import DeclaredCapacity
-from etl_craft.core.enums import Handler
+from etl_craft.core.enums import Handler, SlotKind
 from etl_craft.core.errors import ConfigurationError, MetadataError
 from etl_craft.core.placement import resource_request
 from etl_craft.core.resources import MIB
@@ -26,7 +26,7 @@ def test_bad_resource_request_names_task_value_expectation_and_remedy(key, raw):
 def test_resource_defaults_share_the_measured_task_costs():
     from etl_craft.core.resources import TASK_COST
 
-    for handler, kind in ((Handler.SQL, "warehouse"), (Handler.PYTHON, "python")):
+    for handler, kind in ((Handler.SQL, SlotKind.WAREHOUSE), (Handler.PYTHON, SlotKind.PYTHON)):
         request = resource_request(handler, {}, "P.T")
         assert request.cpu == TASK_COST[kind][0]
         assert request.memory_mb * MIB == TASK_COST[kind][1]

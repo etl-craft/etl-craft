@@ -28,12 +28,12 @@ def check_locked_deletion(w, ctx, task, target, params):
     reload = params["SELECT_QUERY"].replace("1 AS id", "2 AS id")
     held = w.run(task, **{**params, "SELECT_QUERY": reload})
     assert held.reject_count == 1
-    assert w.rows(f"SELECT name,reject_reason FROM {w.name(target)}__rejects") == [
+    assert w.rows(f"SELECT name,ec_reject_reason FROM {w.name(target)}__rejects") == [
         ("Source", f"ROW_LOCKED: row locked by {ctx.actor.name}")
     ]
-    assert w.rows(f"SELECT name,amount FROM {w.name(target)} WHERE id=2 AND ACTIVE_FLAG='Y'") == [
-        ("Human", 30)
-    ]
+    assert w.rows(
+        f"SELECT name,amount FROM {w.name(target)} WHERE id=2 AND EC_ACTIVE_FLAG='Y'"
+    ) == [("Human", 30)]
     delete = {
         "SQL_ACTION": "DELETE_ROWS",
         "TARGET_OBJECT": target,
@@ -120,7 +120,7 @@ def check_mutation_boundaries(
                 act(ctx, ActionName.DATA_UNLOCK, **fields, columns=(), reason="release")
             with w.engine_db.connect() as conn:
                 before = conn.execute(
-                    text("SELECT MAX(EVENT_ID) FROM AUD_PROTECTION_EVENTS")
+                    text("SELECT MAX(PROTECTION_EVENT_ID) FROM AUD_PROTECTION_EVENTS")
                 ).scalar_one()
             monkeypatch.setenv("ETL_CRAFT_FAULT", "protection." + point)
             try:
@@ -166,7 +166,7 @@ def check_mutation_boundaries(
                     conn.execute(
                         text(
                             "SELECT STATUS AS status FROM AUD_PROTECTION_EVENTS "
-                            "WHERE EVENT_ID>:before AND STATUS<>'PENDING'"
+                            "WHERE PROTECTION_EVENT_ID>:before AND STATUS<>'PENDING'"
                         ),
                         {"before": before},
                     )
@@ -183,7 +183,7 @@ def check_mutation_boundaries(
                 "after_committed",
             }
             assert w.rows(
-                f"SELECT COUNT(*) FROM {w.name(target)} WHERE id=1 AND ACTIVE_FLAG='Y'"
+                f"SELECT COUNT(*) FROM {w.name(target)} WHERE id=1 AND EC_ACTIVE_FLAG='Y'"
             ) == [(0 if deleted else 1,)]
 
 

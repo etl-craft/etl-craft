@@ -64,9 +64,7 @@ def test_run_log_lists_each_audited_event_in_time_order(ran, engine_db):
             {"a": attempts[0], "b": attempts[1]},
         ).all()
         breached = conn.execute(
-            text(
-                "SELECT SLA_BREACHED_AT AS at FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:r"
-            ),
+            text("SELECT SLA_BREACHED_AT AS at FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:r"),
             {"r": run},
         ).scalar_one()
     times = {at for at, *_ in parsed}
@@ -79,7 +77,7 @@ def test_run_key_selects_the_same_run_and_an_ended_run_reports_its_outcome(ran, 
     ctx, run, _ = ran
     with engine_db.engine.connect() as conn:
         key = conn.execute(
-            text("SELECT RUN_KEY AS k FROM AUD_PIPELINES_RUN_LOG WHERE PIPELINE_RUN_ID=:r"),
+            text("SELECT RUN_KEY AS k FROM AUD_PIPELINE_RUNS WHERE PIPELINE_RUN_ID=:r"),
             {"r": run},
         ).scalar_one()
     assert run_log(ctx, run_key=key) == run_log(ctx, run_id=run)

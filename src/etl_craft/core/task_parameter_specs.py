@@ -269,7 +269,7 @@ HARD_DELETE_SPEC = ParameterSpec[bool](
     name="HARD_DELETE",
     value_type=ParamType.BOOL,
     handlers=frozenset({Handler.SQL}),
-    description="Physically delete rows in DELETE_ROWS instead of setting DELETE_FLAG='Y'.",
+    description="Physically delete rows in DELETE_ROWS instead of setting EC_DELETE_FLAG='Y'.",
     default=False,
     allowed=("true", "false"),
 )

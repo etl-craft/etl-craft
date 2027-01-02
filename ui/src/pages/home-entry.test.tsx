@@ -9,7 +9,7 @@ const project = (code: string) => ({ project: code, project_name: code, environm
 function open(codes: string[], defaultProject: string | null) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   client.setQueryData(["health"], { projects: codes.map(project), window_start: "2026-01-01T00:00:00Z" });
-  client.setQueryData(["whoami", null], { name: "owner", role: "admin", settings: { default_project: defaultProject } });
+  client.setQueryData(["whoami", null], { name: "owner", role: "ADMIN", settings: { default_project: defaultProject } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/"]}>

@@ -493,7 +493,7 @@ def test_publication_ignores_cache_rows_not_confirmed_by_collection(project):
     with engine.begin() as conn:
         conn.execute(
             text(
-                "INSERT INTO AUD_COLUMN_LINEAGE (TASK_ID,SOURCE_SQL_HASH,TARGET_CATALOG_NAME,"
+                "INSERT INTO SYS_LINEAGE_CACHE (TASK_ID,SOURCE_SQL_HASH,TARGET_CATALOG_NAME,"
                 "TARGET_SCHEMA_NAME,TARGET_TABLE_NAME,TARGET_COLUMN,SOURCE_SCHEMA_NAME,"
                 "SOURCE_TABLE_NAME,SOURCE_COLUMN,TRANSFORMATION) "
                 "SELECT TASK_ID,'unconfirmed','analytics','staging','orders','ghost',"

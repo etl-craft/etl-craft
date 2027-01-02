@@ -42,7 +42,7 @@ class RowProtection:
             raw = json.loads(value)
         except (ValueError, TypeError) as error:
             raise SqlGuardError(
-                f"{target}: malformed ETL_PROTECTION; expected canonical "
+                f"{target}: malformed EC_PROTECTION; expected canonical "
                 "format 1; restore the target from a consistent "
                 "backup"
             ) from error
@@ -56,7 +56,7 @@ class RowProtection:
             return cls(contract)
         if not isinstance(raw, dict) or raw.get("format") != 1 or raw.get("contract") != contract:
             raise SqlGuardError(
-                f"{target}: ETL_PROTECTION format or contract differs; "
+                f"{target}: EC_PROTECTION format or contract differs; "
                 "expected format 1 and the admitted merge contract; "
                 "restore matching keys, compare columns and business "
                 "shape"

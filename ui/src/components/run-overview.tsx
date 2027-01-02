@@ -112,7 +112,7 @@ export function TaskDetails({ code, pipeline, run, task, handler, action, cell, 
   const explanation = useQuery({
     queryKey: ["explain", code, pipeline, runId, task, run.end_date],
     queryFn: () => getJson<Explanation>(`${project(code)}/explanations`, { pipeline_code: pipeline, run_id: runId, task_code: task }),
-    refetchInterval: run.status === "IN-PROGRESS" ? 3_000 : false,
+    refetchInterval: run.status === "IN_PROGRESS" ? 3_000 : false,
   });
   const summary = explanation.data?.task;
   const attempts = summary?.attempts ?? [];
@@ -301,7 +301,7 @@ export function RunOverview({ code, pipeline, runId, task, taskOrder, cells, tab
   onTab: (tab: string) => void; onTry: (value: number | null) => void;
 }) {
   const now = useNow();
-  const live = (status?: string) => (status === "IN-PROGRESS" ? 5_000 : false);
+  const live = (status?: string) => (status === "IN_PROGRESS" ? 5_000 : false);
   const run = useQuery({
     queryKey: ["run", code, runId],
     queryFn: () => getJson<RunView>(`${project(code)}/runs/${runId}`),

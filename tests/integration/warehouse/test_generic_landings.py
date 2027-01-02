@@ -108,12 +108,12 @@ def test_values_arrive_as_their_columns_types(world: SqlWorld) -> None:
         (None, None, None, None),
     ]
     ((ids, owners, oldest),) = world.rows(
-        f"SELECT COUNT(DISTINCT ROW_ID), COUNT(DISTINCT LANDING_TASK_ID), MIN(CREATE_DATE) "
+        f"SELECT COUNT(DISTINCT EC_ROW_ID), COUNT(DISTINCT EC_LANDING_TASK_ID), MIN(EC_CREATED_AT) "
         f"FROM {world.name('land')}"
     )
     assert (ids, owners) == (4, 1)
     assert abs((datetime.now(UTC).replace(tzinfo=None) - oldest).total_seconds()) < 600
-    assert world.rows(f"SELECT DISTINCT TASK_RUN_ID FROM {world.name('land')}") == [
+    assert world.rows(f"SELECT DISTINCT EC_TASK_RUN_ID FROM {world.name('land')}") == [
         (context.task_run_id,)
     ]
     assert world.tables() == ["land"]
@@ -151,7 +151,7 @@ def test_rules_reject_trim_and_blank_before_the_database(world: SqlWorld) -> Non
         LoadRuleCount("seen", LoadProblem.EMPTY_TEXT, LoadAction.REJECT, 1),
     }
     table = world.name("land__rejects")
-    assert world.rows(f"SELECT id, name, amount, REJECT_COLUMN FROM {table}") == [
+    assert world.rows(f"SELECT id, name, amount, EC_REJECT_COLUMN FROM {table}") == [
         ("2", "late", "2.5", "seen")
     ]
     task.replace_landing(iter([blank(4, "fine")]))
@@ -164,7 +164,7 @@ def test_a_required_column_and_the_row_limit(world: SqlWorld) -> None:
     task, _, _ = landing(world)
     task.replace_landing(iter([blank(1, "old")]))
     with world.engine_db.begin() as conn:
-        conn.exec_driver_sql("UPDATE CFG_COLUMNS SET IS_NULLABLE='N' WHERE COLUMN_NAME='name'")
+        conn.exec_driver_sql("UPDATE CFG_COLUMNS SET NULLABLE_FLAG='N' WHERE COLUMN_NAME='name'")
     task, _, _ = landing(world, rule("NULL_VALUE", "REJECT", None, "1"))
     rows = [blank(2, None), blank(3, None), blank(4, "ok")]
     with pytest.raises(SqlGuardError, match=r"2 of 3 row\(s\), more than ROW_LIMIT=1 ") as error:
@@ -252,7 +252,7 @@ def test_a_failure_at_each_step_undoes_the_landing(
         assert child.exitcode == 137
         with world.engine_db.begin() as conn:
             conn.execute(
-                text("UPDATE AUD_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
+                text("UPDATE SYS_RESOURCE_LOCKS SET LEASE_EXPIRES_AT=:past"),
                 {"past": datetime.now(UTC) - timedelta(seconds=1)},
             )
     else:
@@ -302,7 +302,7 @@ def test_a_seed_creates_replaces_and_changes_shape(world: SqlWorld) -> None:
     wider = seed(world, "id|city\n4|Pune\n", SEED_COLUMNS + "city|VARCHAR(20)|N\n")
     assert wider.status == SeedStatus.LOADED, wider.message
     assert agents(world, "id, city") == [(4, "Pune")]
-    assert len(world.rows(f"SELECT DISTINCT ROW_ID FROM {world.name('agents')}")) == 1
+    assert len(world.rows(f"SELECT DISTINCT EC_ROW_ID FROM {world.name('agents')}")) == 1
     assert world.tables() == ["agents"]
 
 

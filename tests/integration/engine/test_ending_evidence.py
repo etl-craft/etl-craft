@@ -96,7 +96,7 @@ def legacy_writer(engine_db, monkeypatch, request):
             )
         conn.execute(
             text(
-                "INSERT INTO AUD_AGENTS (AGENT_ID,POOL,HOST,VERSION,PYTHON_SLOTS,"
+                "INSERT INTO SYS_AGENTS (AGENT_ID,POOL,HOST,VERSION,PYTHON_SLOTS,"
                 "WAREHOUSE_SLOTS,STARTED_AT,HEARTBEAT_AT,STATUS,RESOURCE_REPORT,INSTANCE_ID) "
                 "VALUES (:id,'default','new-pod','test',1,0,:now,:now,'ACTIVE','{}','new-pod-uid')"
             ),
@@ -138,9 +138,10 @@ def test_attested_legacy_ending_advances_the_window_and_names_operator(
         rows = (
             conn.execute(
                 text(
-                    "SELECT KIND AS kind,EVIDENCE_KIND AS evidence_kind,ACTOR AS actor,"
+                    "SELECT CHECKED_PART AS kind,CONFIRMATION_TYPE AS evidence_kind,CONFIRMED_BY "
+                    "AS actor,"
                     "REASON AS reason,VERIFIED_CHECKS AS checks "
-                    "FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS WHERE ATTEMPT_ID=:id"
+                    "FROM AUD_ATTEMPT_END_CHECKS WHERE ATTEMPT_ID=:id"
                 ),
                 {"id": attempt},
             )
@@ -208,7 +209,7 @@ def test_attestation_passes_over_attempts_cancelled_before_any_agent_claimed_the
     assert "1 ending evidence" in result.message
     with ctx.engine.connect() as conn:
         attested = conn.execute(
-            text("SELECT DISTINCT ATTEMPT_ID AS id FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS")
+            text("SELECT DISTINCT ATTEMPT_ID AS id FROM AUD_ATTEMPT_END_CHECKS")
         ).scalars()
         assert set(attested) == {attempt}
 
@@ -248,7 +249,7 @@ def test_attestation_refuses_unverified_endings_without_writes(
         pass
     elif condition == "instance":
         with ctx.engine.begin() as conn:
-            conn.execute(text("UPDATE AUD_AGENTS SET INSTANCE_ID='old-pod-uid'"))
+            conn.execute(text("UPDATE SYS_AGENTS SET INSTANCE_ID='old-pod-uid'"))
     error = LockTimeoutError if condition == "query" else RunRefusedError
     from contextlib import ExitStack
 
@@ -280,7 +281,7 @@ def test_attestation_refuses_unverified_endings_without_writes(
     with ctx.engine.connect() as conn:
         assert (
             conn.execute(
-                text("SELECT count(*) AS n FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS WHERE ATTEMPT_ID=:id"),
+                text("SELECT count(*) AS n FROM AUD_ATTEMPT_END_CHECKS WHERE ATTEMPT_ID=:id"),
                 {"id": attempt},
             ).scalar_one()
             == 0
@@ -300,7 +301,7 @@ def test_can_run_grant_does_not_grant_attestation(legacy_writer):
         reason="Fixture grant",
     )
     viewer = replace(ctx, actor=Actor("runner", ActorKind.SERVICE), role=ApiRole.VIEWER)
-    with pytest.raises(PermissionDeniedError, match="operator"):
+    with pytest.raises(PermissionDeniedError, match="OPERATOR"):
         invoke(
             viewer,
             ActionName.RECONCILE,
@@ -313,7 +314,7 @@ def test_attestation_does_not_ignore_an_active_source_attempt(legacy_writer):
     with ctx.engine.begin() as conn:
         row = conn.execute(
             text(
-                "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINES_RUN_LOG "
+                "SELECT PIPELINE_RUN_ID AS run_id FROM AUD_PIPELINE_RUNS "
                 "WHERE PIPELINE_ID=:pipeline"
             ),
             {"pipeline": source},
@@ -356,7 +357,7 @@ def test_verified_local_exit_needs_no_attestation_or_lease_wait(legacy_writer):
         assert birth is not None
         with ctx.engine.begin() as conn:
             run = conn.execute(
-                text("SELECT PIPELINE_RUN_ID AS run_id FROM AUD_TASK_RUN_LOG WHERE TASK_ID=:id"),
+                text("SELECT PIPELINE_RUN_ID AS run_id FROM AUD_TASK_RUNS WHERE TASK_ID=:id"),
                 {"id": old_task},
             ).scalar_one()
             task = add_task(conn, source, "local_verified", "PYTHON")
@@ -391,8 +392,9 @@ def test_verified_local_exit_needs_no_attestation_or_lease_wait(legacy_writer):
     with ctx.engine.connect() as conn:
         row = conn.execute(
             text(
-                "SELECT EVIDENCE_KIND AS kind, ACTOR AS actor, VERIFIED_CHECKS AS checks "
-                "FROM AUD_ATTEMPT_ACKNOWLEDGEMENTS WHERE ATTEMPT_ID=:id AND KIND='PROCESS'"
+                "SELECT CONFIRMATION_TYPE AS kind, CONFIRMED_BY AS actor, VERIFIED_CHECKS AS "
+                "checks "
+                "FROM AUD_ATTEMPT_END_CHECKS WHERE ATTEMPT_ID=:id AND CHECKED_PART='PROCESS'"
             ),
             {"id": attempt},
         ).one()

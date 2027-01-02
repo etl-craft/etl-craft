@@ -65,7 +65,7 @@ class TrinoIcebergWarehouse(WarehouseDialect):
 
     def audit_column_type(self, column: str) -> str:
         """Declare microsecond audit instants explicitly for Iceberg."""
-        if column in {"CREATE_DATE", "UPDATE_DATE"}:
+        if column in {"EC_CREATED_AT", "EC_UPDATED_AT"}:
             return "TIMESTAMP(6) WITH TIME ZONE"
         return super().audit_column_type(column)
 

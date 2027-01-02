@@ -32,7 +32,7 @@ def test_missing_required_upload_is_recorded_once_and_alerts_on_failure(cli_proj
             {"id": p.pipeline_id},
         )
         conn.execute(
-            text("UPDATE CFG_TASKS SET HANDLER='FILE_VALIDATION' WHERE TASK_ID=:id"),
+            text("UPDATE CFG_TASKS SET TASK_TYPE='FILE_VALIDATION' WHERE TASK_ID=:id"),
             {"id": p.task_id},
         )
         conn.execute(text("DELETE FROM CFG_TASK_PARAMETERS WHERE TASK_ID=:id"), {"id": p.task_id})
@@ -52,7 +52,7 @@ def test_missing_required_upload_is_recorded_once_and_alerts_on_failure(cli_proj
             )
         conn.execute(
             text(
-                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,KIND,RECIPIENTS) "
+                "INSERT INTO CFG_ALERT_CHANNELS(PROJECT_ID,CHANNEL_NAME,CHANNEL_TYPE,RECIPIENTS) "
                 "VALUES(1,'ops','EMAIL','ops@example.test')"
             )
         )
@@ -79,7 +79,7 @@ def test_missing_required_upload_is_recorded_once_and_alerts_on_failure(cli_proj
                     "SELECT a.STATUS AS status,a.FAILURE_CLASS AS failure_class,"
                     "a.ERROR_MESSAGE AS error_message,a.LOG_PATH AS log_path "
                     "FROM AUD_TASK_ATTEMPTS a "
-                    "JOIN AUD_TASK_RUN_LOG t ON t.TASK_RUN_ID=a.TASK_RUN_ID WHERE t.TASK_ID=:id"
+                    "JOIN AUD_TASK_RUNS t ON t.TASK_RUN_ID=a.TASK_RUN_ID WHERE t.TASK_ID=:id"
                 ),
                 {"id": p.task_id},
             )
@@ -105,12 +105,12 @@ def test_missing_required_upload_is_recorded_once_and_alerts_on_failure(cli_proj
     assert relay.messages == []
     p.start("controller")
     p.wait_for(
-        "SELECT count(*) FROM AUD_ALERT_EVENT_DELIVERIES WHERE STATUS='SENT'",
+        "SELECT count(*) FROM AUD_ALERT_DELIVERIES WHERE STATUS='SENT'",
         expected=1,
         timeout=60,
     )
     with p.engine.connect() as conn:
-        assert conn.execute(text("SELECT count(*) FROM AUD_PIPELINES_RUN_LOG")).scalar_one() == 1
+        assert conn.execute(text("SELECT count(*) FROM AUD_PIPELINE_RUNS")).scalar_one() == 1
     assert len(relay.messages) == 1
     message = message_from_bytes(relay.messages[0], policy=policy.default)
     body = message.get_body(preferencelist=("html", "plain")).get_content()

@@ -77,8 +77,8 @@ def test_upload_rows_name_their_own_writer(sql_world, kind):
         rows = (
             conn.execute(
                 text(
-                    f"SELECT id AS id, created_by AS creator, updated_by AS writer "
-                    f"FROM {w.name('uploaded')} WHERE ACTIVE_FLAG='Y' ORDER BY id"
+                    f"SELECT id AS id, ec_created_by AS creator, ec_updated_by AS writer "
+                    f"FROM {w.name('uploaded')} WHERE EC_ACTIVE_FLAG='Y' ORDER BY id"
                 )
             )
             .mappings()
@@ -112,8 +112,8 @@ def test_upload_rows_name_their_own_writer(sql_world, kind):
         rows = (
             conn.execute(
                 text(
-                    f"SELECT id AS id,CREATED_BY AS creator,UPDATED_BY AS writer "
-                    f"FROM {w.name('uploaded')} WHERE ACTIVE_FLAG='Y' ORDER BY id"
+                    f"SELECT id AS id,EC_CREATED_BY AS creator,EC_UPDATED_BY AS writer "
+                    f"FROM {w.name('uploaded')} WHERE EC_ACTIVE_FLAG='Y' ORDER BY id"
                 )
             )
             .mappings()
@@ -177,12 +177,14 @@ def test_ordinary_upload_rows_retain_ids_and_stamp_declared_actors(
             (2, 11),
         ]
         if declared_actors:
-            assert w.rows(f"SELECT id,created_by,updated_by FROM {w.name(target)} ORDER BY id") == [
+            assert w.rows(
+                f"SELECT id,ec_created_by,ec_updated_by FROM {w.name(target)} ORDER BY id"
+            ) == [
                 (1, "alice", "alice"),
                 (2, "bob", "bob"),
             ]
         else:
-            assert not {"created_by", "updated_by"} & set(w.columns(target))
+            assert not {"ec_created_by", "ec_updated_by"} & set(w.columns(target))
     finally:
         w.execute(f"DROP TABLE IF EXISTS {w.name(target)}")
 
@@ -218,7 +220,7 @@ def test_two_uploads_retain_identity_until_their_merges_stamp_ods(sql_world):
         )
         with w.engine_db.begin() as conn:
             conn.execute(
-                text("UPDATE CFG_TASKS SET HANDLER='PYTHON' WHERE TASK_ID=:id"),
+                text("UPDATE CFG_TASKS SET TASK_TYPE='PYTHON' WHERE TASK_ID=:id"),
                 {"id": context.task_id},
             )
             for number, (name, kind) in enumerate(
@@ -237,7 +239,7 @@ def test_two_uploads_retain_identity_until_their_merges_stamp_ods(sql_world):
             )
             == 2
         )
-        assert not {"created_by", "updated_by"} & set(w.columns(landing))
+        assert not {"ec_created_by", "ec_updated_by"} & set(w.columns(landing))
         assert w.rows(f"SELECT id,upload_id FROM {w.name(landing)} ORDER BY id") == [
             (1, 10),
             (2, 11),
@@ -271,7 +273,8 @@ def test_two_uploads_retain_identity_until_their_merges_stamp_ods(sql_world):
             apply_upload_action(w, replace(step, uploads=uploads))
             previous = target
         assert w.rows(
-            f"SELECT id,created_by,updated_by FROM {w.name('ods_uploads_' + suffix)} ORDER BY id"
+            f"SELECT id,ec_created_by,ec_updated_by FROM {w.name('ods_uploads_' + suffix)} ORDER "
+            f"BY id"
         ) == [
             (1, "alice", "alice"),
             (2, "bob", "bob"),

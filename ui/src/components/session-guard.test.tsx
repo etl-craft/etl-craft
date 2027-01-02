@@ -7,7 +7,7 @@ import { SESSION_ENDED } from "@/lib/api";
 function guard(minutesLeft: number | null, timeDisplay = "relative") {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const ends = minutesLeft === null ? null : new Date(Date.now() + minutesLeft * 60_000).toISOString();
-  client.setQueryData(["whoami", null], { name: "owner", role: "admin", session_expires_at: ends, settings: { time_display: timeDisplay, timezone: "Asia/Kolkata" } });
+  client.setQueryData(["whoami", null], { name: "owner", role: "ADMIN", session_expires_at: ends, settings: { time_display: timeDisplay, timezone: "Asia/Kolkata" } });
   return {
     client,
     ...render(
@@ -48,7 +48,7 @@ describe("the session guard", () => {
     vi.useFakeTimers();
     const fetch = vi.fn().mockRejectedValueOnce(new TypeError("Network unavailable"))
       .mockResolvedValue(new Response(JSON.stringify({
-        name: "owner", role: "admin",
+        name: "owner", role: "ADMIN",
         session_expires_at: new Date(Date.now() + 45 * 60_000).toISOString(),
         settings: { time_display: "relative", timezone: "UTC" },
       })));

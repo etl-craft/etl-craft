@@ -14,7 +14,7 @@ def rejects_statement(
     """Restrict old reject rows to the selected project's stable pipeline identities."""
     verb = "DELETE" if delete else "SELECT COUNT(*) AS count"
     return text(
-        f"{verb} FROM {table} WHERE CREATE_DATE<:cutoff AND PIPELINE_ID IN :pipelines"
+        f"{verb} FROM {table} WHERE EC_CREATED_AT<:cutoff AND EC_PIPELINE_ID IN :pipelines"
     ).bindparams(bindparam("pipelines", expanding=True), cutoff=cutoff, pipelines=pipelines)
 
 
@@ -30,7 +30,7 @@ def relation_kind(dialect: WarehouseDialect, conn: Connection, table: str) -> st
 def reject_breakdown_statement(table: str) -> TextClause:
     """Group only rejection reasons, scoped to the exact run and task."""
     return text(
-        f"SELECT REJECT_REASON AS reason, COUNT(*) AS count FROM {table} "
-        "WHERE PIPELINE_ID = :pipeline_id AND PIPELINE_RUN_ID = :run_id "
-        "AND TASK_RUN_ID = :task_run_id GROUP BY REJECT_REASON ORDER BY REJECT_REASON"
+        f"SELECT EC_REJECT_REASON AS reason, COUNT(*) AS count FROM {table} "
+        "WHERE EC_PIPELINE_ID = :pipeline_id AND EC_PIPELINE_RUN_ID = :run_id "
+        "AND EC_TASK_RUN_ID = :task_run_id GROUP BY EC_REJECT_REASON ORDER BY EC_REJECT_REASON"
     )

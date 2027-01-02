@@ -103,8 +103,8 @@ def test_collector_matches_free_slot_kind_and_rejects_a_missing_measurement(monk
     runner = importlib.import_module("benchmarks.run")
     document = (
         "etl_craft_controller_leader 1\n"
-        'etl_craft_agent_slots{pool="default",slot_kind="warehouse",status="free"} 1\n'
-        'etl_craft_queue_oldest_age_seconds{pool="default",slot_kind="python"} 90\n'
+        'etl_craft_agent_slots{pool="default",slot_kind="WAREHOUSE",status="free"} 1\n'
+        'etl_craft_queue_oldest_age_seconds{pool="default",slot_kind="PYTHON"} 90\n'
     )
     monkeypatch.setattr(
         runner, "open_request", lambda *args, **kwargs: io.BytesIO(document.encode())
@@ -168,7 +168,7 @@ def test_reference_tick_budget_uses_only_intervals_at_200_active_runs(monkeypatc
         documents.append(
             (
                 "etl_craft_controller_leader 1\n"
-                f'etl_craft_runs{{status="IN-PROGRESS"}} {active}\n'
+                f'etl_craft_runs{{status="IN_PROGRESS"}} {active}\n'
                 f'etl_craft_controller_tick_duration_seconds_bucket{{le="0.5"}} {count}\n'
                 f'etl_craft_controller_tick_duration_seconds_bucket{{le="+Inf"}} {count}\n'
             ).encode()

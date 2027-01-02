@@ -70,7 +70,7 @@ def test_the_page_runs_the_whole_demo():
 def local_server(cli, project, environment):
     """Run the tour's all-in-one controller while another terminal uses its API."""
     created = subprocess.run(
-        [str(cli), "token", "create", "--name", "demo-tour-controller", "--role", "admin"],
+        [str(cli), "token", "create", "--name", "demo-tour-controller", "--role", "ADMIN"],
         cwd=project,
         env=environment,
         capture_output=True,
@@ -161,7 +161,7 @@ def test_the_demo_tour_runs_as_written(tmp_path):
         count = conn.execute(CONFIG_CHANGES).fetchone()[0]
         assert count > 0
         assert conn.execute(
-            "SELECT VERSION FROM SCHEMA_MIGRATIONS WHERE SOURCE='PROJECT'"
+            "SELECT VERSION FROM AUD_MIGRATIONS WHERE SOURCE='PROJECT'"
         ).fetchall() == [("0001_demo.sql",)]
     repeated = subprocess.run(
         [str(python), "prepare.py", "metadata"],

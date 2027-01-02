@@ -6,17 +6,17 @@ SELECT p.PIPELINE_CODE AS pipeline_code, r.PIPELINE_RUN_ID AS pipeline_run_id,
         WHERE i.PIPELINE_RUN_ID=r.PIPELINE_RUN_ID AND i.TASK_ID IS NULL
         AND i.FROM_STATUS IN ('SUCCESS','FAILED','CANCELLED')
         ORDER BY i.INTERVENTION_ID LIMIT 1), r.STATUS) AS first_status,
-       CASE WHEN r.BACKFILL = 'Y' THEN 'BACKFILL'
-            WHEN r.TRIGGER_KIND = 'SCHEDULE' THEN 'SCHEDULED'
+       CASE WHEN r.BACKFILL_FLAG = 'Y' THEN 'BACKFILL'
+            WHEN r.TRIGGER_TYPE = 'SCHEDULE' THEN 'SCHEDULED'
                 ELSE 'OTHER' END AS run_kind,
                 r.RUN_DATE AS run_date,
-                (r.BACKFILL = 'Y') AS backfill,
-       r.START_DATE AS "start",
-           r.END_DATE AS "end",
+                (r.BACKFILL_FLAG = 'Y') AS backfill,
+       r.STARTED_AT AS "start",
+           r.ENDED_AT AS "end",
            r.SLA_STATUS AS sla_status,
            r.STARTED_BY AS started_by,
-       r.STARTED_BY_KIND AS started_by_kind, r.ENDED_BY AS ended_by,
-       r.ENDED_BY_KIND AS ended_by_kind
+       r.STARTED_BY_TYPE AS started_by_kind, r.ENDED_BY AS ended_by,
+       r.ENDED_BY_TYPE AS ended_by_kind
 FROM (
     SELECT PIPELINE_ID,
         PIPELINE_RUN_ID,
@@ -25,19 +25,19 @@ FROM (
         METADATA_VERSION,
         STATUS,
         RUN_DATE,
-        BACKFILL,
-        START_DATE,
-        END_DATE,
+        BACKFILL_FLAG,
+        STARTED_AT,
+        ENDED_AT,
            OUTPUT_REVISION,
-               REPAIR_PENDING,
-               TRIGGER_KIND,
+               REPAIR_PENDING_FLAG,
+               TRIGGER_TYPE,
                SLA_STATUS,
                STARTED_BY,
-               STARTED_BY_KIND,
+               STARTED_BY_TYPE,
                ENDED_BY,
-               ENDED_BY_KIND,
+               ENDED_BY_TYPE,
            ROW_NUMBER() OVER (PARTITION BY PIPELINE_ID ORDER BY PIPELINE_RUN_ID DESC) AS rn
-    FROM AUD_PIPELINES_RUN_LOG
+    FROM AUD_PIPELINE_RUNS
     WHERE PIPELINE_ID IN (SELECT PIPELINE_ID FROM CFG_PIPELINES WHERE ACTIVE_FLAG = 'Y')
 ) r
 JOIN CFG_PIPELINES p ON p.PIPELINE_ID = r.PIPELINE_ID

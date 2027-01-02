@@ -81,7 +81,10 @@ def test_failing_delete_never_exposes_bound_key(erasure_project):
         with ctx.engine.connect() as conn:
             quote = conn.dialect.identifier_preparer.quote
             for table in inspect(conn).get_table_names():
-                if table.upper().startswith("AUD_") and table.upper() != "AUD_ERASURE_SUBJECTS":
+                if (
+                    table.upper().startswith(("AUD_", "SYS_"))
+                    and table.upper() != "AUD_ERASURE_SUBJECTS"
+                ):
                     rows = conn.execute(text(f"SELECT * FROM {quote(table)}")).mappings().all()
                     assert key not in str(rows), table
     finally:
