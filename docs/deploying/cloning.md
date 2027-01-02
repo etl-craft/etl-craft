@@ -83,7 +83,7 @@ CALL snowflake.postgres.create_mirror(
         'etl_craft.aud_business_rule_flags',
         'etl_craft.aud_cfg_pipelines_history',
         'etl_craft.aud_cfg_tasks_history',
-        'etl_craft.aud_event_keys',
+        'etl_craft.aud_consumed_keys',
         'etl_craft.aud_uploads'
     ],
     postgres_schemas  => NULL,

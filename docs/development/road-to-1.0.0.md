@@ -279,8 +279,9 @@ item's text, or work done early under another item.
   wheel tests, and the race tests 20 times. Snowflake and Databricks each ran one test per renamed
   area and passed. The generated schema page, its diagrams and its CSV file (owner, 2027-01-02) read
   `schema.sql`, so a schema change needs no edit there except an area for a new table.
-- **S7.CH Open.** `AUD_EVENT_FILES` and `AUD_EVENT_KEYS` keep their names until the owner decides;
-  merging them is not possible, because `AUD_EVENT_FILE_DECISIONS` refers to one file.
+- **S7.CH Event tables (owner, 2027-01-02).** `AUD_EVENT_FILES` and `AUD_EVENT_KEYS` became
+  `AUD_CONSUMED_FILES` and `AUD_CONSUMED_KEYS`. They stay two tables: one
+  table would need a type filter in every query and a check that a file decision never names a key.
 - **S7.CG Decisions (owner, 2026-12-31).** Uploads into a `PRESERVE_TARGET` merge keep the target's
   value for an empty cell; the marker a team accepts for NULL, such as `#BLANK#`, is read by its
   loading script and reaches the merge as `BLANK_COLUMNS`. `LOCKED` became `LOCK_LEVEL` (`ROW`,

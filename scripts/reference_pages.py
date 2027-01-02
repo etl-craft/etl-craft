@@ -383,9 +383,9 @@ SCHEMA_AREAS: dict[str, tuple[str, ...]] = {
     ),
     "Events": (
         "AUD_TASK_EVENTS",
-        "AUD_EVENT_FILES",
+        "AUD_CONSUMED_FILES",
         "AUD_EVENT_FILE_DECISIONS",
-        "AUD_EVENT_KEYS",
+        "AUD_CONSUMED_KEYS",
     ),
     "Alerts and announcements": (
         "CFG_ALERT_CHANNELS",

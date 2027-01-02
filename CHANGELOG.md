@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0a17] - 2027-01-02
+
 ### Added
 
 - The documentation's [Engine DB schema](https://docs.etl-craft.dev/reference/engine-db-schema/)
@@ -92,7 +94,8 @@ All notable changes are recorded here. The format follows
     `AUD_PIPELINES_RUN_LOG` → `AUD_PIPELINE_RUNS`; `AUD_TASK_RUN_LOG` → `AUD_TASK_RUNS`;
     `AUD_PIPELINE_PAUSES` → `AUD_PAUSES`; `AUD_BUSINESS_RULES_RUN_LOG` → `AUD_BUSINESS_RULE_RUNS`;
     `AUD_BUSINESS_RULES_RESULTS` → `AUD_BUSINESS_RULE_FLAGS`; `AUD_DEPENDENCY_CONSUMPTION` →
-    `AUD_CONSUMED_RUNS`; `AUD_ATTEMPT_ACKNOWLEDGEMENTS` → `AUD_ATTEMPT_END_CHECKS`;
+    `AUD_CONSUMED_RUNS`; `AUD_EVENT_FILES` → `AUD_CONSUMED_FILES`; `AUD_EVENT_KEYS` →
+    `AUD_CONSUMED_KEYS`; `AUD_ATTEMPT_ACKNOWLEDGEMENTS` → `AUD_ATTEMPT_END_CHECKS`;
     `AUD_DOCS_PUBLICATION` → `AUD_DOCS_PUBLICATIONS`; `AUD_TASK_DOCUMENTATION` →
     `AUD_TASK_DOCUMENTATION_VERSIONS`; `AUD_ALERT_EVENT_DELIVERIES` → `AUD_ALERT_DELIVERIES`;
     `SCHEMA_MIGRATIONS` → `AUD_MIGRATIONS`; `CFG_ACCESS_BINDINGS` → `CFG_ACCESS_GRANTS`;
@@ -3306,7 +3309,8 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 - Added a remote CLI guide for laptop and CI deployment and run control, with a local-server
   Quick Start example.
 
-[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a16...HEAD
+[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a17...HEAD
+[0.9.0a17]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a17
 [0.9.0a16]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a16
 [0.9.0a15]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a15
 [0.9.0a14]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a14

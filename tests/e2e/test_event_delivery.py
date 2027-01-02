@@ -90,7 +90,7 @@ def test_installed_event_pipeline_records_rows_and_consumes_delivery(tmp_path):
         }
         assert evidence["row"] == {"row": {"ready": 1}}
         assert evidence["wait"]["files"][0]["path"] == str(delivery.resolve())
-        assert conn.execute("SELECT FILE_PATH FROM AUD_EVENT_FILES").fetchall() == [
+        assert conn.execute("SELECT FILE_PATH FROM AUD_CONSUMED_FILES").fetchall() == [
             (str(delivery.resolve()),)
         ]
     # Read with the writer's DuckDB version: the checkout may use an older storage format.
