@@ -2,7 +2,6 @@
 
 import csv
 import re
-import sqlite3
 from contextlib import closing
 from dataclasses import fields, is_dataclass
 from io import StringIO
@@ -11,6 +10,7 @@ from typing import get_args
 import pytest
 
 from etl_craft.config.loader import settings_by_section
+from fixtures.memory_schema import created_schema
 from fixtures.scripts import load
 
 pytestmark = pytest.mark.unit
@@ -92,16 +92,6 @@ def test_every_engine_db_table_is_described_and_read_whole(dialect):
     text = (SCHEMAS / dialect / "schema.sql").read_text(encoding="utf-8")
     assert [t.name for t in tables] == re.findall(r"^CREATE TABLE (\w+)", text, re.MULTILINE)
     assert [t.name for t in tables if not t.comment] == []
-
-
-def created_schema():
-    """Create the SQLite schema in memory and return its connection."""
-    text = (SCHEMAS / "sqlite" / "schema.sql").read_text(encoding="utf-8")
-    conn = sqlite3.connect(":memory:")
-    for name in set(re.findall(r"\b(etl_craft_\w+)\(", text)):
-        conn.create_function(name, -1, lambda *_: "x")
-    conn.executescript(text)
-    return conn
 
 
 @pytest.mark.parametrize("dialect", ["postgres", "sqlite"])

@@ -17,7 +17,7 @@ while True:
             conn.execute(
                 text(
                     "SELECT a.status AS status, a.rows_written AS rows_written, "
-                    "a.owner_id AS owner_id FROM AUD_TASK_ATTEMPTS a "
+                    "a.lease_owner_id AS owner_id FROM AUD_TASK_ATTEMPTS a "
                     "JOIN AUD_TASK_RUNS t ON t.task_run_id=a.task_run_id "
                     "JOIN AUD_PIPELINE_RUNS r ON r.pipeline_run_id=t.pipeline_run_id "
                     "WHERE r.run_key=:key"
