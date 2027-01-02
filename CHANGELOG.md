@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0a18] - 2027-01-02
+
 ### Fixed
 
 - Python scripts that land rows with `replace_landing` work on an agent again. In 0.9.0a17 each one
@@ -3315,7 +3317,8 @@ Warehouses are optional extras. Core bundles none. `all` is core plus the UI, fo
 - Added a remote CLI guide for laptop and CI deployment and run control, with a local-server
   Quick Start example.
 
-[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a17...HEAD
+[Unreleased]: https://github.com/etl-craft/etl-craft/compare/v0.9.0a18...HEAD
+[0.9.0a18]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a18
 [0.9.0a17]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a17
 [0.9.0a16]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a16
 [0.9.0a15]: https://github.com/etl-craft/etl-craft/releases/tag/v0.9.0a15
