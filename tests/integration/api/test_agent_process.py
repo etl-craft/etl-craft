@@ -231,6 +231,73 @@ def test_the_api_erases_what_an_agents_script_wrote_to_a_duckdb_file(cluster, mo
         assert conn.execute("SELECT person FROM people").fetchall() == [("kept",)]
 
 
+@pytest.mark.parametrize("fan_out", [False, True], ids=["one-batch", "fan-out"])
+def test_an_agents_script_lands_rows_and_sets_rejects_aside(cluster, monkeypatch, fan_out):
+    import duckdb
+
+    from fixtures.metadata import add_pipeline, add_source_column, add_task, set_task_target
+
+    p, url, token, agent_dir = cluster
+    warehouse = p.config.warehouse.jdbc_url.removeprefix("jdbc:duckdb:")
+    columns = {
+        "id": "BIGINT",
+        "ec_pipeline_id": "BIGINT",
+        "ec_pipeline_run_id": "BIGINT",
+        "ec_task_run_id": "BIGINT",
+        "ec_row_id": "BIGINT",
+        "ec_created_at": "TIMESTAMP WITH TIME ZONE",
+        "ec_landing_task_id": "BIGINT",
+        "ec_item_key": "VARCHAR",
+    }
+    with duckdb.connect(warehouse) as conn:
+        declared = ", ".join(f"{name} {kind}" for name, kind in columns.items())
+        conn.execute(f"CREATE TABLE people ({declared})")
+    land = "ScriptResult(task.replace_landing(iter([{{'id': '1'}}, {{'id': 'x'}}]){key}))"
+    body = (
+        "task.fan_out(['only'], lambda key: " + land.format(key=", item_key=key") + ", max_items=1)"
+        if fan_out
+        else land.format(key="")
+    )
+    (agent_dir / "python_scripts" / "load.py").write_text(
+        f"from etl_craft.scripting import ScriptResult\ndef run(task):\n    return {body}\n"
+    )
+    with p.engine.begin() as conn:
+        pipeline = add_pipeline(conn, "LANDING")
+        script = {"SCRIPT_FILE": "python_scripts/load.py", "SCRIPT_KIND": "INGESTION"}
+        task = add_task(conn, pipeline, "land", "PYTHON", **script)
+        for position, (name, kind) in enumerate(columns.items(), 1):
+            add_source_column(conn, "main.people", name, kind, position)
+        set_task_target(conn, task, "main.people")
+        conn.execute(
+            text(
+                "INSERT INTO CFG_LOAD_RULES (PIPELINE_ID, TASK_ID, COLUMN_NAME, PROBLEM, "
+                "ACTION, ROW_LIMIT, ACTIVE_FLAG) "
+                "VALUES (:pipeline, :task, 'id', 'BAD_NUMBER', 'REJECT', '1', 'Y')"
+            ),
+            {"pipeline": pipeline, "task": task},
+        )
+    publish_project(p, agent_dir)
+    p.start("controller", "--no-ui")
+    run = ("--pipeline-code", "LANDING", "--init-only", "--run-key", "land")
+    code, output = p.run("run", "--reason", "rows land on an agent", *run)
+    assert code == 0, output
+    monkeypatch.setenv("ETL_CRAFT_TOKEN", token.token)
+    agent = p.start("agent", "--api", url, "--project-dir", str(agent_dir), "--drain-seconds", "0")
+
+    ended = "SELECT COUNT(*) FROM AUD_TASK_ATTEMPTS WHERE ENDED_AT IS NOT NULL"
+    p.wait_for(ended, expected=1, timeout=30)
+    with p.engine.connect() as conn:
+        attempt = conn.execute(
+            text("SELECT STATUS AS status, ERROR_MESSAGE AS error FROM AUD_TASK_ATTEMPTS")
+        ).one()
+    assert attempt.status == "SUCCESS", (attempt.error, agent.output)
+    with duckdb.connect(warehouse) as conn:
+        assert conn.execute("SELECT id FROM people").fetchall() == [(1,)]
+        assert conn.execute("SELECT id, ec_reject_column FROM people__rejects").fetchall() == [
+            ("x", "id")
+        ]
+
+
 @pytest.mark.chaos
 @pytest.mark.parametrize("failure", ["agent-killed", "api-cut-off"])
 def test_a_lost_agent_stops_its_writer_before_a_second_holder(cluster, monkeypatch, failure):
